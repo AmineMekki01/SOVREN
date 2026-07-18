@@ -1,9 +1,9 @@
 {
-  "comment": "Demo accounts for local development. Modify as needed.",
+  "comment": "Local development data. 'sovren' is our OWN tenant (the company running the SaaS); guild-labs and acme-industries are customer tenants. Users on @sovren.fr carry platform_staff, which unlocks the Sovren Console at /platform — it grants NO access to any customer's data (RLS applies to staff exactly as to anyone else).",
   "tenants": [
     {
-      "slug": "guild-labs",
-      "name": "Guild Labs",
+      "slug": "sovren",
+      "name": "Sovren",
       "default": true,
       "llm_settings": {
         "ollama_enabled": false,
@@ -12,7 +12,36 @@
       },
       "users": [
         {
-          "email": "user1@guild.com",
+          "email": "amine@sovren.fr",
+          "password": "admin123",
+          "first_name": "Amine",
+          "last_name": "Mekki",
+          "occupation": "Founder",
+          "role": "admin",
+          "platform_staff": true
+        },
+        {
+          "email": "dev@sovren.fr",
+          "password": "admin123",
+          "first_name": "Sam",
+          "last_name": "Rousseau",
+          "occupation": "AI Engineer",
+          "role": "admin",
+          "platform_staff": true
+        }
+      ]
+    },
+    {
+      "slug": "guild-labs",
+      "name": "Guild Labs",
+      "llm_settings": {
+        "ollama_enabled": false,
+        "ollama_base_url": "http://ollama:11434/v1",
+        "ollama_enabled_models": []
+      },
+      "users": [
+        {
+          "email": "user@guild.com",
           "password": "admin123",
           "first_name": "Alice",
           "last_name": "Johnson",
@@ -20,7 +49,7 @@
           "role": "user"
         },
         {
-          "email": "admin1@guild.com",
+          "email": "admin@guild.com",
           "password": "admin123",
           "first_name": "Charlie",
           "last_name": "Davis",

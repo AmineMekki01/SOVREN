@@ -23,6 +23,19 @@ DEFAULT_TEST_TENANT = __import__("uuid").UUID("00000000-0000-0000-0000-000000000
 
 
 @pytest.fixture(autouse=True)
+def _reset_rate_limiter():
+    """The limiter's in-memory counters are process-global, so without this a
+    test that posts a few times leaves later tests hitting 429."""
+    from app.core.rate_limit import limiter
+
+    try:
+        limiter._limiter.storage.reset()
+    except Exception:
+        pass
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _default_tenant_context():
     """Give every test a tenant in context so tenant_id auto-stamping works,
     mirroring how get_current_user sets it per request in production."""

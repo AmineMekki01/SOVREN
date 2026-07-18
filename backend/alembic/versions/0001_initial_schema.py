@@ -57,6 +57,7 @@ def upgrade() -> None:
         sa.Column("last_name", sa.String(length=100), nullable=True),
         sa.Column("occupation", sa.String(length=100), nullable=True),
         sa.Column("role", sa.String(length=20), nullable=False, server_default="user"),
+        sa.Column("is_platform_staff", sa.Boolean(), nullable=False, server_default="0"),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
@@ -869,6 +870,26 @@ def upgrade() -> None:
         ["tenant_id", "owner_agent_slug"], ["tenant_id", "slug"], ondelete="CASCADE",
     )
 
+    # ===== access requests (platform plane) =====
+    op.create_table(
+        "access_requests",
+        sa.Column("id", sa.Uuid(), primary_key=True),
+        sa.Column("company", sa.String(200), nullable=False),
+        sa.Column("full_name", sa.String(200), nullable=False),
+        sa.Column("email", sa.String(255), nullable=False),
+        sa.Column("job_title", sa.String(200), nullable=True),
+        sa.Column("message", sa.Text(), nullable=True),
+        sa.Column("locale", sa.String(5), nullable=False, server_default="fr"),
+        sa.Column("status", sa.String(20), nullable=False, server_default="new"),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.func.now(),
+            nullable=False,
+        ),
+    )
+    op.create_index("ix_access_requests_email", "access_requests", ["email"])
+
     # ===== Row-Level Security =====
     apply_rls(op.execute)
 
@@ -886,6 +907,10 @@ def downgrade() -> None:
 
     # ===== undo Row-Level Security =====
     remove_rls(op.execute)
+
+    # ===== undo access requests =====
+    op.drop_index("ix_access_requests_email", table_name="access_requests")
+    op.drop_table("access_requests")
 
     # ===== undo constraints =====
     op.drop_constraint("fk_agent_workflows_agent", "agent_workflows", type_="foreignkey")

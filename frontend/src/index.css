@@ -84,6 +84,92 @@ html {
   font-family: var(--font-sans);
 }
 
+/* ===== Marketing (public pages) ===== */
+
+:root, .dark {
+  --sov-paper: #0a0a0c;
+  --sov-surface: #141417;
+  --sov-surface-2: #1a1a1e;
+  --sov-line: #2a2a30;
+  --sov-muted: #8b8b94;
+  --sov-seal: #c9a96a;
+  --sov-seal-soft: rgba(201, 169, 106, 0.14);
+  --sov-wash: rgba(201, 169, 106, 0.05);
+}
+.light {
+  --sov-paper: #faf8f4;
+  --sov-surface: #ffffff;
+  --sov-surface-2: #f5f2ec;
+  --sov-line: #e6e0d5;
+  --sov-muted: #6b6459;
+  --sov-seal: #8a6a2b;
+  --sov-seal-soft: rgba(138, 106, 43, 0.10);
+  --sov-wash: rgba(138, 106, 43, 0.03);
+}
+
+/* Marketing surface primitives — keeps the TSX free of colour plumbing. */
+.sov-page { background: var(--sov-paper); }
+.sov-card {
+  background: var(--sov-surface);
+  border: 1px solid var(--sov-line);
+}
+.sov-card-quiet {
+  background: var(--sov-surface-2);
+  border: 1px solid var(--sov-line);
+}
+.sov-muted { color: var(--sov-muted); }
+.sov-border { border-color: var(--sov-line); }
+.sov-seal-text { color: var(--sov-seal); }
+
+.font-display {
+  font-family: "Cormorant Garamond", ui-serif, Georgia, serif;
+  letter-spacing: -0.005em;
+  font-feature-settings: "liga", "kern";
+}
+.font-mark {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-feature-settings: "zero";
+}
+
+/* Registry-style label: small caps-ish, wide tracking, for jurisdiction marks */
+.sov-mark {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 0.6875rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--sov-muted);
+}
+
+/* Hairline rules that read as document rules rather than UI borders */
+.sov-rule {
+  border-top: 1px solid var(--sov-line);
+}
+
+/* Section rhythm: one place that decides vertical spacing for the whole page */
+.sov-section {
+  padding-top: 5.5rem;
+  padding-bottom: 5.5rem;
+}
+@media (max-width: 640px) {
+  .sov-section { padding-top: 3.5rem; padding-bottom: 3.5rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sov-reveal {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
+.sov-reveal {
+  animation: sov-rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes sov-rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
 body {
   @apply bg-canvas text-primary antialiased;
   font-family: var(--font-sans);

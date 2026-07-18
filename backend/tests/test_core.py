@@ -131,7 +131,7 @@ def test_settings_has_required_fields():
 def test_settings_defaults():
     s = Settings()
     assert s.environment == "development"
-    assert s.app_name == "Agentic Company Platform"
+    assert s.app_name == "Sovren"
     assert "http://localhost:5173" in s.cors_origins
 
 
