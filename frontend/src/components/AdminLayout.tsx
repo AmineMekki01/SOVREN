@@ -1,6 +1,7 @@
 import { Link, Navigate, Outlet, useLocation } from "react-router-dom";
-import { Bot, BookOpen, ChevronRight, Cpu, HardDrive, KeyRound, LogOut, MessageSquare, Plug, Store, BarChart3, Activity, Sparkles } from "lucide-react";
+import { Bot, BookOpen, ChevronRight, Cpu, HardDrive, KeyRound, LogOut, MessageSquare, Plug, ShieldCheck, Store, BarChart3, Activity, Sparkles } from "lucide-react";
 import { useAuth } from "@/stores/auth";
+import SovrenMark from "@/components/SovrenMark";
 import ThemeToggle from "@/components/ThemeToggle";
 
 const navGroups = [
@@ -76,9 +77,7 @@ export default function AdminLayout() {
       <aside className="w-64 border-r border-line/60 bg-card backdrop-blur-sm flex flex-col">
         {/* Brand header */}
         <div className="flex items-center gap-3 px-5 py-5 border-b border-line/60">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 shadow-lg shadow-indigo-500/20 ring-1 ring-white/10">
-            <Bot className="h-4 w-4 text-white" />
-          </div>
+          <SovrenMark className="h-8 w-8 shrink-0" />
           <div>
             <span className="font-semibold text-sm text-primary tracking-tight">Admin Panel</span>
             <p className="text-[10px] text-tertiary leading-none mt-0.5">Management Console</p>
@@ -120,6 +119,20 @@ export default function AdminLayout() {
             </div>
           ))}
         </nav>
+
+        {/* Sovren staff only: cross over to the platform plane. Customers never
+            see this, and PlatformLayout + the API both re-check. */}
+        {auth.user?.is_platform_staff && (
+          <div className="px-3 pt-3 border-t border-line/60">
+            <Link
+              to="/platform"
+              className="group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-secondary transition-all duration-200 hover:bg-amber-500/10 hover:text-primary"
+            >
+              <ShieldCheck className="h-[18px] w-[18px] text-amber-500" />
+              <span className="leading-tight">Sovren Console</span>
+            </Link>
+          </div>
+        )}
 
         {/* Back to chat */}
         <div className="flex items-center gap-2 px-3 pb-2 border-t border-line/60 pt-3">

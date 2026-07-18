@@ -1,9 +1,10 @@
 import { useState, useRef, useEffect } from "react";
-import { Bot, ChevronDown, ChevronRight, Folder, FolderPlus, LogOut, MessageSquare, MoreHorizontal, Pencil, Plus, Search, Settings, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Folder, FolderPlus, LogOut, MessageSquare, MoreHorizontal, Pencil, Plus, Search, Settings, Trash2, X } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import ThemeToggle from "@/components/ThemeToggle";
 import type { Conversation, ConversationFolder } from "@/lib/api";
+import SovrenMark from "@/components/SovrenMark";
 import { useAuth } from "@/stores/auth";
 
 const FOLDER_COLORS = [
@@ -271,14 +272,12 @@ export default function Sidebar({
   return (
     <aside className="flex h-full w-64 shrink-0 flex-col border-r border-line/70 bg-card backdrop-blur-sm">
       <div className="flex items-center gap-3 px-4 py-4 border-b border-line/60">
-        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 shadow-lg shadow-indigo-500/20">
-          <Bot className="h-4 w-4 text-white" />
-        </div>
+        <SovrenMark className="h-8 w-8 shrink-0" />
         <div>
           <span className="text-sm font-semibold tracking-tight text-primary block leading-tight">
-            Company Platform
+            {user?.tenant_name ?? "Workspace"}
           </span>
-          <span className="text-[10px] text-tertiary leading-none">AI Workspace</span>
+          <span className="text-[10px] text-tertiary leading-none">Sovren</span>
         </div>
       </div>
 

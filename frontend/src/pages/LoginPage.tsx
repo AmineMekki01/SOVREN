@@ -1,12 +1,16 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Bot, Loader2, Mail, Lock, AlertCircle } from "lucide-react";
+import { Loader2, Mail, Lock, AlertCircle } from "lucide-react";
 
+import { MarketingNav } from "@/components/marketing/MarketingChrome";
+import SovrenMark from "@/components/SovrenMark";
+import { useLang } from "@/lib/i18n";
 import { useAuth } from "@/stores/auth";
 
 export default function LoginPage() {
   const navigate = useNavigate();
   const { login } = useAuth();
+  const { t } = useLang();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -20,102 +24,101 @@ export default function LoginPage() {
       await login(email, password);
       navigate("/");
     } catch (err) {
-      setError((err as Error).message || "Something went wrong");
+      setError((err as Error).message || t({ fr: "Une erreur est survenue", en: "Something went wrong" }));
     } finally {
       setBusy(false);
     }
   }
 
+  const field =
+    "w-full rounded-xl border sov-border bg-transparent pl-10 pr-3 py-2.5 text-sm text-primary outline-none transition-all focus:border-brand/60 focus:ring-2 focus:ring-brand/10";
+
   return (
-    <div className="relative flex min-h-screen items-center justify-center px-4 overflow-hidden bg-canvas">
-      {/* Background gradient orbs */}
-      <div className="absolute top-0 left-1/4 w-[500px] h-[500px] bg-brand/10 rounded-full blur-[120px]" />
-      <div className="absolute bottom-0 right-1/4 w-[400px] h-[400px] bg-violet-500/10 rounded-full blur-[100px]" />
+    <div className="sov-page flex min-h-screen flex-col">
+      <MarketingNav />
 
-      {/* Subtle grid pattern */}
-      <div
-        className="absolute inset-0 opacity-[0.03]"
-        style={{
-          backgroundImage: `radial-gradient(circle at 1px 1px, currentColor 1px, transparent 0)`,
-          backgroundSize: "40px 40px",
-        }}
-      />
-
-      <div className="animate-fade-in-up relative w-full max-w-sm">
-        {/* Logo header */}
-        <div className="mb-8 flex flex-col items-center gap-4">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 shadow-xl shadow-indigo-500/20 ring-1 ring-white/10">
-            <Bot className="h-7 w-7 text-white" />
-          </div>
-          <div className="text-center">
-            <h1 className="text-xl font-semibold tracking-tight text-primary">
-              Agentic Company Platform
+      <main className="flex flex-1 items-center justify-center px-6 py-16">
+        <div className="sov-reveal w-full max-w-sm">
+          <div className="mb-8">
+            <SovrenMark className="mb-5 h-10 w-10" />
+            <p className="sov-mark">{t({ fr: "Espace client", en: "Client workspace" })}</p>
+            <h1 className="font-display mt-3 text-3xl leading-tight text-primary">
+              {t({ fr: "Se connecter" , en: "Sign in" })}
             </h1>
-            <p className="mt-1 text-sm text-tertiary">Sign in to your workspace</p>
+            <div className="mt-4 flex items-center gap-3">
+              <span className="h-px w-6 shrink-0" style={{ background: "var(--sov-seal)" }} />
+              <p className="sov-muted text-sm">
+                {t({
+                  fr: "Vos données restent sous droit européen.",
+                  en: "Your data stays under European law.",
+                })}
+              </p>
+            </div>
           </div>
+
+          <form onSubmit={handleSubmit} className="sov-card space-y-5 rounded-2xl p-6">
+            <div>
+              <label htmlFor="email" className="mb-2 block text-xs font-medium text-primary">
+                {t({ fr: "Adresse e-mail", en: "Email" })}
+              </label>
+              <div className="relative">
+                <Mail className="sov-muted absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2" />
+                <input
+                  id="email"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="vous@entreprise.com"
+                  className={field}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="password" className="mb-2 block text-xs font-medium text-primary">
+                {t({ fr: "Mot de passe", en: "Password" })}
+              </label>
+              <div className="relative">
+                <Lock className="sov-muted absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2" />
+                <input
+                  id="password"
+                  type="password"
+                  required
+                  minLength={8}
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className={field}
+                />
+              </div>
+            </div>
+
+            {error && (
+              <div
+                role="alert"
+                className="flex items-center gap-2 rounded-xl border border-danger/30 bg-danger-soft px-3 py-2.5 text-xs text-danger"
+              >
+                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                {error}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={busy}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-3 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50"
+            >
+              {busy && <Loader2 className="h-4 w-4 animate-spin" />}
+              {t({ fr: "Se connecter", en: "Sign in" })}
+            </button>
+          </form>
+
+          <p className="sov-mark mt-8 text-center">France&nbsp;·&nbsp;Union européenne</p>
         </div>
-
-        {/* Card */}
-        <form
-          onSubmit={handleSubmit}
-          className="space-y-5 rounded-2xl border border-line/80 bg-card p-6 shadow-2xl shadow-black/20 backdrop-blur-xl"
-        >
-          <div>
-            <label className="mb-2 block text-xs font-medium text-secondary">
-              Email
-            </label>
-            <div className="relative">
-              <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-tertiary" />
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@company.com"
-                className="w-full rounded-xl border border-line bg-canvas pl-10 pr-3 py-2.5 text-sm text-primary outline-none placeholder:text-tertiary transition-all focus:border-brand/50 focus:ring-2 focus:ring-brand/10"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="mb-2 block text-xs font-medium text-secondary">
-              Password
-            </label>
-            <div className="relative">
-              <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-tertiary" />
-              <input
-                type="password"
-                required
-                minLength={8}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full rounded-xl border border-line bg-canvas pl-10 pr-3 py-2.5 text-sm text-primary outline-none placeholder:text-tertiary transition-all focus:border-brand/50 focus:ring-2 focus:ring-brand/10"
-              />
-            </div>
-          </div>
-
-          {error && (
-            <div className="flex items-center gap-2 rounded-xl border border-danger-soft bg-danger-soft px-3 py-2.5 text-xs text-danger">
-              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-              {error}
-            </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={busy}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-3 py-2.5 text-sm font-medium text-white shadow-lg shadow-indigo-500/20 transition-all hover:from-indigo-500 hover:to-violet-500 hover:shadow-indigo-500/30 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100"
-          >
-            {busy && <Loader2 className="h-4 w-4 animate-spin" />}
-            Sign in
-          </button>
-        </form>
-
-        <p className="mt-6 text-center text-xs text-tertiary">
-          Powered by Agentic AI Platform
-        </p>
-      </div>
+      </main>
     </div>
   );
 }

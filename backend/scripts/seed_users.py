@@ -38,12 +38,17 @@ def _require_env(var: str) -> str:
 async def _create_user(
     session, tenant_id: uuid.UUID, email: str, password: str, role: UserRole,
     first_name: str | None = None, last_name: str | None = None, occupation: str | None = None,
+    platform_staff: bool = False,
 ) -> bool:
-    existing = await session.scalar(
-        select(User).where(User.tenant_id == tenant_id, User.email == email)
-    )
+    existing = await session.scalar(select(User).where(User.email == email))
     if existing is not None:
-        print(f"User {email} already exists in tenant {tenant_id} - skipping.")
+
+        if existing.is_platform_staff != platform_staff:
+            existing.is_platform_staff = platform_staff
+            await session.commit()
+            print(f"User {email} exists - updated platform_staff={platform_staff}.")
+        else:
+            print(f"User {email} already exists - skipping.")
         return False
 
     session.add(
@@ -55,10 +60,12 @@ async def _create_user(
             last_name=last_name,
             occupation=occupation,
             role=role,
+            is_platform_staff=platform_staff,
         )
     )
     await session.commit()
-    print(f"Created {role.value} user: {email}")
+    staff_note = " [platform staff]" if platform_staff else ""
+    print(f"Created {role.value} user: {email}{staff_note}")
     return True
 
 
@@ -145,9 +152,10 @@ async def main() -> None:
             demo_users = tenant_entry.get("users", [])
             if index == 0:
                 await _create_user(
-                    session, tenant_id, admin_email, admin_password, UserRole.ADMIN
+                    session, tenant_id, admin_email, admin_password, UserRole.ADMIN,
+                    platform_staff=True,
                 )
-                demo_users = _parse_env_demo_users() or demo_users or demo_data.get("users", [])
+                demo_users = demo_users or _parse_env_demo_users() or demo_data.get("users", [])
 
             for entry in demo_users:
                 role = UserRole.ADMIN if entry.get("role") == "admin" else UserRole.USER
@@ -160,6 +168,7 @@ async def main() -> None:
                     first_name=entry.get("first_name"),
                     last_name=entry.get("last_name"),
                     occupation=entry.get("occupation"),
+                    platform_staff=bool(entry.get("platform_staff", False)),
                 )
 
 

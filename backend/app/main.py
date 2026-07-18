@@ -8,6 +8,7 @@ from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 
 from app.agents.runtime import AgentRuntime
+from app.api.access_requests import router as access_requests_router
 from app.api.admin_agent_templates import router as admin_agent_templates_router
 from app.api.admin_agents import router as admin_agents_router
 from app.api.admin_skills import router as admin_skills_router
@@ -30,6 +31,7 @@ from app.api.conversation_folders import router as conversation_folders_router
 from app.api.conversations import router as conversations_router
 from app.api.health import router as health_router
 from app.api.knowledge_sources import router as knowledge_sources_router
+from app.api.platform_access_requests import router as platform_access_requests_router
 from app.api.secrets import router as secrets_router
 from app.core.config import settings
 from app.core.logging import configure_logging, get_logger
@@ -98,6 +100,8 @@ def create_app() -> FastAPI:
     Instrumentator().instrument(app).expose(app, endpoint="/metrics", include_in_schema=False)
 
     app.include_router(health_router, prefix="/api")
+    app.include_router(access_requests_router, prefix="/api")
+    app.include_router(platform_access_requests_router, prefix="/api")
     app.include_router(auth_router, prefix="/api")
     app.include_router(conversations_router, prefix="/api")
     app.include_router(conversation_folders_router, prefix="/api")

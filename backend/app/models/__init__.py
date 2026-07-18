@@ -1,3 +1,4 @@
+from app.models.access_request import AccessRequest
 from app.models.agent_emotion_state import AgentEmotionState
 from app.models.agent_episode import AgentEpisode
 from app.models.agent_eval_run import AgentEvalRun
@@ -28,6 +29,7 @@ from app.models.upload_settings import UploadSettings
 from app.models.user import User, UserRole
 
 __all__ = [
+    "AccessRequest",
     "AgentEmotionState",
     "AgentEpisode",
     "AgentEvalRun",

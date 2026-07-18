@@ -29,6 +29,9 @@ class UserOut(BaseModel):
     last_name: str | None
     occupation: str | None
     role: str
+    is_platform_staff: bool = False
+    tenant_name: str | None = None
+    tenant_slug: str | None = None
     created_at: datetime
 
 
