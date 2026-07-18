@@ -1,0 +1,110 @@
+import pytest
+
+from app.agents.catalogue import CATALOGUE, get_entry, models_for_profile
+
+
+def test_every_model_declares_a_known_profile():
+    valid = {"frontier_eu_resident", "eu_sovereign"}
+    for entry in CATALOGUE:
+        assert entry.profile in valid, f"{entry.id} has profile {entry.profile!r}"
+
+
+def test_model_ids_are_unique():
+    ids = [e.id for e in CATALOGUE]
+    assert len(ids) == len(set(ids))
+
+
+def test_litellm_model_strings_are_prefixed():
+    """LiteLLM routes on a 'provider/model' prefix. A bare name silently
+    defaults to OpenAI, a sovereignty leak."""
+    for e in CATALOGUE:
+        assert "/" in e.litellm_model, f"{e.id} -> {e.litellm_model!r} has no provider prefix"
+
+
+def test_frontier_profile_contains_openai_and_anthropic():
+    ids = {e.id for e in models_for_profile("frontier_eu_resident")}
+    assert "gpt-5.6-sol" in ids
+    assert "claude-opus-4-8" in ids
+
+
+def test_eu_sovereign_only_uses_european_providers():
+    """LiteLLM routes on the provider prefix. Anything but a European provider
+    here would send a sovereign tenant's prompts abroad."""
+    entries = models_for_profile("eu_sovereign")
+    assert entries, "eu_sovereign must offer at least one model"
+    for e in entries:
+        provider = e.litellm_model.split("/", 1)[0]
+        assert provider in ("scaleway", "mistral"), f"{e.id} routes via {provider!r}"
+
+
+def test_scaleway_routing_ids_have_no_vendor_segment():
+    """LiteLLM's cost-map keys are 'scaleway/<vendor>/<id>' but the ROUTING id
+    must be 'scaleway/<bare id>' -- the vendor form 404s at call time.
+    Verified live: 'scaleway/mistralai/mistral-small-...' returns 404."""
+    for e in CATALOGUE:
+        if e.litellm_model.startswith("scaleway/"):
+            assert e.litellm_model.count("/") == 1, (
+                f"{e.id} -> {e.litellm_model} has a vendor segment and will 404"
+            )
+
+
+def test_frontier_is_labelled_us_jurisdiction():
+    """The jurisdiction string is a legal claim shown to customers. Frontier is
+    EU-resident but US-jurisdiction; labelling it sovereign would misrepresent it."""
+    for e in models_for_profile("frontier_eu_resident"):
+        assert "US jurisdiction" in e.jurisdiction
+
+
+def test_eu_sovereign_is_labelled_eu_jurisdiction():
+    for e in models_for_profile("eu_sovereign"):
+        assert "EU jurisdiction" in e.jurisdiction
+
+
+def test_scaleway_ids_are_lowercase_as_the_api_serves_them():
+    """Verified against GET https://api.scaleway.ai/v1/models -- the id is
+    'glm-5.2', not 'GLM-5.2'. A wrong-case id 404s at call time."""
+    glm = get_entry("glm-5.2")
+    assert glm is not None
+    assert glm.litellm_model == "scaleway/glm-5.2"
+
+
+def test_unknown_profile_returns_empty():
+    assert models_for_profile("nonsense") == ()
+
+
+def test_get_entry_is_exact_not_substring():
+    assert get_entry("gpt-5.6-sol") is not None
+    assert get_entry("gpt-5.6") is None
+
+
+def test_context_windows_are_positive():
+    for e in CATALOGUE:
+        assert e.context_window > 0
+
+
+def test_resolve_context_window_is_exact():
+    from app.agents.context import resolve_context_window
+
+    assert resolve_context_window("gpt-5.6-luna") == 1_050_000
+    with pytest.raises(ValueError):
+        resolve_context_window("gpt-5.6")
+    with pytest.raises(ValueError):
+        resolve_context_window("anything-local")
+
+
+def test_default_model_is_in_the_catalogue():
+    from app.agents.catalogue import DEFAULT_MODEL
+
+    assert get_entry(DEFAULT_MODEL) is not None, (
+        f"DEFAULT_MODEL {DEFAULT_MODEL!r} is not a catalogue id; every agent "
+        f"without an explicit model would fail"
+    )
+
+
+def test_default_model_belongs_to_the_default_sovereignty_profile():
+    """The default profile is eu_sovereign, so the default model must be too.
+    A frontier default would silently send a never-configured tenant's prompts
+    to a US provider."""
+    from app.agents.catalogue import DEFAULT_MODEL
+
+    assert get_entry(DEFAULT_MODEL).profile == "eu_sovereign"

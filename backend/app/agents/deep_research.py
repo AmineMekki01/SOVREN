@@ -36,6 +36,8 @@ from app.agents.deep_research_prompts import (
     RESEARCH_BRIEF_PROMPT,
     SUPERVISOR_PROMPT,
 )
+from app.agents.catalogue import DEFAULT_MODEL
+from app.agents.content import as_text
 from app.agents.llm import get_chat_model
 from app.agents.tools import retrieve, web_search
 from app.core.tracing import trace_config
@@ -73,10 +75,10 @@ class DeepResearchConfig:
     max_researcher_iterations: int = 5
     max_concurrent_research_units: int = 3
     max_react_tool_calls: int = 8
-    clarification_model: str = "gpt-5.4-nano"
-    research_model: str = "gpt-5.4"
-    compression_model: str = "gpt-5.4"
-    final_report_model: str = "gpt-5.4"
+    clarification_model: str = DEFAULT_MODEL
+    research_model: str = DEFAULT_MODEL
+    compression_model: str = DEFAULT_MODEL
+    final_report_model: str = DEFAULT_MODEL
     search_tools: list[str] = field(default_factory=lambda: ["web_search"])
     connected_sources: list[str] = field(default_factory=list)
     user_id: str | None = None
@@ -90,10 +92,10 @@ class DeepResearchConfig:
             max_researcher_iterations=data.get("max_researcher_iterations", 5),
             max_concurrent_research_units=data.get("max_concurrent_research_units", 3),
             max_react_tool_calls=data.get("max_react_tool_calls", 8),
-            clarification_model=data.get("clarification_model", "gpt-5.4-nano"),
-            research_model=data.get("research_model", "gpt-5.4"),
-            compression_model=data.get("compression_model", "gpt-5.4"),
-            final_report_model=data.get("final_report_model", "gpt-5.4"),
+            clarification_model=data.get("clarification_model", DEFAULT_MODEL),
+            research_model=data.get("research_model", DEFAULT_MODEL),
+            compression_model=data.get("compression_model", DEFAULT_MODEL),
+            final_report_model=data.get("final_report_model", DEFAULT_MODEL),
             search_tools=data.get("search_tools", ["web_search"]),
             connected_sources=data.get("connected_sources", []),
             user_id=data.get("user_id"),
@@ -438,7 +440,7 @@ def _get_notes_from_messages(messages: list[AnyMessage]) -> list[str]:
     notes = []
     for msg in messages:
         if isinstance(msg, ToolMessage) and msg.name == "ConductResearch":
-            notes.append(str(msg.content))
+            notes.append(as_text(msg.content))
     return notes
 
 
@@ -572,7 +574,7 @@ async def compress_research(state: ResearcherState, dr_config: DeepResearchConfi
     try:
         response = await model.ainvoke(messages)
         _dr_record_tokens(response, "deep_research", dr_config.compression_model, dr_config.user_id, dr_config.conversation_id)
-        compressed = str(response.content)
+        compressed = as_text(response.content)
     except Exception as e:
         logger.exception("Compression failed")
         compressed = f"Error synthesizing research: {e}"
@@ -623,7 +625,7 @@ async def final_report_generation(state: ResearchState, dr_config: DeepResearchC
     try:
         response = await model.ainvoke([HumanMessage(content=prompt)])
         _dr_record_tokens(response, "deep_research", dr_config.final_report_model, dr_config.user_id, dr_config.conversation_id)
-        report = str(response.content)
+        report = as_text(response.content)
     except Exception as e:
         logger.exception("Final report generation failed")
         report = f"Error generating final report: {e}"
@@ -693,9 +695,9 @@ async def _stream_final_report(state: dict, config: DeepResearchConfig) -> Async
     try:
         full_response = AIMessage(content="")
         async for chunk in model.astream([HumanMessage(content=prompt)]):
-            token = str(chunk.content)
+            token = as_text(chunk.content)
             if token:
-                full_response = AIMessage(content=(full_response.content + token))
+                full_response = AIMessage(content=(as_text(full_response.content) + token))
                 yield token
         _dr_record_tokens(full_response, "deep_research", config.final_report_model, config.user_id, config.conversation_id)
     except Exception as e:

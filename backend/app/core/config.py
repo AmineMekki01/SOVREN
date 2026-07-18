@@ -44,16 +44,18 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
 
     openai_api_key: str = ""
+    anthropic_api_key: str = ""
+    mistral_api_key: str = ""
+
+    scw_secret_key: str = ""
+    scaleway_base_url: str = "https://api.scaleway.ai/v1"
+
     tavily_api_key: str = ""
     notion_token: str = ""
 
-    ollama_enabled: bool = False
-    ollama_base_url: str = "http://ollama:11434/v1"
 
     llm_api_concurrency: int = 50
-    llm_local_concurrency: int = 4
     llm_timeout: float = 60.0
-    llm_local_timeout: float = 120.0
     llm_max_retries: int = 3
 
     checkpointer_pool_size: int = 20

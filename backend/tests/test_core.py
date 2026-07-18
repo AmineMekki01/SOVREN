@@ -94,29 +94,30 @@ def test_no_fernet_key_raises(monkeypatch):
 
 
 def test_estimate_cost_known_model():
-    cost = estimate_cost("gpt-5.4", input_tokens=1000, output_tokens=1000)
+    cost = estimate_cost("gpt-5.6-terra", input_tokens=1000, output_tokens=1000)
     assert cost == round(1000 / 1000 * 0.0025 + 1000 / 1000 * 0.015, 6)
 
 
-def test_estimate_cost_prefix_match():
-    cost = estimate_cost("gpt-5.4-something-custom", input_tokens=100, output_tokens=50)
-    expected = round(100 / 1000 * 0.0025 + 50 / 1000 * 0.015, 6)
-    assert cost == expected
+def test_estimate_cost_does_not_prefix_match():
+    """'gpt-5.6-terra-custom' is not gpt-5.6-terra. The old prefix lookup
+    mispriced any id that extended a real one."""
+    assert estimate_cost("gpt-5.6-terra-custom", input_tokens=100, output_tokens=50) == 0.0
 
 
-def test_estimate_cost_unknown_model_raises():
-    with pytest.raises(ValueError, match="Unknown model"):
-        estimate_cost("nonexistent-model", 100, 100)
+def test_estimate_cost_unknown_model_returns_zero_not_raises():
+    """A missing price is a reporting gap. Raising would take chat down for
+    any model whose price has not been filled in yet."""
+    assert estimate_cost("nonexistent-model", 100, 100) == 0.0
 
 
 def test_estimate_cost_zero_tokens():
-    cost = estimate_cost("gpt-5.4", 0, 0)
+    cost = estimate_cost("gpt-5.6-terra", 0, 0)
     assert cost == 0.0
 
 
 def test_estimate_cost_calculation():
-    cost = estimate_cost("gpt-5.4-nano", input_tokens=500, output_tokens=200)
-    expected = round(500 / 1000 * 0.0002 + 200 / 1000 * 0.0015, 6)
+    cost = estimate_cost("gpt-5.6-luna", input_tokens=500, output_tokens=200)
+    expected = round(500 / 1000 * 0.001 + 200 / 1000 * 0.006, 6)
     assert cost == expected
 
 

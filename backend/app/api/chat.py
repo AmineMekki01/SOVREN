@@ -9,6 +9,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 from sqlalchemy import func, select, update
 from sse_starlette.sse import EventSourceResponse
 
+from app.agents.content import as_text
 from app.agents.graph import _clean_citations, build_graph
 from app.agents.runtime import RuntimeDep
 from app.api.conversations import get_owned_conversation
@@ -294,7 +295,7 @@ def _make_stream_response(
                                                 break
 
                         if output.get("response_text"):
-                            assistant_text = _clean_citations(str(output["response_text"]))
+                            assistant_text = _clean_citations(as_text(output["response_text"]))
                         if not assistant_text:
                             node_messages = output.get("messages", [])
                             for msg in reversed(node_messages):
@@ -316,7 +317,7 @@ def _make_stream_response(
                 if isinstance(final_values, dict):
                     state_text = final_values.get("response_text")
                     if state_text:
-                        assistant_text = _clean_citations(str(state_text))
+                        assistant_text = _clean_citations(as_text(state_text))
                         logger.warning(
                             "Captured assistant text from final state conv=%s len=%d preview=%s",
                             conversation_id,
@@ -869,8 +870,11 @@ async def generate_jira_ticket_draft(
         transcript_lines.append(f"{role}: {m.content}")
     transcript = "\n\n".join(transcript_lines)
 
+    from app.agents.catalogue import DEFAULT_MODEL
+    from app.agents.content import as_text
     from app.agents.llm import get_chat_model
-    llm = get_chat_model("gpt-5.4-nano")
+
+    llm = get_chat_model(DEFAULT_MODEL)
 
     prompt = f"""
         Based on the following conversation, generate a Jira ticket summary (title) and description.
@@ -884,7 +888,8 @@ async def generate_jira_ticket_draft(
         {{"summary": "...", "description": "..."}}
     """
     response = await llm.ainvoke([HumanMessage(content=prompt)])
-    text = response.content if hasattr(response, "content") else str(response)
+
+    text = as_text(response.content) if hasattr(response, "content") else str(response)
 
     import re
     json_match = re.search(r'\{{.*?"summary".*?"description".*?\}}', text, re.DOTALL)

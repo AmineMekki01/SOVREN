@@ -30,15 +30,6 @@ services:
     ports:
       - "6379:6379"
 
-  ollama:
-    image: ollama/ollama:latest
-    environment:
-      - OLLAMA_NUM_PARALLEL=${OLLAMA_NUM_PARALLEL:-4}
-    ports:
-      - "11434:11434"
-    volumes:
-      - ollama_data:/root/.ollama
-
   clickhouse:
     image: clickhouse/clickhouse-server
     environment:
@@ -240,10 +231,11 @@ services:
       QDRANT_URL: http://qdrant:6333
       REDIS_URL: redis://redis:6379/0
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+      SCW_SECRET_KEY: ${SCW_SECRET_KEY:-}
       TAVILY_API_KEY: ${TAVILY_API_KEY:-}
       NOTION_TOKEN: ${NOTION_TOKEN:-}
-      OLLAMA_ENABLED: ${OLLAMA_ENABLED:-false}
-      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434/v1}
       LLM_API_CONCURRENCY: ${LLM_API_CONCURRENCY:-50}
       LLM_LOCAL_CONCURRENCY: ${LLM_LOCAL_CONCURRENCY:-4}
       LLM_TIMEOUT: ${LLM_TIMEOUT:-60}
@@ -304,10 +296,11 @@ services:
       QDRANT_URL: http://qdrant:6333
       REDIS_URL: redis://redis:6379/0
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+      SCW_SECRET_KEY: ${SCW_SECRET_KEY:-}
       TAVILY_API_KEY: ${TAVILY_API_KEY:-}
       NOTION_TOKEN: ${NOTION_TOKEN:-}
-      OLLAMA_ENABLED: ${OLLAMA_ENABLED:-false}
-      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434/v1}
       JIRA_BASE_URL: ${JIRA_BASE_URL:-}
       JIRA_EMAIL: ${JIRA_EMAIL:-}
       JIRA_API_TOKEN: ${JIRA_API_TOKEN:-}
@@ -335,10 +328,11 @@ services:
       QDRANT_URL: http://qdrant:6333
       REDIS_URL: redis://redis:6379/0
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+      SCW_SECRET_KEY: ${SCW_SECRET_KEY:-}
       TAVILY_API_KEY: ${TAVILY_API_KEY:-}
       NOTION_TOKEN: ${NOTION_TOKEN:-}
-      OLLAMA_ENABLED: ${OLLAMA_ENABLED:-false}
-      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434/v1}
       JIRA_BASE_URL: ${JIRA_BASE_URL:-}
       JIRA_EMAIL: ${JIRA_EMAIL:-}
       JIRA_API_TOKEN: ${JIRA_API_TOKEN:-}
@@ -355,7 +349,6 @@ services:
 volumes:
   pg_data:
   qdrant_data:
-  ollama_data:
   backend_venv:
   frontend_node_modules:
   clickhouse_data:

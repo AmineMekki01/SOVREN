@@ -68,7 +68,7 @@ export const DEFAULT_NEW_AGENT: AgentSettingCreate = {
   slug: "",
   name: "",
   description: "",
-  llm_model: "gpt-5.4-nano",
+  llm_model: "",
   system_prompt: "",
   retrieval_top_k: 5,
   web_search_max_results: 5,

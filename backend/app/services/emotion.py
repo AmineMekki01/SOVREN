@@ -12,6 +12,8 @@ from langchain_core.messages import SystemMessage
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.content import as_text
+from app.agents.catalogue import DEFAULT_MODEL
 from app.agents.llm import get_chat_model
 from app.models.agent_emotion_state import AgentEmotionState
 from app.models.agent_episode import AgentEpisode
@@ -124,9 +126,9 @@ async def extract_emotions(user_message: str, agent_response: str) -> dict[str, 
         "Return ONLY a JSON object with the 8 emotion names as keys and float values 0.0-1.0. No other text."
     )
     try:
-        llm = get_chat_model("gpt-5.4-nano", temperature=0.1)
+        llm = get_chat_model(DEFAULT_MODEL, temperature=0.1)
         response = await llm.ainvoke([SystemMessage(content=prompt)])
-        text = str(getattr(response, "content", response)).strip()
+        text = as_text(getattr(response, "content", response)).strip()
         parsed = json.loads(text)
         result = {}
         for dim in EMOTION_DIMENSIONS:
@@ -342,9 +344,9 @@ async def detect_user_affect(user_message: str) -> dict:
         'Return ONLY JSON: {"label": "...", "intensity": 0.0, "is_recall_query": false}'
     )
     try:
-        llm = get_chat_model("gpt-5.4-nano", temperature=0.0)
+        llm = get_chat_model(DEFAULT_MODEL, temperature=0.0)
         response = await llm.ainvoke([SystemMessage(content=prompt)])
-        text = str(getattr(response, "content", response)).strip()
+        text = as_text(getattr(response, "content", response)).strip()
         parsed = json.loads(text)
         label = str(parsed.get("label", "neutral")).lower()
         if label not in USER_AFFECT_LABELS:

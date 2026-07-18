@@ -1,14 +1,12 @@
 {
-  "comment": "Local development data. 'sovren' is our OWN tenant (the company running the SaaS); guild-labs and acme-industries are customer tenants. Users on @sovren.fr carry platform_staff, which unlocks the Sovren Console at /platform — it grants NO access to any customer's data (RLS applies to staff exactly as to anyone else).",
+  "comment": "Local development data. 'sovren' is our OWN tenant (the company running the SaaS); guild-labs and acme-industries are customer tenants. Users on @sovren.fr carry platform_staff, which unlocks the Sovren Console at /platform \u2014 it grants NO access to any customer's data (RLS applies to staff exactly as to anyone else).",
   "tenants": [
     {
       "slug": "sovren",
       "name": "Sovren",
       "default": true,
       "llm_settings": {
-        "ollama_enabled": false,
-        "ollama_base_url": "http://ollama:11434/v1",
-        "ollama_enabled_models": []
+        "sovereignty_profile": "eu_sovereign"
       },
       "users": [
         {
@@ -35,9 +33,7 @@
       "slug": "guild-labs",
       "name": "Guild Labs",
       "llm_settings": {
-        "ollama_enabled": false,
-        "ollama_base_url": "http://ollama:11434/v1",
-        "ollama_enabled_models": []
+        "sovereignty_profile": "eu_sovereign"
       },
       "users": [
         {
@@ -62,9 +58,7 @@
       "slug": "acme-industries",
       "name": "Acme Industries",
       "llm_settings": {
-        "ollama_enabled": true,
-        "ollama_base_url": "http://ollama:11434/v1",
-        "ollama_enabled_models": ["llama3.2"]
+        "sovereignty_profile": "frontier_eu_resident"
       },
       "users": [
         {

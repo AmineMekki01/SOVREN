@@ -12,13 +12,15 @@ from datetime import UTC, datetime
 from typing import Any
 
 from langchain_core.messages import SystemMessage
-from langchain_openai import OpenAIEmbeddings
 from qdrant_client import AsyncQdrantClient, models
 
+from app.agents.content import as_text
 from app.services.qdrant_tenant import TENANT_KEY, TenantScopedQdrant
 from sqlalchemy import desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.catalogue import DEFAULT_MODEL
+from app.services.embeddings import EMBED_DIM, EMBED_MODEL, ScalewayEmbeddings
 from app.agents.llm import get_chat_model
 from app.core.config import settings
 from app.models.agent_memory import AgentMemory
@@ -27,11 +29,11 @@ from app.models.message import Message
 logger = logging.getLogger(__name__)
 
 MEMORIES_COLLECTION = "agent_memories"
-_EMBED_MODEL = "text-embedding-3-small"
+_EMBED_MODEL = EMBED_MODEL
 
 _memories_qdrant: AsyncQdrantClient | None = None
 _memories_qdrant_scoped: TenantScopedQdrant | None = None
-_embeddings: OpenAIEmbeddings | None = None
+_embeddings: ScalewayEmbeddings | None = None
 
 MERGE_CANDIDATE_THRESHOLD = 0.75
 MERGE_AUTO_THRESHOLD = 0.93
@@ -78,14 +80,16 @@ def _get_qdrant() -> TenantScopedQdrant:
     return _memories_qdrant_scoped
 
 
-def _get_embeddings() -> OpenAIEmbeddings:
+def _get_embeddings() -> ScalewayEmbeddings:
+    """Memories embed through the same French provider as documents.
+
+    Previously OpenAI text-embedding-3-small: that sent user facts and
+    preferences to a US provider regardless of the tenant's sovereignty
+    profile, and at 1536 dims it no longer matches the 2048-dim collection.
+    """
     global _embeddings
     if _embeddings is None:
-        _embeddings = OpenAIEmbeddings(
-            model=_EMBED_MODEL,
-            api_key=settings.openai_api_key or None,
-            chunk_size=100,
-        )
+        _embeddings = ScalewayEmbeddings()
     return _embeddings
 
 
@@ -97,7 +101,16 @@ async def ensure_memories_collection() -> None:
         if MEMORIES_COLLECTION not in names:
             await client.create_collection(
                 MEMORIES_COLLECTION,
-                vectors_config=models.VectorParams(size=1536, distance=models.Distance.COSINE),
+                vectors_config=models.VectorParams(
+                    size=EMBED_DIM, distance=models.Distance.COSINE
+                ),
+                quantization_config=models.ScalarQuantization(
+                    scalar=models.ScalarQuantizationConfig(
+                        type=models.ScalarType.INT8,
+                        quantile=0.99,
+                        always_ram=True,
+                    )
+                ),
             )
             await client.create_payload_index(
                 MEMORIES_COLLECTION,
@@ -173,7 +186,6 @@ async def _find_merge_candidate(
             select(AgentMemory).where(AgentMemory.qdrant_point_id == str(hits[0].id))
         )
         if existing is None or existing.status == "superseded":
-            # if the existing memory is superseded, we don't want to merge it
             return None
         return existing, hits[0].score
     except Exception:
@@ -196,9 +208,9 @@ async def _same_underlying_memory(existing_content: str, new_content: str) -> bo
         "Return ONLY one word: same or different."
     )
     try:
-        llm = get_chat_model("gpt-5.4-nano", temperature=0.0)
+        llm = get_chat_model(DEFAULT_MODEL, temperature=0.0)
         response = await llm.ainvoke([SystemMessage(content=prompt)])
-        text = str(getattr(response, "content", response)).strip().lower()
+        text = as_text(getattr(response, "content", response)).strip().lower()
         return text.startswith("same")
     except Exception:
         logger.debug("Merge confirmation check failed", exc_info=True)
@@ -535,9 +547,9 @@ async def extract_memories(
         "No other text."
     )
     try:
-        llm = get_chat_model("gpt-5.4-nano", temperature=0.1)
+        llm = get_chat_model(DEFAULT_MODEL, temperature=0.1)
         response = await llm.ainvoke([SystemMessage(content=prompt)])
-        text = str(getattr(response, "content", response)).strip()
+        text = as_text(getattr(response, "content", response)).strip()
         parsed = json.loads(text)
         if not isinstance(parsed, dict):
             return {"memories": [], "resolved_commitment_ids": []}

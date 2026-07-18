@@ -126,7 +126,7 @@ def upgrade() -> None:
         sa.Column("slug", sa.String(length=50), nullable=False, unique=True),
         sa.Column("name", sa.String(length=100), nullable=True),
         sa.Column("description", sa.Text(), nullable=True),
-        sa.Column("llm_model", sa.String(length=100), nullable=True, server_default="gpt-5.4-nano"),
+        sa.Column("llm_model", sa.String(length=100), nullable=True, server_default="glm-5.2"),
         sa.Column("system_prompt", sa.Text(), nullable=True),
         sa.Column("retrieval_top_k", sa.Integer(), nullable=False, server_default="5"),
         sa.Column("retrieval_enabled", sa.Boolean(), nullable=False, server_default=sa.true()),
@@ -644,18 +644,13 @@ def upgrade() -> None:
     op.create_table(
         "llm_settings",
         sa.Column("id", sa.Uuid(), primary_key=True, nullable=False),
-        sa.Column("ollama_enabled", sa.Boolean(), nullable=False, server_default="false"),
+        # Defaults to the stronger guarantee: a tenant who never opens the
+        # settings page must not silently run under US jurisdiction.
         sa.Column(
-            "ollama_base_url",
-            sa.String(length=500),
+            "sovereignty_profile",
+            sa.String(length=30),
             nullable=False,
-            server_default="http://ollama:11434/v1",
-        ),
-        sa.Column(
-            "ollama_enabled_models",
-            sa.JSON(),
-            nullable=False,
-            server_default="[]",
+            server_default="eu_sovereign",
         ),
         sa.Column(
             "updated_at",

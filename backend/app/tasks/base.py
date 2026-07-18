@@ -4,7 +4,6 @@ import uuid
 
 from celery import Task
 
-from app.agents.llm import reset_ollama_base_url, set_ollama_base_url
 from app.core.tenant_context import reset_current_tenant, set_current_tenant
 from app.core.tracing import reset_tracing_mode, set_tracing_mode
 
@@ -47,7 +46,6 @@ class TenantTask(Task):
             runtime = _load_tenant_runtime(tenant_uuid)
             if runtime is not None:
                 tokens.append((reset_tracing_mode, set_tracing_mode(runtime.tracing_mode)))
-                tokens.append((reset_ollama_base_url, set_ollama_base_url(runtime.ollama_base_url)))
 
         try:
             return super().__call__(*args, **kwargs)

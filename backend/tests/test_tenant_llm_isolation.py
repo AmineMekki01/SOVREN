@@ -1,66 +1,65 @@
 """Regression tests: one tenant's LLM config must never leak into another's."""
 
-from unittest.mock import patch
-
-from app.agents.llm import (
-    get_ollama_base_url,
-    reset_ollama_base_url,
-    set_ollama_base_url,
+from app.core.tracing import (
+    DEFAULT_TRACING_MODE,
+    get_tracing_mode,
+    reset_tracing_mode,
+    set_tracing_mode,
 )
-from app.core.config import settings
 
 
-def test_falls_back_to_deployment_default_when_tenant_has_none():
-    token = set_ollama_base_url(None)
-    try:
-        assert get_ollama_base_url() == settings.ollama_base_url
-    finally:
-        reset_ollama_base_url(token)
+def test_falls_back_to_deployment_default_when_unset():
+    assert get_tracing_mode() == DEFAULT_TRACING_MODE
 
 
 def test_tenant_value_overrides_default():
-    token = set_ollama_base_url("http://acme-ollama:11434/v1")
+    token = set_tracing_mode("masked")
     try:
-        assert get_ollama_base_url() == "http://acme-ollama:11434/v1"
+        assert get_tracing_mode() == "masked"
     finally:
-        reset_ollama_base_url(token)
+        reset_tracing_mode(token)
 
 
-def test_one_tenant_url_does_not_leak_into_another():
-    """The core regression: tenant A's endpoint must not persist into tenant B."""
-    a = set_ollama_base_url("http://acme-ollama:11434/v1")
-    assert get_ollama_base_url() == "http://acme-ollama:11434/v1"
-    reset_ollama_base_url(a)
+def test_one_tenant_value_does_not_leak_into_another():
+    """The core regression: tenant A's setting must not persist into tenant B.
 
-    b = set_ollama_base_url("http://guild-ollama:11434/v1")
-    assert get_ollama_base_url() == "http://guild-ollama:11434/v1"
-    reset_ollama_base_url(b)
+    Each request sets the contextvar and resets it in a finally block. If a
+    reset is ever dropped, the next tenant inherits the previous one's config.
+    For tracing, this means one tenant's masking silently protecting, or
+    failing to protect, another's prompts.
+    """
+    a = set_tracing_mode("off")
+    assert get_tracing_mode() == "off"
+    reset_tracing_mode(a)
 
-    assert settings.ollama_base_url not in (
-        "http://acme-ollama:11434/v1",
-        "http://guild-ollama:11434/v1",
-    )
+    b = set_tracing_mode("masked")
+    assert get_tracing_mode() == "masked"
+    reset_tracing_mode(b)
+
+    assert get_tracing_mode() == DEFAULT_TRACING_MODE
 
 
-def test_get_chat_model_uses_the_tenant_endpoint():
-    from app.agents.llm import get_chat_model
-
-    token = set_ollama_base_url("http://acme-ollama:11434/v1")
+def test_unknown_mode_falls_back_rather_than_disabling_masking():
+    """A typo must not silently downgrade to 'off' and start recording prompts."""
+    token = set_tracing_mode("nonsense")
     try:
-        with patch("app.agents.llm.ChatOpenAI") as mock_cls:
-            get_chat_model("ollama/qwen3.5:2b")
-        assert mock_cls.call_args.kwargs["base_url"] == "http://acme-ollama:11434/v1"
+        assert get_tracing_mode() == DEFAULT_TRACING_MODE
     finally:
-        reset_ollama_base_url(token)
+        reset_tracing_mode(token)
 
 
-def test_saving_settings_does_not_mutate_global(monkeypatch):
-    """admin_llm_settings must not write tenant config into app settings."""
+def test_saving_settings_does_not_mutate_global():
+    """admin_llm_settings must not write tenant config into app settings.
+
+    `_sync_to_runtime` was exactly that bug. Asserting on the source keeps the
+    pattern from being reintroduced under a different name.
+    """
     import inspect
 
     import app.api.admin_llm_settings as mod
 
     src = inspect.getsource(mod)
-    assert "app_settings.ollama_enabled =" not in src
-    assert "app_settings.ollama_base_url =" not in src
     assert "_sync_to_runtime" not in src
+    assert "app_settings." not in src.replace("app_settings import", ""), (
+        "tenant settings must never be written into process-global app settings"
+    )

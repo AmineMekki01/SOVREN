@@ -71,7 +71,7 @@ async def test_token_usage_cost_calculation(session_factory):
         usage = TokenUsage(
             user_id=user.id,
             agent_slug="hr",
-            model="gpt-5.4-nano",
+            model="glm-5.2",
             input_tokens=1000,
             output_tokens=500,
             total_tokens=1500,

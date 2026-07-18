@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from app.services.embeddings import EMBED_DIM
 from app.models.agent_memory import AgentMemory
 from app.services.memory import _effective_importance, format_memory_context
 
@@ -238,7 +239,7 @@ async def test_sync_memory_to_qdrant_payload_includes_provenance_metadata(sessio
         with patch("app.services.memory._get_qdrant", return_value=mock_client), patch(
             "app.services.memory._get_embeddings"
         ) as mock_get_embeddings:
-            mock_get_embeddings.return_value.aembed_query = AsyncMock(return_value=[0.1] * 1536)
+            mock_get_embeddings.return_value.aembed_query = AsyncMock(return_value=[0.1] * EMBED_DIM)
             await create_memory(
                 session, user.id, "chat", "event", "Fixed a K8s pod crash loop", 0.7, [],
                 conversation_id=convo_id, source_message_id=assistant_msg_id,
@@ -493,7 +494,7 @@ async def test_find_merge_candidate_ignores_superseded_record(session_factory, c
         with patch("app.services.memory._get_qdrant", return_value=mock_client), patch(
             "app.services.memory._get_embeddings"
         ) as mock_get_embeddings:
-            mock_get_embeddings.return_value.aembed_query = AM(return_value=[0.1] * 1536)
+            mock_get_embeddings.return_value.aembed_query = AM(return_value=[0.1] * EMBED_DIM)
             result = await _find_merge_candidate(session, user.id, "chat", "Works at Meta now")
 
     assert result is None

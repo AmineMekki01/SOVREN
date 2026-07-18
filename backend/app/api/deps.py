@@ -56,13 +56,11 @@ async def get_current_user(
 
     resets: list = []
     if user.tenant_id is not None:
-        from app.agents.llm import reset_ollama_base_url, set_ollama_base_url
         from app.core.tenant_settings_cache import get_tenant_runtime
         from app.core.tracing import reset_tracing_mode, set_tracing_mode
 
         runtime = await get_tenant_runtime(db, user.tenant_id)
         resets.append((reset_tracing_mode, set_tracing_mode(runtime.tracing_mode)))
-        resets.append((reset_ollama_base_url, set_ollama_base_url(runtime.ollama_base_url)))
 
     try:
         yield user

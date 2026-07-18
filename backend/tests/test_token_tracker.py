@@ -21,7 +21,7 @@ async def test_record_usage_perspects(session_factory, monkeypatch):
         await session.refresh(user)
 
     monkeypatch.setattr("app.services.token_tracker.async_session_factory", session_factory)
-    await record_usage(user.id, "hr", "gpt-5.4-nano", 100, 50)
+    await record_usage(user.id, "hr", "gpt-5.6-luna", 100, 50)
 
     async with session_factory() as session:
         rows = await session.scalars(select(TokenUsage))
@@ -34,7 +34,7 @@ async def test_record_usage_perspects(session_factory, monkeypatch):
 
 async def test_record_usage_skips_none_user(session_factory, monkeypatch):
     monkeypatch.setattr("app.services.token_tracker.async_session_factory", session_factory)
-    await record_usage(None, "hr", "gpt-5.4-nano", 100, 50)
+    await record_usage(None, "hr", "glm-5.2", 100, 50)
     async with session_factory() as session:
         rows = await session.scalars(select(TokenUsage))
         assert len(rows.all()) == 0
@@ -42,7 +42,7 @@ async def test_record_usage_skips_none_user(session_factory, monkeypatch):
 
 async def test_record_usage_skips_zero_tokens(session_factory, monkeypatch):
     monkeypatch.setattr("app.services.token_tracker.async_session_factory", session_factory)
-    await record_usage(uuid.uuid4(), "hr", "gpt-5.4-nano", 0, 0)
+    await record_usage(uuid.uuid4(), "hr", "glm-5.2", 0, 0)
     async with session_factory() as session:
         rows = await session.scalars(select(TokenUsage))
         assert len(rows.all()) == 0
@@ -58,7 +58,7 @@ async def test_record_usage_calculates_cost(session_factory, monkeypatch):
         await session.refresh(user)
 
     monkeypatch.setattr("app.services.token_tracker.async_session_factory", session_factory)
-    await record_usage(user.id, "hr", "gpt-5.4-nano", 1000, 500)
+    await record_usage(user.id, "hr", "gpt-5.6-luna", 1000, 500)
 
     async with session_factory() as session:
         row = await session.scalar(select(TokenUsage))
@@ -101,7 +101,7 @@ async def test_check_budget_user_exceeded(session_factory, monkeypatch):
         await session.refresh(user)
         session.add(TokenBudget(scope="user", scope_id=str(user.id), monthly_cost_limit_usd=0.01))
         session.add(TokenUsage(
-            user_id=user.id, agent_slug="hr", model="gpt-5.4-nano",
+            user_id=user.id, agent_slug="hr", model="glm-5.2",
             input_tokens=10000, output_tokens=5000, total_tokens=15000,
             estimated_cost_usd=1.0,
         ))
@@ -124,7 +124,7 @@ async def test_check_budget_agent_exceeded(session_factory, monkeypatch):
         await session.refresh(user)
         session.add(TokenBudget(scope="agent", scope_id="hr", monthly_cost_limit_usd=0.01))
         session.add(TokenUsage(
-            user_id=user.id, agent_slug="hr", model="gpt-5.4-nano",
+            user_id=user.id, agent_slug="hr", model="glm-5.2",
             input_tokens=10000, output_tokens=5000, total_tokens=15000,
             estimated_cost_usd=1.0,
         ))
