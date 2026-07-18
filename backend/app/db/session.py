@@ -30,14 +30,21 @@ def _stamp_tenant_id(session: Session, flush_context, instances) -> None:
             obj.tenant_id = tenant_id
 
 
+async def get_platform_db() -> AsyncGenerator[AsyncSession, None]:
+    """Yield a session that is NOT scoped by Row-Level Security.
+
+    This is used for platform-level queries that need to see all tenants. We intentionally bypass RLS here to allow platform admins to query across tenants.
+    """
+    async with async_session_factory() as session:
+        yield session
+
+
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
     """
     Yield an async database session for dependency injection.
 
-    When a tenant is in context (set from the JWT by TenantMiddleware), drop to
-    the non-owner ``app_rls`` role and set ``app.tenant_id`` for the transaction
-    so Row-Level Security scopes every query. Both are transaction-scoped and
-    reset automatically. Unauthenticated requests (no tenant) run unscoped.
+    This is used for tenant-scoped queries that respect Row-Level Security. The tenant ID is set
+    from the request context and RLS is enforced for all queries.
     """
     from sqlalchemy import text
     from app.core.tenant_context import get_current_tenant

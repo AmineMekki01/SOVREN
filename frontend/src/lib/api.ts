@@ -469,6 +469,30 @@ export interface AccessRequestOut {
 export type TracingMode = "full" | "masked" | "off";
 
 /** Which jurisdiction a tenant's inference runs under. */
+export type TenantStatus = "active" | "suspended";
+
+/** Cross-tenant aggregates. Counts only — the platform plane never receives
+ *  customer content (messages, documents, memories, emails). */
+export interface TenantMetrics {
+  users: number;
+  conversations: number;
+  messages: number;
+  documents: number;
+  tokens_30d: number;
+  cost_30d_usd: number;
+  last_activity_at: string | null;
+}
+
+export interface TenantOut {
+  id: string;
+  slug: string;
+  name: string;
+  status: string;
+  created_at: string;
+  sovereignty_profile: string;
+  metrics: TenantMetrics;
+}
+
 export type SovereigntyProfile = "frontier_eu_resident" | "eu_sovereign";
 
 export interface LLMSettings {
@@ -913,6 +937,12 @@ export const api = {
     ),
   updateAccessRequestStatus: (id: string, status: AccessRequestStatus) =>
     request<AccessRequestOut>(`/platform/access-requests/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    }),
+  listTenants: () => request<TenantOut[]>("/platform/tenants"),
+  updateTenantStatus: (id: string, status: TenantStatus) =>
+    request<TenantOut>(`/platform/tenants/${id}`, {
       method: "PATCH",
       body: JSON.stringify({ status }),
     }),

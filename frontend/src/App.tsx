@@ -6,6 +6,7 @@ import AdminLayout from "@/components/AdminLayout";
 import SovrenMark from "@/components/SovrenMark";
 import AdminAgentTemplates from "@/pages/AdminAgentTemplates";
 import PlatformLayout from "@/components/PlatformLayout";
+import PlatformTenants from "@/pages/PlatformTenants";
 import PlatformAccessRequests from "@/pages/PlatformAccessRequests";
 import AdminAgents from "@/pages/AdminAgents";
 import AdminSkills from "@/pages/AdminSkills";
@@ -63,6 +64,7 @@ export default function App() {
       <Route path="/platform" element={<PlatformLayout />}>
         <Route index element={<Navigate to="/platform/access-requests" replace />} />
         <Route path="access-requests" element={<PlatformAccessRequests />} />
+        <Route path="tenants" element={<PlatformTenants />} />
       </Route>
       <Route path="/admin" element={<AdminLayout />}>
         <Route index element={<Navigate to="/admin/agents" replace />} />

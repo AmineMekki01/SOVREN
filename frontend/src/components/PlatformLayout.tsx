@@ -19,7 +19,7 @@ import { useAuth } from "@/stores/auth";
  */
 const navItems = [
   { to: "/platform/access-requests", label: "Access Requests", icon: Inbox, ready: true },
-  { to: "/platform/tenants", label: "Tenants", icon: Building2, ready: false },
+  { to: "/platform/tenants", label: "Tenants", icon: Building2, ready: true },
   { to: "/platform/billing", label: "Usage & Billing", icon: Receipt, ready: false },
   { to: "/platform/health", label: "System Health", icon: Activity, ready: false },
 ];
