@@ -6,7 +6,7 @@
     "slug": "",
     "name": "",
     "description": "",
-    "llm_model": "gpt-5.4",
+    "llm_model": "glm-5.2",
     "system_prompt": "",
     "agent_type": "deep_research",
     "tools": ["web_search"],
@@ -24,10 +24,10 @@
       "max_researcher_iterations": 5,
       "max_concurrent_research_units": 3,
       "max_react_tool_calls": 8,
-      "clarification_model": "gpt-5.4-nano",
-      "research_model": "gpt-5.4",
-      "compression_model": "gpt-5.4",
-      "final_report_model": "gpt-5.4",
+      "clarification_model": "glm-5.2",
+      "research_model": "glm-5.2",
+      "compression_model": "glm-5.2",
+      "final_report_model": "glm-5.2",
       "search_tools": ["web_search"],
       "connected_sources": []
     }

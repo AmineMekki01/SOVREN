@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel
 from sqlalchemy import func, select, text
 
-from app.agents.context import MODEL_CONTEXT_WINDOWS
+from app.agents.catalogue import DEFAULT_MODEL, models_for_profile
 from app.api.deps import AdminUser, DbSession
 from app.core.config import settings
 from app.core.tracing import new_langfuse_handler, trace_config, trace_url_for
@@ -70,21 +70,33 @@ async def _get_llm_settings(db: DbSession) -> LLMSettings | None:
 
 @router.get("/models", response_model=list[ModelOption])
 async def list_models(user: AdminUser, db: DbSession) -> list[ModelOption]:
-    """Return available LLM model options grouped by provider."""
-    options: list[ModelOption] = []
+    """Models this tenant may select, fenced by its sovereignty profile.
 
-    cloud_models = [k for k in MODEL_CONTEXT_WINDOWS if not k.startswith("ollama/")]
-    if "gpt-5.4-nano" in cloud_models:
-        cloud_models.remove("gpt-5.4-nano")
-        cloud_models.insert(0, "gpt-5.4-nano")
-    for m in cloud_models:
-        options.append(ModelOption(name=m, provider="openai", label=m))
+    Fencing here is a UI affordance; `get_chat_model` enforces it for real by
+    refusing ids outside the catalogue. Both layers matter -- this one stops an
+    admin choosing a model that breaches their own commitment, that one stops a
+    stale agent row doing the same after a profile change.
 
+    `only_available=True` also drops models whose API key is unset, so an admin
+    is never offered a choice that would 500 on first use.
+    """
     llm_settings = await _get_llm_settings(db)
-    if llm_settings and llm_settings.ollama_enabled:
-        for model_name in llm_settings.ollama_enabled_models:
-            label = model_name[len("ollama/"):] if model_name.startswith("ollama/") else model_name
-            options.append(ModelOption(name=model_name, provider="ollama", label=label))
+    profile = getattr(llm_settings, "sovereignty_profile", None) or "eu_sovereign"
+
+    entries = models_for_profile(profile, only_available=True)
+
+    entries = sorted(entries, key=lambda e: (e.id != DEFAULT_MODEL, e.label))
+
+    options = [
+        ModelOption(
+            name=e.id,
+            provider=e.litellm_model.split("/", 1)[0],
+            label=e.label,
+            jurisdiction=e.jurisdiction,
+        )
+        for e in entries
+    ]
+
 
     return options
 

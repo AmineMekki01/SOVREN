@@ -17,8 +17,6 @@ class TenantRuntime:
     """The tenant settings needed while serving a request."""
 
     tracing_mode: str = DEFAULT_TRACING_MODE
-    ollama_enabled: bool = False
-    ollama_base_url: str | None = None
 
 
 DEFAULT_RUNTIME = TenantRuntime()
@@ -48,8 +46,6 @@ async def get_tenant_runtime(db: AsyncSession, tenant_id: uuid.UUID) -> TenantRu
             await db.execute(
                 select(
                     LLMSettings.tracing_mode,
-                    LLMSettings.ollama_enabled,
-                    LLMSettings.ollama_base_url,
                 ).where(LLMSettings.tenant_id == tenant_id)
             )
         ).first()
@@ -61,8 +57,6 @@ async def get_tenant_runtime(db: AsyncSession, tenant_id: uuid.UUID) -> TenantRu
 
     runtime = TenantRuntime(
         tracing_mode=row[0] or DEFAULT_TRACING_MODE,
-        ollama_enabled=bool(row[1]),
-        ollama_base_url=row[2] or None,
     )
     _cache[tenant_id] = (runtime, now + _TTL_SECONDS)
     return runtime

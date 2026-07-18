@@ -3,7 +3,6 @@
 from unittest.mock import AsyncMock
 
 import pytest
-from sqlalchemy import select
 
 from app.main import app as fastapi_app
 from app.models import AgentSettings, AgentVersion, Connector, Secret, UploadSettings
@@ -60,8 +59,9 @@ async def test_list_models(client, admin_headers):
     assert isinstance(models, list)
     assert all("name" in m and "provider" in m and "label" in m for m in models)
     names = [m["name"] for m in models]
-    assert "gpt-5.4-nano" in names
-    assert names[0] == "gpt-5.4-nano"
+
+    assert "glm-5.2" in names
+    assert "gpt-5.6-sol" not in names
 
 
 async def test_list_agent_settings(client, admin_headers, session_factory):
@@ -257,7 +257,7 @@ async def test_restore_agent_version(client, admin_headers, session_factory):
         v1 = AgentVersion(
             agent_settings_id=agent.id,
             version_number=1,
-            config={"name": "HR", "system_prompt": "old prompt", "llm_model": "gpt-5.4-nano", "retrieval_top_k": 5, "retrieval_enabled": True, "web_search_enabled": False, "connected_sources": [], "tools": [], "is_orchestrator": False, "routes_to": [], "mode_profile": None, "visibility": "all", "created_by": None, "allow_uploads": True, "allowed_users": [], "agent_type": "standard", "research_config": None},
+            config={"name": "HR", "system_prompt": "old prompt", "llm_model": "glm-5.2", "retrieval_top_k": 5, "retrieval_enabled": True, "web_search_enabled": False, "connected_sources": [], "tools": [], "is_orchestrator": False, "routes_to": [], "mode_profile": None, "visibility": "all", "created_by": None, "allow_uploads": True, "allowed_users": [], "agent_type": "standard", "research_config": None},
             notes="v1",
         )
         session.add(v1)

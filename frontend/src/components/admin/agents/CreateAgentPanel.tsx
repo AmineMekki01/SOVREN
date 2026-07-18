@@ -138,12 +138,12 @@ export default function CreateAgentPanel({
         <label className="block">
           <span className="text-xs font-medium text-secondary">LLM Model</span>
           <select
-            value={agent.llm_model || "gpt-5.4-nano"}
+            value={agent.llm_model || models[0]?.name || ""}
             onChange={(e) => onChange({ ...agent, llm_model: e.target.value })}
             className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
           >
             {[...new Set(models.map((m) => m.provider))].map((prov) => (
-              <optgroup key={prov} label={prov === "ollama" ? "Ollama (Local)" : prov.charAt(0).toUpperCase() + prov.slice(1)}>
+              <optgroup key={prov} label={prov.charAt(0).toUpperCase() + prov.slice(1)}>
                 {models.filter((m) => m.provider === prov).map((m) => (
                   <option key={m.name} value={m.name}>{m.label}</option>
                 ))}

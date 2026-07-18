@@ -46,9 +46,8 @@ def test_batch_queue_routing():
 
 
 def test_tenant_task_applies_tenant_runtime(monkeypatch):
-    """A background job must run with its tenant's trace policy AND LLM endpoint,
-    not another tenant's and not a process-global."""
-    from app.agents.llm import get_ollama_base_url
+    """A background job must run with its own tenant's trace policy, not
+    another tenant's and not a process-global default."""
     from app.celery_app import celery_app
     from app.core.tenant_settings_cache import TenantRuntime
     from app.core.tracing import get_tracing_mode
@@ -56,24 +55,18 @@ def test_tenant_task_applies_tenant_runtime(monkeypatch):
 
     monkeypatch.setattr(
         "app.tasks.base._load_tenant_runtime",
-        lambda tid: TenantRuntime(
-            tracing_mode="off",
-            ollama_enabled=True,
-            ollama_base_url="http://acme-ollama:11434/v1",
-        ),
+        lambda tid: TenantRuntime(tracing_mode="off"),
     )
     seen = {}
 
     @celery_app.task(base=TenantTask, bind=True, name="test.probe_runtime")
     def _probe(self, tenant_id=None):
         seen["mode"] = get_tracing_mode()
-        seen["ollama"] = get_ollama_base_url()
 
     _probe(tenant_id=str(uuid.uuid4()))
     assert seen["mode"] == "off"
-    assert seen["ollama"] == "http://acme-ollama:11434/v1"
+    # And the contextvar is reset afterwards, so the next task starts clean.
     assert get_tracing_mode() == "full"
-    assert get_ollama_base_url() != "http://acme-ollama:11434/v1"
 
 
 def test_tenant_task_tolerates_runtime_lookup_failure(monkeypatch):

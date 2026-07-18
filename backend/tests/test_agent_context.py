@@ -15,11 +15,11 @@ from app.agents.context import (
 
 
 def test_resolve_context_window_known():
-    assert resolve_context_window("gpt-5.4") == MODEL_CONTEXT_WINDOWS["gpt-5.4"]
+    assert resolve_context_window("glm-5.2") == MODEL_CONTEXT_WINDOWS["glm-5.2"]
 
 
 def test_resolve_context_window_case_insensitive():
-    assert resolve_context_window("GPT-5.4") == MODEL_CONTEXT_WINDOWS["gpt-5.4"]
+    assert resolve_context_window("GLM-5.2") == MODEL_CONTEXT_WINDOWS["glm-5.2"]
 
 
 def test_resolve_context_window_unknown_raises():

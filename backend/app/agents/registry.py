@@ -1,5 +1,7 @@
 from dataclasses import dataclass, field
 
+from app.agents.catalogue import DEFAULT_MODEL
+
 
 @dataclass(frozen=True)
 class AgentSpec:
@@ -18,7 +20,7 @@ class AgentSpec:
     name: str
     description: str
     system_prompt: str | None = None
-    default_model: str = "gpt-5.4-nano"
+    default_model: str = DEFAULT_MODEL
     tools: list[str] = field(default_factory=list)
     is_orchestrator: bool = False
     is_router: bool = False

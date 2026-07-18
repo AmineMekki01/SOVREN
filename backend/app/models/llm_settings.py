@@ -12,9 +12,8 @@ class LLMSettings(Base):
     Global configuration for LLM providers.
 
     Single-row table editable by admins. Controls:
-    - Whether Ollama (local) models are enabled
-    - The Ollama server URL
-    - Which installed Ollama models are selectable by agents
+    - Which sovereignty profile (jurisdiction) this tenant runs under
+    - How much of the tenant's LLM traffic is captured in traces
     """
     __tablename__ = "llm_settings"
 
@@ -22,17 +21,11 @@ class LLMSettings(Base):
     tenant_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("tenants.id", ondelete="CASCADE"), unique=True, nullable=False
     )
-    ollama_enabled: Mapped[bool] = mapped_column(
-        Boolean(), nullable=False, server_default="0"
-    )
-    ollama_base_url: Mapped[str] = mapped_column(
-        String(500), nullable=False, server_default="http://ollama:11434/v1"
-    )
-    ollama_enabled_models: Mapped[list[str]] = mapped_column(
-        JSON(), nullable=False, server_default="[]"
+
+    sovereignty_profile: Mapped[str] = mapped_column(
+        String(30), nullable=False, server_default="eu_sovereign"
     )
 
-    # How much of this tenant's LLM traffic is captured in Langfuse traces : full, masked, off, this for compliance
     tracing_mode: Mapped[str] = mapped_column(
         String(10), nullable=False, server_default="full"
     )

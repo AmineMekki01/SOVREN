@@ -26,18 +26,28 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
         <label className="block">
           <span className="text-xs font-medium text-secondary">LLM Model</span>
           <select
-            value={selected.llm_model || "gpt-5.4-nano"}
+            value={selected.llm_model || models[0]?.name || ""}
             onChange={(e) => setSelected({ ...selected, llm_model: e.target.value })}
             className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
           >
             {providers.map((prov) => (
-              <optgroup key={prov} label={prov === "ollama" ? "Ollama (Local)" : prov.charAt(0).toUpperCase() + prov.slice(1)}>
+              <optgroup key={prov} label={prov.charAt(0).toUpperCase() + prov.slice(1)}>
                 {models.filter((m) => m.provider === prov).map((m) => (
                   <option key={m.name} value={m.name}>{m.label}</option>
                 ))}
               </optgroup>
             ))}
           </select>
+          {(() => {
+            const current = models.find(
+              (m) => m.name === (selected.llm_model || models[0]?.name),
+            );
+            return current?.jurisdiction ? (
+              <span className="mt-1 block text-[11px] text-tertiary">
+                {current.jurisdiction}
+              </span>
+            ) : null;
+          })()}
         </label>
       </div>
 
@@ -79,10 +89,10 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
                 max_researcher_iterations: 5,
                 max_concurrent_research_units: 3,
                 max_react_tool_calls: 8,
-                clarification_model: "gpt-5.4-nano",
-                research_model: "gpt-5.4",
-                compression_model: "gpt-5.4",
-                final_report_model: "gpt-5.4",
+                clarification_model: models[0]?.name ?? "",
+                research_model: models[0]?.name ?? "",
+                compression_model: models[0]?.name ?? "",
+                final_report_model: models[0]?.name ?? "",
                 search_tools: ["web_search"],
                 connected_sources: [],
               };
@@ -265,7 +275,7 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
                 className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
               >
                 {providers.map((prov) => (
-                  <optgroup key={prov} label={prov === "ollama" ? "Ollama (Local)" : prov.charAt(0).toUpperCase() + prov.slice(1)}>
+                  <optgroup key={prov} label={prov.charAt(0).toUpperCase() + prov.slice(1)}>
                     {models.filter((m) => m.provider === prov).map((m) => (
                       <option key={m.name} value={m.name}>{m.label}</option>
                     ))}
@@ -284,7 +294,7 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
                 className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
               >
                 {providers.map((prov) => (
-                  <optgroup key={prov} label={prov === "ollama" ? "Ollama (Local)" : prov.charAt(0).toUpperCase() + prov.slice(1)}>
+                  <optgroup key={prov} label={prov.charAt(0).toUpperCase() + prov.slice(1)}>
                     {models.filter((m) => m.provider === prov).map((m) => (
                       <option key={m.name} value={m.name}>{m.label}</option>
                     ))}
@@ -303,7 +313,7 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
                 className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
               >
                 {providers.map((prov) => (
-                  <optgroup key={prov} label={prov === "ollama" ? "Ollama (Local)" : prov.charAt(0).toUpperCase() + prov.slice(1)}>
+                  <optgroup key={prov} label={prov.charAt(0).toUpperCase() + prov.slice(1)}>
                     {models.filter((m) => m.provider === prov).map((m) => (
                       <option key={m.name} value={m.name}>{m.label}</option>
                     ))}
@@ -322,7 +332,7 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
                 className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
               >
                 {providers.map((prov) => (
-                  <optgroup key={prov} label={prov === "ollama" ? "Ollama (Local)" : prov.charAt(0).toUpperCase() + prov.slice(1)}>
+                  <optgroup key={prov} label={prov.charAt(0).toUpperCase() + prov.slice(1)}>
                     {models.filter((m) => m.provider === prov).map((m) => (
                       <option key={m.name} value={m.name}>{m.label}</option>
                     ))}

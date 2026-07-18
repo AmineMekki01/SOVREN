@@ -34,7 +34,7 @@ class AgentSettings(Base):
     name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     description: Mapped[str | None] = mapped_column(Text(), nullable=True)
     llm_model: Mapped[str | None] = mapped_column(
-        String(100), nullable=True, server_default="gpt-5.4-nano"
+        String(100), nullable=True, server_default="glm-5.2"
     )
     system_prompt: Mapped[str | None] = mapped_column(Text(), nullable=True)
     retrieval_top_k: Mapped[int] = mapped_column(nullable=False, server_default="5")

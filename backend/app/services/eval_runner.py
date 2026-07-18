@@ -27,11 +27,11 @@ def _get_ragas_llm():
 
 
 def _get_ragas_embeddings():
-    from langchain_openai import OpenAIEmbeddings
+    from app.services.embeddings import ScalewayEmbeddings
     from ragas.embeddings import LangchainEmbeddingsWrapper
 
     return LangchainEmbeddingsWrapper(
-        OpenAIEmbeddings(api_key=settings.openai_api_key or None)
+        ScalewayEmbeddings()
     )
 
 

@@ -126,19 +126,18 @@ async def _ensure_tenant(session, entry: dict, index: int) -> uuid.UUID:
     if tenant_settings is None:
         tenant_settings = LLMSettings(tenant_id=tenant_id)
         session.add(tenant_settings)
-    tenant_settings.ollama_enabled = llm_config.get("ollama_enabled", False)
-    tenant_settings.ollama_base_url = llm_config.get(
-        "ollama_base_url", "http://ollama:11434/v1"
-    )
-    tenant_settings.ollama_enabled_models = llm_config.get("ollama_enabled_models", [])
+
+    if "sovereignty_profile" in llm_config:
+        tenant_settings.sovereignty_profile = llm_config["sovereignty_profile"]
+    if "tracing_mode" in llm_config:
+        tenant_settings.tracing_mode = llm_config["tracing_mode"]
     await session.commit()
     print(f"Configured tenant: {tenant.name} ({slug})")
     return tenant_id
 
 
 async def main() -> None:
-    admin_email = _require_env("ADMIN_EMAIL").lower().strip()
-    admin_password = _require_env("ADMIN_PASSWORD")
+
     demo_data = _load_json_demo_data()
     tenant_entries = demo_data.get("tenants", [])
     if not tenant_entries:
@@ -150,12 +149,6 @@ async def main() -> None:
             set_current_tenant(tenant_id)
 
             demo_users = tenant_entry.get("users", [])
-            if index == 0:
-                await _create_user(
-                    session, tenant_id, admin_email, admin_password, UserRole.ADMIN,
-                    platform_staff=True,
-                )
-                demo_users = demo_users or _parse_env_demo_users() or demo_data.get("users", [])
 
             for entry in demo_users:
                 role = UserRole.ADMIN if entry.get("role") == "admin" else UserRole.USER

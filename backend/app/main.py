@@ -43,9 +43,50 @@ configure_logging()
 logger = get_logger(__name__)
 
 
+def _check_model_credentials() -> None:
+    """Warn loudly if catalogue models have no configured API key.
+
+    Tests cannot catch this, they never make real calls, so a model whose
+    key is missing fails at first use, in front of a customer. The default
+    model is fatal-by-log because every agent falls back to it.
+    """
+    from app.agents.catalogue import (
+        CATALOGUE,
+        DEFAULT_MODEL,
+        get_entry,
+        is_available,
+        models_for_profile,
+    )
+
+    default = get_entry(DEFAULT_MODEL)
+    if default is None:
+        logger.error("DEFAULT_MODEL %r is not in the catalogue", DEFAULT_MODEL)
+    elif not is_available(default):
+        logger.error(
+            "DEFAULT_MODEL %r needs %s, which is NOT configured. Every agent "
+            "without an explicit model will fail on first call. Set the key, "
+            "or point DEFAULT_MODEL at an available model.",
+            DEFAULT_MODEL,
+            default.api_key_setting.upper(),
+        )
+
+    for profile in ("eu_sovereign", "frontier_eu_resident"):
+        if not models_for_profile(profile, only_available=True):
+            logger.warning(
+                "Sovereignty profile %r has no usable models -- every key it "
+                "needs is unset. Tenants on this profile cannot chat.",
+                profile,
+            )
+
+    unusable = [e.id for e in CATALOGUE if not is_available(e)]
+    if unusable:
+        logger.info("Models hidden (no API key configured): %s", ", ".join(unusable))
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Manage application startup and shutdown lifecycle."""
+    _check_model_credentials()
     runtime = AgentRuntime()
     try:
         await runtime.startup()

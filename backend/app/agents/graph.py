@@ -7,6 +7,8 @@ import time
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.graph import END, START, StateGraph
 
+from app.agents.catalogue import DEFAULT_MODEL
+from app.agents.content import as_text
 from app.agents.context import (
     auto_select_mode,
     get_mode_profile,
@@ -87,7 +89,7 @@ def get_builtin_chat_spec() -> AgentSpec:
             "Remembers your preferences and adapts over time."
         ),
         system_prompt=CHAT_SYSTEM_PROMPT,
-        default_model="gpt-5.4-nano",
+        default_model=DEFAULT_MODEL,
         tools=["retrieve", "web_search"],
         is_orchestrator=True,
         is_router=True,
@@ -105,7 +107,7 @@ def _clean_citations(text: str) -> str:
     return text
 
 
-async def _expand_query(query: str, model: str = "gpt-5.4-nano") -> str:
+async def _expand_query(query: str, model: str = DEFAULT_MODEL) -> str:
     """Rewrite a vague/short user query into a precise search query for RAG."""
     if not query or len(query.split()) < 3:
         return query
@@ -117,7 +119,7 @@ async def _expand_query(query: str, model: str = "gpt-5.4-nano") -> str:
         f"User question: {query}\nSearch query:"
     )
     response = await llm.ainvoke([SystemMessage(content=prompt)])
-    expanded = str(getattr(response, "content", response)).strip()
+    expanded = as_text(getattr(response, "content", response)).strip()
     return expanded if expanded else query
 
 
@@ -233,7 +235,7 @@ async def _invoke_agent_direct(
             ))
     except Exception:
         logger.debug("Could not record workflow token usage", exc_info=True)
-    raw_text = str(getattr(response, "content", response))
+    raw_text = as_text(getattr(response, "content", response))
     return _clean_citations(raw_text)
 
 
@@ -399,7 +401,7 @@ def _spawn_background(coro) -> None:
 def _last_message_by(state: AgentState, predicate) -> str:
     for m in reversed(state["messages"]):
         if predicate(m):
-            return str(getattr(m, "content", ""))
+            return as_text(getattr(m, "content", ""))
     return ""
 
 
@@ -742,9 +744,9 @@ async def _check_response_consistency(
         'Return ONLY JSON: {"conflict": true|false, "reason": "..."}'
     )
     try:
-        llm = get_chat_model("gpt-5.4-nano", temperature=0.0)
+        llm = get_chat_model(DEFAULT_MODEL, temperature=0.0)
         response = await llm.ainvoke([SystemMessage(content=prompt)])
-        text = str(getattr(response, "content", response)).strip()
+        text = as_text(getattr(response, "content", response)).strip()
         parsed = json.loads(text)
         return bool(parsed.get("conflict")), str(parsed.get("reason", ""))
     except Exception:
@@ -851,7 +853,7 @@ def make_agent_node(
             last_user_msg = ""
             for m in reversed(state["messages"]):
                 if getattr(m, "type", None) == "human" or getattr(m, "role", None) == "user":
-                    last_user_msg = str(getattr(m, "content", ""))
+                    last_user_msg = as_text(getattr(m, "content", ""))
                     break
 
             logger.info("Deep research agent=%s starting research", spec.slug)
@@ -925,7 +927,7 @@ def make_agent_node(
             last_user_msg = ""
             for m in reversed(state["messages"]):
                 if getattr(m, "type", None) == "human" or getattr(m, "role", None) == "user":
-                    last_user_msg = str(getattr(m, "content", ""))
+                    last_user_msg = as_text(getattr(m, "content", ""))
                     break
             try:
                 result_text = await _execute_workflow(
@@ -960,7 +962,7 @@ def make_agent_node(
         last_user_msg = ""
         for m in reversed(state["messages"]):
             if getattr(m, "type", None) == "human" or getattr(m, "role", None) == "user":
-                last_user_msg = str(getattr(m, "content", ""))
+                last_user_msg = as_text(getattr(m, "content", ""))
                 break
 
         dynamic_prompt = prompt
@@ -1077,7 +1079,10 @@ def make_agent_node(
 
         response = await llm_with_tools.ainvoke(messages)
         _extract_and_record_tokens(response, spec.slug, model_name, state)
-        raw_text = str(getattr(response, "content", response))
+        # as_text, not str(): a reasoning model returns content as a list of
+        # blocks, and str() would stringify the raw chain-of-thought straight
+        # into response_text -- which is what the UI streams to the customer.
+        raw_text = as_text(getattr(response, "content", response))
         cleaned_text = _clean_citations(raw_text)
         if cleaned_text != raw_text and hasattr(response, "content"):
             msg_cls = response.__class__
@@ -1137,7 +1142,7 @@ def _extract_mention(text: str, registry: dict[str, AgentSpec]) -> str | None:
 
 
 async def _llm_route(user_msg: str, current_agent: str, registry: dict[str, AgentSpec]) -> str:
-    """Use gpt-5.4-nano to classify intent and pick the best agent slug."""
+    """Use the default model to classify intent and pick the best agent slug."""
     registry_slugs = sorted(registry.keys())
     general_slugs = [s for s, sp in registry.items() if sp.is_router or sp.is_orchestrator]
     general_slug = general_slugs[0] if general_slugs else ""
@@ -1160,9 +1165,9 @@ async def _llm_route(user_msg: str, current_agent: str, registry: dict[str, Agen
         "slug:"
     )
 
-    llm = get_chat_model("gpt-5.4-nano", temperature=0.0)
+    llm = get_chat_model(DEFAULT_MODEL, temperature=0.0)
     response = await llm.ainvoke([SystemMessage(content=prompt)])
-    text = str(getattr(response, "content", response)).strip().lower()
+    text = as_text(getattr(response, "content", response)).strip().lower()
 
     if text in registry:
         logger.info("LLM router: %s", text)
@@ -1203,9 +1208,9 @@ async def _orchestrator_delegate(
         f"3. If the query is simple enough to answer directly, return 'SYNTHESIZE'.\n\n"
         f"Return ONLY the agent slug or the word SYNTHESIZE. No explanation."
     )
-    llm = get_chat_model("gpt-5.4-nano", temperature=0.1)
+    llm = get_chat_model(DEFAULT_MODEL, temperature=0.1)
     response = await llm.ainvoke([SystemMessage(content=prompt)])
-    text = str(getattr(response, "content", response)).strip().lower()
+    text = as_text(getattr(response, "content", response)).strip().lower()
     if text == "synthesize":
         return "SYNTHESIZE"
     if text in allowed_registry:
@@ -1239,7 +1244,7 @@ def make_router_node(
         last_user_msg = ""
         for m in reversed(state["messages"]):
             if getattr(m, "type", None) == "human" or getattr(m, "role", None) == "user":
-                last_user_msg = str(getattr(m, "content", ""))
+                last_user_msg = as_text(getattr(m, "content", ""))
                 break
 
         current_agent = state.get("current_agent", default_agent)
@@ -1455,9 +1460,9 @@ def make_reflect_node():
             Return ONLY one word: SATISFACTORY or INCOMPLETE.
         """
 
-        llm = get_chat_model("gpt-5.4-nano", temperature=0.1)
+        llm = get_chat_model(DEFAULT_MODEL, temperature=0.1)
         verdict = await llm.ainvoke([SystemMessage(content=prompt)])
-        text = str(getattr(verdict, "content", verdict)).strip().upper()
+        text = as_text(getattr(verdict, "content", verdict)).strip().upper()
 
         if "INCOMPLETE" in text:
             return {

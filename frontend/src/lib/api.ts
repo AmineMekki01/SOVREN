@@ -149,6 +149,8 @@ export interface ModelOption {
   name: string;
   provider: string;
   label: string;
+  /** Governing law for this model, e.g. "EU jurisdiction, CLOUD Act immune". */
+  jurisdiction: string;
 }
 
 export interface AgentSetting {
@@ -466,31 +468,18 @@ export interface AccessRequestOut {
 
 export type TracingMode = "full" | "masked" | "off";
 
+/** Which jurisdiction a tenant's inference runs under. */
+export type SovereigntyProfile = "frontier_eu_resident" | "eu_sovereign";
+
 export interface LLMSettings {
   id: string;
-  ollama_enabled: boolean;
-  ollama_base_url: string;
-  ollama_enabled_models: string[];
   tracing_mode: TracingMode;
+  sovereignty_profile: SovereigntyProfile;
 }
 
 export interface LLMSettingsUpdate {
-  ollama_enabled: boolean;
-  ollama_base_url: string;
-  ollama_enabled_models: string[];
   tracing_mode: TracingMode;
-}
-
-export interface OllamaModelInfo {
-  name: string;
-  size: string | null;
-  quantization: string | null;
-}
-
-export interface OllamaTestResult {
-  connected: boolean;
-  models: OllamaModelInfo[];
-  error: string | null;
+  sovereignty_profile: SovereigntyProfile;
 }
 
 export interface ChatAttachment {
@@ -980,8 +969,6 @@ export const api = {
   getLLMSettings: () => request<LLMSettings>("/admin/llm-settings"),
   updateLLMSettings: (body: LLMSettingsUpdate) =>
     request<LLMSettings>("/admin/llm-settings", { method: "PUT", body: JSON.stringify(body) }),
-  testOllamaConnection: (baseUrl?: string) =>
-    request<OllamaTestResult>(`/admin/llm-settings/ollama/test${baseUrl ? `?base_url=${encodeURIComponent(baseUrl)}` : ""}`, { method: "POST" }),
 
   // Chat file upload
   uploadChatFile: (conversationId: string, file: File, subfolder?: string) => {

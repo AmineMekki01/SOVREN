@@ -2,6 +2,8 @@ import logging
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
+from app.agents.catalogue import DEFAULT_MODEL
+from app.agents.content import as_text
 from app.agents.llm import get_chat_model
 from app.core.config import settings
 
@@ -42,11 +44,11 @@ async def generate_title(first_message: str) -> str:
         return _truncate(first_message)
 
     try:
-        llm = get_chat_model("gpt-5.4-nano", temperature=0.2)
+        llm = get_chat_model(DEFAULT_MODEL, temperature=0.2)
         response = await llm.ainvoke(
             [SystemMessage(content=_TITLE_PROMPT), HumanMessage(content=first_message[:2000])]
         )
-        title = str(response.content).strip().strip('"').strip()
+        title = as_text(response.content).strip().strip('"').strip()
         return _truncate(title) if title else _truncate(first_message)
     except Exception:
         logger.exception("Title generation failed, falling back to truncation")

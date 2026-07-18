@@ -1,45 +1,62 @@
 import asyncio
 from collections.abc import AsyncIterator
-from contextvars import ContextVar, Token
 from typing import Any
 
 from langchain_core.language_models import BaseChatModel
-from langchain_openai import ChatOpenAI
+from langchain_litellm import ChatLiteLLM
 
+from app.agents.catalogue import CATALOGUE, get_entry
 from app.core.config import settings
 
-OLLAMA_PREFIX = "ollama/"
+def _register_scaleway_tool_support() -> None:
+    """Tell LiteLLM that Scaleway models accept `tools`."""
+    import litellm
+
+    overrides = {
+        entry.litellm_model: {
+            "litellm_provider": "scaleway",
+            "mode": "chat",
+            "supports_function_calling": True,
+            "max_input_tokens": entry.context_window,
+        }
+        for entry in CATALOGUE
+        if entry.litellm_model.startswith("scaleway/")
+    }
+    if overrides:
+        litellm.register_model(overrides)
 
 
-_ollama_base_url: ContextVar[str | None] = ContextVar("ollama_base_url", default=None)
+_register_scaleway_tool_support()
 
 
-def set_ollama_base_url(url: str | None) -> Token:
-    """Set the current tenant's Ollama endpoint for this request/task."""
-    return _ollama_base_url.set(url or None)
-
-
-def reset_ollama_base_url(token: Token) -> None:
-    _ollama_base_url.reset(token)
-
-
-def get_ollama_base_url() -> str:
-    """The current tenant's Ollama endpoint, or the deployment-wide default."""
-    return _ollama_base_url.get() or settings.ollama_base_url
 
 _api_semaphore = asyncio.Semaphore(settings.llm_api_concurrency)
-_local_semaphore = asyncio.Semaphore(settings.llm_local_concurrency)
 
 
 class _ConcurrencyLimitedChatModel:
-    """Wraps a ChatOpenAI and gates concurrent calls via a semaphore."""
+    """Wraps a chat model and gates concurrent calls via a semaphore."""
 
-    def __init__(self, model: ChatOpenAI, semaphore: asyncio.Semaphore) -> None:
+    def __init__(
+        self,
+        model: BaseChatModel,
+        semaphore: asyncio.Semaphore,
+        model_id: str | None = None,
+    ) -> None:
         self._model = model
         self._semaphore = semaphore
+        self._model_id = model_id or getattr(model, "model", "")
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._model, name)
+
+    def get_num_tokens(self, text: str) -> int:
+        """Count tokens for `text` using the provider's own tokenizer."""
+        import litellm
+
+        try:
+            return litellm.token_counter(model=self._model_id, text=text)
+        except Exception:
+            return len(text) // 4
 
     async def ainvoke(self, messages: Any, **kwargs: Any) -> Any:
         async with self._semaphore:
@@ -54,41 +71,36 @@ class _ConcurrencyLimitedChatModel:
         return _ConcurrencyLimitedChatModel(
             self._model.bind_tools(tools, **kwargs),
             self._semaphore,
+            self._model_id,
         )
 
 
 def get_chat_model(model: str, temperature: float = 0.3) -> BaseChatModel:
     """
-    Get a chat model instance.
-
-    If the model name is prefixed with 'ollama/' (e.g. 'ollama/qwen3.5:2b'),
-    the prefix is stripped and the request is routed to the Ollama
-    OpenAI-compatible endpoint.
+    Get a chat model instance, routed by LiteLLM.
 
     Args:
-        model: The model name to use (optionally prefixed with 'ollama/')
+        model: A catalogue model id
         temperature: The temperature for the model
 
     Returns:
-        A ChatOpenAI instance configured for the appropriate provider
-    """
-    if model.startswith(OLLAMA_PREFIX):
-        actual_model = model[len(OLLAMA_PREFIX):]
-        raw = ChatOpenAI(
-            model=actual_model,
-            temperature=temperature,
-            api_key="ollama",
-            base_url=get_ollama_base_url(),
-            timeout=settings.llm_local_timeout,
-            max_retries=settings.llm_max_retries,
-        )
-        return _ConcurrencyLimitedChatModel(raw, _local_semaphore)
+        A concurrency-limited ChatLiteLLM instance
 
-    raw = ChatOpenAI(
-        model=model,
+    Raises:
+        ValueError: If the model is not in the catalogue
+    """
+    entry = get_entry(model)
+    if entry is None:
+        raise ValueError(
+            f"Model '{model}' is not in the catalogue. Add it to "
+            f"app/agents/catalogue.py with an explicit provider and jurisdiction."
+        )
+
+    raw = ChatLiteLLM(
+        model=entry.litellm_model,
         temperature=temperature,
-        api_key=settings.openai_api_key or None,
-        timeout=settings.llm_timeout,
+        api_key=getattr(settings, entry.api_key_setting, "") or None,
+        request_timeout=settings.llm_timeout,
         max_retries=settings.llm_max_retries,
     )
-    return _ConcurrencyLimitedChatModel(raw, _api_semaphore)
+    return _ConcurrencyLimitedChatModel(raw, _api_semaphore, entry.litellm_model)

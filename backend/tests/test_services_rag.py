@@ -49,10 +49,10 @@ def test_retrieved_chunk_defaults():
 
 def test_rag_service_init_with_mocks():
     with patch("app.services.rag.AsyncQdrantClient"), \
-         patch("app.services.rag.OpenAIEmbeddings"), \
+         patch("app.services.rag.ScalewayEmbeddings"), \
          patch("app.services.rag.tiktoken.get_encoding", return_value=MagicMock()):
         svc = RAGService()
-        assert svc.emb_model == "text-embedding-3-small"
+        assert svc.emb_model == "qwen3-embedding-8b"
         assert svc._sparse_model is None
         assert svc._sparse_available is None
         assert svc._local_reranker is None
@@ -60,7 +60,7 @@ def test_rag_service_init_with_mocks():
 
 async def test_rag_token_length():
     with patch("app.services.rag.AsyncQdrantClient"), \
-         patch("app.services.rag.OpenAIEmbeddings"), \
+         patch("app.services.rag.ScalewayEmbeddings"), \
          patch("app.services.rag.tiktoken.get_encoding") as mock_enc:
         mock_enc.return_value.encode.return_value = [1, 2, 3]
         svc = RAGService()
@@ -69,7 +69,7 @@ async def test_rag_token_length():
 
 async def test_rag_get_sparse_model_unavailable():
     with patch("app.services.rag.AsyncQdrantClient"), \
-         patch("app.services.rag.OpenAIEmbeddings"), \
+         patch("app.services.rag.ScalewayEmbeddings"), \
          patch("app.services.rag.tiktoken.get_encoding"):
         svc = RAGService()
         with patch("builtins.__import__", side_effect=ImportError("no fastembed")):
@@ -80,7 +80,7 @@ async def test_rag_get_sparse_model_unavailable():
 
 async def test_rag_embed_sparse_no_model():
     with patch("app.services.rag.AsyncQdrantClient"), \
-         patch("app.services.rag.OpenAIEmbeddings"), \
+         patch("app.services.rag.ScalewayEmbeddings"), \
          patch("app.services.rag.tiktoken.get_encoding"):
         svc = RAGService()
         svc._sparse_available = False
@@ -94,7 +94,7 @@ async def test_rag_ensure_collection_creates_new():
         client.create_collection = AsyncMock()
         client.create_payload_index = AsyncMock()
 
-        with patch("app.services.rag.OpenAIEmbeddings"), \
+        with patch("app.services.rag.ScalewayEmbeddings"), \
              patch("app.services.rag.tiktoken.get_encoding"):
             svc = RAGService()
             await svc.ensure_collection()
@@ -108,15 +108,53 @@ async def test_rag_ensure_collection_already_exists_with_dense():
         client = mock_qdrant_cls.return_value
         client.collection_exists = AsyncMock(return_value=True)
 
+        dense = MagicMock()
+        dense.size = DENSE_DIM
         mock_info = MagicMock()
-        mock_info.config.params.vectors = {"dense": MagicMock()}
+        mock_info.config.params.vectors = {"dense": dense}
         client.get_collection = AsyncMock(return_value=mock_info)
 
-        with patch("app.services.rag.OpenAIEmbeddings"), \
+        with patch("app.services.rag.ScalewayEmbeddings"), \
              patch("app.services.rag.tiktoken.get_encoding"):
             svc = RAGService()
             await svc.ensure_collection()
             client.create_collection.assert_not_called()
+
+
+async def test_rag_ensure_collection_recreates_on_dimension_change():
+    """A collection whose vector size differs from DENSE_DIM must be rebuilt.
+
+    `ensure_collection` used to return as soon as it saw a vector *named*
+    'dense', without comparing its size — so a dimension change left the stale
+    collection in place and every insert then failed deep inside Qdrant, far
+    from the cause.
+
+    The guard is a single `if existing_dim == DENSE_DIM: return`, which reads
+    as redundant; this is what stops it being removed. The size below is
+    deliberately just "not DENSE_DIM" — the point is any mismatch, not the
+    particular value we happened to migrate away from.
+    """
+    with patch("app.services.rag.AsyncQdrantClient") as mock_qdrant_cls:
+        client = mock_qdrant_cls.return_value
+        client.collection_exists = AsyncMock(return_value=True)
+
+        dense = MagicMock()
+        dense.size = DENSE_DIM // 2
+        mock_info = MagicMock()
+        mock_info.config.params.vectors = {"dense": dense}
+        client.get_collection = AsyncMock(return_value=mock_info)
+        client.delete_collection = AsyncMock()
+        client.create_collection = AsyncMock()
+        client.create_payload_index = AsyncMock()
+
+        with patch("app.services.rag.ScalewayEmbeddings"), \
+             patch("app.services.rag.tiktoken.get_encoding"):
+            svc = RAGService()
+            await svc.ensure_collection()
+            client.delete_collection.assert_called_once()
+            client.create_collection.assert_called_once()
+            assert client.create_collection.call_args.kwargs[
+                "vectors_config"]["dense"].size == DENSE_DIM
 
 
 async def test_rag_ensure_collection_old_schema_recreates():
@@ -134,7 +172,7 @@ async def test_rag_ensure_collection_old_schema_recreates():
         client.create_collection = AsyncMock()
         client.create_payload_index = AsyncMock()
 
-        with patch("app.services.rag.OpenAIEmbeddings"), \
+        with patch("app.services.rag.ScalewayEmbeddings"), \
              patch("app.services.rag.tiktoken.get_encoding"):
             svc = RAGService()
             await svc.ensure_collection()
@@ -144,7 +182,7 @@ async def test_rag_ensure_collection_old_schema_recreates():
 
 async def test_rag_ingest_document_empty_content():
     with patch("app.services.rag.AsyncQdrantClient"), \
-         patch("app.services.rag.OpenAIEmbeddings"), \
+         patch("app.services.rag.ScalewayEmbeddings"), \
          patch("app.services.rag.tiktoken.get_encoding"):
         svc = RAGService()
         import uuid as _uuid
@@ -162,7 +200,7 @@ async def test_rag_ingest_document_with_content():
         client = mock_qdrant_cls.return_value
         client.upsert = AsyncMock()
 
-        with patch("app.services.rag.OpenAIEmbeddings") as mock_emb_cls:
+        with patch("app.services.rag.ScalewayEmbeddings") as mock_emb_cls:
             emb = mock_emb_cls.return_value
             emb.aembed_documents = AsyncMock(return_value=[[0.1] * DENSE_DIM])
 
@@ -184,7 +222,7 @@ async def test_rag_ingest_document_with_content():
 
 async def test_rag_rerank_empty_candidates():
     with patch("app.services.rag.AsyncQdrantClient"), \
-         patch("app.services.rag.OpenAIEmbeddings"), \
+         patch("app.services.rag.ScalewayEmbeddings"), \
          patch("app.services.rag.tiktoken.get_encoding"):
         svc = RAGService()
         result = await svc._rerank("query", [], top_n=5)
@@ -193,7 +231,7 @@ async def test_rag_rerank_empty_candidates():
 
 async def test_rag_rerank_fallback_raw_scores():
     with patch("app.services.rag.AsyncQdrantClient"), \
-         patch("app.services.rag.OpenAIEmbeddings"), \
+         patch("app.services.rag.ScalewayEmbeddings"), \
          patch("app.services.rag.tiktoken.get_encoding"):
         svc = RAGService()
         svc._get_local_reranker = lambda: None
@@ -216,7 +254,7 @@ async def test_rag_delete_by_knowledge_source():
         client.scroll = AsyncMock(return_value=([], None))
         client.delete = AsyncMock()
 
-        with patch("app.services.rag.OpenAIEmbeddings"), \
+        with patch("app.services.rag.ScalewayEmbeddings"), \
              patch("app.services.rag.tiktoken.get_encoding"):
             svc = RAGService()
             count = await svc.delete_by_knowledge_source("ks-1")
@@ -229,7 +267,7 @@ async def test_rag_delete_by_source_id():
         client.scroll = AsyncMock(return_value=([], None))
         client.delete = AsyncMock()
 
-        with patch("app.services.rag.OpenAIEmbeddings"), \
+        with patch("app.services.rag.ScalewayEmbeddings"), \
              patch("app.services.rag.tiktoken.get_encoding"):
             svc = RAGService()
             count = await svc.delete_by_source_id("ks-1", "src-1")
@@ -248,7 +286,7 @@ async def test_rag_get_source_metadata():
         }
         client.scroll = AsyncMock(return_value=([point], None))
 
-        with patch("app.services.rag.OpenAIEmbeddings"), \
+        with patch("app.services.rag.ScalewayEmbeddings"), \
              patch("app.services.rag.tiktoken.get_encoding"):
             svc = RAGService()
             meta = await svc.get_source_metadata("ks-1")

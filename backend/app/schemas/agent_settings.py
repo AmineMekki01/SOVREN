@@ -6,10 +6,11 @@ from pydantic import BaseModel, Field, ConfigDict
 
 
 class ModelOption(BaseModel):
-    """A selectable LLM model option with provider metadata."""
+    """A selectable LLM model option with provider and jurisdiction metadata."""
     name: str
     provider: str
     label: str
+    jurisdiction: str = ""
 
 
 class AgentSettingOut(BaseModel):

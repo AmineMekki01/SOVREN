@@ -2,7 +2,8 @@
 
 Design
 ------
-- Qdrant collection stores **dense** (OpenAI) and **sparse** (BM25-style) vectors.
+- Qdrant collection stores **dense** (Scaleway qwen3-embedding-8b) and
+  **sparse** (BM25-style) vectors, with int8 scalar quantization.
 - Retrieval = prefetch dense + sparse -> native Qdrant RRF fusion -> local rerank.
 - Each chunk carries metadata: source_id, title, page / chunk index so the
   assistant can cite sources.
@@ -15,10 +16,10 @@ from dataclasses import dataclass
 from typing import Any, Callable, TypeVar
 
 import tiktoken
-from langchain_openai import OpenAIEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from qdrant_client import AsyncQdrantClient, models
 
+from app.services.embeddings import EMBED_DIM, EMBED_MODEL, ScalewayEmbeddings
 from app.services.qdrant_tenant import TENANT_KEY, TenantScopedQdrant
 
 from app.core.config import settings
@@ -58,7 +59,7 @@ def _get_tokenizer() -> tiktoken.Encoding:
 logger = logging.getLogger(__name__)
 
 COLLECTION_NAME = "company_knowledge"
-DENSE_DIM = 1536
+DENSE_DIM = EMBED_DIM
 TOP_K = 10
 RERANK_TOP_K = 5
 
@@ -111,12 +112,8 @@ class RAGService:
             url=settings.qdrant_url, check_compatibility=False
         )
         self.qdrant = TenantScopedQdrant(self._raw_qdrant)
-        self.emb_model = "text-embedding-3-small"
-        self.embeddings = OpenAIEmbeddings(
-            model=self.emb_model,
-            api_key=settings.openai_api_key or None,
-            chunk_size=100,
-        )
+        self.emb_model = EMBED_MODEL
+        self.embeddings = ScalewayEmbeddings()
         self._tokenizer = _get_tokenizer()
         self._sparse_model: Any | None = None
         self._sparse_available: bool | None = None
@@ -187,7 +184,7 @@ class RAGService:
         Ensure the Qdrant collection exists with dense and sparse vectors.
 
         Named vectors:
-        - dense: semantic embeddings (OpenAI text-embedding-3-small)
+        - dense: semantic embeddings (Scaleway qwen3-embedding-8b, 2048d)
         - sparse: keyword BM25-style sparse embeddings via fastembed Qdrant/bm25
 
         If the collection exists but was created with an old unnamed vector
@@ -199,23 +196,22 @@ class RAGService:
             vectors = info.config.params.vectors
 
             if vectors is not None and hasattr(vectors, "get") and vectors.get("dense"):
-                return
-            if (
-                vectors is not None
-                and not hasattr(vectors, "get")
-                and getattr(vectors, "size", None) == DENSE_DIM
-            ):
-
+                existing_dim = getattr(vectors["dense"], "size", None)
+                if existing_dim == DENSE_DIM:
+                    return
                 logger.warning(
-                    "Collection %s has an old unnamed vector schema. Recreating.",
+                    "Collection %s is %s-dim but the code expects %s. Recreating — "
+                    "ALL EMBEDDINGS WILL BE LOST AND MUST BE REINDEXED.",
                     COLLECTION_NAME,
+                    existing_dim,
+                    DENSE_DIM,
                 )
-                await _qdrant_retry(self.qdrant.delete_collection, COLLECTION_NAME)
             else:
                 logger.warning(
-                    "Collection %s schema mismatch. Recreating.", COLLECTION_NAME
+                    "Collection %s has an unrecognised vector schema. Recreating.",
+                    COLLECTION_NAME,
                 )
-                await _qdrant_retry(self.qdrant.delete_collection, COLLECTION_NAME)
+            await _qdrant_retry(self.qdrant.delete_collection, COLLECTION_NAME)
 
         await _qdrant_retry(
             self.qdrant.create_collection,
@@ -232,9 +228,15 @@ class RAGService:
                     modifier=models.Modifier.IDF,
                 )
             },
+
+            quantization_config=models.ScalarQuantization(
+                scalar=models.ScalarQuantizationConfig(
+                    type=models.ScalarType.INT8,
+                    quantile=0.99,
+                    always_ram=True,
+                )
+            ),
         )
-        # Tenant partition key: co-locates each tenant's points and speeds
-        # filtered search (Qdrant multitenancy). Uses the raw client (no scope).
         await _qdrant_retry(
             self._raw_qdrant.create_payload_index,
             collection_name=COLLECTION_NAME,
