@@ -32,6 +32,7 @@ from app.api.conversations import router as conversations_router
 from app.api.health import router as health_router
 from app.api.knowledge_sources import router as knowledge_sources_router
 from app.api.platform_access_requests import router as platform_access_requests_router
+from app.api.platform_tenants import router as platform_tenants_router
 from app.api.secrets import router as secrets_router
 from app.core.config import settings
 from app.core.logging import configure_logging, get_logger
@@ -143,6 +144,7 @@ def create_app() -> FastAPI:
     app.include_router(health_router, prefix="/api")
     app.include_router(access_requests_router, prefix="/api")
     app.include_router(platform_access_requests_router, prefix="/api")
+    app.include_router(platform_tenants_router, prefix="/api")
     app.include_router(auth_router, prefix="/api")
     app.include_router(conversations_router, prefix="/api")
     app.include_router(conversation_folders_router, prefix="/api")

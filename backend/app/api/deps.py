@@ -8,7 +8,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import decode_access_token
-from app.db.session import get_db
+from app.db.session import get_db, get_platform_db
 from app.models.user import User, UserRole
 
 _bearer = HTTPBearer(auto_error=False)
@@ -102,10 +102,9 @@ AdminUser = Annotated[User, Depends(require_admin)]
 async def require_platform_staff(user: CurrentUser) -> User:
     """Ensure the caller works for Sovren, not for a customer.
 
-    Guards platform-level data that belongs to no tenant — inbound access
+    Guards platform-level data that belongs to no tenant, inbound access
     requests being the first case. A customer's admin must never see these:
-    they are other companies' leads. Note this is intentionally narrower than
-    "superuser": it grants no cross-tenant access to customer data.
+    they are other companies' leads.
     """
     if not user.is_platform_staff:
         raise HTTPException(
@@ -117,3 +116,4 @@ async def require_platform_staff(user: CurrentUser) -> User:
 
 PlatformStaff = Annotated[User, Depends(require_platform_staff)]
 DbSession = Annotated[AsyncSession, Depends(get_db)]
+PlatformDb = Annotated[AsyncSession, Depends(get_platform_db)]
