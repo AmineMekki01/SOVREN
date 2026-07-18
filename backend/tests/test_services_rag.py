@@ -197,7 +197,6 @@ async def test_rag_rerank_fallback_raw_scores():
          patch("app.services.rag.tiktoken.get_encoding"):
         svc = RAGService()
         svc._get_local_reranker = lambda: None
-        svc.cohere = None
 
         candidate = MagicMock()
         candidate.id = "point-1"

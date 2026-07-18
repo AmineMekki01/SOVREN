@@ -3,7 +3,7 @@
 Design
 ------
 - Qdrant collection stores **dense** (OpenAI) and **sparse** (BM25-style) vectors.
-- Retrieval = prefetch dense + sparse -> native Qdrant RRF fusion -> local / Cohere rerank.
+- Retrieval = prefetch dense + sparse -> native Qdrant RRF fusion -> local rerank.
 - Each chunk carries metadata: source_id, title, page / chunk index so the
   assistant can cite sources.
 """
@@ -14,7 +14,6 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Callable, TypeVar
 
-import cohere
 import tiktoken
 from langchain_openai import OpenAIEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -122,11 +121,6 @@ class RAGService:
         self._sparse_model: Any | None = None
         self._sparse_available: bool | None = None
         self._local_reranker: Any | None = None
-        self.cohere = (
-            cohere.AsyncClientV2(settings.cohere_api_key)
-            if settings.cohere_api_key
-            else None
-        )
 
     def _token_length(self, text: str) -> int:
         """Count tokens using the model-aware tokenizer."""
@@ -138,11 +132,6 @@ class RAGService:
             await self.qdrant.close()
         except Exception:
             logger.warning("Error closing Qdrant client", exc_info=True)
-        if self.cohere is not None:
-            try:
-                await self.cohere.close()
-            except Exception:
-                logger.warning("Error closing Cohere client", exc_info=True)
 
     def _get_local_reranker(self) -> Any | None:
         """Lazily load a local cross-encoder reranker if sentence-transformers is available."""
@@ -318,7 +307,7 @@ class RAGService:
     async def _rerank(
         self, query: str, candidates: list[Any], top_n: int = RERANK_TOP_K
     ) -> list[RetrievedChunk]:
-        """Rerank candidates: local cross-encoder first, then Cohere, then raw scores."""
+        """Rerank candidates: local cross-encoder if available, else raw RRF scores."""
         if not candidates:
             return []
 
@@ -344,33 +333,6 @@ class RAGService:
                 for i, (c, s) in enumerate(scored[:top_n])
             ]
 
-        if self.cohere is not None:
-            texts = [p.payload["text"] for p in candidates if p.payload]
-            try:
-                rerank_resp = await self.cohere.rerank(
-                    model="rerank-v3.5",
-                    query=query,
-                    documents=texts,
-                    top_n=top_n,
-                )
-                return [
-                    RetrievedChunk(
-                        id=candidates[r.index].id,
-                        text=texts[r.index],
-                        score=r.relevance_score,
-                        source_id=candidates[r.index].payload.get("source_id", ""),
-                        source_title=candidates[r.index].payload.get("title", ""),
-                        page=candidates[r.index].payload.get("page"),
-                        rank=i + 1,
-                        source_url=_extract_source_url(
-                            candidates[r.index].payload or {}
-                        ),
-                    )
-                    for i, r in enumerate(rerank_resp.results)
-                ]
-            except Exception:
-                logger.exception("Cohere rerank failed, falling back to RRF scores")
-
         return [
             RetrievedChunk(
                 id=p.id,
@@ -392,8 +354,8 @@ class RAGService:
         Hybrid search -> native Qdrant RRF fusion -> rerank.
 
         Uses Qdrant's built-in prefetch and reciprocal rank fusion, then reranks
-        the fused candidates with a local cross-encoder if available, otherwise
-        Cohere. If no reranker is configured, returns the RRF-ranked results.
+        the fused candidates with a local cross-encoder if available. If no
+        reranker is configured, returns the RRF-ranked results.
         """
         await self.ensure_collection()
 

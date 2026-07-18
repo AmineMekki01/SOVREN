@@ -15,7 +15,6 @@ class Settings(BaseSettings):
         qdrant_url: Qdrant vector database URL
         redis_url: Redis URL
         openai_api_key: OpenAI API key
-        cohere_api_key: Cohere API key
         tavily_api_key: Tavily API key
         notion_token: Notion API token
         jira_base_url: Jira base URL
@@ -45,7 +44,6 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
 
     openai_api_key: str = ""
-    cohere_api_key: str = ""
     tavily_api_key: str = ""
     notion_token: str = ""
 
