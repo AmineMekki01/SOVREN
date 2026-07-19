@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { Bot, Loader2, Trash2 } from "lucide-react";
 import type { AgentSetting, DbUser } from "@/lib/api";
 
@@ -34,8 +35,9 @@ export default function AgentListTable({
   onSelect,
   onDelete,
 }: AgentListTableProps) {
+  const { t } = useTranslation("adminAgents");
   const formatOwnerLabel = (email: string | null | undefined) => {
-    if (!email) return "Unassigned";
+    if (!email) return t("listTable.unassigned");
     const owner = users.find((u) => u.email === email);
     return owner ? formatUserLabel(owner) : email;
   };
@@ -48,7 +50,7 @@ export default function AgentListTable({
             <Bot className="h-3.5 w-3.5 text-brand" />
           </div>
           <div>
-            <h2 className="text-sm font-semibold text-primary">Agents</h2>
+            <h2 className="text-sm font-semibold text-primary">{t("listTable.title")}</h2>
           </div>
         </div>
         {loading && <Loader2 className="h-3.5 w-3.5 animate-spin text-tertiary" />}
@@ -58,11 +60,11 @@ export default function AgentListTable({
         <table className="min-w-full text-left text-sm">
           <thead className="bg-canvas text-[11px] uppercase tracking-wider text-tertiary border-b border-line/60">
             <tr>
-              <th className="px-5 py-2.5 font-medium">Agent</th>
-              <th className="px-5 py-2.5 font-medium">Owner</th>
-              <th className="px-5 py-2.5 font-medium">Created</th>
-              <th className="px-5 py-2.5 font-medium">Modified</th>
-              <th className="px-5 py-2.5 font-medium">Published</th>
+              <th className="px-5 py-2.5 font-medium">{t("listTable.colAgent")}</th>
+              <th className="px-5 py-2.5 font-medium">{t("listTable.colOwner")}</th>
+              <th className="px-5 py-2.5 font-medium">{t("listTable.colCreated")}</th>
+              <th className="px-5 py-2.5 font-medium">{t("listTable.colModified")}</th>
+              <th className="px-5 py-2.5 font-medium">{t("listTable.colPublished")}</th>
               <th className="px-5 py-2.5 font-medium text-right w-16"></th>
             </tr>
           </thead>
@@ -99,7 +101,7 @@ export default function AgentListTable({
                         <span className="text-secondary text-sm tabular-nums">{formatDateTime(a.published_at)}</span>
                       </div>
                     ) : (
-                      <span className="text-tertiary text-sm">Not published</span>
+                      <span className="text-tertiary text-sm">{t("listTable.notPublished")}</span>
                     )}
                   </td>
                   <td className="px-5 py-2.5 align-middle text-right">
@@ -109,7 +111,7 @@ export default function AgentListTable({
                         onDelete(a.slug);
                       }}
                       className="rounded-lg p-1.5 text-tertiary hover:text-danger hover:bg-danger-soft transition opacity-0 group-hover:opacity-100"
-                      title="Delete agent"
+                      title={t("listTable.deleteAgent")}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -125,8 +127,8 @@ export default function AgentListTable({
                       <Bot className="h-6 w-6 text-tertiary" />
                     </div>
                     <div>
-                      <p className="text-sm font-medium text-secondary">No agents configured yet</p>
-                      <p className="text-xs text-tertiary mt-0.5">Create an agent to get started</p>
+                      <p className="text-sm font-medium text-secondary">{t("listTable.noAgentsConfigured")}</p>
+                      <p className="text-xs text-tertiary mt-0.5">{t("listTable.createAgentHint")}</p>
                     </div>
                   </div>
                 </td>

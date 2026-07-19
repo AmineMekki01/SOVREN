@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { HardDrive, Save } from "lucide-react";
 import { api, type Connector, type UploadSettings } from "@/lib/api";
 import AdminPageHeader from "@/components/admin/AdminPageHeader";
 
 export default function AdminUploadSettings() {
+  const { t } = useTranslation("admin");
   const [settings, setSettings] = useState<UploadSettings | null>(null);
   const [connectors, setConnectors] = useState<Connector[]>([]);
   const [loading, setLoading] = useState(true);
@@ -21,7 +23,7 @@ export default function AdminUploadSettings() {
         setLoading(false);
       })
       .catch(() => {
-        setError("Failed to load settings");
+        setError(t("uploadSettings.loadFailed"));
         setLoading(false);
       });
   }, []);
@@ -30,13 +32,13 @@ export default function AdminUploadSettings() {
     return (
       <div className="flex h-full items-center justify-center text-secondary">
         <HardDrive className="mr-2 h-4 w-4 animate-spin" />
-        Loading…
+        {t("uploadSettings.loading")}
       </div>
     );
   }
 
   if (!settings) {
-    return <div className="text-danger">{error || "Unable to load settings"}</div>;
+    return <div className="text-danger">{error || t("uploadSettings.unableToLoad")}</div>;
   }
 
   async function handleSave(e: React.FormEvent) {
@@ -56,7 +58,7 @@ export default function AdminUploadSettings() {
       });
       setSettings(updated);
     } catch (err: unknown) {
-      const detail = err instanceof Error ? err.message : "Save failed";
+      const detail = err instanceof Error ? err.message : t("uploadSettings.saveFailed");
       setError(detail);
     } finally {
       setSaving(false);
@@ -66,8 +68,8 @@ export default function AdminUploadSettings() {
   return (
     <div className="mx-auto max-w-2xl">
       <AdminPageHeader
-        title="Upload Settings"
-        description="Configure where uploaded chat files are stored and how long they are retained"
+        title={t("uploadSettings.title")}
+        description={t("uploadSettings.description")}
         icon={HardDrive}
         iconColor="text-success"
         iconBg="bg-success-soft"
@@ -91,20 +93,20 @@ export default function AdminUploadSettings() {
               className="h-4 w-4 rounded border-line bg-hover text-brand focus:ring-brand"
             />
             <div>
-              <span className="block text-sm font-medium text-primary">Enable file uploads</span>
+              <span className="block text-sm font-medium text-primary">{t("uploadSettings.enableUploads")}</span>
               <span className="block text-xs text-tertiary">
-                Allow users to attach files to chat messages
+                {t("uploadSettings.enableUploadsHint")}
               </span>
             </div>
           </label>
         </div>
 
         <div className="rounded-2xl border border-line/60 bg-card p-5 space-y-4 shadow-sm backdrop-blur-sm transition hover:border-line/60">
-          <h2 className="text-sm font-semibold text-primary">S3 Destination</h2>
+          <h2 className="text-sm font-semibold text-primary">{t("uploadSettings.s3Destination")}</h2>
 
           <div>
             <label className="mb-1.5 block text-xs font-medium text-secondary">
-              S3 Connector
+              {t("uploadSettings.s3Connector")}
             </label>
             <select
               value={settings.s3_connector_id ?? ""}
@@ -115,7 +117,7 @@ export default function AdminUploadSettings() {
               }
               className="w-full rounded-xl border border-line/60 bg-canvas px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50 focus:ring-2 focus:ring-brand/10"
             >
-              <option value="">— Select S3 connector —</option>
+              <option value="">{t("uploadSettings.selectS3Connector")}</option>
               {connectors.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name} ({c.slug})
@@ -124,27 +126,27 @@ export default function AdminUploadSettings() {
             </select>
             {connectors.length === 0 && (
               <p className="mt-1 text-xs text-danger">
-                No S3 connectors configured. Create one in Connectors first.
+                {t("uploadSettings.noS3Connectors")}
               </p>
             )}
           </div>
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-secondary">Bucket</label>
+              <label className="mb-1.5 block text-xs font-medium text-secondary">{t("uploadSettings.bucket")}</label>
               <input
                 type="text"
                 value={settings.s3_bucket}
                 onChange={(e) =>
                   setSettings((s) => (s ? { ...s, s3_bucket: e.target.value } : s))
                 }
-                placeholder="my-company-bucket"
+                placeholder={t("uploadSettings.bucketPlaceholder")}
                 className="w-full rounded-xl border border-line/60 bg-canvas px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50 focus:ring-2 focus:ring-brand/10"
               />
             </div>
             <div>
               <label className="mb-1.5 block text-xs font-medium text-secondary">
-                Base Prefix
+                {t("uploadSettings.basePrefix")}
               </label>
               <input
                 type="text"
@@ -152,7 +154,7 @@ export default function AdminUploadSettings() {
                 onChange={(e) =>
                   setSettings((s) => (s ? { ...s, s3_base_prefix: e.target.value } : s))
                 }
-                placeholder="uploads/"
+                placeholder={t("uploadSettings.basePrefixPlaceholder")}
                 className="w-full rounded-xl border border-line/60 bg-canvas px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50 focus:ring-2 focus:ring-brand/10"
               />
             </div>
@@ -160,12 +162,12 @@ export default function AdminUploadSettings() {
         </div>
 
         <div className="rounded-2xl border border-line/60 bg-card p-5 space-y-4 shadow-sm backdrop-blur-sm transition hover:border-line/60">
-          <h2 className="text-sm font-semibold text-primary">Policy</h2>
+          <h2 className="text-sm font-semibold text-primary">{t("uploadSettings.policy")}</h2>
 
           <div className="grid grid-cols-3 gap-4">
             <div>
               <label className="mb-1.5 block text-xs font-medium text-secondary">
-                Retention (days)
+                {t("uploadSettings.retentionDays")}
               </label>
               <input
                 type="number"
@@ -179,11 +181,11 @@ export default function AdminUploadSettings() {
                 }
                 className="w-full rounded-xl border border-line/60 bg-canvas px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50 focus:ring-2 focus:ring-brand/10"
               />
-              <p className="mt-1 text-[11px] text-tertiary">0 = keep forever</p>
+              <p className="mt-1 text-[11px] text-tertiary">{t("uploadSettings.keepForever")}</p>
             </div>
             <div>
               <label className="mb-1.5 block text-xs font-medium text-secondary">
-                Max File Size (MB)
+                {t("uploadSettings.maxFileSizeMb")}
               </label>
               <input
                 type="number"
@@ -200,7 +202,7 @@ export default function AdminUploadSettings() {
             </div>
             <div>
               <label className="mb-1.5 block text-xs font-medium text-secondary">
-                Encryption
+                {t("uploadSettings.encryption")}
               </label>
               <select
                 value={settings.encryption}
@@ -223,7 +225,7 @@ export default function AdminUploadSettings() {
             className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-br from-brand to-violet-600 px-4 py-2 text-sm font-medium text-white transition hover:from-brand-hover hover:to-violet-500 disabled:opacity-50 shadow-lg shadow-brand/15"
           >
             <Save className="h-4 w-4" />
-            {saving ? "Saving…" : "Save Settings"}
+            {saving ? t("uploadSettings.saving") : t("uploadSettings.saveSettings")}
           </button>
         </div>
       </form>

@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import type { AgentSetting, AgentSettingCreate } from "@/lib/api";
 import ToolsGrid from "../ToolsGrid";
 
@@ -8,11 +9,12 @@ interface Props {
 }
 
 export default function ToolsTab({ selected, setSelected, toggleTool }: Props) {
+  const { t } = useTranslation("adminAgents");
   return (
     <div className="space-y-4">
       <div>
-        <span className="text-xs font-medium text-secondary">Enabled Tools</span>
-        <p className="text-xs text-tertiary mt-0.5">Choose what this agent can do beyond answering from its knowledge sources.</p>
+        <span className="text-xs font-medium text-secondary">{t("toolsTab.enabledTools")}</span>
+        <p className="text-xs text-tertiary mt-0.5">{t("toolsTab.description")}</p>
       </div>
       <ToolsGrid
         selectedTools={selected.tools || []}

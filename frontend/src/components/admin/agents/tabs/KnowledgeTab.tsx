@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import type { AgentSetting, KnowledgeSource, UploadSettings } from "@/lib/api";
 
 interface Props {
@@ -8,11 +9,12 @@ interface Props {
 }
 
 export default function KnowledgeTab({ selected, setSelected, sources, uploadSettings }: Props) {
+  const { t } = useTranslation("adminAgents");
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-4">
         <label className="block">
-          <span className="text-xs font-medium text-secondary">Retrieval Top-K (1-20)</span>
+          <span className="text-xs font-medium text-secondary">{t("knowledgeTab.topKLabel")}</span>
           <input
             type="number"
             min={1}
@@ -27,7 +29,7 @@ export default function KnowledgeTab({ selected, setSelected, sources, uploadSet
             className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
           />
           <p className="text-xs text-tertiary mt-1">
-            Number of chunks retrieved per query.
+            {t("knowledgeTab.topKHint")}
           </p>
         </label>
       </div>
@@ -37,7 +39,7 @@ export default function KnowledgeTab({ selected, setSelected, sources, uploadSet
         title={
           uploadSettings?.enabled && uploadSettings?.s3_connector_id && uploadSettings?.s3_bucket
             ? ""
-            : "Go to Upload Settings and enable file uploads with an S3 connector + bucket first."
+            : t("knowledgeTab.enableUploadsFirst")
         }
       >
         <input
@@ -48,23 +50,23 @@ export default function KnowledgeTab({ selected, setSelected, sources, uploadSet
           className="accent-brand"
         />
         <span>
-          <span className="block text-sm font-medium text-primary">Allow file uploads</span>
+          <span className="block text-sm font-medium text-primary">{t("knowledgeTab.allowUploads")}</span>
           <span className="block text-xs text-tertiary">
             {uploadSettings?.enabled && uploadSettings?.s3_connector_id && uploadSettings?.s3_bucket
-              ? "Shows the attach button in chat when this agent is selected."
-              : "Upload Settings must be configured (S3 connector + bucket) before enabling."}
+              ? t("knowledgeTab.allowUploadsEnabledHint")
+              : t("knowledgeTab.allowUploadsDisabledHint")}
           </span>
         </span>
       </label>
 
       <div>
-        <h3 className="text-sm font-medium text-secondary mb-1">Connected Knowledge Sources</h3>
+        <h3 className="text-sm font-medium text-secondary mb-1">{t("knowledgeTab.connectedSources")}</h3>
         <p className="text-xs text-tertiary mb-3">
-          Select the knowledge sources this agent can retrieve from. Retrieval is automatically enabled when at least one source is connected.
+          {t("knowledgeTab.connectedSourcesHint")}
         </p>
         <div className="space-y-1 max-h-64 overflow-y-auto bg-canvas border border-line rounded-lg px-3 py-2">
           {sources.length === 0 && (
-            <p className="text-xs text-tertiary">No sources configured. Go to Knowledge Sources to add documents.</p>
+            <p className="text-xs text-tertiary">{t("knowledgeTab.noSourcesConfigured")}</p>
           )}
           {sources.map((s) => {
             const checked = (selected.connected_sources || []).includes(s.id);
@@ -93,7 +95,7 @@ export default function KnowledgeTab({ selected, setSelected, sources, uploadSet
       {(selected.connected_sources || []).length > 0 && (
         <div className="bg-brand/10 border border-brand/20 rounded-lg px-3 py-2">
           <p className="text-xs text-brand">
-            <strong>{(selected.connected_sources || []).length}</strong> source(s) connected. Retrieval is active.
+            {t("knowledgeTab.sourcesConnected", { count: (selected.connected_sources || []).length })}
           </p>
         </div>
       )}

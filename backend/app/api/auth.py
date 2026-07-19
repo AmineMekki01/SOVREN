@@ -5,7 +5,7 @@ from app.api.deps import CurrentUser, DbSession
 from app.core.security import create_access_token, verify_password
 from app.models.tenant import Tenant
 from app.models.user import User
-from app.schemas.auth import LoginRequest, TokenResponse, UserOut
+from app.schemas.auth import LoginRequest, TokenResponse, UserOut, UserPreferencesUpdate
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -56,11 +56,23 @@ async def login(body: LoginRequest, db: DbSession) -> TokenResponse:
 async def me(user: CurrentUser, db: DbSession) -> UserOut:
     """
     Return the current authenticated user.
-    
+
     Args:
         user: Current authenticated user
-        
+
     Returns:
         UserOut with user data
     """
+    return await _user_out(db, user)
+
+
+@router.patch("/me/preferences", response_model=UserOut)
+async def update_preferences(
+    body: UserPreferencesUpdate, user: CurrentUser, db: DbSession
+) -> UserOut:
+    """Update account-level preferences (currently just UI language) so they
+    follow the user across devices, rather than living in browser storage."""
+    user.preferred_language = body.preferred_language
+    await db.commit()
+    await db.refresh(user)
     return await _user_out(db, user)

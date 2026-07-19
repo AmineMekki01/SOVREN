@@ -1,54 +1,48 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { Cpu, Save, Loader2, Cloud, ShieldCheck } from "lucide-react";
 import { api, type LLMSettings, type SovereigntyProfile, type TracingMode } from "@/lib/api";
 import AdminPageHeader from "@/components/admin/AdminPageHeader";
 
 
-const SOVEREIGNTY_OPTIONS: {
+function getSovereigntyOptions(t: TFunction): {
   value: SovereigntyProfile;
   label: string;
   level: "L2" | "L3";
   models: string;
   claim: string;
-}[] = [
-  {
-    value: "eu_sovereign",
-    label: "EU Sovereign",
-    level: "L3",
-    models: "GLM-5.2, Mistral — hosted in France",
-    claim: "EU jurisdiction. Beyond the reach of the US CLOUD Act.",
-  },
-  {
-    value: "frontier_eu_resident",
-    label: "Frontier (EU-resident)",
-    level: "L2",
-    models: "GPT-5.6, Claude",
-    claim:
-      "Data stored in the EU and never trained on — but the provider is a US company, so the CLOUD Act still applies.",
-  },
-];
+}[] {
+  return [
+    {
+      value: "eu_sovereign",
+      label: t("llmModels.euSovereignLabel"),
+      level: "L3",
+      models: t("llmModels.euSovereignModels"),
+      claim: t("llmModels.euSovereignClaim"),
+    },
+    {
+      value: "frontier_eu_resident",
+      label: t("llmModels.frontierLabel"),
+      level: "L2",
+      models: t("llmModels.frontierModels"),
+      claim: t("llmModels.frontierClaim"),
+    },
+  ];
+}
 
-const TRACING_OPTIONS: { value: TracingMode; label: string; description: string }[] = [
-  {
-    value: "full",
-    label: "Full",
-    description:
-      "Record prompts and responses. Needed to debug answers and run evaluations.",
-  },
-  {
-    value: "masked",
-    label: "Masked",
-    description:
-      "Record timing, token counts, tool calls and errors, but redact the prompt and response text.",
-  },
-  {
-    value: "off",
-    label: "Off",
-    description: "Record nothing. No trace data leaves the request.",
-  },
-];
+function getTracingOptions(t: TFunction): { value: TracingMode; label: string; description: string }[] {
+  return [
+    { value: "full", label: t("llmModels.tracingFullLabel"), description: t("llmModels.tracingFullDescription") },
+    { value: "masked", label: t("llmModels.tracingMaskedLabel"), description: t("llmModels.tracingMaskedDescription") },
+    { value: "off", label: t("llmModels.tracingOffLabel"), description: t("llmModels.tracingOffDescription") },
+  ];
+}
 
 export default function AdminLLMModels() {
+  const { t } = useTranslation("admin");
+  const SOVEREIGNTY_OPTIONS = getSovereigntyOptions(t);
+  const TRACING_OPTIONS = getTracingOptions(t);
   const [settings, setSettings] = useState<LLMSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -63,7 +57,7 @@ export default function AdminLLMModels() {
         setLoading(false);
       })
       .catch(() => {
-        setError("Failed to load LLM settings");
+        setError(t("llmModels.loadFailed"));
         setLoading(false);
       });
   }, []);
@@ -72,13 +66,13 @@ export default function AdminLLMModels() {
     return (
       <div className="flex h-full items-center justify-center text-secondary">
         <Cpu className="mr-2 h-4 w-4 animate-spin" />
-        Loading…
+        {t("llmModels.loading")}
       </div>
     );
   }
 
   if (!settings) {
-    return <div className="text-danger">{error || "Unable to load settings"}</div>;
+    return <div className="text-danger">{error || t("llmModels.unableToLoad")}</div>;
   }
 
   async function handleSave(e: React.FormEvent) {
@@ -93,10 +87,10 @@ export default function AdminLLMModels() {
         sovereignty_profile: settings.sovereignty_profile,
       });
       setSettings(updated);
-      setSuccess("Settings saved successfully");
+      setSuccess(t("llmModels.saveSuccess"));
       setTimeout(() => setSuccess(""), 3000);
     } catch (err: unknown) {
-      const detail = err instanceof Error ? err.message : "Save failed";
+      const detail = err instanceof Error ? err.message : t("llmModels.saveFailed");
       setError(detail);
     } finally {
       setSaving(false);
@@ -107,8 +101,8 @@ export default function AdminLLMModels() {
   return (
     <div className="mx-auto max-w-3xl">
       <AdminPageHeader
-        title="LLM Models"
-        description="Choose the jurisdiction your agents run under, and how much traffic is traced"
+        title={t("llmModels.title")}
+        description={t("llmModels.description")}
         icon={Cpu}
         iconColor="text-brand"
         iconBg="bg-brand/10"
@@ -133,10 +127,9 @@ export default function AdminLLMModels() {
               <Cloud className="h-4 w-4 text-brand" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-primary">Sovereignty profile</h2>
+              <h2 className="text-sm font-semibold text-primary">{t("llmModels.sovereigntyProfile")}</h2>
               <p className="text-xs text-tertiary">
-                Which jurisdiction your prompts are processed under. This fences which
-                models your agents can select.
+                {t("llmModels.sovereigntyProfileHint")}
               </p>
             </div>
           </div>
@@ -187,14 +180,13 @@ export default function AdminLLMModels() {
 
           <div className="mt-4 rounded-xl border border-line/60 bg-canvas px-4 py-3">
             <p className="text-[11px] font-medium uppercase tracking-wide text-tertiary">
-              Embedding model
+              {t("llmModels.embeddingModel")}
             </p>
             <p className="mt-1 font-mono text-xs text-primary">
               qwen3-embedding-8b · 2048d · Scaleway 🇫🇷
             </p>
             <p className="mt-1 text-[11px] text-tertiary">
-              Identical under both profiles — your documents are always indexed in France.
-              Not configurable: changing it would require re-indexing everything.
+              {t("llmModels.embeddingModelHint")}
             </p>
           </div>
         </div>
@@ -206,10 +198,9 @@ export default function AdminLLMModels() {
               <ShieldCheck className="h-4 w-4 text-emerald-500" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-primary">Trace capture</h2>
+              <h2 className="text-sm font-semibold text-primary">{t("llmModels.traceCapture")}</h2>
               <p className="text-xs text-tertiary">
-                Traces record what your agents send to and receive from the model — including your
-                documents. This controls how much of that is stored.
+                {t("llmModels.traceCaptureHint")}
               </p>
             </div>
           </div>
@@ -240,7 +231,7 @@ export default function AdminLLMModels() {
                     <div className="text-xs font-medium text-primary">
                       {opt.label}
                       {opt.value === "full" && (
-                        <span className="ml-2 text-[10px] font-normal text-tertiary">Default</span>
+                        <span className="ml-2 text-[10px] font-normal text-tertiary">{t("llmModels.default")}</span>
                       )}
                     </div>
                     <div className="text-xs text-tertiary">{opt.description}</div>
@@ -259,7 +250,7 @@ export default function AdminLLMModels() {
             className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-br from-brand to-violet-600 px-4 py-2 text-sm font-medium text-white transition hover:from-brand-hover hover:to-violet-500 disabled:opacity-50 shadow-lg shadow-brand/15"
           >
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-            {saving ? "Saving…" : "Save Settings"}
+            {saving ? t("llmModels.saving") : t("llmModels.saveSettings")}
           </button>
         </div>
       </form>

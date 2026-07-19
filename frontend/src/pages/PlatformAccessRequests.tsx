@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { Inbox, Loader2, Mail, RefreshCw } from "lucide-react";
 
 import AdminPageHeader from "@/components/admin/AdminPageHeader";
@@ -17,6 +19,17 @@ const STATUS_STYLE: Record<AccessRequestStatus, string> = {
   declined: "border-line bg-soft text-tertiary",
 };
 
+function statusLabel(t: TFunction, status: AccessRequestStatus | "all"): string {
+  const labels: Record<AccessRequestStatus | "all", string> = {
+    all: t("accessRequests.statusAll"),
+    new: t("accessRequests.statusNew"),
+    contacted: t("accessRequests.statusContacted"),
+    provisioned: t("accessRequests.statusProvisioned"),
+    declined: t("accessRequests.statusDeclined"),
+  };
+  return labels[status];
+}
+
 function formatDate(iso: string) {
   return new Date(iso).toLocaleString(undefined, {
     day: "2-digit",
@@ -27,6 +40,7 @@ function formatDate(iso: string) {
 }
 
 export default function PlatformAccessRequests() {
+  const { t } = useTranslation("platform");
   const [rows, setRows] = useState<AccessRequestOut[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -39,7 +53,7 @@ export default function PlatformAccessRequests() {
     try {
       setRows(await api.listAccessRequests(filter === "all" ? undefined : filter));
     } catch (err) {
-      setError((err as Error).message || "Failed to load access requests");
+      setError((err as Error).message || t("accessRequests.loadFailed"));
     } finally {
       setLoading(false);
     }
@@ -60,7 +74,7 @@ export default function PlatformAccessRequests() {
           : rs.filter((r) => r.id !== id)
       );
     } catch (err) {
-      setError((err as Error).message || "Failed to update status");
+      setError((err as Error).message || t("accessRequests.updateStatusFailed"));
     } finally {
       setSavingId(null);
     }
@@ -71,8 +85,8 @@ export default function PlatformAccessRequests() {
   return (
     <div className="mx-auto max-w-5xl">
       <AdminPageHeader
-        title="Access requests"
-        description="Companies asking for access from the public site. Contact them, then mark what happened."
+        title={t("accessRequests.title")}
+        description={t("accessRequests.description")}
         icon={Inbox}
         iconColor="text-brand"
         iconBg="bg-brand/10"
@@ -95,7 +109,7 @@ export default function PlatformAccessRequests() {
                 : "border-line/60 text-secondary hover:text-primary"
             }`}
           >
-            {s}
+            {statusLabel(t, s)}
             {s === "new" && newCount > 0 && filter === "all" ? ` (${newCount})` : ""}
           </button>
         ))}
@@ -104,25 +118,25 @@ export default function PlatformAccessRequests() {
           className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-line/60 px-3 py-1.5 text-xs text-secondary transition-colors hover:text-primary"
         >
           <RefreshCw className={`h-3 w-3 ${loading ? "animate-spin" : ""}`} />
-          Refresh
+          {t("accessRequests.refresh")}
         </button>
       </div>
 
       {loading ? (
         <div className="flex items-center justify-center py-16 text-secondary">
           <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-          Loading…
+          {t("accessRequests.loading")}
         </div>
       ) : rows.length === 0 ? (
         <div className="rounded-2xl border border-line/60 bg-card px-6 py-16 text-center">
           <Inbox className="mx-auto h-8 w-8 text-tertiary" />
           <p className="mt-4 text-sm text-secondary">
             {filter === "all"
-              ? "No access requests yet."
-              : `No requests with status “${filter}”.`}
+              ? t("accessRequests.noRequestsYet")
+              : t("accessRequests.noRequestsWithStatus", { status: statusLabel(t, filter) })}
           </p>
           <p className="mt-1 text-xs text-tertiary">
-            Requests submitted from the public site land here.
+            {t("accessRequests.requestsLandHint")}
           </p>
         </div>
       ) : (
@@ -139,7 +153,7 @@ export default function PlatformAccessRequests() {
                     <span
                       className={`rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wide ${STATUS_STYLE[r.status]}`}
                     >
-                      {r.status}
+                      {statusLabel(t, r.status)}
                     </span>
                     <span className="rounded-full border border-line/60 px-2 py-0.5 text-[10px] uppercase tracking-wide text-tertiary">
                       {r.locale}
@@ -169,7 +183,7 @@ export default function PlatformAccessRequests() {
               )}
 
               <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line/50 pt-4">
-                <span className="text-xs text-tertiary">Mark as</span>
+                <span className="text-xs text-tertiary">{t("accessRequests.markAs")}</span>
                 {STATUSES.filter((s) => s !== r.status).map((s) => (
                   <button
                     key={s}
@@ -177,7 +191,7 @@ export default function PlatformAccessRequests() {
                     onClick={() => setStatus(r.id, s)}
                     className="rounded-full border border-line/60 px-3 py-1 text-xs capitalize text-secondary transition-colors hover:border-brand-border hover:text-brand disabled:opacity-50"
                   >
-                    {s}
+                    {statusLabel(t, s)}
                   </button>
                 ))}
                 {savingId === r.id && (

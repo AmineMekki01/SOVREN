@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { Loader2, Store, Bot, ChevronRight, Wrench, Rocket, BookOpen, Eye, X, Check, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { api, type AgentTemplate, type AgentTemplateDetail, type AgentTemplateDeployRequest, type Connector, type AgentSetting } from "@/lib/api";
 import AdminPageHeader from "@/components/admin/AdminPageHeader";
@@ -21,6 +22,7 @@ function tagColor(tag: string): string {
 }
 
 export default function AdminAgentTemplates() {
+  const { t } = useTranslation("admin");
   const navigate = useNavigate();
   const [templates, setTemplates] = useState<AgentTemplate[]>([]);
   const [loading, setLoading] = useState(true);
@@ -114,8 +116,8 @@ export default function AdminAgentTemplates() {
   return (
     <div className="space-y-6">
       <AdminPageHeader
-        title="Agent Template Gallery"
-        description="Browse pre-configured agents and deploy them with one click"
+        title={t("agentTemplates.title")}
+        description={t("agentTemplates.description")}
         icon={Store}
       />
 
@@ -128,14 +130,14 @@ export default function AdminAgentTemplates() {
       {loading ? (
         <div className="flex items-center gap-2 text-sm text-tertiary">
           <Loader2 className="h-4 w-4 animate-spin" />
-          Loading templates…
+          {t("agentTemplates.loadingTemplates")}
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {templates.map((t) => (
+          {templates.map((tmpl) => (
             <button
-              key={t.id}
-              onClick={() => openPreview(t.id)}
+              key={tmpl.id}
+              onClick={() => openPreview(tmpl.id)}
               className="group relative flex flex-col gap-3 rounded-2xl border border-line/60 bg-card p-5 text-left shadow-sm backdrop-blur-sm transition-all duration-200 hover:border-line/60 hover:bg-hover hover:shadow-md"
             >
               <div className="flex items-start justify-between">
@@ -145,16 +147,16 @@ export default function AdminAgentTemplates() {
                   </div>
                   <div>
                     <h3 className="text-sm font-medium text-primary group-hover:text-primary transition">
-                      {t.name}
+                      {tmpl.name}
                     </h3>
-                    <p className="text-xs text-tertiary">{t.id}</p>
+                    <p className="text-xs text-tertiary">{tmpl.id}</p>
                   </div>
                 </div>
                 <ChevronRight className="h-4 w-4 text-tertiary transition-all group-hover:translate-x-0.5 group-hover:text-secondary" />
               </div>
-              <p className="text-sm text-secondary line-clamp-2">{t.description}</p>
+              <p className="text-sm text-secondary line-clamp-2">{tmpl.description}</p>
               <div className="mt-auto flex flex-wrap gap-1.5">
-                {t.tags.map((tag) => (
+                {tmpl.tags.map((tag) => (
                   <span
                     key={tag}
                     className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${tagColor(tag)}`}
@@ -196,59 +198,59 @@ export default function AdminAgentTemplates() {
             <div className="mb-5 space-y-3 rounded-lg border border-line/80 bg-card p-4">
               <div className="flex items-center gap-2 text-sm text-secondary">
                 <Eye className="h-4 w-4 text-tertiary" />
-                <span className="font-medium">Model:</span>
+                <span className="font-medium">{t("agentTemplates.model")}</span>
                 <span className="text-secondary">{(agentConfig.llm_model as string) || "—"}</span>
               </div>
               {tools.length > 0 && (
                 <div className="flex items-start gap-2 text-sm text-secondary">
                   <Wrench className="mt-0.5 h-4 w-4 text-tertiary" />
-                  <span className="font-medium">Tools:</span>
+                  <span className="font-medium">{t("agentTemplates.tools")}</span>
                   <span className="text-secondary">{tools.join(", ")}</span>
                 </div>
               )}
               {connectedSources.length > 0 && (
                 <div className="flex items-start gap-2 text-sm text-secondary">
                   <BookOpen className="mt-0.5 h-4 w-4 text-tertiary" />
-                  <span className="font-medium">Knowledge:</span>
-                  <span className="text-secondary">{connectedSources.length} source(s)</span>
+                  <span className="font-medium">{t("agentTemplates.knowledge")}</span>
+                  <span className="text-secondary">{t("agentTemplates.sourcesCount", { count: connectedSources.length })}</span>
                 </div>
               )}
               {workflows.length > 0 && (
                 <div className="flex items-center gap-2 text-sm text-secondary">
                   <Rocket className="h-4 w-4 text-tertiary" />
-                  <span className="font-medium">Workflows:</span>
+                  <span className="font-medium">{t("agentTemplates.workflows")}</span>
                   <span className="text-secondary">{workflows.length}</span>
                 </div>
               )}
               {isRouter && (
                 <div className="flex items-center gap-2 text-sm text-warning">
                   <Rocket className="h-4 w-4 text-warning" />
-                  <span className="font-medium">Router enabled</span>
+                  <span className="font-medium">{t("agentTemplates.routerEnabled")}</span>
                 </div>
               )}
               {isOrchestrator && (
                 <div className="flex items-center gap-2 text-sm text-violet-300">
                   <Rocket className="h-4 w-4 text-violet-500" />
-                  <span className="font-medium">Orchestrator enabled</span>
+                  <span className="font-medium">{t("agentTemplates.orchestratorEnabled")}</span>
                 </div>
               )}
             </div>
 
             {/* Dependencies */}
             <div className="mb-5 space-y-2 rounded-lg border border-line/80 bg-card p-4">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-tertiary">Dependencies</h3>
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-tertiary">{t("agentTemplates.dependencies")}</h3>
               {tools.includes("create_jira_ticket") && (
                 <div className="flex items-center gap-2 text-sm">
                   {connectors.some((c) => c.connector_type === "jira") ? (
                     <>
                       <CheckCircle2 className="h-4 w-4 text-success" />
-                      <span className="text-secondary">Jira connector configured</span>
+                      <span className="text-secondary">{t("agentTemplates.jiraConnectorConfigured")}</span>
                     </>
                   ) : (
                     <>
                       <AlertTriangle className="h-4 w-4 text-warning" />
                       <span className="text-warning">
-                        Jira connector missing — add one in <strong>Connectors</strong> for ticket creation to work
+                        {t("agentTemplates.jiraConnectorMissingPrefix")} <strong>{t("agentTemplates.connectorsWord")}</strong> {t("agentTemplates.jiraConnectorMissingSuffix")}
                       </span>
                     </>
                   )}
@@ -258,9 +260,7 @@ export default function AdminAgentTemplates() {
                 <div className="flex items-start gap-2 text-sm text-blue-300">
                   <Rocket className="mt-0.5 h-4 w-4 shrink-0 text-blue-400" />
                   <span>
-                    This is a <strong>routing agent</strong>. It classifies user intent and
-                    routes conversations to a single specialist agent. You can configure which
-                    agents it routes to after deployment in the agent editor.
+                    {t("agentTemplates.routingAgentNoticePrefix")} <strong>{t("agentTemplates.routingAgentWord")}</strong>{t("agentTemplates.routingAgentNoticeSuffix")}
                   </span>
                 </div>
               )}
@@ -268,9 +268,7 @@ export default function AdminAgentTemplates() {
                 <div className="flex items-start gap-2 text-sm text-violet-300">
                   <Rocket className="mt-0.5 h-4 w-4 shrink-0 text-violet-400" />
                   <span>
-                    This is an <strong>orchestrator agent</strong>. It coordinates child agents via
-                    workflows, gathers their outputs, and synthesizes the final answer. It can invoke
-                    multiple agents in a DAG sequence.
+                    {t("agentTemplates.orchestratorAgentNoticePrefix")} <strong>{t("agentTemplates.orchestratorAgentWord")}</strong>{t("agentTemplates.orchestratorAgentNoticeSuffix")}
                   </span>
                 </div>
               )}
@@ -278,19 +276,19 @@ export default function AdminAgentTemplates() {
                 <div className="flex items-center gap-2 text-sm">
                   <AlertTriangle className="h-4 w-4 text-danger" />
                   <span className="text-danger">
-                    Slug <code className="rounded bg-hover px-1 py-0.5 text-xs text-secondary">{deployForm.slug.trim()}</code> already exists — choose a different slug
+                    {t("agentTemplates.slugExistsPrefix")} <code className="rounded bg-hover px-1 py-0.5 text-xs text-secondary">{deployForm.slug.trim()}</code> {t("agentTemplates.slugExistsSuffix")}
                   </span>
                 </div>
               )}
               {!tools.includes("create_jira_ticket") && !isRouter && !isOrchestrator && !agents.some((a) => a.slug === deployForm.slug.trim()) && (
-                <p className="text-sm text-tertiary">No external dependencies required.</p>
+                <p className="text-sm text-tertiary">{t("agentTemplates.noDependencies")}</p>
               )}
             </div>
 
             {previewLoading && (
               <div className="mb-4 flex items-center gap-2 text-sm text-tertiary">
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Loading preview…
+                {t("agentTemplates.loadingPreview")}
               </div>
             )}
 
@@ -299,24 +297,24 @@ export default function AdminAgentTemplates() {
               <div className="mb-4 rounded-lg border border-success/20 bg-success-soft px-4 py-3 text-sm text-success">
                 <div className="flex items-center gap-2">
                   <Check className="h-4 w-4" />
-                  Agent <span className="font-semibold">{deployedSlug}</span> added as draft.
+                  {t("agentTemplates.deployedNotice", { slug: deployedSlug })}
                 </div>
-                <p className="mt-1 text-xs text-success/70">Redirecting to agents for review and publish…</p>
+                <p className="mt-1 text-xs text-success/70">{t("agentTemplates.redirectingNotice")}</p>
               </div>
             ) : (
               <div className="mb-4 space-y-3">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-secondary">Slug *</label>
+                  <label className="mb-1 block text-xs font-medium text-secondary">{t("agentTemplates.slug")}</label>
                   <input
                     type="text"
                     value={deployForm.slug}
                     onChange={(e) => setDeployForm((prev) => ({ ...prev, slug: e.target.value }))}
                     className="w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary outline-none focus:border-brand"
-                    placeholder="my-agent"
+                    placeholder={t("agentTemplates.slugPlaceholder")}
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-secondary">Name</label>
+                  <label className="mb-1 block text-xs font-medium text-secondary">{t("agentTemplates.name")}</label>
                   <input
                     type="text"
                     value={deployForm.name || ""}
@@ -325,7 +323,7 @@ export default function AdminAgentTemplates() {
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-secondary">Description</label>
+                  <label className="mb-1 block text-xs font-medium text-secondary">{t("agentTemplates.descriptionLabel")}</label>
                   <textarea
                     value={deployForm.description || ""}
                     onChange={(e) => setDeployForm((prev) => ({ ...prev, description: e.target.value }))}
@@ -347,7 +345,7 @@ export default function AdminAgentTemplates() {
                 onClick={closePreview}
                 className="rounded-lg px-3 py-2 text-sm text-secondary hover:bg-hover hover:text-primary"
               >
-                Cancel
+                {t("agentTemplates.cancel")}
               </button>
               {!deployedSlug && (
                 <button
@@ -358,12 +356,12 @@ export default function AdminAgentTemplates() {
                   {deploying ? (
                     <>
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      Adding…
+                      {t("agentTemplates.adding")}
                     </>
                   ) : (
                     <>
                       <Bot className="h-3.5 w-3.5" />
-                      Add Agent
+                      {t("agentTemplates.addAgent")}
                     </>
                   )}
                 </button>

@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { Workflow } from "lucide-react";
 import type { AgentSetting, DbUser, ModelOption } from "@/lib/api";
 import { formatUserLabel } from "../agentUtils";
@@ -10,6 +11,7 @@ interface Props {
 }
 
 export default function OverviewTab({ selected, setSelected, users, models }: Props) {
+  const { t } = useTranslation("adminAgents");
   const providers = [...new Set(models.map((m) => m.provider))];
 
   // Research models are a stricter subset: one run makes ~124 LLM calls, so the
@@ -22,7 +24,7 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
     <>
       <div className="grid grid-cols-2 gap-4">
         <label className="block">
-          <span className="text-xs font-medium text-secondary">Name</span>
+          <span className="text-xs font-medium text-secondary">{t("overviewTab.name")}</span>
           <input
             value={selected.name || ""}
             onChange={(e) => setSelected({ ...selected, name: e.target.value })}
@@ -30,7 +32,7 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
           />
         </label>
         <label className="block">
-          <span className="text-xs font-medium text-secondary">LLM Model</span>
+          <span className="text-xs font-medium text-secondary">{t("overviewTab.llmModel")}</span>
           <select
             value={selected.llm_model || models[0]?.name || ""}
             onChange={(e) => setSelected({ ...selected, llm_model: e.target.value })}
@@ -58,7 +60,7 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
       </div>
 
       <label className="block">
-        <span className="text-xs font-medium text-secondary">Description</span>
+        <span className="text-xs font-medium text-secondary">{t("overviewTab.description")}</span>
         <textarea
           value={selected.description || ""}
           onChange={(e) => setSelected({ ...selected, description: e.target.value })}
@@ -68,13 +70,13 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
       </label>
 
       <label className="block">
-        <span className="text-xs font-medium text-secondary">Owner</span>
+        <span className="text-xs font-medium text-secondary">{t("overviewTab.owner")}</span>
         <select
           value={selected.created_by || ""}
           onChange={(e) => setSelected({ ...selected, created_by: e.target.value })}
           className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
         >
-          <option value="">Keep existing owner</option>
+          <option value="">{t("overviewTab.keepExistingOwner")}</option>
           {users.map((u) => (
             <option key={u.id} value={u.email}>
               {formatUserLabel(u)} — {u.email}
@@ -84,7 +86,7 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
       </label>
 
       <label className="block">
-        <span className="text-xs font-medium text-secondary">Agent Type</span>
+        <span className="text-xs font-medium text-secondary">{t("overviewTab.agentType")}</span>
         <select
           value={selected.agent_type || "standard"}
           onChange={(e) => {
@@ -112,8 +114,8 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
           }}
           className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
         >
-          <option value="standard">Standard Agent</option>
-          <option value="deep_research">Deep Research Agent</option>
+          <option value="standard">{t("overviewTab.standardAgent")}</option>
+          <option value="deep_research">{t("overviewTab.deepResearchAgent")}</option>
         </select>
       </label>
 
@@ -125,11 +127,9 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
           className="accent-brand"
         />
         <span>
-          <span className="block text-sm font-medium text-primary">Enable Memory</span>
+          <span className="block text-sm font-medium text-primary">{t("overviewTab.enableMemory")}</span>
           <span className="block text-xs text-tertiary">
-            Remembers facts, preferences, and commitments across conversations, stays
-            consistent with what it's been told (self-checks its own drafts against
-            memory before sending), and can recall specific past exchanges.
+            {t("overviewTab.enableMemoryDescription")}
           </span>
         </span>
       </label>
@@ -149,11 +149,9 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
           className="accent-brand"
         />
         <span>
-          <span className="block text-sm font-medium text-primary">Enable Emotions</span>
+          <span className="block text-sm font-medium text-primary">{t("overviewTab.enableEmotions")}</span>
           <span className="block text-xs text-tertiary">
-            This agent develops a persistent feeling toward each user based on your
-            interactions, and reads the mood behind your current message - both
-            subtly shape its tone without ever being stated explicitly.
+            {t("overviewTab.enableEmotionsDescription")}
           </span>
         </span>
       </label>
@@ -171,10 +169,9 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
           className="accent-brand"
         />
         <span>
-          <span className="block text-sm font-medium text-primary">Remember significant moments</span>
+          <span className="block text-sm font-medium text-primary">{t("overviewTab.rememberSignificantMoments")}</span>
           <span className="block text-xs text-tertiary">
-            Recalls specific past exchanges that were emotionally significant - a
-            genuine rupture, not just an enthusiastic one. Requires Emotions.
+            {t("overviewTab.rememberSignificantMomentsDescription")}
           </span>
         </span>
       </label>
@@ -183,11 +180,11 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
         <div className="rounded-lg border border-brand/20 bg-brand/10 p-4 space-y-4">
           <div className="flex items-center gap-2 text-sm font-medium text-brand">
             <Workflow className="h-4 w-4" />
-            Deep Research Configuration
+            {t("overviewTab.deepResearchConfiguration")}
           </div>
 
           <div>
-            <span className="text-xs font-medium text-secondary">Search Tools</span>
+            <span className="text-xs font-medium text-secondary">{t("overviewTab.searchTools")}</span>
             <div className="mt-2 flex flex-wrap gap-3">
               <label className="flex items-center gap-1.5 text-sm text-secondary cursor-pointer">
                 <input
@@ -203,7 +200,7 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
                   }}
                   className="accent-brand"
                 />
-                <span>Web Search (Tavily)</span>
+                <span>{t("overviewTab.webSearchTavily")}</span>
               </label>
               <label className="flex items-center gap-1.5 text-sm text-secondary cursor-pointer">
                 <input
@@ -219,14 +216,14 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
                   }}
                   className="accent-brand"
                 />
-                <span>Internal Knowledge Base</span>
+                <span>{t("overviewTab.internalKnowledgeBase")}</span>
               </label>
             </div>
           </div>
 
           <div className="grid grid-cols-3 gap-4">
             <label className="block">
-              <span className="text-xs font-medium text-secondary">Max Research Iterations</span>
+              <span className="text-xs font-medium text-secondary">{t("overviewTab.maxResearchIterations")}</span>
               <input
                 type="number"
                 min={1}
@@ -240,7 +237,7 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
               />
             </label>
             <label className="block">
-              <span className="text-xs font-medium text-secondary">Max Concurrent Researchers</span>
+              <span className="text-xs font-medium text-secondary">{t("overviewTab.maxConcurrentResearchers")}</span>
               <input
                 type="number"
                 min={1}
@@ -254,7 +251,7 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
               />
             </label>
             <label className="block">
-              <span className="text-xs font-medium text-secondary">Max Tool Calls / Researcher</span>
+              <span className="text-xs font-medium text-secondary">{t("overviewTab.maxToolCallsPerResearcher")}</span>
               <input
                 type="number"
                 min={1}
@@ -271,7 +268,7 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
 
           <div className="grid grid-cols-2 gap-4">
             <label className="block">
-              <span className="text-xs font-medium text-secondary">Clarification Model</span>
+              <span className="text-xs font-medium text-secondary">{t("overviewTab.clarificationModel")}</span>
               <select
                 value={selected.research_config.clarification_model}
                 onChange={(e) => {
@@ -290,7 +287,7 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
               </select>
             </label>
             <label className="block">
-              <span className="text-xs font-medium text-secondary">Research Model</span>
+              <span className="text-xs font-medium text-secondary">{t("overviewTab.researchModel")}</span>
               <select
                 value={selected.research_config.research_model}
                 onChange={(e) => {
@@ -309,7 +306,7 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
               </select>
             </label>
             <label className="block">
-              <span className="text-xs font-medium text-secondary">Compression Model</span>
+              <span className="text-xs font-medium text-secondary">{t("overviewTab.compressionModel")}</span>
               <select
                 value={selected.research_config.compression_model}
                 onChange={(e) => {
@@ -328,7 +325,7 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
               </select>
             </label>
             <label className="block">
-              <span className="text-xs font-medium text-secondary">Final Report Model</span>
+              <span className="text-xs font-medium text-secondary">{t("overviewTab.finalReportModel")}</span>
               <select
                 value={selected.research_config.final_report_model}
                 onChange={(e) => {
@@ -352,13 +349,13 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
 
       {selected.agent_type !== "deep_research" && (
         <label className="block">
-          <span className="text-xs font-medium text-secondary">Instructions (System Prompt)</span>
+          <span className="text-xs font-medium text-secondary">{t("overviewTab.instructionsSystemPrompt")}</span>
           <textarea
             value={selected.system_prompt || ""}
             onChange={(e) => setSelected({ ...selected, system_prompt: e.target.value })}
             rows={5}
             className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary placeholder:text-tertiary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition resize-y"
-            placeholder="Define how this agent behaves, what it can do, and how it should respond..."
+            placeholder={t("overviewTab.systemPromptPlaceholder")}
           />
         </label>
       )}

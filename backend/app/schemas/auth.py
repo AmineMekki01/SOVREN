@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr
 
@@ -30,9 +31,14 @@ class UserOut(BaseModel):
     occupation: str | None
     role: str
     is_platform_staff: bool = False
+    preferred_language: str = "fr"
     tenant_name: str | None = None
     tenant_slug: str | None = None
     created_at: datetime
+
+
+class UserPreferencesUpdate(BaseModel):
+    preferred_language: Literal["fr", "en"]
 
 
 class TokenResponse(BaseModel):

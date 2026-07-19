@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { Eye, EyeOff, Flag, Loader2, RefreshCw } from "lucide-react";
 
 import AdminPageHeader from "@/components/admin/AdminPageHeader";
@@ -17,6 +19,17 @@ const STATUS_STYLE: Record<IssueReportStatus, string> = {
   closed: "border-line bg-soft text-tertiary",
 };
 
+function statusLabel(t: TFunction, status: IssueReportStatus | "all"): string {
+  const labels: Record<IssueReportStatus | "all", string> = {
+    all: t("issueReports.statusAll"),
+    open: t("issueReports.statusOpen"),
+    investigating: t("issueReports.statusInvestigating"),
+    resolved: t("issueReports.statusResolved"),
+    closed: t("issueReports.statusClosed"),
+  };
+  return labels[status];
+}
+
 function formatDate(iso: string) {
   return new Date(iso).toLocaleString(undefined, {
     day: "2-digit",
@@ -27,6 +40,7 @@ function formatDate(iso: string) {
 }
 
 export default function PlatformIssueReports() {
+  const { t } = useTranslation("platform");
   const [rows, setRows] = useState<PlatformIssueReportOut[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -39,7 +53,7 @@ export default function PlatformIssueReports() {
     try {
       setRows(await api.listPlatformIssueReports(filter === "all" ? undefined : filter));
     } catch (err) {
-      setError((err as Error).message || "Failed to load issue reports");
+      setError((err as Error).message || t("issueReports.loadFailed"));
     } finally {
       setLoading(false);
     }
@@ -60,7 +74,7 @@ export default function PlatformIssueReports() {
           : rs.filter((r) => r.id !== id)
       );
     } catch (err) {
-      setError((err as Error).message || "Failed to update status");
+      setError((err as Error).message || t("issueReports.updateStatusFailed"));
     } finally {
       setSavingId(null);
     }
@@ -72,7 +86,7 @@ export default function PlatformIssueReports() {
       const updated = await api.updatePlatformIssueReportVisibility(id, isPublic);
       setRows((rs) => rs.map((r) => (r.id === id ? updated : r)));
     } catch (err) {
-      setError((err as Error).message || "Failed to update visibility");
+      setError((err as Error).message || t("issueReports.updateVisibilityFailed"));
     } finally {
       setSavingId(null);
     }
@@ -83,8 +97,8 @@ export default function PlatformIssueReports() {
   return (
     <div className="mx-auto max-w-5xl">
       <AdminPageHeader
-        title="Issue reports"
-        description="Issues tenant admins have flagged to us, across every customer."
+        title={t("issueReports.title")}
+        description={t("issueReports.description")}
         icon={Flag}
         iconColor="text-brand"
         iconBg="bg-brand/10"
@@ -107,7 +121,7 @@ export default function PlatformIssueReports() {
                 : "border-line/60 text-secondary hover:text-primary"
             }`}
           >
-            {s}
+            {statusLabel(t, s)}
             {s === "open" && openCount > 0 && filter === "all" ? ` (${openCount})` : ""}
           </button>
         ))}
@@ -116,25 +130,25 @@ export default function PlatformIssueReports() {
           className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-line/60 px-3 py-1.5 text-xs text-secondary transition-colors hover:text-primary"
         >
           <RefreshCw className={`h-3 w-3 ${loading ? "animate-spin" : ""}`} />
-          Refresh
+          {t("issueReports.refresh")}
         </button>
       </div>
 
       {loading ? (
         <div className="flex items-center justify-center py-16 text-secondary">
           <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-          Loading…
+          {t("issueReports.loading")}
         </div>
       ) : rows.length === 0 ? (
         <div className="rounded-2xl border border-line/60 bg-card px-6 py-16 text-center">
           <Flag className="mx-auto h-8 w-8 text-tertiary" />
           <p className="mt-4 text-sm text-secondary">
             {filter === "all"
-              ? "No issues reported yet."
-              : `No issues with status “${filter}”.`}
+              ? t("issueReports.noIssuesYet")
+              : t("issueReports.noIssuesWithStatus", { status: statusLabel(t, filter) })}
           </p>
           <p className="mt-1 text-xs text-tertiary">
-            Issues tenant admins report land here.
+            {t("issueReports.issuesLandHint")}
           </p>
         </div>
       ) : (
@@ -151,12 +165,12 @@ export default function PlatformIssueReports() {
                     <span
                       className={`rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wide ${STATUS_STYLE[r.status]}`}
                     >
-                      {r.status}
+                      {statusLabel(t, r.status)}
                     </span>
                     {r.is_public && (
                       <span className="flex items-center gap-1 rounded-full border border-brand/30 bg-brand-soft px-2 py-0.5 text-[10px] uppercase tracking-wide text-brand">
                         <Eye className="h-2.5 w-2.5" />
-                        Known issue
+                        {t("issueReports.knownIssue")}
                       </span>
                     )}
                   </div>
@@ -172,7 +186,7 @@ export default function PlatformIssueReports() {
               </p>
 
               <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line/50 pt-4">
-                <span className="text-xs text-tertiary">Mark as</span>
+                <span className="text-xs text-tertiary">{t("issueReports.markAs")}</span>
                 {STATUSES.filter((s) => s !== r.status).map((s) => (
                   <button
                     key={s}
@@ -180,7 +194,7 @@ export default function PlatformIssueReports() {
                     onClick={() => setStatus(r.id, s)}
                     className="rounded-full border border-line/60 px-3 py-1 text-xs capitalize text-secondary transition-colors hover:border-brand-border hover:text-brand disabled:opacity-50"
                   >
-                    {s}
+                    {statusLabel(t, s)}
                   </button>
                 ))}
                 <span className="mx-1 h-4 w-px bg-line/60" />
@@ -192,12 +206,12 @@ export default function PlatformIssueReports() {
                   {r.is_public ? (
                     <>
                       <EyeOff className="h-3 w-3" />
-                      Unpublish as known issue
+                      {t("issueReports.unpublishAsKnownIssue")}
                     </>
                   ) : (
                     <>
                       <Eye className="h-3 w-3" />
-                      Publish as known issue
+                      {t("issueReports.publishAsKnownIssue")}
                     </>
                   )}
                 </button>

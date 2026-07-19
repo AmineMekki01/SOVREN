@@ -31,6 +31,7 @@ class User(Base):
     is_platform_staff: Mapped[bool] = mapped_column(
         Boolean(), nullable=False, server_default="0"
     )
+    preferred_language: Mapped[str] = mapped_column(String(5), nullable=False, server_default="fr")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

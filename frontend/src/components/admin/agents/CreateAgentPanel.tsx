@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { Bot, Loader2, Plus } from "lucide-react";
 import type { AgentSetting, AgentSettingCreate, DbUser, UploadSettings, ModelOption } from "@/lib/api";
 import ToolsGrid from "./ToolsGrid";
@@ -52,6 +53,7 @@ export default function CreateAgentPanel({
   onClearError,
   uploadSettings,
 }: CreateAgentPanelProps) {
+  const { t } = useTranslation("adminAgents");
   useEffect(() => {
     if (!open) return;
     function onKey(e: KeyboardEvent) {
@@ -70,7 +72,7 @@ export default function CreateAgentPanel({
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand/10">
             <Bot className="h-4 w-4 text-brand" />
           </div>
-          <h2 className="font-semibold text-lg text-primary">Create New Agent</h2>
+          <h2 className="font-semibold text-lg text-primary">{t("createAgentPanel.title")}</h2>
         </div>
 
         {error && (
@@ -82,45 +84,45 @@ export default function CreateAgentPanel({
 
         <div className="grid grid-cols-2 gap-4">
           <label className="block">
-            <span className="text-xs font-medium text-secondary">Slug *</span>
+            <span className="text-xs font-medium text-secondary">{t("createAgentPanel.slug")}</span>
             <input
               value={agent.slug}
               onChange={(e) => onChange({ ...agent, slug: e.target.value })}
-              placeholder="e.g. finance"
+              placeholder={t("createAgentPanel.slugPlaceholder")}
               className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary placeholder:text-tertiary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
             />
-            <p className="text-xs text-tertiary mt-0.5">Unique identifier, no spaces.</p>
+            <p className="text-xs text-tertiary mt-0.5">{t("createAgentPanel.slugHint")}</p>
           </label>
           <label className="block">
-            <span className="text-xs font-medium text-secondary">Name</span>
+            <span className="text-xs font-medium text-secondary">{t("overviewTab.name")}</span>
             <input
               value={agent.name}
               onChange={(e) => onChange({ ...agent, name: e.target.value })}
-              placeholder="e.g. Finance Specialist"
+              placeholder={t("createAgentPanel.namePlaceholder")}
               className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary placeholder:text-tertiary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
             />
           </label>
         </div>
 
         <label className="block">
-          <span className="text-xs font-medium text-secondary">Description</span>
+          <span className="text-xs font-medium text-secondary">{t("overviewTab.description")}</span>
           <textarea
             value={agent.description}
             onChange={(e) => onChange({ ...agent, description: e.target.value })}
             rows={2}
-            placeholder="What this agent does..."
+            placeholder={t("createAgentPanel.descriptionPlaceholder")}
             className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary placeholder:text-tertiary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition resize-y"
           />
         </label>
 
         <label className="block">
-          <span className="text-xs font-medium text-secondary">Owner</span>
+          <span className="text-xs font-medium text-secondary">{t("overviewTab.owner")}</span>
           <select
             value={agent.created_by || ""}
             onChange={(e) => onChange({ ...agent, created_by: e.target.value })}
             className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
           >
-            <option value="">Use current admin as owner ({currentUserEmail || "unknown"})</option>
+            <option value="">{t("createAgentPanel.useCurrentAdminAsOwner", { email: currentUserEmail || t("createAgentPanel.unknown") })}</option>
             {users.map((u) => {
               const display = [u.first_name, u.last_name].filter(Boolean).join(" ") || u.email;
               return (
@@ -131,12 +133,12 @@ export default function CreateAgentPanel({
             })}
           </select>
           <p className="text-xs text-tertiary mt-1">
-            Owner metadata only. All admins can manage every agent.
+            {t("createAgentPanel.ownerHint")}
           </p>
         </label>
 
         <label className="block">
-          <span className="text-xs font-medium text-secondary">LLM Model</span>
+          <span className="text-xs font-medium text-secondary">{t("overviewTab.llmModel")}</span>
           <select
             value={agent.llm_model || models[0]?.name || ""}
             onChange={(e) => onChange({ ...agent, llm_model: e.target.value })}
@@ -153,18 +155,18 @@ export default function CreateAgentPanel({
         </label>
 
         <label className="block">
-          <span className="text-xs font-medium text-secondary">System Prompt</span>
+          <span className="text-xs font-medium text-secondary">{t("createAgentPanel.systemPrompt")}</span>
           <textarea
             value={agent.system_prompt}
             onChange={(e) => onChange({ ...agent, system_prompt: e.target.value })}
             rows={4}
-            placeholder="Define how this agent behaves..."
+            placeholder={t("createAgentPanel.systemPromptPlaceholder")}
             className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary placeholder:text-tertiary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition resize-y"
           />
         </label>
 
         <div className="block">
-          <span className="text-xs font-medium text-secondary">Tools</span>
+          <span className="text-xs font-medium text-secondary">{t("createAgentPanel.tools")}</span>
           <div className="mt-2">
             <ToolsGrid
               selectedTools={agent.tools || []}
@@ -180,7 +182,7 @@ export default function CreateAgentPanel({
           title={
             uploadSettings?.enabled && uploadSettings?.s3_connector_id && uploadSettings?.s3_bucket
               ? ""
-              : "Go to Upload Settings and enable file uploads with an S3 connector + bucket first."
+              : t("knowledgeTab.enableUploadsFirst")
           }
         >
           <input
@@ -191,34 +193,34 @@ export default function CreateAgentPanel({
             className="accent-brand"
           />
           <span>
-            <span className="block text-sm font-medium text-primary">Allow file uploads</span>
+            <span className="block text-sm font-medium text-primary">{t("knowledgeTab.allowUploads")}</span>
             <span className="block text-xs text-tertiary">
               {uploadSettings?.enabled && uploadSettings?.s3_connector_id && uploadSettings?.s3_bucket
-                ? "Shows the attach button in chat when this agent is selected."
-                : "Upload Settings must be configured (S3 connector + bucket) before enabling."}
+                ? t("knowledgeTab.allowUploadsEnabledHint")
+                : t("knowledgeTab.allowUploadsDisabledHint")}
             </span>
           </span>
         </label>
 
         <label className="block">
-          <span className="text-xs font-medium text-secondary">Visibility</span>
+          <span className="text-xs font-medium text-secondary">{t("deployTab.visibility")}</span>
           <select
             value={agent.visibility || "all"}
             onChange={(e) => onChange({ ...agent, visibility: e.target.value })}
             className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
           >
-            <option value="all">All users</option>
-            <option value="admin_only">Admins only</option>
-            <option value="restricted">Restricted to specific users</option>
+            <option value="all">{t("deployTab.visibilityAll")}</option>
+            <option value="admin_only">{t("deployTab.visibilityAdminOnly")}</option>
+            <option value="restricted">{t("deployTab.visibilityRestricted")}</option>
           </select>
         </label>
 
         {agent.visibility === "restricted" && (
           <div className="block">
-            <span className="text-xs font-medium text-secondary">Allowed Users</span>
+            <span className="text-xs font-medium text-secondary">{t("deployTab.allowedUsers")}</span>
             <div className="mt-1 space-y-1 max-h-40 overflow-y-auto bg-canvas border border-line rounded-lg px-3 py-2">
               {users.length === 0 && (
-                <p className="text-xs text-tertiary">No users found.</p>
+                <p className="text-xs text-tertiary">{t("deployTab.noUsersFound")}</p>
               )}
               {users.map((u) => {
                 const checked = (agent.allowed_users || []).includes(u.email);
@@ -248,15 +250,15 @@ export default function CreateAgentPanel({
             onChange={(e) => onChange({ ...agent, is_router: e.target.checked, is_orchestrator: false })}
             className="accent-amber-500"
           />
-          <span className="text-sm text-secondary">Enable Routing (route to a specialist agent)</span>
+          <span className="text-sm text-secondary">{t("createAgentPanel.enableRoutingInline")}</span>
         </label>
 
         {agent.is_router && (
           <div className="block">
-            <span className="text-xs font-medium text-secondary">Routes To</span>
+            <span className="text-xs font-medium text-secondary">{t("createAgentPanel.routesTo")}</span>
             <div className="mt-1 space-y-1 max-h-32 overflow-y-auto bg-canvas border border-line rounded-lg px-3 py-2">
               {agents.length === 0 && (
-                <p className="text-xs text-tertiary">No other agents available.</p>
+                <p className="text-xs text-tertiary">{t("agentToAgentTab.noOtherAgents")}</p>
               )}
               {agents
                 .filter((a) => a.slug !== agent.slug)
@@ -287,15 +289,15 @@ export default function CreateAgentPanel({
             onChange={(e) => onChange({ ...agent, is_orchestrator: e.target.checked, is_router: false })}
             className="accent-violet-500"
           />
-          <span className="text-sm text-secondary">Enable Orchestration (supervisor with child agents)</span>
+          <span className="text-sm text-secondary">{t("createAgentPanel.enableOrchestrationInline")}</span>
         </label>
 
         {agent.is_orchestrator && (
           <div className="block">
-            <span className="text-xs font-medium text-secondary">Child Agents</span>
+            <span className="text-xs font-medium text-secondary">{t("agentToAgentTab.childAgents")}</span>
             <div className="mt-1 space-y-1 max-h-32 overflow-y-auto bg-canvas border border-line rounded-lg px-3 py-2">
               {agents.length === 0 && (
-                <p className="text-xs text-tertiary">No other agents available.</p>
+                <p className="text-xs text-tertiary">{t("agentToAgentTab.noOtherAgents")}</p>
               )}
               {agents
                 .filter((a) => a.slug !== agent.slug)
@@ -327,7 +329,7 @@ export default function CreateAgentPanel({
             className="accent-brand"
           />
           <span className="text-sm text-secondary">
-            Enable Memory (facts, preferences, commitments, self-check)
+            {t("createAgentPanel.enableMemoryInline")}
           </span>
         </label>
 
@@ -346,7 +348,7 @@ export default function CreateAgentPanel({
             className="accent-brand"
           />
           <span className="text-sm text-secondary">
-            Enable Emotions (persistent tone adaptation toward each user)
+            {t("createAgentPanel.enableEmotionsInline")}
           </span>
         </label>
 
@@ -363,7 +365,7 @@ export default function CreateAgentPanel({
             className="accent-brand"
           />
           <span className="text-sm text-secondary">
-            Remember significant moments (requires Emotions)
+            {t("createAgentPanel.rememberSignificantMomentsInline")}
           </span>
         </label>
 
@@ -372,7 +374,7 @@ export default function CreateAgentPanel({
             onClick={() => { onClose(); onClearError(); }}
             className="px-4 py-2 rounded-lg text-sm bg-canvas hover:bg-hover border border-line text-secondary transition"
           >
-            Cancel
+            {t("simpleModals.cancel")}
           </button>
           <button
             onClick={onCreate}
@@ -380,7 +382,7 @@ export default function CreateAgentPanel({
             className="flex items-center gap-1.5 bg-brand hover:bg-brand-hover disabled:opacity-50 px-4 py-2 rounded-lg text-sm font-medium text-white transition shadow-lg shadow-brand/15"
           >
             {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-            {creating ? "Creating…" : "Create Agent"}
+            {creating ? t("createAgentPanel.creating") : t("createAgentPanel.createAgent")}
           </button>
         </div>
       </div>

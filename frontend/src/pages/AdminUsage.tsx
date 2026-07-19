@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
+import { useTranslation } from "react-i18next";
 import { BarChart3, Coins, Cpu, Trash2, Plus, RefreshCw, AlertTriangle } from "lucide-react";
 import { api, type Agent, type UsageSummary, type UsageTimeseriesPoint, type RecentUsageItem, type TokenBudgetOut, type TokenBudgetCreate } from "@/lib/api";
 import AdminPageHeader from "@/components/admin/AdminPageHeader";
@@ -116,6 +117,7 @@ function MiniBarChart({ data, metric }: { data: UsageTimeseriesPoint[]; metric: 
 }
 
 function BreakdownTable({ tab, summary }: { tab: BreakdownTab; summary: UsageSummary }) {
+  const { t } = useTranslation("admin");
   const rows =
     tab === "agent"
       ? summary.by_agent.map((r) => ({ id: r.agent_slug, label: r.agent_slug, tokens: r.tokens, cost: r.cost, requests: r.requests }))
@@ -124,7 +126,7 @@ function BreakdownTable({ tab, summary }: { tab: BreakdownTab; summary: UsageSum
       : summary.by_model.map((r) => ({ id: r.model, label: r.model, tokens: r.tokens, cost: r.cost, requests: r.requests }));
 
   if (rows.length === 0) {
-    return <p className="text-sm text-tertiary py-8 text-center">No data for this period.</p>;
+    return <p className="text-sm text-tertiary py-8 text-center">{t("usage.noDataForPeriod")}</p>;
   }
 
   return (
@@ -132,11 +134,11 @@ function BreakdownTable({ tab, summary }: { tab: BreakdownTab; summary: UsageSum
       <table className="w-full text-sm">
         <thead>
           <tr className="text-left text-xs text-tertiary border-b border-line/60">
-            <th className="pb-2 pr-4 font-medium">{tab === "agent" ? "Agent" : tab === "user" ? "User" : "Model"}</th>
-            <th className="pb-2 pr-4 font-medium text-right">Tokens</th>
-            <th className="pb-2 pr-4 font-medium text-right">Cost</th>
-            <th className="pb-2 pr-4 font-medium text-right">Requests</th>
-            <th className="pb-2 font-medium text-right">Avg Tokens/Req</th>
+            <th className="pb-2 pr-4 font-medium">{tab === "agent" ? t("usage.colAgent") : tab === "user" ? t("usage.colUser") : t("usage.colModel")}</th>
+            <th className="pb-2 pr-4 font-medium text-right">{t("usage.colTokens")}</th>
+            <th className="pb-2 pr-4 font-medium text-right">{t("usage.colCost")}</th>
+            <th className="pb-2 pr-4 font-medium text-right">{t("usage.colRequests")}</th>
+            <th className="pb-2 font-medium text-right">{t("usage.colAvgTokensPerReq")}</th>
           </tr>
         </thead>
         <tbody>
@@ -156,6 +158,7 @@ function BreakdownTable({ tab, summary }: { tab: BreakdownTab; summary: UsageSum
 }
 
 export default function AdminUsage() {
+  const { t } = useTranslation("admin");
   const [summary, setSummary] = useState<UsageSummary | null>(null);
   const [timeseries, setTimeseries] = useState<UsageTimeseriesPoint[]>([]);
   const [recent, setRecent] = useState<RecentUsageItem[]>([]);
@@ -186,7 +189,7 @@ export default function AdminUsage() {
       setBudgets(b);
       setAvailableAgents(agentsList);
     } catch (e: any) {
-      setError(e.message || "Failed to load usage data");
+      setError(e.message || t("usage.loadFailed"));
     } finally {
       setLoading(false);
     }
@@ -204,7 +207,7 @@ export default function AdminUsage() {
       const b = await api.getBudgets();
       setBudgets(b);
     } catch (e: any) {
-      setError(e.message || "Failed to save budget");
+      setError(e.message || t("usage.saveBudgetFailed"));
     }
   };
 
@@ -213,7 +216,7 @@ export default function AdminUsage() {
       await api.deleteBudget(id);
       setBudgets(budgets.filter((b) => b.id !== id));
     } catch (e: any) {
-      setError(e.message || "Failed to delete budget");
+      setError(e.message || t("usage.deleteBudgetFailed"));
     }
   };
 
@@ -228,15 +231,15 @@ export default function AdminUsage() {
   return (
     <div className="space-y-6">
       <AdminPageHeader
-        title="Usage"
-        description="Track consumption and manage budgets"
+        title={t("usage.title")}
+        description={t("usage.description")}
       >
         <button
           onClick={fetchAll}
           className="flex items-center gap-2 rounded-lg border border-line px-3 py-1.5 text-sm text-secondary hover:bg-hover/70 transition"
         >
           <RefreshCw className="h-3.5 w-3.5" />
-          Refresh
+          {t("usage.refresh")}
         </button>
       </AdminPageHeader>
 
@@ -250,40 +253,40 @@ export default function AdminUsage() {
       {/* Summary cards */}
       {summary && (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <SummaryCard icon={BarChart3} label="Total Tokens" value={formatTokens(summary.total_tokens)} sub={`${formatTokens(summary.input_tokens)} in / ${formatTokens(summary.output_tokens)} out`} />
-          <SummaryCard icon={Coins} label="Est. Cost" value={formatCost(summary.total_cost_usd)} sub="This month" />
-          <SummaryCard icon={Cpu} label="Requests" value={String(summary.total_requests)} sub="LLM calls" />
-          <SummaryCard icon={BarChart3} label="Active Agents" value={String(summary.by_agent.length)} sub={`${summary.by_user.length} users`} />
+          <SummaryCard icon={BarChart3} label={t("usage.totalTokens")} value={formatTokens(summary.total_tokens)} sub={t("usage.inOut", { in: formatTokens(summary.input_tokens), out: formatTokens(summary.output_tokens) })} />
+          <SummaryCard icon={Coins} label={t("usage.estCost")} value={formatCost(summary.total_cost_usd)} sub={t("usage.thisMonth")} />
+          <SummaryCard icon={Cpu} label={t("usage.requests")} value={String(summary.total_requests)} sub={t("usage.llmCalls")} />
+          <SummaryCard icon={BarChart3} label={t("usage.activeAgents")} value={String(summary.by_agent.length)} sub={t("usage.usersCount", { count: summary.by_user.length })} />
         </div>
       )}
 
       {/* Chart */}
       <div className="rounded-xl border border-line/60 bg-card p-5">
         <div className="flex items-center justify-between mb-4">
-          <h3 className="text-sm font-semibold text-primary">Daily Usage</h3>
+          <h3 className="text-sm font-semibold text-primary">{t("usage.dailyUsage")}</h3>
           <div className="flex items-center gap-2">
             <select
               value={chartDays}
               onChange={(e) => setChartDays(Number(e.target.value))}
               className="rounded-lg border border-line bg-card px-2 py-1 text-xs text-secondary"
             >
-              <option value={7}>7 days</option>
-              <option value={14}>14 days</option>
-              <option value={30}>30 days</option>
-              <option value={90}>90 days</option>
+              <option value={7}>{t("usage.days7")}</option>
+              <option value={14}>{t("usage.days14")}</option>
+              <option value={30}>{t("usage.days30")}</option>
+              <option value={90}>{t("usage.days90")}</option>
             </select>
             <div className="flex rounded-lg border border-line overflow-hidden">
               <button
                 onClick={() => setChartMetric("tokens")}
                 className={`px-3 py-1 text-xs transition ${chartMetric === "tokens" ? "bg-brand text-white" : "bg-hover text-secondary hover:text-primary"}`}
               >
-                Tokens
+                {t("usage.tokens")}
               </button>
               <button
                 onClick={() => setChartMetric("cost")}
                 className={`px-3 py-1 text-xs transition ${chartMetric === "cost" ? "bg-brand text-white" : "bg-hover text-secondary hover:text-primary"}`}
               >
-                Cost
+                {t("usage.cost")}
               </button>
             </div>
           </div>
@@ -291,7 +294,7 @@ export default function AdminUsage() {
         {timeseries.length > 0 ? (
           <MiniBarChart data={timeseries} metric={chartMetric} />
         ) : (
-          <p className="text-sm text-tertiary py-10 text-center">No usage data for the selected period.</p>
+          <p className="text-sm text-tertiary py-10 text-center">{t("usage.noUsageDataForPeriod")}</p>
         )}
       </div>
 
@@ -299,13 +302,13 @@ export default function AdminUsage() {
       {summary && (
         <div className="rounded-xl border border-line/60 bg-card p-5">
           <div className="flex items-center gap-2 mb-4">
-            {(["agent", "user", "model"] as BreakdownTab[]).map((t) => (
+            {(["agent", "user", "model"] as BreakdownTab[]).map((tab) => (
               <button
-                key={t}
-                onClick={() => setBreakdownTab(t)}
-                className={`rounded-lg px-3 py-1.5 text-sm transition capitalize ${breakdownTab === t ? "bg-hover text-primary" : "text-secondary hover:text-primary"}`}
+                key={tab}
+                onClick={() => setBreakdownTab(tab)}
+                className={`rounded-lg px-3 py-1.5 text-sm transition capitalize ${breakdownTab === tab ? "bg-hover text-primary" : "text-secondary hover:text-primary"}`}
               >
-                By {t}
+                {tab === "agent" ? t("usage.byAgent") : tab === "user" ? t("usage.byUser") : t("usage.byModel")}
               </button>
             ))}
           </div>
@@ -316,20 +319,20 @@ export default function AdminUsage() {
       {/* Budgets */}
       <div className="rounded-xl border border-line/60 bg-card p-5">
         <div className="flex items-center justify-between mb-4">
-          <h3 className="text-sm font-semibold text-primary">Budgets</h3>
+          <h3 className="text-sm font-semibold text-primary">{t("usage.budgets")}</h3>
           <button
             onClick={() => setShowBudgetForm(!showBudgetForm)}
             className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs text-white hover:bg-brand-hover transition"
           >
             <Plus className="h-3.5 w-3.5" />
-            Add Budget
+            {t("usage.addBudget")}
           </button>
         </div>
 
         {showBudgetForm && (
           <div className="mb-4 flex flex-wrap items-end gap-3 rounded-lg border border-line/60 bg-canvas p-4">
             <div>
-              <label className="block text-xs text-tertiary mb-1">Scope</label>
+              <label className="block text-xs text-tertiary mb-1">{t("usage.scope")}</label>
               <select
                 value={newBudget.scope}
                 onChange={(e) => {
@@ -338,17 +341,17 @@ export default function AdminUsage() {
                 }}
                 className="rounded-lg border border-line bg-card px-3 py-1.5 text-sm text-primary"
               >
-                <option value="user">All Users</option>
-                <option value="agent">Agent</option>
+                <option value="user">{t("usage.allUsers")}</option>
+                <option value="agent">{t("usage.agent")}</option>
               </select>
             </div>
             {newBudget.scope === "user" ? (
               <div className="flex items-center text-sm text-secondary py-1.5">
-                Global limit applies to all users
+                {t("usage.globalLimitHint")}
               </div>
             ) : (
               <div className="flex-1 min-w-[200px]">
-                <label className="block text-xs text-tertiary mb-1">Agent</label>
+                <label className="block text-xs text-tertiary mb-1">{t("usage.agent")}</label>
                 <select
                   value={newBudget.scope_id}
                   onChange={(e) => setNewBudget({ ...newBudget, scope_id: e.target.value })}
@@ -361,7 +364,7 @@ export default function AdminUsage() {
               </div>
             )}
             <div>
-              <label className="block text-xs text-tertiary mb-1">Monthly Cost Limit (USD)</label>
+              <label className="block text-xs text-tertiary mb-1">{t("usage.monthlyCostLimitUsd")}</label>
               <input
                 type="number"
                 step="0.01"
@@ -374,20 +377,20 @@ export default function AdminUsage() {
               onClick={handleSaveBudget}
               className="rounded-lg bg-success px-4 py-1.5 text-sm text-white hover:bg-success-hover transition"
             >
-              Save
+              {t("usage.save")}
             </button>
           </div>
         )}
 
         {budgets.length === 0 ? (
-          <p className="text-sm text-tertiary py-4 text-center">No budgets configured.</p>
+          <p className="text-sm text-tertiary py-4 text-center">{t("usage.noBudgetsConfigured")}</p>
         ) : (
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-xs text-tertiary border-b border-line/60">
-                <th className="pb-2 pr-4 font-medium">Scope</th>
-                <th className="pb-2 pr-4 font-medium">ID</th>
-                <th className="pb-2 pr-4 font-medium text-right">Monthly Limit</th>
+                <th className="pb-2 pr-4 font-medium">{t("usage.colScope")}</th>
+                <th className="pb-2 pr-4 font-medium">{t("usage.colId")}</th>
+                <th className="pb-2 pr-4 font-medium text-right">{t("usage.colMonthlyLimit")}</th>
                 <th className="pb-2"></th>
               </tr>
             </thead>
@@ -399,7 +402,7 @@ export default function AdminUsage() {
                       {b.scope}
                     </span>
                   </td>
-                  <td className="py-2 pr-4 text-secondary text-xs">{b.scope === "user" ? "All users" : b.scope_id}</td>
+                  <td className="py-2 pr-4 text-secondary text-xs">{b.scope === "user" ? t("usage.allUsersShort") : b.scope_id}</td>
                   <td className="py-2 pr-4 text-right text-secondary">${b.monthly_cost_limit_usd.toFixed(2)}</td>
                   <td className="py-2 text-right">
                     <button
@@ -418,22 +421,22 @@ export default function AdminUsage() {
 
       {/* Recent requests */}
       <div className="rounded-xl border border-line/60 bg-card p-5">
-        <h3 className="text-sm font-semibold text-primary mb-4">Recent Requests</h3>
+        <h3 className="text-sm font-semibold text-primary mb-4">{t("usage.recentRequests")}</h3>
         {recent.length === 0 ? (
-          <p className="text-sm text-tertiary py-4 text-center">No recent usage records.</p>
+          <p className="text-sm text-tertiary py-4 text-center">{t("usage.noRecentUsage")}</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs text-tertiary border-b border-line/60">
-                  <th className="pb-2 pr-4 font-medium">Time</th>
-                  <th className="pb-2 pr-4 font-medium">User</th>
-                  <th className="pb-2 pr-4 font-medium">Agent</th>
-                  <th className="pb-2 pr-4 font-medium">Model</th>
-                  <th className="pb-2 pr-4 font-medium text-right">In</th>
-                  <th className="pb-2 pr-4 font-medium text-right">Out</th>
-                  <th className="pb-2 pr-4 font-medium text-right">Total</th>
-                  <th className="pb-2 font-medium text-right">Cost</th>
+                  <th className="pb-2 pr-4 font-medium">{t("usage.colTime")}</th>
+                  <th className="pb-2 pr-4 font-medium">{t("usage.colUser")}</th>
+                  <th className="pb-2 pr-4 font-medium">{t("usage.colAgent")}</th>
+                  <th className="pb-2 pr-4 font-medium">{t("usage.colModel")}</th>
+                  <th className="pb-2 pr-4 font-medium text-right">{t("usage.colIn")}</th>
+                  <th className="pb-2 pr-4 font-medium text-right">{t("usage.colOut")}</th>
+                  <th className="pb-2 pr-4 font-medium text-right">{t("usage.colTotal")}</th>
+                  <th className="pb-2 font-medium text-right">{t("usage.colCost")}</th>
                 </tr>
               </thead>
               <tbody>

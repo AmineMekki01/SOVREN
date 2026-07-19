@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { Loader2, ThumbsUp } from "lucide-react";
 import type { AgentFeedbackSummary, MessageFeedback } from "@/lib/api";
 
@@ -9,24 +10,25 @@ interface Props {
 }
 
 export default function FeedbackTab({ feedbackSummary, feedbackList, feedbackLoading, onSelectFeedback }: Props) {
+  const { t } = useTranslation("adminAgents");
   return (
     <div className="space-y-6">
       {feedbackSummary && (
         <div className="grid grid-cols-4 gap-4">
           <div className="rounded-xl border border-line bg-canvas p-4">
-            <div className="text-xs font-medium text-tertiary uppercase tracking-wide">Total</div>
+            <div className="text-xs font-medium text-tertiary uppercase tracking-wide">{t("feedbackTab.total")}</div>
             <div className="mt-1 text-2xl font-bold text-primary">{feedbackSummary.total}</div>
           </div>
           <div className="rounded-xl border border-success/20 bg-success-soft/50 p-4">
-            <div className="text-xs font-medium text-success uppercase tracking-wide">Thumbs Up</div>
+            <div className="text-xs font-medium text-success uppercase tracking-wide">{t("feedbackTab.thumbsUp")}</div>
             <div className="mt-1 text-2xl font-bold text-success">{feedbackSummary.thumbs_up}</div>
           </div>
           <div className="rounded-xl border border-danger/20 bg-danger-soft/50 p-4">
-            <div className="text-xs font-medium text-danger uppercase tracking-wide">Thumbs Down</div>
+            <div className="text-xs font-medium text-danger uppercase tracking-wide">{t("feedbackTab.thumbsDown")}</div>
             <div className="mt-1 text-2xl font-bold text-danger">{feedbackSummary.thumbs_down}</div>
           </div>
           <div className="rounded-xl border border-line bg-canvas p-4">
-            <div className="text-xs font-medium text-tertiary uppercase tracking-wide">Positive Rate</div>
+            <div className="text-xs font-medium text-tertiary uppercase tracking-wide">{t("feedbackTab.positiveRate")}</div>
             <div className="mt-1 text-2xl font-bold text-primary">{feedbackSummary.up_rate_pct}%</div>
           </div>
         </div>
@@ -38,18 +40,18 @@ export default function FeedbackTab({ feedbackSummary, feedbackList, feedbackLoa
         </div>
       ) : feedbackList.length === 0 ? (
         <div className="rounded-lg border border-line bg-canvas/70 px-6 py-8 text-center">
-          <p className="text-sm text-tertiary">No feedback yet for this agent.</p>
+          <p className="text-sm text-tertiary">{t("feedbackTab.noFeedback")}</p>
         </div>
       ) : (
         <div className="rounded-lg border border-line overflow-hidden">
           <table className="min-w-full text-left text-sm">
             <thead className="bg-canvas text-xs uppercase tracking-wide text-tertiary">
               <tr>
-                <th className="px-4 py-2 font-medium">Date</th>
-                <th className="px-4 py-2 font-medium">User</th>
-                <th className="px-4 py-2 font-medium">Rating</th>
-                <th className="px-4 py-2 font-medium">Comment</th>
-                <th className="px-4 py-2 font-medium">Screenshot</th>
+                <th className="px-4 py-2 font-medium">{t("feedbackTab.colDate")}</th>
+                <th className="px-4 py-2 font-medium">{t("feedbackTab.colUser")}</th>
+                <th className="px-4 py-2 font-medium">{t("feedbackTab.colRating")}</th>
+                <th className="px-4 py-2 font-medium">{t("feedbackTab.colComment")}</th>
+                <th className="px-4 py-2 font-medium">{t("feedbackTab.colScreenshot")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -62,11 +64,11 @@ export default function FeedbackTab({ feedbackSummary, feedbackList, feedbackLoa
                   <td className="px-4 py-2.5">
                     {f.thumbs_up ? (
                       <span className="inline-flex items-center gap-1 rounded-md bg-success-soft px-2 py-0.5 text-xs text-success">
-                        <ThumbsUp className="h-3 w-3" /> Up
+                        <ThumbsUp className="h-3 w-3" /> {t("feedbackTab.up")}
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 rounded-md bg-danger-soft px-2 py-0.5 text-xs text-danger">
-                        <ThumbsUp className="h-3 w-3" /> Down
+                        <ThumbsUp className="h-3 w-3" /> {t("feedbackTab.down")}
                       </span>
                     )}
                   </td>
@@ -75,9 +77,9 @@ export default function FeedbackTab({ feedbackSummary, feedbackList, feedbackLoa
                   </td>
                   <td className="px-4 py-2.5">
                     {f.screenshot_attachment_id ? (
-                      <span className="text-xs text-brand">Yes</span>
+                      <span className="text-xs text-brand">{t("feedbackTab.yes")}</span>
                     ) : (
-                      <span className="text-xs text-tertiary">No</span>
+                      <span className="text-xs text-tertiary">{t("feedbackTab.no")}</span>
                     )}
                   </td>
                 </tr>

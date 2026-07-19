@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Brain, Search, Trash2, X } from "lucide-react";
 import { api, type AgentMemoryOut } from "@/lib/api";
 
@@ -9,6 +10,7 @@ interface MemoryPanelProps {
 }
 
 export default function MemoryPanel({ agentSlug, agentName, onClose }: MemoryPanelProps) {
+  const { t } = useTranslation();
   const [memories, setMemories] = useState<AgentMemoryOut[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -35,7 +37,7 @@ export default function MemoryPanel({ agentSlug, agentName, onClose }: MemoryPan
         if (!cancelled) setMemories(data);
       })
       .catch(() => {
-        if (!cancelled) setError("Couldn't load what this agent remembers.");
+        if (!cancelled) setError(t("chat.memoryPanel.loadFailed"));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -51,7 +53,7 @@ export default function MemoryPanel({ agentSlug, agentName, onClose }: MemoryPan
       await api.deleteAgentMemory(agentSlug, memoryId);
       setMemories((prev) => prev.filter((m) => m.id !== memoryId));
     } catch {
-      setError("Couldn't delete that memory. Try again.");
+      setError(t("chat.memoryPanel.deleteFailed"));
     } finally {
       setDeletingId(null);
     }
@@ -63,7 +65,7 @@ export default function MemoryPanel({ agentSlug, agentName, onClose }: MemoryPan
         <div className="mb-4 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Brain className="h-5 w-5 text-brand" />
-            <h3 className="text-lg font-semibold text-primary">What {agentName} remembers about you</h3>
+            <h3 className="text-lg font-semibold text-primary">{t("chat.memoryPanel.title", { agent: agentName })}</h3>
           </div>
           <button
             onClick={onClose}
@@ -74,8 +76,7 @@ export default function MemoryPanel({ agentSlug, agentName, onClose }: MemoryPan
         </div>
 
         <p className="mb-4 text-sm text-secondary">
-          These are things learned from your conversations. Delete anything that's wrong or you'd
-          rather it not remember.
+          {t("chat.memoryPanel.description")}
         </p>
 
         {error && (
@@ -89,7 +90,7 @@ export default function MemoryPanel({ agentSlug, agentName, onClose }: MemoryPan
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search memories…"
+              placeholder={t("chat.memoryPanel.searchPlaceholder")}
               className="w-full bg-transparent text-sm text-primary placeholder:text-tertiary focus:outline-none"
             />
           </div>
@@ -97,11 +98,11 @@ export default function MemoryPanel({ agentSlug, agentName, onClose }: MemoryPan
 
         <div className="flex-1 overflow-y-auto">
           {loading ? (
-            <div className="py-8 text-center text-sm text-tertiary">Loading…</div>
+            <div className="py-8 text-center text-sm text-tertiary">{t("chat.memoryPanel.loading")}</div>
           ) : memories.length === 0 ? (
-            <div className="py-8 text-center text-sm text-tertiary">Nothing remembered yet.</div>
+            <div className="py-8 text-center text-sm text-tertiary">{t("chat.memoryPanel.nothingRemembered")}</div>
           ) : filteredMemories.length === 0 ? (
-            <div className="py-8 text-center text-sm text-tertiary">No memories match "{search}".</div>
+            <div className="py-8 text-center text-sm text-tertiary">{t("chat.memoryPanel.noMatches", { query: search })}</div>
           ) : (
             <ul className="space-y-2">
               {filteredMemories.map((m) => (
@@ -114,8 +115,8 @@ export default function MemoryPanel({ agentSlug, agentName, onClose }: MemoryPan
                     <div className="mt-1 flex flex-wrap gap-1.5 text-xs text-tertiary">
                       <span className="rounded-full bg-canvas px-2 py-0.5">{m.category}</span>
                       {m.status === "superseded" && (
-                        <span className="rounded-full bg-canvas px-2 py-0.5" title="No longer current, kept as history">
-                          past
+                        <span className="rounded-full bg-canvas px-2 py-0.5" title={t("chat.memoryPanel.pastTagTitle")}>
+                          {t("chat.memoryPanel.pastTag")}
                         </span>
                       )}
                       {(m.tags ?? []).map((tag) => (
@@ -129,7 +130,7 @@ export default function MemoryPanel({ agentSlug, agentName, onClose }: MemoryPan
                     onClick={() => handleDelete(m.id)}
                     disabled={deletingId === m.id}
                     className="shrink-0 rounded-lg p-1.5 text-tertiary hover:bg-danger-soft hover:text-danger disabled:opacity-50"
-                    aria-label="Forget this"
+                    aria-label={t("chat.memoryPanel.forgetThis")}
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>

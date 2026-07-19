@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { Loader2, Plus, Rocket, Settings, Trash2, Calendar, Clock, Power, ChevronDown, ChevronRight, Pencil } from "lucide-react";
 import type { AgentEvalTestSetDetail, AgentEvalRun, AgentEvalSchedule, AgentEvalScheduleCreate, AgentEvalTestCreate } from "@/lib/api";
 import { api } from "@/lib/api";
@@ -18,31 +20,34 @@ interface Props {
   onDeleteRun: (run: AgentEvalRun) => void;
 }
 
-const FREQUENCIES = [
-  { label: "Minutes", value: "minutes" },
-  { label: "Hours", value: "hours" },
-  { label: "Days", value: "days" },
-  { label: "Weeks", value: "weeks" },
-  { label: "Months", value: "months" },
-  { label: "Years", value: "years" },
-];
-
-function timeAgo(iso: string | null): string {
-  if (!iso) return "Never";
-  const diff = Date.now() - new Date(iso).getTime();
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return "Just now";
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  return `${days}d ago`;
+function getFrequencies(t: TFunction) {
+  return [
+    { label: t("evalTab.freqMinutes"), value: "minutes", singular: t("evalTab.freqMinutesSingular"), plural: t("evalTab.freqMinutesPlural") },
+    { label: t("evalTab.freqHours"), value: "hours", singular: t("evalTab.freqHoursSingular"), plural: t("evalTab.freqHoursPlural") },
+    { label: t("evalTab.freqDays"), value: "days", singular: t("evalTab.freqDaysSingular"), plural: t("evalTab.freqDaysPlural") },
+    { label: t("evalTab.freqWeeks"), value: "weeks", singular: t("evalTab.freqWeeksSingular"), plural: t("evalTab.freqWeeksPlural") },
+    { label: t("evalTab.freqMonths"), value: "months", singular: t("evalTab.freqMonthsSingular"), plural: t("evalTab.freqMonthsPlural") },
+    { label: t("evalTab.freqYears"), value: "years", singular: t("evalTab.freqYearsSingular"), plural: t("evalTab.freqYearsPlural") },
+  ];
 }
 
-function formatFrequency(freq: string, interval: number): string {
-  const f = FREQUENCIES.find((x) => x.value === freq);
-  const label = f ? f.label.toLowerCase() : freq;
-  return interval === 1 ? `Every ${label.slice(0, -1)}` : `Every ${interval} ${label}`;
+function timeAgo(t: TFunction, iso: string | null): string {
+  if (!iso) return t("evalTab.never");
+  const diff = Date.now() - new Date(iso).getTime();
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return t("evalTab.justNow");
+  if (mins < 60) return t("evalTab.minsAgo", { count: mins });
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return t("evalTab.hoursAgo", { count: hours });
+  const days = Math.floor(hours / 24);
+  return t("evalTab.daysAgo", { count: days });
+}
+
+function formatFrequency(t: TFunction, freq: string, interval: number): string {
+  const frequencies = getFrequencies(t);
+  const f = frequencies.find((x) => x.value === freq);
+  if (interval === 1) return t("evalTab.everyUnit", { unit: f ? f.singular : freq });
+  return t("evalTab.everyNUnit", { n: interval, unit: f ? f.plural : freq });
 }
 
 function toLocalDatetime(dt: string): string {
@@ -56,6 +61,8 @@ export default function EvalTab({
   agentSlug, evalSchedules, onSchedulesChanged, onTestDataChanged,
   onLaunchRun, onViewRun, onDeleteRun,
 }: Props) {
+  const { t } = useTranslation("adminAgents");
+  const FREQUENCIES = getFrequencies(t);
   const [expandedSets, setExpandedSets] = useState<Set<string>>(new Set());
   const [showTestSetForm, setShowTestSetForm] = useState(false);
   const [editingTestSet, setEditingTestSet] = useState<string | null>(null);
@@ -90,7 +97,7 @@ export default function EvalTab({
 
   const handleEditTestSet = (id: string | null) => {
     if (id) {
-      const ts = evalTestSets.find((t) => t.id === id);
+      const ts = evalTestSets.find((x) => x.id === id);
       if (ts) {
         setTestSetForm({ name: ts.name, description: ts.description ?? "" });
         setEditingTestSet(id);
@@ -113,17 +120,17 @@ export default function EvalTab({
       setShowTestSetForm(false);
       onTestDataChanged();
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Failed to save test set");
+      alert(err instanceof Error ? err.message : t("evalTab.saveTestSetFailed"));
     }
   };
 
   const handleDeleteTestSet = async (id: string) => {
-    if (!confirm("Delete this test set and all its tests?")) return;
+    if (!confirm(t("evalTab.deleteTestSetConfirm"))) return;
     try {
       await api.deleteEvalTestSet(agentSlug, id);
       onTestDataChanged();
     } catch {
-      alert("Failed to delete test set");
+      alert(t("evalTab.deleteTestSetFailed"));
     }
   };
 
@@ -151,17 +158,17 @@ export default function EvalTab({
       setEditingTest(null);
       onTestDataChanged();
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Failed to save test");
+      alert(err instanceof Error ? err.message : t("evalTab.saveTestFailed"));
     }
   };
 
   const handleDeleteTest = async (testSetId: string, testId: string) => {
-    if (!confirm("Delete this test?")) return;
+    if (!confirm(t("evalTab.deleteTestConfirm"))) return;
     try {
       await api.deleteEvalTest(agentSlug, testSetId, testId);
       onTestDataChanged();
     } catch {
-      alert("Failed to delete test");
+      alert(t("evalTab.deleteTestFailed"));
     }
   };
 
@@ -205,17 +212,17 @@ export default function EvalTab({
       setShowScheduleForm(false);
       onSchedulesChanged();
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Failed to save schedule");
+      alert(err instanceof Error ? err.message : t("evalTab.saveScheduleFailed"));
     }
   };
 
   const handleDeleteSchedule = async (s: AgentEvalSchedule) => {
-    if (!confirm("Delete this schedule?")) return;
+    if (!confirm(t("evalTab.deleteScheduleConfirm"))) return;
     try {
       await api.deleteEvalSchedule(agentSlug, s.id);
       onSchedulesChanged();
     } catch {
-      alert("Failed to delete schedule");
+      alert(t("evalTab.deleteScheduleFailed"));
     }
   };
 
@@ -224,7 +231,7 @@ export default function EvalTab({
       await api.updateEvalSchedule(agentSlug, s.id, { enabled: !s.enabled });
       onSchedulesChanged();
     } catch {
-      alert("Failed to toggle schedule");
+      alert(t("evalTab.toggleScheduleFailed"));
     }
   };
 
@@ -235,19 +242,19 @@ export default function EvalTab({
           onClick={() => setEvalSubTab("tests")}
           className={`text-sm font-medium px-3 py-1.5 rounded-md transition ${evalSubTab === "tests" ? "bg-hover text-primary" : "text-tertiary hover:text-secondary"}`}
         >
-          Test Sets
+          {t("evalTab.tabTestSets")}
         </button>
         <button
           onClick={() => setEvalSubTab("runs")}
           className={`text-sm font-medium px-3 py-1.5 rounded-md transition ${evalSubTab === "runs" ? "bg-hover text-primary" : "text-tertiary hover:text-secondary"}`}
         >
-          Runs
+          {t("evalTab.tabRuns")}
         </button>
         <button
           onClick={() => setEvalSubTab("schedules")}
           className={`text-sm font-medium px-3 py-1.5 rounded-md transition ${evalSubTab === "schedules" ? "bg-hover text-primary" : "text-tertiary hover:text-secondary"}`}
         >
-          Schedules
+          {t("evalTab.tabSchedules")}
         </button>
       </div>
 
@@ -258,28 +265,28 @@ export default function EvalTab({
       ) : evalSubTab === "tests" ? (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-medium text-secondary">Test Sets ({evalTestSets.length}) — {totalTests} tests</h3>
+            <h3 className="text-sm font-medium text-secondary">{t("evalTab.testSetsHeading", { count: evalTestSets.length, total: totalTests })}</h3>
             <button
               onClick={() => handleEditTestSet(null)}
               className="flex items-center gap-1.5 bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 px-3 py-1.5 rounded-lg text-xs font-medium text-white transition"
             >
-              <Plus className="h-3.5 w-3.5" /> New Test Set
+              <Plus className="h-3.5 w-3.5" /> {t("evalTab.newTestSet")}
             </button>
           </div>
 
           {showTestSetForm && (
             <div className="rounded-lg border border-line bg-card p-4 space-y-3">
-              <h4 className="text-sm font-medium text-primary">{editingTestSet ? "Edit Test Set" : "New Test Set"}</h4>
+              <h4 className="text-sm font-medium text-primary">{editingTestSet ? t("evalTab.editTestSet") : t("evalTab.newTestSet")}</h4>
               <input
                 value={testSetForm.name}
                 onChange={(e) => setTestSetForm({ ...testSetForm, name: e.target.value })}
-                placeholder="Test set name (e.g. Onboarding Q&A)"
+                placeholder={t("evalTab.testSetNamePlaceholder")}
                 className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm text-primary placeholder:text-tertiary focus:border-brand/50 outline-none transition"
               />
               <input
                 value={testSetForm.description}
                 onChange={(e) => setTestSetForm({ ...testSetForm, description: e.target.value })}
-                placeholder="Description (optional)"
+                placeholder={t("evalTab.descriptionOptionalPlaceholder")}
                 className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm text-primary placeholder:text-tertiary focus:border-brand/50 outline-none transition"
               />
               <div className="flex items-center gap-2">
@@ -288,13 +295,13 @@ export default function EvalTab({
                   disabled={!testSetForm.name.trim()}
                   className="bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 disabled:opacity-50 px-3 py-1.5 rounded-lg text-xs font-medium text-white transition"
                 >
-                  {editingTestSet ? "Update" : "Create"}
+                  {editingTestSet ? t("evalTab.update") : t("evalTab.create")}
                 </button>
                 <button
                   onClick={() => setShowTestSetForm(false)}
                   className="border border-line/60 hover:bg-hover px-3 py-1.5 rounded-lg text-xs text-secondary transition"
                 >
-                  Cancel
+                  {t("evalTab.cancel")}
                 </button>
               </div>
             </div>
@@ -302,8 +309,8 @@ export default function EvalTab({
 
           {evalTestSets.length === 0 && !showTestSetForm ? (
             <div className="rounded-lg border border-line bg-canvas/70 px-6 py-8 text-center">
-              <p className="text-sm text-tertiary">No test sets yet.</p>
-              <p className="text-xs text-tertiary mt-1">Create a test set to group related questions and expected answers.</p>
+              <p className="text-sm text-tertiary">{t("evalTab.noTestSetsYet")}</p>
+              <p className="text-xs text-tertiary mt-1">{t("evalTab.createTestSetHint")}</p>
             </div>
           ) : (
             <div className="space-y-2">
@@ -321,28 +328,28 @@ export default function EvalTab({
                         {ts.description && (
                           <span className="text-xs text-tertiary ml-2">{ts.description}</span>
                         )}
-                        <span className="text-xs text-tertiary ml-2">({ts.tests.length} tests)</span>
+                        <span className="text-xs text-tertiary ml-2">{t("evalTab.testsCount", { count: ts.tests.length })}</span>
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
                       <button
                         onClick={() => handleAddTest(ts.id)}
                         className="text-tertiary hover:text-brand transition text-xs flex items-center gap-1"
-                        title="Add test"
+                        title={t("evalTab.addTest")}
                       >
-                        <Plus className="h-3.5 w-3.5" /> Add Test
+                        <Plus className="h-3.5 w-3.5" /> {t("evalTab.addTestButton")}
                       </button>
                       <button
                         onClick={() => handleEditTestSet(ts.id)}
                         className="text-tertiary hover:text-secondary transition"
-                        title="Edit"
+                        title={t("evalTab.edit")}
                       >
                         <Pencil className="h-3.5 w-3.5" />
                       </button>
                       <button
                         onClick={() => handleDeleteTestSet(ts.id)}
                         className="text-tertiary hover:text-danger transition"
-                        title="Delete"
+                        title={t("evalTab.delete")}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -356,14 +363,14 @@ export default function EvalTab({
                           <textarea
                             value={testForm.question}
                             onChange={(e) => setTestForm({ ...testForm, question: e.target.value })}
-                            placeholder="Question"
+                            placeholder={t("evalTab.questionPlaceholder")}
                             rows={2}
                             className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm text-primary placeholder:text-tertiary focus:border-brand/50 outline-none transition resize-y"
                           />
                           <textarea
                             value={testForm.expected_answer}
                             onChange={(e) => setTestForm({ ...testForm, expected_answer: e.target.value })}
-                            placeholder="Expected answer"
+                            placeholder={t("evalTab.expectedAnswerPlaceholder")}
                             rows={2}
                             className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm text-primary placeholder:text-tertiary focus:border-brand/50 outline-none transition resize-y"
                           />
@@ -373,44 +380,44 @@ export default function EvalTab({
                               disabled={!testForm.question.trim() || !testForm.expected_answer.trim()}
                               className="bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 disabled:opacity-50 px-3 py-1.5 rounded-lg text-xs font-medium text-white transition"
                             >
-                              {editingTest ? "Update" : "Add"}
+                              {editingTest ? t("evalTab.update") : t("evalTab.add")}
                             </button>
                             <button
                               onClick={() => { setShowTestForm(null); setEditingTest(null); }}
                               className="border border-line/60 hover:bg-hover px-3 py-1.5 rounded-lg text-xs text-secondary transition"
                             >
-                              Cancel
+                              {t("evalTab.cancel")}
                             </button>
                           </div>
                         </div>
                       )}
 
                       {ts.tests.length === 0 && showTestForm !== ts.id ? (
-                        <p className="px-4 py-3 text-xs text-tertiary">No tests in this set yet. Click "Add Test" to create one.</p>
+                        <p className="px-4 py-3 text-xs text-tertiary">{t("evalTab.noTestsInSet")}</p>
                       ) : (
                         <div className="divide-y divide-line">
-                          {ts.tests.map((t) => (
-                            <div key={t.id} className="px-4 py-2.5 flex items-start justify-between hover:bg-hover/40 transition">
+                          {ts.tests.map((tst) => (
+                            <div key={tst.id} className="px-4 py-2.5 flex items-start justify-between hover:bg-hover/40 transition">
                               <div className="flex-1 min-w-0">
                                 <p className="text-sm text-secondary">
-                                  <span className="text-tertiary text-xs">Q:</span> {t.question}
+                                  <span className="text-tertiary text-xs">{t("evalTab.qLabel")}</span> {tst.question}
                                 </p>
                                 <p className="text-sm text-secondary mt-0.5">
-                                  <span className="text-tertiary text-xs">A:</span> {t.expected_answer}
+                                  <span className="text-tertiary text-xs">{t("evalTab.aLabel")}</span> {tst.expected_answer}
                                 </p>
                               </div>
                               <div className="flex items-center gap-2 ml-2 shrink-0">
                                 <button
-                                  onClick={() => handleEditTest(ts.id, t.id, t.question, t.expected_answer)}
+                                  onClick={() => handleEditTest(ts.id, tst.id, tst.question, tst.expected_answer)}
                                   className="text-tertiary hover:text-secondary transition"
-                                  title="Edit"
+                                  title={t("evalTab.edit")}
                                 >
                                   <Pencil className="h-3.5 w-3.5" />
                                 </button>
                                 <button
-                                  onClick={() => handleDeleteTest(ts.id, t.id)}
+                                  onClick={() => handleDeleteTest(ts.id, tst.id)}
                                   className="text-tertiary hover:text-danger transition"
-                                  title="Delete"
+                                  title={t("evalTab.delete")}
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
                                 </button>
@@ -429,30 +436,30 @@ export default function EvalTab({
       ) : evalSubTab === "runs" ? (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-medium text-secondary">Evaluation Runs ({evalRuns.length})</h3>
+            <h3 className="text-sm font-medium text-secondary">{t("evalTab.evaluationRunsHeading", { count: evalRuns.length })}</h3>
             <button
               onClick={onLaunchRun}
               disabled={totalTests === 0}
               className="flex items-center gap-1.5 bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 disabled:opacity-50 disabled:cursor-not-allowed px-3 py-1.5 rounded-lg text-xs font-medium text-white transition"
             >
-              <Rocket className="h-3.5 w-3.5" /> Launch Run
+              <Rocket className="h-3.5 w-3.5" /> {t("evalTab.launchRun")}
             </button>
           </div>
           {evalRuns.length === 0 ? (
             <div className="rounded-lg border border-line bg-canvas/70 px-6 py-8 text-center">
-              <p className="text-sm text-tertiary">No evaluation runs yet.</p>
-              <p className="text-xs text-tertiary mt-1">Launch a run to evaluate your agent against test sets.</p>
+              <p className="text-sm text-tertiary">{t("evalTab.noRunsYet")}</p>
+              <p className="text-xs text-tertiary mt-1">{t("evalTab.launchRunHint")}</p>
             </div>
           ) : (
             <div className="rounded-lg border border-line overflow-hidden">
               <table className="min-w-full text-left text-sm">
                 <thead className="bg-canvas text-xs uppercase tracking-wide text-tertiary">
                   <tr>
-                    <th className="px-4 py-2 font-medium">Name</th>
-                    <th className="px-4 py-2 font-medium">Status</th>
-                    <th className="px-4 py-2 font-medium">Config</th>
-                    <th className="px-4 py-2 font-medium">Pass Rate</th>
-                    <th className="px-4 py-2 font-medium">Date</th>
+                    <th className="px-4 py-2 font-medium">{t("evalTab.colName")}</th>
+                    <th className="px-4 py-2 font-medium">{t("evalTab.colStatus")}</th>
+                    <th className="px-4 py-2 font-medium">{t("evalTab.colConfig")}</th>
+                    <th className="px-4 py-2 font-medium">{t("evalTab.colPassRate")}</th>
+                    <th className="px-4 py-2 font-medium">{t("evalTab.colDate")}</th>
                     <th className="px-4 py-2 font-medium w-24"></th>
                   </tr>
                 </thead>
@@ -468,7 +475,7 @@ export default function EvalTab({
                           "bg-hover text-secondary"
                         }`}>
                           {r.status === "running" && <Loader2 className="h-3 w-3 animate-spin" />}
-                          {r.status}
+                          {t(`evalTab.status${r.status.charAt(0).toUpperCase()}${r.status.slice(1)}`, { defaultValue: r.status })}
                         </span>
                       </td>
                       <td className="px-4 py-2.5">
@@ -477,7 +484,7 @@ export default function EvalTab({
                             ? "bg-warning-soft text-warning"
                             : "bg-success-soft text-success"
                         }`}>
-                          {r.config_source === "draft" ? "Draft" : "Published"}
+                          {r.config_source === "draft" ? t("evalModals.draft") : t("evalModals.published")}
                         </span>
                       </td>
                       <td className="px-4 py-2.5">
@@ -500,7 +507,7 @@ export default function EvalTab({
                         <button
                           onClick={(e) => { e.stopPropagation(); onDeleteRun(r); }}
                           className="text-tertiary hover:text-danger transition"
-                          title="Delete"
+                          title={t("evalTab.delete")}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -515,28 +522,28 @@ export default function EvalTab({
       ) : (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-medium text-secondary">Evaluation Schedules ({evalSchedules.length})</h3>
+            <h3 className="text-sm font-medium text-secondary">{t("evalTab.evaluationSchedulesHeading", { count: evalSchedules.length })}</h3>
             <button
               onClick={() => handleEditSchedule(null)}
               disabled={evalTestSets.length === 0}
               className="flex items-center gap-1.5 bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 disabled:opacity-50 disabled:cursor-not-allowed px-3 py-1.5 rounded-lg text-xs font-medium text-white transition"
             >
-              <Plus className="h-3.5 w-3.5" /> New Schedule
+              <Plus className="h-3.5 w-3.5" /> {t("evalTab.newSchedule")}
             </button>
           </div>
 
           {showScheduleForm && (
             <div className="rounded-lg border border-line bg-card p-4 space-y-3">
-              <h4 className="text-sm font-medium text-primary">{editingSchedule ? "Edit Schedule" : "New Schedule"}</h4>
+              <h4 className="text-sm font-medium text-primary">{editingSchedule ? t("evalTab.editSchedule") : t("evalTab.newSchedule")}</h4>
               <input
                 value={scheduleForm.name}
                 onChange={(e) => setScheduleForm({ ...scheduleForm, name: e.target.value })}
-                placeholder="Schedule name (e.g. Monthly HR Eval)"
+                placeholder={t("evalTab.scheduleNamePlaceholder")}
                 className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm text-primary placeholder:text-tertiary focus:border-brand/50 outline-none transition"
               />
               <div className="grid grid-cols-2 gap-3">
                 <label className="block">
-                  <span className="text-xs font-medium text-secondary">Repeat every</span>
+                  <span className="text-xs font-medium text-secondary">{t("evalTab.repeatEvery")}</span>
                   <div className="flex gap-2 mt-1">
                     <input
                       type="number"
@@ -559,7 +566,7 @@ export default function EvalTab({
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <label className="block">
-                  <span className="text-xs font-medium text-secondary">Start date</span>
+                  <span className="text-xs font-medium text-secondary">{t("evalTab.startDate")}</span>
                   <input
                     type="datetime-local"
                     value={scheduleForm.start_date}
@@ -568,7 +575,7 @@ export default function EvalTab({
                   />
                 </label>
                 <label className="block">
-                  <span className="text-xs font-medium text-secondary">End date (optional)</span>
+                  <span className="text-xs font-medium text-secondary">{t("evalTab.endDateOptional")}</span>
                   <input
                     type="datetime-local"
                     value={scheduleForm.end_date ?? ""}
@@ -578,7 +585,7 @@ export default function EvalTab({
                 </label>
               </div>
               <div>
-                <label className="block text-xs font-medium text-secondary mb-1.5">Test sets to run</label>
+                <label className="block text-xs font-medium text-secondary mb-1.5">{t("evalTab.testSetsToRun")}</label>
                 <div className="space-y-1.5 max-h-32 overflow-y-auto border border-line rounded-lg p-2 bg-canvas/70">
                   {evalTestSets.map((ts) => (
                     <label key={ts.id} className="flex items-center gap-2 text-sm text-secondary cursor-pointer hover:bg-hover/50 rounded px-1.5 py-1 transition">
@@ -605,20 +612,20 @@ export default function EvalTab({
                   onChange={(e) => setScheduleForm({ ...scheduleForm, enabled: e.target.checked })}
                   className="h-3.5 w-3.5 rounded border-line text-brand focus:ring-brand"
                 />
-                Enabled
+                {t("evalTab.enabled")}
               </label>
               <div className="flex items-center gap-2 pt-1">
                 <button
                   onClick={handleSaveSchedule}
                   className="bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 px-3 py-1.5 rounded-lg text-xs font-medium text-white transition"
                 >
-                  {editingSchedule ? "Update" : "Create"}
+                  {editingSchedule ? t("evalTab.update") : t("evalTab.create")}
                 </button>
                 <button
                   onClick={() => setShowScheduleForm(false)}
                   className="border border-line/60 hover:bg-hover px-3 py-1.5 rounded-lg text-xs text-secondary transition"
                 >
-                  Cancel
+                  {t("evalTab.cancel")}
                 </button>
               </div>
             </div>
@@ -627,8 +634,8 @@ export default function EvalTab({
           {evalSchedules.length === 0 && !showScheduleForm ? (
             <div className="rounded-lg border border-line bg-canvas/70 px-6 py-8 text-center">
               <Calendar className="h-8 w-8 text-tertiary mx-auto mb-2" />
-              <p className="text-sm text-tertiary">No evaluation schedules yet.</p>
-              <p className="text-xs text-tertiary mt-1">Schedule recurring evaluation runs with a simple frequency picker.</p>
+              <p className="text-sm text-tertiary">{t("evalTab.noSchedulesYet")}</p>
+              <p className="text-xs text-tertiary mt-1">{t("evalTab.noSchedulesHint")}</p>
             </div>
           ) : (
             evalSchedules.length > 0 && (
@@ -636,10 +643,10 @@ export default function EvalTab({
                 <table className="min-w-full text-left text-sm">
                   <thead className="bg-canvas text-xs uppercase tracking-wide text-tertiary">
                     <tr>
-                      <th className="px-4 py-2 font-medium">Name</th>
-                      <th className="px-4 py-2 font-medium">Frequency</th>
-                      <th className="px-4 py-2 font-medium">Status</th>
-                      <th className="px-4 py-2 font-medium">Last Run</th>
+                      <th className="px-4 py-2 font-medium">{t("evalTab.colName")}</th>
+                      <th className="px-4 py-2 font-medium">{t("evalTab.colFrequency")}</th>
+                      <th className="px-4 py-2 font-medium">{t("evalTab.colStatus")}</th>
+                      <th className="px-4 py-2 font-medium">{t("evalTab.colLastRun")}</th>
                       <th className="px-4 py-2 font-medium w-28"></th>
                     </tr>
                   </thead>
@@ -647,18 +654,18 @@ export default function EvalTab({
                     {evalSchedules.map((s) => (
                       <tr key={s.id} className="hover:bg-hover/70 transition">
                         <td className="px-4 py-2.5 text-secondary font-medium">{s.name}</td>
-                        <td className="px-4 py-2.5 text-secondary text-xs">{formatFrequency(s.frequency, s.interval)}</td>
+                        <td className="px-4 py-2.5 text-secondary text-xs">{formatFrequency(t, s.frequency, s.interval)}</td>
                         <td className="px-4 py-2.5">
                           <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs ${
                             s.enabled ? "bg-success-soft text-success" : "bg-hover text-tertiary"
                           }`}>
-                            {s.enabled ? "Active" : "Disabled"}
+                            {s.enabled ? t("evalTab.active") : t("evalTab.disabled")}
                           </span>
                         </td>
                         <td className="px-4 py-2.5 text-tertiary text-xs">
                           <span className="flex items-center gap-1">
                             <Clock className="h-3 w-3" />
-                            {timeAgo(s.last_triggered_at)}
+                            {timeAgo(t, s.last_triggered_at)}
                           </span>
                         </td>
                         <td className="px-4 py-2.5">
@@ -666,21 +673,21 @@ export default function EvalTab({
                             <button
                               onClick={() => handleToggleSchedule(s)}
                               className={`transition ${s.enabled ? "text-success hover:text-warning" : "text-tertiary hover:text-success"}`}
-                              title={s.enabled ? "Disable" : "Enable"}
+                              title={s.enabled ? t("evalTab.disable") : t("evalTab.enable")}
                             >
                               <Power className="h-3.5 w-3.5" />
                             </button>
                             <button
                               onClick={() => handleEditSchedule(s)}
                               className="text-tertiary hover:text-secondary transition"
-                              title="Edit"
+                              title={t("evalTab.edit")}
                             >
                               <Settings className="h-3.5 w-3.5" />
                             </button>
                             <button
                               onClick={() => handleDeleteSchedule(s)}
                               className="text-tertiary hover:text-danger transition"
-                              title="Delete"
+                              title={t("evalTab.delete")}
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>

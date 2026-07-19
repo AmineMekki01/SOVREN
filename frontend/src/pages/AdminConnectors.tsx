@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { ExternalLink, Loader2, Plus, RefreshCw, Save, Trash2, Plug } from "lucide-react";
 import { api, type Connector, type ConnectorCreate, type Secret } from "@/lib/api";
 import ServiceIcon from "@/components/ServiceIcon";
@@ -28,6 +29,7 @@ const inputClass =
   "w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm text-primary placeholder:text-tertiary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition";
 
 export default function AdminConnectors() {
+  const { t } = useTranslation("admin");
   const [connectors, setConnectors] = useState<Connector[]>([]);
   const [secrets, setSecrets] = useState<Secret[]>([]);
   const [loading, setLoading] = useState(false);
@@ -74,28 +76,28 @@ export default function AdminConnectors() {
       setProjectKey("");
       await refresh();
     } catch (e: any) {
-      setError(e.message || "Failed to create connector");
+      setError(e.message || t("connectors.createFailed"));
     } finally {
       setSaving(false);
     }
   };
 
   const remove = async (slug: string) => {
-    if (!confirm("Delete this connector? Any linked knowledge sources will be orphaned.")) return;
+    if (!confirm(t("connectors.deleteConfirm"))) return;
     setError(null);
     try {
       await api.deleteConnector(slug);
       await refresh();
     } catch (e: any) {
-      setError(e.message || "Failed to delete connector");
+      setError(e.message || t("connectors.deleteFailed"));
     }
   };
 
   return (
     <div>
       <AdminPageHeader
-        title="Connectors"
-        description="Wire a secret to a specific integration"
+        title={t("connectors.title")}
+        description={t("connectors.description")}
         icon={Plug}
         iconColor="text-sky-400"
         iconBg="bg-sky-500/10"
@@ -105,14 +107,14 @@ export default function AdminConnectors() {
           className="flex items-center gap-1.5 text-sm bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 px-3 py-2 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
         >
           <Plus className="h-3.5 w-3.5" />
-          {showForm ? "Cancel" : "Add Connector"}
+          {showForm ? t("connectors.cancel") : t("connectors.addConnector")}
         </button>
         <button
           onClick={refresh}
           className="flex items-center gap-1.5 text-sm bg-card hover:bg-hover border border-line/60 px-3 py-2 rounded-lg transition"
         >
           <RefreshCw className="h-3.5 w-3.5" />
-          Refresh
+          {t("connectors.refresh")}
         </button>
       </AdminPageHeader>
 
@@ -124,17 +126,17 @@ export default function AdminConnectors() {
 
       {showForm && (
         <div className="rounded-2xl border border-line/60 bg-card p-5 mb-6 space-y-3 max-w-lg shadow-sm backdrop-blur-sm transition hover:border-line/60">
-          <h2 className="font-medium text-primary">New Connector</h2>
+          <h2 className="font-medium text-primary">{t("connectors.newConnector")}</h2>
           <input
             value={form.slug}
             onChange={(e) => setForm({ ...form, slug: e.target.value })}
-            placeholder="Slug (e.g. notion-main-workspace)"
+            placeholder={t("connectors.slugPlaceholder")}
             className={inputClass}
           />
           <input
             value={form.name}
             onChange={(e) => setForm({ ...form, name: e.target.value })}
-            placeholder="Name"
+            placeholder={t("connectors.namePlaceholder")}
             className={inputClass}
           />
           <select
@@ -150,9 +152,9 @@ export default function AdminConnectors() {
 
           {matchingSecrets.length === 0 ? (
             <div className="rounded-lg border border-dashed border-line px-3 py-2.5 text-sm text-tertiary">
-              No {form.connector_type} secrets yet.{" "}
+              {t("connectors.noSecretsYet", { type: form.connector_type })}{" "}
               <Link to="/admin/secrets" className="inline-flex items-center gap-1 text-brand hover:underline">
-                Create one <ExternalLink className="h-3 w-3" />
+                {t("connectors.createOne")} <ExternalLink className="h-3 w-3" />
               </Link>
             </div>
           ) : (
@@ -161,7 +163,7 @@ export default function AdminConnectors() {
               onChange={(e) => setForm({ ...form, secret_id: e.target.value })}
               className={inputClass}
             >
-              <option value="">Select a secret…</option>
+              <option value="">{t("connectors.selectASecret")}</option>
               {matchingSecrets.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
@@ -174,7 +176,7 @@ export default function AdminConnectors() {
             <input
               value={projectKey}
               onChange={(e) => setProjectKey(e.target.value)}
-              placeholder="Default Project Key (e.g. IT) — optional"
+              placeholder={t("connectors.jiraProjectKeyPlaceholder")}
               className={inputClass}
             />
           )}
@@ -185,7 +187,7 @@ export default function AdminConnectors() {
             className="flex items-center gap-1.5 bg-success hover:bg-success-hover disabled:opacity-50 px-4 py-2 rounded-lg text-sm font-medium text-white transition shadow-lg shadow-success/15"
           >
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-            Save Connector
+            {t("connectors.saveConnector")}
           </button>
         </div>
       )}
@@ -193,7 +195,7 @@ export default function AdminConnectors() {
       {loading && (
         <div className="flex items-center gap-2 text-tertiary text-sm py-2">
           <Loader2 className="h-4 w-4 animate-spin" />
-          Loading connectors…
+          {t("connectors.loadingConnectors")}
         </div>
       )}
       <div className="space-y-2">
@@ -213,14 +215,14 @@ export default function AdminConnectors() {
                 </div>
                 <div className="text-xs text-tertiary">
                   {c.slug}
-                  {c.secret_name && <> · secret: {c.secret_name}</>}
+                  {c.secret_name && <> · {t("connectors.secretLabel")}: {c.secret_name}</>}
                 </div>
               </div>
             </div>
             <button
               onClick={() => remove(c.slug)}
               className="rounded-md p-2 text-tertiary hover:text-danger hover:bg-danger-soft transition"
-              title="Delete"
+              title={t("connectors.delete")}
             >
               <Trash2 className="h-4 w-4" />
             </button>
@@ -229,7 +231,7 @@ export default function AdminConnectors() {
         {!loading && connectors.length === 0 && (
           <div className="flex flex-col items-center justify-center py-12 text-tertiary">
             <Plug className="h-10 w-10 text-tertiary mb-3" />
-            <p className="text-sm">No connectors configured</p>
+            <p className="text-sm">{t("connectors.noConnectorsConfigured")}</p>
           </div>
         )}
       </div>

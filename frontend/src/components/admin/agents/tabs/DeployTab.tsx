@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import type { AgentSetting, AgentSettingCreate, DbUser } from "@/lib/api";
 
 interface Props {
@@ -8,27 +9,28 @@ interface Props {
 }
 
 export default function DeployTab({ selected, setSelected, users, toggleAllowedUser }: Props) {
+  const { t } = useTranslation("adminAgents");
   return (
     <div className="space-y-4">
       <label className="block">
-        <span className="text-xs font-medium text-secondary">Visibility</span>
+        <span className="text-xs font-medium text-secondary">{t("deployTab.visibility")}</span>
         <select
           value={selected.visibility || "all"}
           onChange={(e) => setSelected({ ...selected, visibility: e.target.value })}
           className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
         >
-          <option value="all">All users</option>
-          <option value="admin_only">Admins only</option>
-          <option value="restricted">Restricted to specific users</option>
+          <option value="all">{t("deployTab.visibilityAll")}</option>
+          <option value="admin_only">{t("deployTab.visibilityAdminOnly")}</option>
+          <option value="restricted">{t("deployTab.visibilityRestricted")}</option>
         </select>
       </label>
 
       {selected.visibility === "restricted" && (
         <div className="block">
-          <span className="text-xs font-medium text-secondary">Allowed Users</span>
+          <span className="text-xs font-medium text-secondary">{t("deployTab.allowedUsers")}</span>
           <div className="mt-1 space-y-1 max-h-48 overflow-y-auto bg-canvas border border-line rounded-lg px-3 py-2">
             {users.length === 0 && (
-              <p className="text-xs text-tertiary">No users found.</p>
+              <p className="text-xs text-tertiary">{t("deployTab.noUsersFound")}</p>
             )}
             {users.map((u) => {
               const checked = (selected.allowed_users || []).includes(u.email);
@@ -52,19 +54,19 @@ export default function DeployTab({ selected, setSelected, users, toggleAllowedU
 
       <div className="block">
         <div className="flex items-center gap-2 mb-1">
-          <span className="text-xs font-medium text-secondary">Beta Testers</span>
+          <span className="text-xs font-medium text-secondary">{t("deployTab.betaTesters")}</span>
           {(selected.beta_users || []).length > 0 && (
             <span className="inline-flex items-center gap-1 rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-medium text-warning border border-warning/20">
-              Staged
+              {t("deployTab.staged")}
             </span>
           )}
         </div>
         <p className="text-[11px] text-tertiary mb-1">
-          When beta testers are selected, only these users (and admins) can see the agent. Clear the list to release to all permitted users.
+          {t("deployTab.betaTestersHint")}
         </p>
         <div className="mt-1 space-y-1 max-h-48 overflow-y-auto bg-canvas border border-line rounded-lg px-3 py-2">
           {users.length === 0 && (
-            <p className="text-xs text-tertiary">No users found.</p>
+            <p className="text-xs text-tertiary">{t("deployTab.noUsersFound")}</p>
           )}
           {users.map((u) => {
             const checked = (selected.beta_users || []).includes(u.email);

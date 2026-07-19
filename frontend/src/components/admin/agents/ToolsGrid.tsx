@@ -1,5 +1,6 @@
+import { useTranslation } from "react-i18next";
 import { Wrench } from "lucide-react";
-import { AVAILABLE_TOOLS, TOOL_GROUPS, TOOL_INFO } from "./agentUtils";
+import { AVAILABLE_TOOLS, TOOL_GROUPS, getToolInfo, toolGroupLabel } from "./agentUtils";
 
 interface Props {
   selectedTools: string[];
@@ -29,9 +30,11 @@ function ToggleSwitch({ enabled, onClick }: { enabled: boolean; onClick: () => v
 }
 
 export default function ToolsGrid({ selectedTools, values, onToggle, onValueChange }: Props) {
+  const { t } = useTranslation("adminAgents");
+  const toolInfo = getToolInfo(t);
   const groups = TOOL_GROUPS.map((group) => ({
     group,
-    tools: AVAILABLE_TOOLS.filter((tool) => (TOOL_INFO[tool]?.group ?? "General") === group),
+    tools: AVAILABLE_TOOLS.filter((tool) => (toolInfo[tool]?.group ?? "General") === group),
   })).filter((g) => g.tools.length > 0);
 
   return (
@@ -39,12 +42,12 @@ export default function ToolsGrid({ selectedTools, values, onToggle, onValueChan
       {groups.map(({ group, tools }) => (
         <div key={group}>
           <div className="flex items-center gap-2.5 mb-2.5">
-            <span className="text-[11px] font-medium uppercase tracking-wide text-tertiary">{group}</span>
+            <span className="text-[11px] font-medium uppercase tracking-wide text-tertiary">{toolGroupLabel(t, group)}</span>
             <div className="h-px flex-1 bg-line/60" />
           </div>
           <div className="space-y-2">
             {tools.map((tool) => {
-              const info = TOOL_INFO[tool];
+              const info = toolInfo[tool];
               const Icon = info?.icon ?? Wrench;
               const label = info?.label ?? tool.replace(/_/g, " ");
               const enabled = selectedTools.includes(tool);

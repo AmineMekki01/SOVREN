@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { ChevronUp, ChevronDown, Eye, FileText, MessageSquare, Rocket, ThumbsUp, Wrench, X } from "lucide-react";
 import type { MessageFeedback } from "@/lib/api";
 
@@ -8,6 +9,7 @@ interface Props {
 }
 
 export default function FeedbackDetailModal({ feedback, onClose }: Props) {
+  const { t } = useTranslation("adminAgents");
   const [expandedToolCalls, setExpandedToolCalls] = useState<Set<number>>(new Set());
   const [expandedSources, setExpandedSources] = useState<Set<number>>(new Set());
 
@@ -42,7 +44,7 @@ export default function FeedbackDetailModal({ feedback, onClose }: Props) {
             </div>
             <div>
               <h3 className="font-semibold text-sm text-primary">
-                {feedback.thumbs_up ? "Thumbs Up" : "Thumbs Down"} — {feedback.user_id.slice(0, 8)}…
+                {feedback.thumbs_up ? t("feedbackDetailModal.thumbsUp") : t("feedbackDetailModal.thumbsDown")} — {feedback.user_id.slice(0, 8)}…
               </h3>
               <p className="text-xs text-tertiary">{new Date(feedback.created_at).toLocaleString()}</p>
             </div>
@@ -57,7 +59,7 @@ export default function FeedbackDetailModal({ feedback, onClose }: Props) {
             <div>
               <div className="flex items-center gap-1.5 text-xs font-medium text-secondary mb-1.5">
                 <MessageSquare className="h-3.5 w-3.5" />
-                User Comment
+                {t("feedbackDetailModal.userComment")}
               </div>
               <div className="bg-card border border-line/60 rounded-xl px-3 py-2 text-sm text-secondary">
                 {feedback.comment}
@@ -69,7 +71,7 @@ export default function FeedbackDetailModal({ feedback, onClose }: Props) {
             <div>
               <div className="flex items-center gap-1.5 text-xs font-medium text-secondary mb-1.5">
                 <Rocket className="h-3.5 w-3.5" />
-                Conversation Actions ({feedback.conversation_actions.length})
+                {t("feedbackDetailModal.conversationActions", { count: feedback.conversation_actions.length })}
               </div>
               <div className="space-y-2">
                 {feedback.conversation_actions.map((action, i) => (
@@ -102,7 +104,7 @@ export default function FeedbackDetailModal({ feedback, onClose }: Props) {
             <div>
               <div className="flex items-center gap-1.5 text-xs font-medium text-secondary mb-1.5">
                 <MessageSquare className="h-3.5 w-3.5" />
-                Conversation Snapshot
+                {t("feedbackDetailModal.conversationSnapshot")}
               </div>
               <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
                 {feedback.conversation_snapshot.map((msg) => (
@@ -124,7 +126,7 @@ export default function FeedbackDetailModal({ feedback, onClose }: Props) {
             <div>
               <div className="flex items-center gap-1.5 text-xs font-medium text-secondary mb-1.5">
                 <Wrench className="h-3.5 w-3.5" />
-                Tool Calls
+                {t("feedbackDetailModal.toolCalls")}
               </div>
               <div className="space-y-2">
                 {feedback.tool_calls_log.map((tc, i) => {
@@ -133,16 +135,16 @@ export default function FeedbackDetailModal({ feedback, onClose }: Props) {
                   return (
                     <div key={i} className="bg-card border border-line/60 rounded-xl px-3 py-2">
                       <div className="flex items-center justify-between mb-1">
-                        <div className="text-xs font-semibold text-brand">{tc.tool || "unknown tool"}</div>
+                        <div className="text-xs font-semibold text-brand">{tc.tool || t("feedbackDetailModal.unknownTool")}</div>
                         {resultStr.length > 200 && (
                           <button
                             onClick={() => toggleToolCall(i)}
                             className="flex items-center gap-0.5 text-[10px] text-tertiary hover:text-secondary transition"
                           >
                             {expanded ? (
-                              <><ChevronUp className="h-3 w-3" /> Less</>
+                              <><ChevronUp className="h-3 w-3" /> {t("feedbackDetailModal.less")}</>
                             ) : (
-                              <><ChevronDown className="h-3 w-3" /> More</>
+                              <><ChevronDown className="h-3 w-3" /> {t("feedbackDetailModal.more")}</>
                             )}
                           </button>
                         )}
@@ -150,7 +152,7 @@ export default function FeedbackDetailModal({ feedback, onClose }: Props) {
                       <div className="text-[11px] text-tertiary font-mono bg-canvas rounded px-2 py-1 overflow-x-auto">
                         {tc.tool === "retrieve" && tc.args?.sources === null ? (
                           <div>
-                            <span className="text-[10px] text-warning/80 bg-warning-soft rounded px-1.5 py-0.5">sources: agent defaults</span>
+                            <span className="text-[10px] text-warning/80 bg-warning-soft rounded px-1.5 py-0.5">{t("feedbackDetailModal.sourcesAgentDefaults")}</span>
                             <pre className="mt-1">{JSON.stringify({ ...tc.args, sources: undefined }, null, 2)}</pre>
                           </div>
                         ) : (
@@ -173,7 +175,7 @@ export default function FeedbackDetailModal({ feedback, onClose }: Props) {
             <div>
               <div className="flex items-center gap-1.5 text-xs font-medium text-secondary mb-1.5">
                 <FileText className="h-3.5 w-3.5" />
-                Retrieved Sources ({feedback.retrieved_sources.length})
+                {t("feedbackDetailModal.retrievedSources", { count: feedback.retrieved_sources.length })}
               </div>
               <div className="space-y-2">
                 {feedback.retrieved_sources.map((src, i) => {
@@ -187,7 +189,7 @@ export default function FeedbackDetailModal({ feedback, onClose }: Props) {
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2 min-w-0">
                           <span className="text-[10px] font-bold text-brand bg-brand/10 rounded px-1.5 py-0.5 shrink-0">[{src.rank}]</span>
-                          <span className="text-[11px] font-medium text-secondary truncate">{src.title || "Untitled"}</span>
+                          <span className="text-[11px] font-medium text-secondary truncate">{src.title || t("feedbackDetailModal.untitled")}</span>
                         </div>
                         {expanded ? (
                           <ChevronUp className="h-3 w-3 text-tertiary shrink-0" />
@@ -196,7 +198,7 @@ export default function FeedbackDetailModal({ feedback, onClose }: Props) {
                         )}
                       </div>
                       {src.url && <div className="text-[10px] text-tertiary truncate mt-1">{src.url}</div>}
-                      <div className="text-[10px] text-tertiary font-mono mt-0.5">ID: {src.id?.slice(0, 8)}…</div>
+                      <div className="text-[10px] text-tertiary font-mono mt-0.5">{t("feedbackDetailModal.id")}: {src.id?.slice(0, 8)}…</div>
                       {expanded && (
                         <div className="mt-2 pt-2 border-t border-line">
                           <a
@@ -206,13 +208,13 @@ export default function FeedbackDetailModal({ feedback, onClose }: Props) {
                             className="text-[10px] text-brand hover:text-brand transition mb-1.5 inline-block"
                             onClick={(e) => e.stopPropagation()}
                           >
-                            Open source →
+                            {t("feedbackDetailModal.openSource")}
                           </a>
                           <div className="text-[10px] text-tertiary font-mono bg-canvas rounded px-2 py-1.5 overflow-x-auto whitespace-pre-wrap">
-                            Source: {src.title}
+                            {t("feedbackDetailModal.source")}: {src.title}
                             <br />
-                            ID: {src.id}
-                            {src.url && <><br />URL: {src.url}</>}
+                            {t("feedbackDetailModal.id")}: {src.id}
+                            {src.url && <><br />{t("feedbackDetailModal.url")}: {src.url}</>}
                           </div>
                         </div>
                       )}
@@ -227,10 +229,10 @@ export default function FeedbackDetailModal({ feedback, onClose }: Props) {
             <div>
               <div className="flex items-center gap-1.5 text-xs font-medium text-secondary mb-1.5">
                 <Eye className="h-3.5 w-3.5" />
-                Screenshot
+                {t("feedbackDetailModal.screenshot")}
               </div>
               <div className="text-xs text-tertiary">
-                Attachment ID: {feedback.screenshot_attachment_id}
+                {t("feedbackDetailModal.attachmentId")}: {feedback.screenshot_attachment_id}
               </div>
             </div>
           )}

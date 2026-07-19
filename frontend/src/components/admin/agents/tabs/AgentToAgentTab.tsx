@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import type { AgentSetting, AgentSettingCreate } from "@/lib/api";
 import AgentWorkflowEditor from "@/components/AgentWorkflowEditor";
 
@@ -9,6 +10,7 @@ interface Props {
 }
 
 export default function AgentToAgentTab({ selected, setSelected, agents, toggleRoute }: Props) {
+  const { t } = useTranslation("adminAgents");
   return (
     <div className="space-y-6">
       <label className="flex items-center gap-2 cursor-pointer rounded-lg border border-line bg-canvas px-3 py-2.5">
@@ -19,16 +21,16 @@ export default function AgentToAgentTab({ selected, setSelected, agents, toggleR
           className="accent-warning"
         />
         <span>
-          <span className="block text-sm font-medium text-primary">Enable Routing</span>
+          <span className="block text-sm font-medium text-primary">{t("agentToAgentTab.enableRouting")}</span>
           <span className="block text-xs text-tertiary">
-            This agent classifies user intent and routes the conversation to a single specialist agent.
+            {t("agentToAgentTab.routingDescription")}
           </span>
         </span>
       </label>
 
       {selected.is_router && (
         <div className="block">
-          <span className="text-xs font-medium text-secondary">Routes To (Specialist Agents)</span>
+          <span className="text-xs font-medium text-secondary">{t("agentToAgentTab.routesTo")}</span>
           <div className="mt-1 space-y-1 max-h-48 overflow-y-auto bg-canvas border border-line rounded-lg px-3 py-2">
             {agents
               .filter((a) => a.slug !== selected.slug)
@@ -48,7 +50,7 @@ export default function AgentToAgentTab({ selected, setSelected, agents, toggleR
                 );
               })}
             {agents.length <= 1 && (
-              <p className="text-xs text-tertiary">No other agents available to route to.</p>
+              <p className="text-xs text-tertiary">{t("agentToAgentTab.noOtherAgentsToRoute")}</p>
             )}
           </div>
         </div>
@@ -62,16 +64,16 @@ export default function AgentToAgentTab({ selected, setSelected, agents, toggleR
           className="accent-violet-500"
         />
         <span>
-          <span className="block text-sm font-medium text-primary">Enable Orchestration</span>
+          <span className="block text-sm font-medium text-primary">{t("agentToAgentTab.enableOrchestration")}</span>
           <span className="block text-xs text-tertiary">
-            This agent acts as a supervisor. It can call multiple child agents and synthesize their outputs into a final answer.
+            {t("agentToAgentTab.orchestrationDescription")}
           </span>
         </span>
       </label>
 
       {selected.is_orchestrator && (
         <div className="block">
-          <span className="text-xs font-medium text-secondary">Child Agents</span>
+          <span className="text-xs font-medium text-secondary">{t("agentToAgentTab.childAgents")}</span>
           <div className="mt-1 space-y-1 max-h-48 overflow-y-auto bg-canvas border border-line rounded-lg px-3 py-2">
             {agents
               .filter((a) => a.slug !== selected.slug)
@@ -91,16 +93,16 @@ export default function AgentToAgentTab({ selected, setSelected, agents, toggleR
                 );
               })}
             {agents.length <= 1 && (
-              <p className="text-xs text-tertiary">No other agents available.</p>
+              <p className="text-xs text-tertiary">{t("agentToAgentTab.noOtherAgents")}</p>
             )}
           </div>
         </div>
       )}
 
       <div className="border-t border-line pt-4">
-        <h3 className="text-sm font-medium text-secondary mb-1">Workflows</h3>
+        <h3 className="text-sm font-medium text-secondary mb-1">{t("agentToAgentTab.workflows")}</h3>
         <p className="text-xs text-tertiary mb-3">
-          Define step-by-step DAG pipelines for this agent. Click a workflow or create a new one to open the diagram builder.
+          {t("agentToAgentTab.workflowsDescription")}
         </p>
         <AgentWorkflowEditor agentSlug={selected.slug} agents={agents} />
       </div>

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { Flag, Loader2, RefreshCw } from "lucide-react";
 import {
   api,
@@ -17,12 +19,25 @@ const ISSUE_STATUS_BADGE: Record<IssueReportStatus, string> = {
 
 const ISSUE_STATUSES: IssueReportStatus[] = ["open", "investigating", "resolved", "closed"];
 
+function statusLabel(t: TFunction, status: IssueReportStatus | "all"): string {
+  const labels: Record<IssueReportStatus | "all", string> = {
+    all: t("support.statusAll"),
+    open: t("support.statusOpen"),
+    investigating: t("support.statusInvestigating"),
+    resolved: t("support.statusResolved"),
+    closed: t("support.statusClosed"),
+  };
+  return labels[status];
+}
+
 function StatusFilterChips({
   value,
   onChange,
+  t,
 }: {
   value: IssueReportStatus | "all";
   onChange: (v: IssueReportStatus | "all") => void;
+  t: TFunction;
 }) {
   return (
     <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -36,26 +51,27 @@ function StatusFilterChips({
               : "border-line/60 text-secondary hover:text-primary"
           }`}
         >
-          {s}
+          {statusLabel(t, s)}
         </button>
       ))}
     </div>
   );
 }
 
-function timeAgo(iso: string | null): string {
-  if (!iso) return "Never";
+function timeAgo(t: TFunction, iso: string | null): string {
+  if (!iso) return t("support.never");
   const diff = Date.now() - new Date(iso).getTime();
   const mins = Math.floor(diff / 60000);
-  if (mins < 1) return "Just now";
-  if (mins < 60) return `${mins}m ago`;
+  if (mins < 1) return t("support.justNow");
+  if (mins < 60) return t("support.minutesAgo", { count: mins });
   const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
+  if (hours < 24) return t("support.hoursAgo", { count: hours });
   const days = Math.floor(hours / 24);
-  return `${days}d ago`;
+  return t("support.daysAgo", { count: days });
 }
 
 export default function AdminSupport() {
+  const { t } = useTranslation("admin");
   const [issues, setIssues] = useState<IssueReportOut[]>([]);
   const [issuesLoading, setIssuesLoading] = useState(true);
   const [myFilter, setMyFilter] = useState<IssueReportStatus | "all">("all");
@@ -75,12 +91,12 @@ export default function AdminSupport() {
       setIssues(await api.listIssueReports(status));
       setIssueError("");
     } catch (err: unknown) {
-      const detail = err instanceof Error ? err.message : "Failed to load issue reports";
+      const detail = err instanceof Error ? err.message : t("support.loadIssuesFailed");
       setIssueError(detail);
     } finally {
       setIssuesLoading(false);
     }
-  }, []);
+  }, [t]);
 
   const refreshKnownIssues = useCallback(async (status?: IssueReportStatus) => {
     setKnownLoading(true);
@@ -88,12 +104,12 @@ export default function AdminSupport() {
       setKnownIssues(await api.listKnownIssues(status));
       setKnownError("");
     } catch (err: unknown) {
-      const detail = err instanceof Error ? err.message : "Failed to load known issues";
+      const detail = err instanceof Error ? err.message : t("support.loadKnownIssuesFailed");
       setKnownError(detail);
     } finally {
       setKnownLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     refreshIssues(myFilter === "all" ? undefined : myFilter);
@@ -118,7 +134,7 @@ export default function AdminSupport() {
       setSubject("");
       setDescription("");
     } catch (err: unknown) {
-      const detail = err instanceof Error ? err.message : "Failed to submit issue report";
+      const detail = err instanceof Error ? err.message : t("support.submitIssueFailed");
       setIssueError(detail);
     } finally {
       setSubmitting(false);
@@ -128,8 +144,8 @@ export default function AdminSupport() {
   return (
     <div>
       <AdminPageHeader
-        title="Support"
-        description="Known platform-wide issues, and reporting problems directly to Sovren staff"
+        title={t("support.title")}
+        description={t("support.description")}
         icon={Flag}
         iconColor="text-brand"
         iconBg="bg-brand/10"
@@ -137,12 +153,12 @@ export default function AdminSupport() {
 
       {/* Known Issues */}
       <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-tertiary">
-        Known Issues
+        {t("support.knownIssuesTitle")}
       </h2>
       <p className="mb-3 text-sm text-secondary">
-        Issues Sovren staff have confirmed and flagged as affecting customers generally.
+        {t("support.knownIssuesDescription")}
       </p>
-      <StatusFilterChips value={knownFilter} onChange={setKnownFilter} />
+      <StatusFilterChips value={knownFilter} onChange={setKnownFilter} t={t} />
       {knownError && (
         <div className="mb-4 rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger">
           {knownError}
@@ -151,7 +167,7 @@ export default function AdminSupport() {
       {knownLoading ? (
         <div className="flex items-center justify-center py-8 text-secondary">
           <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
-          Loading known issues…
+          {t("support.loadingKnownIssues")}
         </div>
       ) : knownIssues.length > 0 ? (
         <div className="mb-8 space-y-2">
@@ -162,28 +178,27 @@ export default function AdminSupport() {
                 <span
                   className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${ISSUE_STATUS_BADGE[issue.status]}`}
                 >
-                  {issue.status}
+                  {statusLabel(t, issue.status)}
                 </span>
               </div>
-              <p className="mt-1 text-xs text-tertiary">{timeAgo(issue.created_at)}</p>
+              <p className="mt-1 text-xs text-tertiary">{timeAgo(t, issue.created_at)}</p>
               <p className="mt-2 text-sm text-secondary">{issue.description}</p>
             </div>
           ))}
         </div>
       ) : (
         <div className="mb-8 rounded-2xl border border-line/60 bg-card p-8 text-center text-sm text-tertiary">
-          {knownFilter === "all" ? "No known issues right now." : `No known issues with status “${knownFilter}”.`}
+          {knownFilter === "all" ? t("support.noKnownIssues") : t("support.noKnownIssuesWithStatus", { status: statusLabel(t, knownFilter) })}
         </div>
       )}
 
       {/* Report an Issue */}
       <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-tertiary">
-        Report an Issue
+        {t("support.reportIssueTitle")}
       </h2>
       <div className="mb-6 rounded-2xl border border-line/60 bg-card p-5 shadow-sm">
         <p className="mb-4 text-sm text-secondary">
-          Something look broken, on our end or unclear whose end it's on? Tell us directly — this
-          goes straight to Sovren staff.
+          {t("support.reportIssueDescription")}
         </p>
         {issueError && (
           <div className="mb-4 rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger">
@@ -195,14 +210,14 @@ export default function AdminSupport() {
             type="text"
             value={subject}
             onChange={(e) => setSubject(e.target.value)}
-            placeholder="Short summary (e.g. 'Notion source stuck syncing')"
+            placeholder={t("support.subjectPlaceholder")}
             maxLength={200}
             className="w-full rounded-lg border border-line/60 bg-canvas px-3 py-2 text-sm text-primary placeholder:text-tertiary focus:outline-none focus:ring-2 focus:ring-brand/30"
           />
           <textarea
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            placeholder="What happened, and when did you first notice it?"
+            placeholder={t("support.descriptionPlaceholder")}
             rows={3}
             maxLength={4000}
             className="w-full resize-none rounded-lg border border-line/60 bg-canvas px-3 py-2 text-sm text-primary placeholder:text-tertiary focus:outline-none focus:ring-2 focus:ring-brand/30"
@@ -213,19 +228,19 @@ export default function AdminSupport() {
             className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white transition hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Flag className="h-3.5 w-3.5" />}
-            Submit
+            {t("support.submit")}
           </button>
         </form>
       </div>
 
       <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-tertiary">
-        Your Reports
+        {t("support.yourReportsTitle")}
       </h2>
-      <StatusFilterChips value={myFilter} onChange={setMyFilter} />
+      <StatusFilterChips value={myFilter} onChange={setMyFilter} t={t} />
       {issuesLoading ? (
         <div className="flex items-center justify-center py-8 text-secondary">
           <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
-          Loading your reports…
+          {t("support.loadingYourReports")}
         </div>
       ) : issues.length > 0 ? (
         <div className="space-y-2">
@@ -239,17 +254,17 @@ export default function AdminSupport() {
                 <span
                   className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${ISSUE_STATUS_BADGE[issue.status]}`}
                 >
-                  {issue.status}
+                  {statusLabel(t, issue.status)}
                 </span>
               </div>
-              <p className="mt-1 text-xs text-tertiary">{timeAgo(issue.created_at)}</p>
+              <p className="mt-1 text-xs text-tertiary">{timeAgo(t, issue.created_at)}</p>
               <p className="mt-2 text-sm text-secondary">{issue.description}</p>
             </div>
           ))}
         </div>
       ) : (
         <div className="rounded-2xl border border-line/60 bg-card p-8 text-center text-sm text-tertiary">
-          {myFilter === "all" ? "You haven't reported anything yet." : `No reports with status “${myFilter}”.`}
+          {myFilter === "all" ? t("support.noReportsYet") : t("support.noReportsWithStatus", { status: statusLabel(t, myFilter) })}
         </div>
       )}
     </div>

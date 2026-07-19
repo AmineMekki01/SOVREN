@@ -1,9 +1,11 @@
 import { useEffect, useState, useCallback } from "react";
+import { useTranslation } from "react-i18next";
 import { Sparkles, Plus, Pencil, Trash2, X, Save, Loader2, Eye } from "lucide-react";
 import { api, type Skill, type SkillCreate } from "@/lib/api";
 import AdminPageHeader from "@/components/admin/AdminPageHeader";
 
 export default function AdminSkills() {
+  const { t } = useTranslation("admin");
   const [skills, setSkills] = useState<Skill[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -20,7 +22,7 @@ export default function AdminSkills() {
       const all = await api.listAllSkills();
       setSkills(all.filter((s) => s.scope === "shared"));
     } catch {
-      setError("Failed to load skills");
+      setError(t("skills.loadFailed"));
     } finally {
       setLoading(false);
     }
@@ -56,7 +58,7 @@ export default function AdminSkills() {
       setEditing(null);
       await load();
     } catch {
-      setError("Failed to save skill");
+      setError(t("skills.saveFailed"));
     } finally {
       setSaving(false);
     }
@@ -70,8 +72,8 @@ export default function AdminSkills() {
   return (
     <div>
       <AdminPageHeader
-        title="Skills Library"
-        description="Shared skills that can be assigned to any agent. Skills are markdown instructions agents read on-demand."
+        title={t("skills.title")}
+        description={t("skills.description")}
         icon={Sparkles}
       >
         <button
@@ -79,7 +81,7 @@ export default function AdminSkills() {
           className="flex items-center gap-1.5 text-sm bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 text-white px-4 py-2 rounded-lg font-medium transition shadow-lg shadow-brand/15"
         >
           <Plus className="h-4 w-4" />
-          New Skill
+          {t("skills.newSkill")}
         </button>
       </AdminPageHeader>
 
@@ -96,7 +98,7 @@ export default function AdminSkills() {
       ) : skills.length === 0 ? (
         <div className="text-center py-16 border border-dashed border-line rounded-xl">
           <Sparkles className="h-8 w-8 text-tertiary mx-auto mb-3" />
-          <p className="text-sm text-tertiary">No shared skills yet. Create one to get started.</p>
+          <p className="text-sm text-tertiary">{t("skills.noSkillsYet")}</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
@@ -113,14 +115,14 @@ export default function AdminSkills() {
                 </div>
                 {!skill.is_enabled && (
                   <span className="text-[9px] uppercase tracking-wide text-tertiary bg-hover px-1.5 py-0.5 rounded shrink-0">
-                    Disabled
+                    {t("skills.disabled")}
                   </span>
                 )}
               </div>
               <p className="text-sm text-tertiary line-clamp-2">{skill.description}</p>
               <div className="flex items-center gap-1 mt-3 opacity-0 group-hover:opacity-100 transition">
                 <span className="text-[10px] text-tertiary flex items-center gap-1">
-                  <Eye className="h-3 w-3" /> Click to view
+                  <Eye className="h-3 w-3" /> {t("skills.clickToView")}
                 </span>
               </div>
             </div>
@@ -140,7 +142,7 @@ export default function AdminSkills() {
                 <Sparkles className="h-4 w-4 text-brand shrink-0" />
                 <h3 className="font-semibold text-primary truncate">{viewing.name}</h3>
                 {!viewing.is_enabled && (
-                  <span className="text-[10px] uppercase tracking-wide text-tertiary bg-hover px-1.5 py-0.5 rounded shrink-0">Disabled</span>
+                  <span className="text-[10px] uppercase tracking-wide text-tertiary bg-hover px-1.5 py-0.5 rounded shrink-0">{t("skills.disabled")}</span>
                 )}
               </div>
               <button onClick={() => setViewing(null)} className="p-1.5 rounded-lg hover:bg-hover text-tertiary shrink-0">
@@ -149,12 +151,12 @@ export default function AdminSkills() {
             </div>
             <div className="flex-1 overflow-y-auto p-5 space-y-4">
               <div>
-                <span className="text-xs font-medium text-secondary">Description</span>
+                <span className="text-xs font-medium text-secondary">{t("skills.descriptionLabel")}</span>
                 <p className="text-sm text-primary mt-1">{viewing.description}</p>
               </div>
               {viewing.content && (
                 <div>
-                  <span className="text-xs font-medium text-secondary">Content</span>
+                  <span className="text-xs font-medium text-secondary">{t("skills.content")}</span>
                   <pre className="mt-1 text-xs font-mono text-secondary bg-canvas border border-line rounded-lg p-3 overflow-x-auto whitespace-pre-wrap max-h-60 overflow-y-auto">
                     {viewing.content}
                   </pre>
@@ -164,7 +166,7 @@ export default function AdminSkills() {
             <div className="flex justify-end gap-2 px-5 py-4 border-t border-line">
               <button
                 onClick={() => {
-                  if (confirm(`Delete skill "${viewing.name}"? This removes it from all assigned agents.`)) {
+                  if (confirm(t("skills.deleteSkillConfirm", { name: viewing.name }))) {
                     handleDelete(viewing.id);
                     setViewing(null);
                   }
@@ -172,14 +174,14 @@ export default function AdminSkills() {
                 className="flex items-center gap-1.5 px-3 py-2 text-sm border border-danger/30 text-danger rounded-lg hover:bg-danger-soft transition"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                Delete
+                {t("skills.delete")}
               </button>
               <button
                 onClick={() => openEdit(viewing)}
                 className="flex items-center gap-1.5 px-3 py-2 text-sm bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
               >
                 <Pencil className="h-3.5 w-3.5" />
-                Edit
+                {t("skills.edit")}
               </button>
             </div>
           </div>
@@ -193,34 +195,34 @@ export default function AdminSkills() {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-5 py-4 border-b border-line">
-              <h3 className="font-semibold text-primary">{editing ? "Edit Skill" : "New Shared Skill"}</h3>
+              <h3 className="font-semibold text-primary">{editing ? t("skills.editSkill") : t("skills.newSharedSkill")}</h3>
               <button onClick={() => setShowEditor(false)} className="p-1.5 rounded-lg hover:bg-hover text-tertiary">
                 <X className="h-4 w-4" />
               </button>
             </div>
             <div className="flex-1 overflow-y-auto p-5 space-y-4">
               <div>
-                <label className="block text-xs font-medium text-secondary mb-1">Name</label>
+                <label className="block text-xs font-medium text-secondary mb-1">{t("skills.name")}</label>
                 <input
                   type="text"
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="e.g. jira-triage"
+                  placeholder={t("skills.namePlaceholder")}
                   className="w-full px-3 py-2 text-sm bg-canvas border border-line rounded-lg focus:outline-none focus:border-brand"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-secondary mb-1">Description</label>
+                <label className="block text-xs font-medium text-secondary mb-1">{t("skills.descriptionLabel")}</label>
                 <textarea
                   value={form.description}
                   onChange={(e) => setForm({ ...form, description: e.target.value })}
-                  placeholder="When to use this skill. Be specific so the agent can match it to user requests."
+                  placeholder={t("skills.descriptionPlaceholder")}
                   rows={2}
                   className="w-full px-3 py-2 text-sm bg-canvas border border-line rounded-lg focus:outline-none focus:border-brand resize-none"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-secondary mb-1">Content (SKILL.md)</label>
+                <label className="block text-xs font-medium text-secondary mb-1">{t("skills.contentSkillMd")}</label>
                 <textarea
                   value={form.content}
                   onChange={(e) => setForm({ ...form, content: e.target.value })}
@@ -229,7 +231,7 @@ export default function AdminSkills() {
                   className="w-full px-3 py-2 text-sm font-mono bg-canvas border border-line rounded-lg focus:outline-none focus:border-brand resize-y"
                 />
                 <p className="text-xs text-tertiary mt-1">
-                  Markdown instructions the agent reads when it activates this skill.
+                  {t("skills.contentHint")}
                 </p>
               </div>
             </div>
@@ -238,7 +240,7 @@ export default function AdminSkills() {
                 onClick={() => setShowEditor(false)}
                 className="px-4 py-2 text-sm border border-line rounded-lg hover:bg-hover transition"
               >
-                Cancel
+                {t("skills.cancel")}
               </button>
               <button
                 onClick={handleSave}
@@ -246,7 +248,7 @@ export default function AdminSkills() {
                 className="flex items-center gap-1.5 px-4 py-2 text-sm bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 disabled:opacity-50 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
               >
                 {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                {saving ? "Saving…" : "Save Skill"}
+                {saving ? t("skills.saving") : t("skills.saveSkill")}
               </button>
             </div>
           </div>

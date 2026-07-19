@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { Loader2, Sparkles, AlertTriangle, Brain } from "lucide-react";
 
 import AgentSwitcher from "@/components/chat/AgentSwitcher";
@@ -15,6 +16,7 @@ import { api, type Agent, type Conversation, type ConversationFolder } from "@/l
 import { useAuth } from "@/stores/auth";
 
 export default function ChatPage() {
+  const { t } = useTranslation();
   const { conversationId: urlConversationId } = useParams();
   const navigate = useNavigate();
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -582,7 +584,7 @@ export default function ChatPage() {
           <div className="relative flex h-10 w-10 items-center justify-center">
             <Loader2 className="h-8 w-8 animate-spin text-brand" />
           </div>
-          <p className="text-sm text-tertiary">Loading…</p>
+          <p className="text-sm text-tertiary">{t("chat.page.loading")}</p>
         </div>
       </div>
     );
@@ -610,9 +612,9 @@ export default function ChatPage() {
         {noAgents ? (
           <div className="flex flex-1 items-center justify-center px-4 text-center">
             <div>
-              <h1 className="text-xl font-semibold text-primary">No access</h1>
+              <h1 className="text-xl font-semibold text-primary">{t("chat.page.noAccessTitle")}</h1>
               <p className="mt-2 max-w-sm text-sm text-tertiary">
-                You do not have access to any agents. Contact an administrator if you think this is a mistake.
+                {t("chat.page.noAccessBody")}
               </p>
             </div>
           </div>
@@ -637,11 +639,11 @@ export default function ChatPage() {
                 {agents.find((a) => a.slug === selectedAgent)?.memory_enabled && (
                   <button
                     onClick={() => setShowMemoryPanel(true)}
-                    title="What this agent remembers about you"
+                    title={t("chat.page.memoryTooltip")}
                     className="flex items-center gap-1.5 rounded-xl border border-line/80 bg-card px-2.5 py-1.5 text-xs text-secondary transition hover:bg-hover hover:border-line hover:text-primary shrink-0"
                   >
                     <Brain className="h-3.5 w-3.5 text-brand" />
-                    <span className="hidden sm:inline">Memory</span>
+                    <span className="hidden sm:inline">{t("chat.page.memory")}</span>
                   </button>
                 )}
               </div>
@@ -652,8 +654,8 @@ export default function ChatPage() {
                   <div className={`h-1.5 w-1.5 rounded-full ${activeId ? "bg-success" : "bg-tertiary"}`} />
                   <h1 className="truncate text-sm font-medium text-secondary">
                     {activeId
-                      ? (conversations.find((c) => c.id === activeId)?.title ?? "Untitled conversation")
-                      : "New chat"}
+                      ? (conversations.find((c) => c.id === activeId)?.title ?? t("chat.page.untitledConversation"))
+                      : t("chat.page.newChat")}
                   </h1>
                 </div>
               </div>
@@ -668,7 +670,7 @@ export default function ChatPage() {
                       onChange={(e) => setTestDraft(e.target.checked)}
                       className="accent-brand h-3.5 w-3.5"
                     />
-                    <span>Test Draft</span>
+                    <span>{t("chat.page.testDraft")}</span>
                   </label>
                 )}
                 {streaming && (
@@ -677,7 +679,7 @@ export default function ChatPage() {
                       <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand opacity-75" />
                       <span className="relative inline-flex h-2 w-2 rounded-full bg-brand" />
                     </span>
-                    <span className="text-xs font-medium text-brand">Agent is responding…</span>
+                    <span className="text-xs font-medium text-brand">{t("chat.page.agentResponding")}</span>
                   </div>
                 )}
               </div>
@@ -693,7 +695,7 @@ export default function ChatPage() {
                   onClick={() => setBudgetWarning(null)}
                   className="text-warning hover:text-brand transition text-xs"
                 >
-                  Dismiss
+                  {t("chat.page.dismiss")}
                 </button>
               </div>
             )}
@@ -728,15 +730,14 @@ export default function ChatPage() {
                       <Sparkles className="h-8 w-8 text-brand" />
                     </div>
                   </div>
-                  <h2 className="text-lg font-semibold text-primary">How can I help you today?</h2>
+                  <h2 className="text-lg font-semibold text-primary">{t("chat.page.emptyStateTitle")}</h2>
                   <p className="mt-2 max-w-sm text-sm text-tertiary text-center leading-relaxed">
-                    Ask anything, or use <span className="font-mono text-brand bg-brand/10 px-1 py-0.5 rounded">@agent-name</span> to call
-                    a specific agent directly.
+                    {t("chat.page.askAnythingPrefix")} <span className="font-mono text-brand bg-brand/10 px-1 py-0.5 rounded">@agent-name</span> {t("chat.page.askAnythingSuffix")}
                   </p>
 
                   {/* Quick suggestion chips */}
                   <div className="mt-8 flex flex-wrap justify-center gap-2 max-w-md">
-                    {["What is our expense policy?", "Create a Jira ticket for...", "Summarize last quarter", "@finance check budget"].map((s) => (
+                    {[t("chat.page.suggestion1"), t("chat.page.suggestion2"), t("chat.page.suggestion3"), t("chat.page.suggestion4")].map((s) => (
                       <button
                         key={s}
                         onClick={() => {
