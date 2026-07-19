@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 
 
 import AdminLayout from "@/components/AdminLayout";
@@ -28,6 +29,7 @@ import RequestAccessPage from "@/pages/RequestAccessPage";
 import { useAuth } from "@/stores/auth";
 
 function FullScreenSpinner() {
+  const { t } = useTranslation();
   return (
     <div className="flex min-h-screen items-center justify-center bg-canvas">
       <div className="flex flex-col items-center gap-4">
@@ -35,7 +37,7 @@ function FullScreenSpinner() {
           <span className="absolute inset-0 animate-ping rounded-2xl bg-brand/20" />
           <SovrenMark className="relative h-12 w-12" />
         </div>
-        <p className="text-sm text-tertiary">Loading your workspace…</p>
+        <p className="text-sm text-tertiary">{t("app.loadingWorkspace")}</p>
       </div>
     </div>
   );

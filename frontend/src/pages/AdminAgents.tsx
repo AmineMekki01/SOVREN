@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { Plus, RefreshCw, Bot } from "lucide-react";
 import { api, type AgentSetting, type AgentSettingCreate, type KnowledgeSource, type DbUser, type AgentVersion, type AgentVersionDetail, type MessageFeedback, type AgentFeedbackSummary, type AgentEvalTestSetDetail, type AgentEvalRun, type AgentEvalRunDetail, type AgentEvalSchedule, type UploadSettings, type ModelOption, type Skill, type SkillCreate } from "@/lib/api";
 import AgentListTable from "@/components/admin/agents/AgentListTable";
@@ -11,6 +12,7 @@ import { useAuth } from "@/stores/auth";
 import { mergeAgentDraft, makeDefaultNewAgent, type TabKey } from "@/components/admin/agents/agentUtils";
 
 export default function AdminAgents() {
+  const { t } = useTranslation("adminAgents");
   const { user: currentUser } = useAuth();
   const { agentSlug: urlAgentSlug, tab: urlTab } = useParams<{ agentSlug?: string; tab?: string }>();
   const navigate = useNavigate();
@@ -112,7 +114,7 @@ export default function AdminAgents() {
         if (updated) setSelected(updated);
       }
     } catch (e: any) {
-      setError(e.message || "Failed to load agents");
+      setError(e.message || t("page.failedToLoadAgents"));
     } finally {
       setLoading(false);
     }
@@ -251,7 +253,7 @@ export default function AdminAgents() {
       setPublishNotes("");
       await refresh();
     } catch (e: any) {
-      setError(e.message || "Publish failed");
+      setError(e.message || t("page.publishFailed"));
     } finally {
       setPublishing(false);
     }
@@ -264,7 +266,7 @@ export default function AdminAgents() {
       await api.discardAgentDraft(selected.slug);
       await refresh();
     } catch (e: any) {
-      setError(e.message || "Discard failed");
+      setError(e.message || t("page.discardFailed"));
     }
   };
 
@@ -276,7 +278,7 @@ export default function AdminAgents() {
       await api.restoreAgentVersion(selected.slug, versionId);
       await refresh();
     } catch (e: any) {
-      setError(e.message || "Restore failed");
+      setError(e.message || t("page.restoreFailed"));
     } finally {
       setRestoring(false);
     }
@@ -288,7 +290,7 @@ export default function AdminAgents() {
       const detail = await api.getAgentVersion(selected.slug, versionId);
       setVersionDetail(detail);
     } catch (e: any) {
-      setError(e.message || "Failed to load version");
+      setError(e.message || t("page.failedToLoadVersion"));
     }
   };
 
@@ -301,7 +303,7 @@ export default function AdminAgents() {
       setTestDraftResponse((res as any).response || (res as any).output || JSON.stringify(res));
       setTestDraftTraceUrl((res as any).trace_url ?? null);
     } catch (e: any) {
-      setTestDraftResponse(e.message || "Test failed");
+      setTestDraftResponse(e.message || t("page.testFailed"));
       setTestDraftTraceUrl(null);
     } finally {
       setTestingDraft(false);
@@ -317,7 +319,7 @@ export default function AdminAgents() {
       await api.updateAgentSetting(selected.slug, rest as any);
       await refresh();
     } catch (e: any) {
-      setError(e.message || "Save failed");
+      setError(e.message || t("page.saveFailed"));
     } finally {
       setSaving(false);
     }
@@ -325,7 +327,7 @@ export default function AdminAgents() {
 
   const create = async () => {
     if (!newAgent.slug.trim()) {
-      setError("Slug is required");
+      setError(t("page.slugRequired"));
       return;
     }
     setCreating(true);
@@ -336,7 +338,7 @@ export default function AdminAgents() {
       setNewAgent(makeDefaultNewAgent(currentUser?.email || ""));
       await refresh();
     } catch (e: any) {
-      setError(e.message || "Create failed");
+      setError(e.message || t("page.createFailed"));
     } finally {
       setCreating(false);
     }
@@ -350,7 +352,7 @@ export default function AdminAgents() {
       if (selected?.slug === slug) closeSelected();
       await refresh();
     } catch (e: any) {
-      setError(e.message || "Delete failed");
+      setError(e.message || t("page.deleteFailed"));
     }
   };
 
@@ -417,7 +419,7 @@ export default function AdminAgents() {
         if (updated) setSelected(updated);
       } catch { /* ignore */ }
     } catch {
-      alert("Failed to launch run");
+      alert(t("page.failedToLaunchRun"));
     }
   };
 
@@ -427,13 +429,13 @@ export default function AdminAgents() {
       const detail = await api.getEvalRunDetail(selected.slug, run.id);
       setSelectedEvalRun(detail);
     } catch {
-      alert("Failed to load run details");
+      alert(t("page.failedToLoadRunDetails"));
     }
   };
 
   const handleDeleteRun = async (run: AgentEvalRun) => {
     if (!selected) return;
-    if (!confirm("Delete this run?")) return;
+    if (!confirm(t("page.deleteRunConfirm"))) return;
     try {
       await api.deleteEvalRun(selected.slug, run.id);
       loadEvalData(selected.slug);
@@ -443,15 +445,15 @@ export default function AdminAgents() {
         if (updated) setSelected(updated);
       } catch { /* ignore */ }
     } catch {
-      alert("Failed to delete run");
+      alert(t("page.failedToDeleteRun"));
     }
   };
 
   return (
     <div className="flex flex-col h-[calc(100vh-4rem)]">
       <AdminPageHeader
-        title="Agents"
-        description="Configure and manage AI agents for your workspace"
+        title={t("page.title")}
+        description={t("page.description")}
         icon={Bot}
       >
         <button
@@ -459,14 +461,14 @@ export default function AdminAgents() {
           className="flex items-center gap-1.5 text-sm bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 px-3 py-2 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
         >
           <Plus className="h-3.5 w-3.5" />
-          Create Agent
+          {t("page.createAgent")}
         </button>
         <button
           onClick={refresh}
           className="flex items-center gap-1.5 text-sm bg-card hover:bg-hover border border-line/60 px-3 py-2 rounded-lg transition"
         >
           <RefreshCw className="h-3.5 w-3.5" />
-          Refresh
+          {t("page.refresh")}
         </button>
       </AdminPageHeader>
 
@@ -577,7 +579,7 @@ export default function AdminAgents() {
           ) : (
             <div className="flex flex-col items-center justify-center h-64 text-tertiary">
               <Bot className="h-10 w-10 text-tertiary mb-3" />
-              <p className="text-sm">Select an agent to configure</p>
+              <p className="text-sm">{t("page.selectAgentToConfigure")}</p>
             </div>
           )}
         </div>

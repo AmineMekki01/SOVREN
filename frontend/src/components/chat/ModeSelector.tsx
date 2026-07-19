@@ -1,38 +1,39 @@
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Bolt, Brain, Check, ChevronDown, Layers, Zap } from "lucide-react";
 
 export type Mode = "auto" | "quick" | "mid" | "deep";
 
 interface ModeOption {
   value: Mode;
-  label: string;
-  description: string;
+  labelKey: string;
+  descriptionKey: string;
   icon: React.ReactNode;
 }
 
 const MODES: ModeOption[] = [
   {
     value: "auto",
-    label: "Auto",
-    description: "Adaptive depth based on query complexity",
+    labelKey: "chat.modes.autoLabel",
+    descriptionKey: "chat.modes.autoDescription",
     icon: <Zap className="h-3.5 w-3.5 text-emerald-400" />,
   },
   {
     value: "quick",
-    label: "Quick",
-    description: "Fast response, brief search only",
+    labelKey: "chat.modes.quickLabel",
+    descriptionKey: "chat.modes.quickDescription",
     icon: <Bolt className="h-3.5 w-3.5 text-amber-400" />,
   },
   {
     value: "mid",
-    label: "Mid",
-    description: "Balanced depth, standard search",
+    labelKey: "chat.modes.midLabel",
+    descriptionKey: "chat.modes.midDescription",
     icon: <Layers className="h-3.5 w-3.5 text-sky-400" />,
   },
   {
     value: "deep",
-    label: "Deep",
-    description: "Deep analysis, multi-search if needed",
+    labelKey: "chat.modes.deepLabel",
+    descriptionKey: "chat.modes.deepDescription",
     icon: <Brain className="h-3.5 w-3.5 text-indigo-400" />,
   },
 ];
@@ -43,6 +44,7 @@ interface ModeSelectorProps {
 }
 
 export default function ModeSelector({ selected, onSelect }: ModeSelectorProps) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -63,7 +65,7 @@ export default function ModeSelector({ selected, onSelect }: ModeSelectorProps) 
         className="flex items-center gap-1.5 rounded-xl border border-line/80 bg-card px-2.5 py-1.5 text-xs font-medium text-secondary transition-all hover:bg-hover hover:border-line"
       >
         {current.icon}
-        {current.label}
+        {t(current.labelKey)}
         <ChevronDown className={`h-3 w-3 text-tertiary transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
 
@@ -87,8 +89,8 @@ export default function ModeSelector({ selected, onSelect }: ModeSelectorProps) 
                   {m.icon}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className={`text-sm font-medium ${m.value === selected ? "text-brand" : "text-primary"}`}>{m.label}</p>
-                  <p className="truncate text-[11px] text-tertiary">{m.description}</p>
+                  <p className={`text-sm font-medium ${m.value === selected ? "text-brand" : "text-primary"}`}>{t(m.labelKey)}</p>
+                  <p className="truncate text-[11px] text-tertiary">{t(m.descriptionKey)}</p>
                 </div>
                 {m.value === selected && (
                   <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-brand" />

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import {
   Activity,
   Database,
@@ -15,10 +17,12 @@ function ServiceCard({
   name,
   icon: Icon,
   health,
+  t,
 }: {
   name: string;
   icon: typeof Database;
   health: { status: string; detail?: string; collections?: number };
+  t: TFunction;
 }) {
   const ok = health.status === "ok";
   return (
@@ -31,7 +35,7 @@ function ServiceCard({
           <div>
             <p className="text-sm font-medium text-primary capitalize">{name}</p>
             {health.collections !== undefined && (
-              <p className="text-[11px] text-tertiary">{health.collections} collections</p>
+              <p className="text-[11px] text-tertiary">{t("health.collectionsCount", { count: health.collections })}</p>
             )}
           </div>
         </div>
@@ -47,7 +51,7 @@ function ServiceCard({
             ok ? "text-success" : "text-danger"
           }`}
         >
-          {ok ? "Operational" : "Down"}
+          {ok ? t("health.operational") : t("health.down")}
         </span>
         {!ok && health.detail && (
           <span className="text-[11px] text-tertiary truncate" title={health.detail}>
@@ -59,17 +63,18 @@ function ServiceCard({
   );
 }
 
-function timeAgo(date: Date | null): string {
+function timeAgo(t: TFunction, date: Date | null): string {
   if (!date) return "";
   const diff = Date.now() - date.getTime();
   const mins = Math.floor(diff / 60000);
-  if (mins < 1) return "Just now";
-  if (mins < 60) return `${mins}m ago`;
+  if (mins < 1) return t("health.justNow");
+  if (mins < 60) return t("health.minutesAgo", { count: mins });
   const hours = Math.floor(mins / 60);
-  return `${hours}h ago`;
+  return t("health.hoursAgo", { count: hours });
 }
 
 export default function PlatformHealth() {
+  const { t } = useTranslation("platform");
   const [status, setStatus] = useState<PlatformStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -83,12 +88,12 @@ export default function PlatformHealth() {
       setError("");
       setLastUpdated(new Date());
     } catch (err: unknown) {
-      const detail = err instanceof Error ? err.message : "Failed to fetch status";
+      const detail = err instanceof Error ? err.message : t("health.loadFailed");
       setError(detail);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     refresh();
@@ -105,8 +110,8 @@ export default function PlatformHealth() {
   return (
     <div>
       <AdminPageHeader
-        title="Infrastructure Health"
-        description="Real-time status of the shared services every tenant runs on"
+        title={t("health.title")}
+        description={t("health.description")}
         icon={Activity}
         iconColor="text-brand"
         iconBg="bg-brand/10"
@@ -120,14 +125,14 @@ export default function PlatformHealth() {
           }`}
         >
           <RefreshCw className={`h-3.5 w-3.5 ${autoRefresh ? "animate-spin" : ""}`} />
-          {autoRefresh ? "Live" : "Paused"}
+          {autoRefresh ? t("health.live") : t("health.paused")}
         </button>
         <button
           onClick={refresh}
           className="flex items-center gap-1.5 text-sm bg-card hover:bg-hover border border-line/60 px-3 py-2 rounded-lg transition"
         >
           <RefreshCw className="h-3.5 w-3.5" />
-          Refresh
+          {t("health.refresh")}
         </button>
       </AdminPageHeader>
 
@@ -140,7 +145,7 @@ export default function PlatformHealth() {
       {loading && !status ? (
         <div className="flex items-center justify-center py-20 text-secondary">
           <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
-          Loading status…
+          {t("health.loadingStatus")}
         </div>
       ) : status ? (
         <>
@@ -162,22 +167,22 @@ export default function PlatformHealth() {
                   overallOk ? "text-success" : "text-warning"
                 }`}
               >
-                {overallOk ? "All systems operational" : "Some services are degraded"}
+                {overallOk ? t("health.allOperational") : t("health.someDegraded")}
               </p>
               <p className="text-xs text-tertiary">
                 {status.service} · {status.environment}
-                {lastUpdated && ` · Updated ${timeAgo(lastUpdated)}`}
+                {lastUpdated && t("health.updated", { time: timeAgo(t, lastUpdated) })}
               </p>
             </div>
           </div>
 
           <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-tertiary">
-            Infrastructure Services
+            {t("health.infraServicesTitle")}
           </h2>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <ServiceCard name="PostgreSQL" icon={Database} health={status.services.database} />
-            <ServiceCard name="Qdrant" icon={Layers} health={status.services.qdrant} />
-            <ServiceCard name="Redis" icon={Activity} health={status.services.redis} />
+            <ServiceCard name="PostgreSQL" icon={Database} health={status.services.database} t={t} />
+            <ServiceCard name="Qdrant" icon={Layers} health={status.services.qdrant} t={t} />
+            <ServiceCard name="Redis" icon={Activity} health={status.services.redis} t={t} />
           </div>
         </>
       ) : null}

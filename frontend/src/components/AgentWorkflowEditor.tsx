@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import {
   api,
   type AgentSetting,
@@ -26,46 +28,46 @@ interface Props {
   agents: AgentSetting[];
 }
 
-const makeEmptyWorkflow = (): AgentWorkflowCreate => ({
-  name: "New Workflow",
+const makeEmptyWorkflow = (t: TFunction): AgentWorkflowCreate => ({
+  name: t("workflowEditor.newWorkflow"),
   description: "",
   enabled: false,
   definition: {
     input_schema: ["query"],
-    nodes: [makeStep(0)],
+    nodes: [makeStep(t, 0)],
     edges: [],
     output: "{{step_1.output}}",
   },
 });
 
-const makeStep = (index: number, prevOutputVar?: string): WorkflowNode => ({
+const makeStep = (t: TFunction, index: number, prevOutputVar?: string): WorkflowNode => ({
   id: `step_${index + 1}`,
   agent_slug: "",
-  label: `Step ${index + 1}`,
+  label: t("workflowEditor.stepLabel", { n: index + 1 }),
   instructions:
     index === 0
-      ? "Inspect the user's request, identify the goal, and return the primary answer for the workflow."
-      : "Use the previous step output to continue the workflow and produce the next stage of the answer.",
+      ? t("workflowEditor.firstStepInstructions")
+      : t("workflowEditor.nextStepInstructions"),
   inputs:
     index === 0
       ? [
           {
             name: "query",
             source: "input.query",
-            description: "The user's original request.",
+            description: t("workflowEditor.queryInputDescription"),
           },
         ]
       : [
           {
             name: "context",
             source: `step_${index}.${prevOutputVar ?? "result"}`,
-            description: "The previous step result.",
+            description: t("workflowEditor.contextInputDescription"),
           },
         ],
   outputs: [
     {
       name: index === 0 ? "result" : `result_${index + 1}`,
-      description: "Primary result produced by this agent.",
+      description: t("workflowEditor.resultOutputDescription"),
     },
   ],
   prompt_template: null,
@@ -74,6 +76,7 @@ const makeStep = (index: number, prevOutputVar?: string): WorkflowNode => ({
 });
 
 export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
+  const { t } = useTranslation("adminAgents");
   const [workflows, setWorkflows] = useState<AgentWorkflow[]>([]);
   const [, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -108,7 +111,7 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
 
   const startCreate = () => {
     setShowCreate(true);
-    setEditing(makeEmptyWorkflow());
+    setEditing(makeEmptyWorkflow(t));
     setSelectedWorkflowId(null);
   };
 
@@ -203,13 +206,13 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
         )}
 
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-primary">Workflows</h3>
+          <h3 className="text-sm font-semibold text-primary">{t("workflowEditor.workflowsTitle")}</h3>
           <button
             onClick={startCreate}
             className="flex items-center gap-1.5 text-xs bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 px-2.5 py-1.5 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
           >
             <Plus className="h-3 w-3" />
-            New Workflow
+            {t("workflowEditor.newWorkflow")}
           </button>
         </div>
 
@@ -218,7 +221,7 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
             <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-hover ring-1 ring-line/60">
               <Bot className="h-6 w-6 text-tertiary" />
             </div>
-            <p className="text-sm text-tertiary">No workflows yet. Create one to define an agent-to-agent pipeline.</p>
+            <p className="text-sm text-tertiary">{t("workflowEditor.noWorkflowsYet")}</p>
           </div>
         )}
 
@@ -236,7 +239,7 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
                     toggleEnabled(wf);
                   }}
                   className="shrink-0"
-                  title={wf.enabled ? "Enabled" : "Disabled"}
+                  title={wf.enabled ? t("workflowEditor.enabled") : t("workflowEditor.disabled")}
                 >
                   {wf.enabled ? (
                     <ToggleRight className="h-5 w-5 text-success" />
@@ -246,12 +249,12 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
                 </button>
                 <div className="min-w-0">
                   <div className="text-sm font-medium text-primary truncate">{wf.name}</div>
-                  <div className="text-xs text-tertiary truncate">{wf.description || "No description"}</div>
+                  <div className="text-xs text-tertiary truncate">{wf.description || t("workflowEditor.noDescription")}</div>
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <span className="text-[10px] font-medium uppercase tracking-wide text-tertiary group-hover:text-tertiary transition">
-                  {wf.enabled ? "Active" : "Inactive"}
+                  {wf.enabled ? t("workflowEditor.active") : t("workflowEditor.inactive")}
                 </span>
                 <button
                   onClick={(e) => {
@@ -259,7 +262,7 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
                     remove(wf.id);
                   }}
                   className="rounded-lg p-1.5 text-tertiary hover:text-danger hover:bg-danger-soft transition"
-                  title="Delete workflow"
+                  title={t("workflowEditor.deleteWorkflowTooltip")}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -279,7 +282,7 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
               className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm text-secondary hover:bg-hover hover:text-primary transition"
             >
               <ArrowLeft className="h-4 w-4" />
-              <span className="hidden sm:inline">Back to Agent</span>
+              <span className="hidden sm:inline">{t("workflowEditor.backToAgent")}</span>
             </button>
 
             <div className="h-6 w-px bg-hover" />
@@ -292,13 +295,13 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
               <input
                 value={editing.name}
                 onChange={(e) => updateMeta("name", e.target.value)}
-                placeholder="Workflow name"
+                placeholder={t("workflowEditor.workflowNamePlaceholder")}
                 className="min-w-0 flex-1 rounded-xl border border-line/60 bg-card px-3 py-2 text-sm font-medium text-primary outline-none transition focus:border-brand/50 focus:ring-2 focus:ring-brand/10"
               />
               <button
                 onClick={toggleWorkflowEnabled}
                 className="flex items-center gap-2 rounded-xl border border-line/60 bg-card px-3 py-2 text-sm transition hover:bg-hover"
-                title="Toggle enabled"
+                title={t("workflowEditor.toggleEnabledTooltip")}
               >
                 {"enabled" in editing && editing.enabled ? (
                   <ToggleRight className="h-5 w-5 text-success" />
@@ -306,7 +309,7 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
                   <ToggleLeft className="h-5 w-5 text-tertiary" />
                 )}
                 <span className="text-xs font-medium text-secondary">
-                  {"enabled" in editing && editing.enabled ? "Enabled" : "Disabled"}
+                  {"enabled" in editing && editing.enabled ? t("workflowEditor.enabled") : t("workflowEditor.disabled")}
                 </span>
               </button>
             </div>
@@ -317,13 +320,13 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
               className="flex items-center gap-1.5 rounded-xl bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 px-4 py-2 text-sm font-medium text-white transition disabled:opacity-50 shadow-lg shadow-brand/15"
             >
               {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-              {saving ? "Saving…" : "Save & Close"}
+              {saving ? t("workflowEditor.saving") : t("workflowEditor.saveAndClose")}
             </button>
 
             <button
               onClick={closeEditor}
               className="rounded-xl p-2 text-tertiary hover:bg-hover hover:text-secondary transition"
-              aria-label="Close"
+              aria-label={t("workflowEditor.close")}
             >
               <X className="h-5 w-5" />
             </button>
@@ -331,11 +334,11 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
 
           {/* Description bar */}
           <div className="flex items-center gap-3 border-b border-line/60 px-6 py-3 bg-canvas">
-            <span className="text-xs font-medium text-tertiary shrink-0">Description</span>
+            <span className="text-xs font-medium text-tertiary shrink-0">{t("workflowEditor.descriptionLabel")}</span>
             <input
               value={editing.description || ""}
               onChange={(e) => updateMeta("description", e.target.value)}
-              placeholder="What does this workflow do?"
+              placeholder={t("workflowEditor.descriptionPlaceholder")}
               className="flex-1 rounded-xl border border-line/60 bg-card px-3 py-1.5 text-sm text-secondary outline-none transition focus:border-brand/40 focus:ring-2 focus:ring-brand/10"
             />
           </div>

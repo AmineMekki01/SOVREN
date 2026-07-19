@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { KeyRound, Loader2, Pencil, Plus, RefreshCw, Save, Trash2, X } from "lucide-react";
 import { api, type Secret, type SecretCreate } from "@/lib/api";
 import AdminPageHeader from "@/components/admin/AdminPageHeader";
@@ -39,6 +41,7 @@ function CredentialFields({
   customFields,
   onCustomFieldsChange,
   isEdit,
+  t,
 }: {
   secretType: SecretType;
   values: Record<string, string>;
@@ -46,6 +49,7 @@ function CredentialFields({
   customFields: CustomField[];
   onCustomFieldsChange: (fields: CustomField[]) => void;
   isEdit: boolean;
+  t: TFunction;
 }) {
   const schema = SECRET_TYPE_SCHEMAS[secretType];
 
@@ -62,7 +66,7 @@ function CredentialFields({
                 next[i] = { ...next[i], key: e.target.value };
                 onCustomFieldsChange(next);
               }}
-              placeholder="Key"
+              placeholder={t("secrets.key")}
               className={inputClass}
             />
             <input
@@ -72,7 +76,7 @@ function CredentialFields({
                 next[i] = { ...next[i], value: e.target.value };
                 onCustomFieldsChange(next);
               }}
-              placeholder={isEdit ? "Leave blank to keep current value" : "Value"}
+              placeholder={isEdit ? t("secrets.leaveBlankToKeep") : t("secrets.value")}
               type="password"
               className={inputClass}
             />
@@ -91,7 +95,7 @@ function CredentialFields({
           className="flex items-center gap-1.5 text-xs text-brand hover:underline"
         >
           <Plus className="h-3 w-3" />
-          Add field
+          {t("secrets.addField")}
         </button>
       </div>
     );
@@ -105,7 +109,7 @@ function CredentialFields({
           value={values[field.key] ?? ""}
           onChange={(e) => onChange(field.key, e.target.value)}
           placeholder={
-            field.label + (field.required ? "" : " (optional)") + (isEdit && field.sensitive ? " — leave blank to keep current value" : "")
+            field.label + (field.required ? "" : ` ${t("secrets.optional")}`) + (isEdit && field.sensitive ? ` ${t("secrets.leaveBlankToKeepShort")}` : "")
           }
           type={field.sensitive ? "password" : "text"}
           className={inputClass}
@@ -116,6 +120,7 @@ function CredentialFields({
 }
 
 export default function AdminSecrets() {
+  const { t } = useTranslation("admin");
   const [secrets, setSecrets] = useState<Secret[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -174,7 +179,7 @@ export default function AdminSecrets() {
       resetForm();
       await refresh();
     } catch (e: any) {
-      setError(e.message || "Failed to create secret");
+      setError(e.message || t("secrets.createFailed"));
     } finally {
       setSaving(false);
     }
@@ -202,28 +207,28 @@ export default function AdminSecrets() {
       setEditingSlug(null);
       await refresh();
     } catch (e: any) {
-      setError(e.message || "Failed to update secret");
+      setError(e.message || t("secrets.updateFailed"));
     } finally {
       setSaving(false);
     }
   };
 
   const remove = async (slug: string) => {
-    if (!confirm("Delete this secret?")) return;
+    if (!confirm(t("secrets.deleteConfirm"))) return;
     setError(null);
     try {
       await api.deleteSecret(slug);
       await refresh();
     } catch (e: any) {
-      setError(e.message || "Failed to delete secret");
+      setError(e.message || t("secrets.deleteFailed"));
     }
   };
 
   return (
     <div>
       <AdminPageHeader
-        title="Secrets"
-        description="Store credentials once, reference them from any number of connectors"
+        title={t("secrets.title")}
+        description={t("secrets.description")}
         icon={KeyRound}
         iconColor="text-amber-400"
         iconBg="bg-amber-500/10"
@@ -236,14 +241,14 @@ export default function AdminSecrets() {
           className="flex items-center gap-1.5 text-sm bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 px-3 py-2 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
         >
           <Plus className="h-3.5 w-3.5" />
-          {showForm ? "Cancel" : "Add Secret"}
+          {showForm ? t("secrets.cancel") : t("secrets.addSecret")}
         </button>
         <button
           onClick={refresh}
           className="flex items-center gap-1.5 text-sm bg-card hover:bg-hover border border-line/60 px-3 py-2 rounded-lg transition"
         >
           <RefreshCw className="h-3.5 w-3.5" />
-          Refresh
+          {t("secrets.refresh")}
         </button>
       </AdminPageHeader>
 
@@ -255,17 +260,17 @@ export default function AdminSecrets() {
 
       {showForm && (
         <div className="rounded-2xl border border-line/60 bg-card p-5 mb-6 space-y-3 max-w-lg shadow-sm">
-          <h2 className="font-medium text-primary">New Secret</h2>
+          <h2 className="font-medium text-primary">{t("secrets.newSecret")}</h2>
           <input
             value={form.slug}
             onChange={(e) => setForm({ ...form, slug: e.target.value })}
-            placeholder="Slug (e.g. company-aws)"
+            placeholder={t("secrets.slugPlaceholder")}
             className={inputClass}
           />
           <input
             value={form.name}
             onChange={(e) => setForm({ ...form, name: e.target.value })}
-            placeholder="Name (e.g. Company AWS Account)"
+            placeholder={t("secrets.namePlaceholder")}
             className={inputClass}
           />
           <select
@@ -290,6 +295,7 @@ export default function AdminSecrets() {
             customFields={formCustomFields}
             onCustomFieldsChange={setFormCustomFields}
             isEdit={false}
+            t={t}
           />
           <button
             onClick={create}
@@ -297,7 +303,7 @@ export default function AdminSecrets() {
             className="flex items-center gap-1.5 bg-success hover:bg-success-hover disabled:opacity-50 px-4 py-2 rounded-lg text-sm font-medium text-white transition shadow-lg shadow-success/15"
           >
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-            Save Secret
+            {t("secrets.saveSecret")}
           </button>
         </div>
       )}
@@ -305,7 +311,7 @@ export default function AdminSecrets() {
       {loading && (
         <div className="flex items-center gap-2 text-tertiary text-sm py-2">
           <Loader2 className="h-4 w-4 animate-spin" />
-          Loading secrets…
+          {t("secrets.loadingSecrets")}
         </div>
       )}
 
@@ -315,12 +321,12 @@ export default function AdminSecrets() {
             {editingSlug === s.slug ? (
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-primary">Edit "{s.name}"</span>
+                  <span className="text-sm font-medium text-primary">{t("secrets.editing", { name: s.name })}</span>
                   <button onClick={() => setEditingSlug(null)} className="rounded-md p-1.5 text-tertiary hover:bg-hover transition">
                     <X className="h-4 w-4" />
                   </button>
                 </div>
-                <input value={editName} onChange={(e) => setEditName(e.target.value)} placeholder="Name" className={inputClass} />
+                <input value={editName} onChange={(e) => setEditName(e.target.value)} placeholder={t("secrets.name")} className={inputClass} />
                 <CredentialFields
                   secretType={editSecretType}
                   values={editValues}
@@ -328,6 +334,7 @@ export default function AdminSecrets() {
                   customFields={editCustomFields}
                   onCustomFieldsChange={setEditCustomFields}
                   isEdit={true}
+                  t={t}
                 />
                 <button
                   onClick={saveEdit}
@@ -335,7 +342,7 @@ export default function AdminSecrets() {
                   className="flex items-center gap-1.5 bg-success hover:bg-success-hover disabled:opacity-50 px-4 py-2 rounded-lg text-sm font-medium text-white transition"
                 >
                   {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                  Save Changes
+                  {t("secrets.saveChanges")}
                 </button>
               </div>
             ) : (
@@ -350,7 +357,7 @@ export default function AdminSecrets() {
                       <SecretTypeBadge type={s.secret_type} />
                     </div>
                     <div className="text-xs text-tertiary">
-                      {s.slug} · used by {s.connector_count} connector{s.connector_count === 1 ? "" : "s"}
+                      {s.slug} · {t("secrets.usedByConnectors", { count: s.connector_count })}
                     </div>
                   </div>
                 </div>
@@ -358,14 +365,14 @@ export default function AdminSecrets() {
                   <button
                     onClick={() => startEdit(s)}
                     className="rounded-md p-2 text-tertiary hover:text-brand hover:bg-brand/10 transition"
-                    title="Edit"
+                    title={t("secrets.edit")}
                   >
                     <Pencil className="h-4 w-4" />
                   </button>
                   <button
                     onClick={() => remove(s.slug)}
                     className="rounded-md p-2 text-tertiary hover:text-danger hover:bg-danger-soft transition"
-                    title="Delete"
+                    title={t("secrets.delete")}
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
@@ -377,7 +384,7 @@ export default function AdminSecrets() {
         {!loading && secrets.length === 0 && (
           <div className="flex flex-col items-center justify-center py-12 text-tertiary">
             <KeyRound className="h-10 w-10 text-tertiary mb-3" />
-            <p className="text-sm">No secrets configured yet</p>
+            <p className="text-sm">{t("secrets.noSecretsConfigured")}</p>
           </div>
         )}
       </div>

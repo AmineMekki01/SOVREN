@@ -3,6 +3,7 @@ export interface User {
   email: string;
   role: "user" | "admin";
   is_platform_staff?: boolean;
+  preferred_language?: "fr" | "en";
   tenant_name?: string | null;
   tenant_slug?: string | null;
   created_at: string;
@@ -896,6 +897,11 @@ export const api = {
       body: JSON.stringify({ email, password }),
     }),
   me: () => request<User>("/auth/me"),
+  updatePreferredLanguage: (preferred_language: "fr" | "en") =>
+    request<User>("/auth/me/preferences", {
+      method: "PATCH",
+      body: JSON.stringify({ preferred_language }),
+    }),
 
   listConversations: (folderId?: string | null, unfiled?: boolean) => {
     const params = new URLSearchParams();

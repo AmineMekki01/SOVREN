@@ -1,4 +1,5 @@
 import { Link, Navigate, Outlet, useLocation } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import {
   Activity,
   Building2,
@@ -12,6 +13,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 
+import LangSwitch from "@/components/LangSwitch";
 import ThemeToggle from "@/components/ThemeToggle";
 import { useAuth } from "@/stores/auth";
 
@@ -19,21 +21,22 @@ import { useAuth } from "@/stores/auth";
  * The Sovren operator console - the *platform* plane.
  */
 const navItems = [
-  { to: "/platform/access-requests", label: "Access Requests", icon: Inbox, ready: true },
-  { to: "/platform/tenants", label: "Tenants", icon: Building2, ready: true },
-  { to: "/platform/billing", label: "Usage & Billing", icon: Receipt, ready: false },
-  { to: "/platform/health", label: "System Health", icon: Activity, ready: true },
-  { to: "/platform/issue-reports", label: "Issue Reports", icon: Flag, ready: true },
+  { to: "/platform/access-requests", labelKey: "platformNav.accessRequests", icon: Inbox, ready: true },
+  { to: "/platform/tenants", labelKey: "platformNav.tenants", icon: Building2, ready: true },
+  { to: "/platform/billing", labelKey: "platformNav.billing", icon: Receipt, ready: false },
+  { to: "/platform/health", labelKey: "platformNav.health", icon: Activity, ready: true },
+  { to: "/platform/issue-reports", labelKey: "platformNav.issueReports", icon: Flag, ready: true },
 ];
 
 function Breadcrumbs() {
+  const { t } = useTranslation();
   const location = useLocation();
   const segments = location.pathname.split("/").filter(Boolean);
   if (segments.length <= 1) return null;
 
   return (
     <div className="flex items-center gap-1.5 text-xs text-tertiary">
-      <span className="text-tertiary">Console</span>
+      <span className="text-tertiary">{t("platformNav.rootLabel")}</span>
       {segments.slice(1).map((seg, i) => (
         <span key={i} className="flex items-center gap-1.5">
           <ChevronRight className="h-3 w-3 text-tertiary" />
@@ -47,6 +50,7 @@ function Breadcrumbs() {
 export default function PlatformLayout() {
   const auth = useAuth();
   const location = useLocation();
+  const { t } = useTranslation();
 
   if (!auth.user?.is_platform_staff) {
     return <Navigate to="/" replace />;
@@ -61,15 +65,15 @@ export default function PlatformLayout() {
           </div>
           <div>
             <span className="text-sm font-semibold tracking-tight text-primary">
-              Sovren Console
+              {t("platformNav.consoleTitle")}
             </span>
-            <p className="mt-0.5 text-[10px] leading-none text-tertiary">Platform operations</p>
+            <p className="mt-0.5 text-[10px] leading-none text-tertiary">{t("platformNav.consoleSubtitle")}</p>
           </div>
         </div>
 
         <nav className="flex-1 overflow-y-auto px-3 py-4">
           <p className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-wider text-tertiary">
-            Operations
+            {t("platformNav.groupOperations")}
           </p>
           <div className="space-y-0.5">
             {navItems.map((l) => {
@@ -81,11 +85,11 @@ export default function PlatformLayout() {
                   <div
                     key={l.to}
                     className="flex cursor-not-allowed items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-tertiary/60"
-                    title="Not built yet"
+                    title={t("platformNav.notBuiltYet")}
                   >
                     <Icon className="h-[18px] w-[18px]" />
-                    <span className="leading-tight">{l.label}</span>
-                    <span className="ml-auto text-[9px] uppercase tracking-wide">soon</span>
+                    <span className="leading-tight">{t(l.labelKey)}</span>
+                    <span className="ml-auto text-[9px] uppercase tracking-wide">{t("platformNav.soon")}</span>
                   </div>
                 );
               }
@@ -109,7 +113,7 @@ export default function PlatformLayout() {
                       active ? "text-amber-500" : "text-tertiary group-hover:text-secondary"
                     }`}
                   />
-                  <span className="leading-tight">{l.label}</span>
+                  <span className="leading-tight">{t(l.labelKey)}</span>
                 </Link>
               );
             })}
@@ -123,18 +127,21 @@ export default function PlatformLayout() {
             className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-secondary transition-colors hover:bg-hover hover:text-primary"
           >
             <LayoutGrid className="h-[18px] w-[18px] text-tertiary" />
-            My workspace admin
+            {t("platformNav.myWorkspaceAdmin")}
           </Link>
           <Link
             to="/"
             className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-secondary transition-colors hover:bg-hover hover:text-primary"
           >
             <MessageSquare className="h-[18px] w-[18px] text-tertiary" />
-            Chat
+            {t("platformNav.chat")}
           </Link>
         </div>
 
-        {/* User profile + logout - mirrors AdminLayout, in the console's amber. */}
+        {/* Language + user profile + logout - mirrors AdminLayout, in the console's amber. */}
+        <div className="flex items-center justify-between border-t border-line/60 px-4 py-2">
+          <LangSwitch onChange={(lang) => auth.updatePreferredLanguage(lang)} />
+        </div>
         <div className="flex items-center gap-2.5 border-t border-line/60 px-4 py-3">
           <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-amber-500/20 to-orange-500/20 text-xs font-semibold uppercase text-amber-500 ring-1 ring-white/5">
             {auth.user?.email[0] ?? "?"}
@@ -148,7 +155,7 @@ export default function PlatformLayout() {
           <button
             onClick={auth.logout}
             className="rounded-lg p-1.5 text-tertiary transition hover:bg-hover hover:text-secondary"
-            aria-label="Log out"
+            aria-label={t("actions.logout")}
           >
             <LogOut className="h-4 w-4" />
           </button>
@@ -160,7 +167,7 @@ export default function PlatformLayout() {
           <Breadcrumbs />
           <div className="flex items-center gap-3">
             <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[10px] uppercase tracking-wide text-amber-500">
-              Staff
+              {t("platformNav.staffBadge")}
             </span>
             <ThemeToggle />
           </div>

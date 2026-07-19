@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Bot, ChevronDown, ChevronRight, ExternalLink, FileText, Loader2, Paperclip, Pencil, RotateCcw, ThumbsUp, ThumbsDown, User as UserIcon, ArrowRight, X, SendHorizonal } from "lucide-react";
 
 import type { Agent } from "@/lib/api";
+import i18n from "@/lib/i18n";
 import FeedbackModal from "./FeedbackModal";
 
 export interface SourceInfo {
@@ -48,7 +50,7 @@ interface MessageListProps {
 }
 
 function agentName(agents: Agent[], slug: string | null): string {
-  if (!slug) return "Assistant";
+  if (!slug) return i18n.t("chat.messages.assistantFallback");
   return agents.find((a) => a.slug === slug)?.name ?? slug;
 }
 
@@ -83,6 +85,7 @@ function AssistantMessage({
   isLastAssistant?: boolean;
   isAdmin?: boolean;
 }) {
+  const { t } = useTranslation();
   const [highlightedRank, setHighlightedRank] = useState<number | null>(null);
   const [showModal, setShowModal] = useState(false);
   const [modalInitialUp, setModalInitialUp] = useState(true);
@@ -134,7 +137,7 @@ function AssistantMessage({
                 <button
                   onClick={() => handleCitationClick(canonical)}
                   className="inline-flex items-center text-brand hover:text-brand-hover font-medium text-xs align-super cursor-pointer"
-                  title={`Jump to source [${canonical}]`}
+                  title={t("chat.messages.jumpToSource", { rank: canonical })}
                 >
                   [{canonical}]
                 </button>
@@ -149,17 +152,17 @@ function AssistantMessage({
       {m.streaming && (
         <span className="ml-1 inline-flex items-center gap-1.5 rounded-full bg-brand/10 px-2.5 py-1 text-[11px] font-medium text-brand border border-brand/20">
           <Loader2 className="h-3 w-3 animate-spin" />
-          {m.step === "routing" && "Routing…"}
-          {m.step === "clarifying" && "Analyzing request…"}
-          {m.step === "planning" && "Planning research…"}
-          {m.step === "supervising" && "Coordinating research…"}
-          {m.step === "searching" && "Searching sources…"}
-          {m.step === "compressing" && "Synthesizing findings…"}
-          {m.step === "writing_report" && "Writing report…"}
-          {m.step === "resuming" && "Continuing research…"}
-          {m.step === "thinking" && "Thinking…"}
-          {m.step === "verifying" && "Verifying answer…"}
-          {(!m.step || m.step === "generating") && "Generating…"}
+          {m.step === "routing" && t("chat.messages.stepRouting")}
+          {m.step === "clarifying" && t("chat.messages.stepClarifying")}
+          {m.step === "planning" && t("chat.messages.stepPlanning")}
+          {m.step === "supervising" && t("chat.messages.stepSupervising")}
+          {m.step === "searching" && t("chat.messages.stepSearching")}
+          {m.step === "compressing" && t("chat.messages.stepCompressing")}
+          {m.step === "writing_report" && t("chat.messages.stepWritingReport")}
+          {m.step === "resuming" && t("chat.messages.stepResuming")}
+          {m.step === "thinking" && t("chat.messages.stepThinking")}
+          {m.step === "verifying" && t("chat.messages.stepVerifying")}
+          {(!m.step || m.step === "generating") && t("chat.messages.stepGenerating")}
         </span>
       )}
       {dedupedSources.length > 0 && (
@@ -169,7 +172,7 @@ function AssistantMessage({
             className="flex items-center gap-1.5 rounded-lg border border-line/60 bg-hover/70 px-2.5 py-1.5 text-[11px] font-medium text-secondary transition hover:bg-hover/70 hover:text-primary"
           >
             <FileText className="h-3.5 w-3.5" />
-            {sourcesExpanded ? "Hide" : "Show"} {dedupedSources.length} source{dedupedSources.length > 1 ? "s" : ""}
+            {t(sourcesExpanded ? "chat.messages.hideSources" : "chat.messages.showSources", { count: dedupedSources.length })}
             {sourcesExpanded ? (
               <ChevronDown className="h-3 w-3" />
             ) : (
@@ -233,7 +236,7 @@ function AssistantMessage({
                 ? "text-success bg-success-soft"
                 : "text-tertiary opacity-40 hover:opacity-100 hover:text-secondary hover:bg-hover"
             }`}
-            title="Thumbs up"
+            title={t("chat.messages.thumbsUp")}
           >
             <ThumbsUp className="h-4 w-4" />
           </button>
@@ -247,7 +250,7 @@ function AssistantMessage({
                 ? "text-danger bg-danger-soft"
                 : "text-tertiary opacity-40 hover:opacity-100 hover:text-secondary hover:bg-hover"
             }`}
-            title="Thumbs down"
+            title={t("chat.messages.thumbsDown")}
           >
             <ThumbsDown className="h-4 w-4" />
           </button>
@@ -255,7 +258,7 @@ function AssistantMessage({
             <button
               onClick={onRegenerate}
               className="rounded-lg p-1.5 text-tertiary opacity-40 transition hover:opacity-100 hover:text-secondary hover:bg-hover"
-              title="Regenerate response"
+              title={t("chat.messages.regenerateResponse")}
             >
               <RotateCcw className="h-4 w-4" />
             </button>
@@ -266,7 +269,7 @@ function AssistantMessage({
               target="_blank"
               rel="noopener noreferrer"
               className="flex items-center gap-1 rounded-lg p-1.5 text-tertiary opacity-40 transition hover:opacity-100 hover:text-secondary hover:bg-hover"
-              title="View trace in Langfuse"
+              title={t("chat.messages.viewTraceInLangfuse")}
             >
               <ExternalLink className="h-4 w-4" />
             </a>
@@ -302,6 +305,7 @@ export default function MessageList({
   canRegenerate,
   isAdmin,
 }: MessageListProps) {
+  const { t } = useTranslation();
   const bottomRef = useRef<HTMLDivElement>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editContent, setEditContent] = useState("");
@@ -364,7 +368,7 @@ export default function MessageList({
                   <div className="h-px flex-1 bg-gradient-to-r from-transparent via-line to-transparent" />
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-card border border-line/60 px-3 py-1 text-[10px] font-medium uppercase tracking-wide text-tertiary backdrop-blur-sm">
                     <ArrowRight className="h-3 w-3 text-brand" />
-                    Handed off to {agentName(agents, m.agent_id)}
+                    {t("chat.messages.handedOffTo", { agent: agentName(agents, m.agent_id) })}
                   </span>
                   <div className="h-px flex-1 bg-gradient-to-r from-transparent via-line to-transparent" />
                 </div>
@@ -376,12 +380,12 @@ export default function MessageList({
                   </div>
                   <div className={"min-w-0 pt-0.5 " + (editingId === m.id ? "w-full max-w-full" : "max-w-[80%]")}>
                     <div className="mb-1.5 flex items-baseline justify-end gap-2">
-                      <span className="text-xs font-semibold text-secondary">You</span>
+                      <span className="text-xs font-semibold text-secondary">{t("chat.messages.you")}</span>
                       {!m.streaming && onEditMessage && editingId !== m.id && (
                         <button
                           onClick={() => startEdit(m)}
                           className="rounded p-0.5 text-tertiary opacity-0 transition group-hover:opacity-100 hover:text-secondary hover:bg-hover"
-                          title="Edit message"
+                          title={t("chat.messages.editMessage")}
                         >
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
@@ -406,18 +410,18 @@ export default function MessageList({
                           className="max-h-40 min-h-[60px] w-full resize-none bg-transparent px-4 py-3 text-sm leading-relaxed text-primary outline-none"
                           style={{ height: "auto" }}
                           onInput={(e) => {
-                            const t = e.currentTarget;
-                            t.style.height = "auto";
-                            t.style.height = `${Math.min(t.scrollHeight, 160)}px`;
+                            const el = e.currentTarget;
+                            el.style.height = "auto";
+                            el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
                           }}
                         />
                         <div className="flex items-center justify-between gap-2 border-t border-line/60 px-3 py-2">
-                          <span className="text-[11px] text-tertiary">Enter to send · Esc to cancel</span>
+                          <span className="text-[11px] text-tertiary">{t("chat.messages.enterToSendEscToCancel")}</span>
                           <div className="flex items-center gap-1">
                             <button
                               onClick={cancelEdit}
                               className="flex h-7 w-7 items-center justify-center rounded-lg text-tertiary transition hover:bg-hover hover:text-secondary"
-                              title="Cancel"
+                              title={t("chat.messages.cancel")}
                             >
                               <X className="h-3.5 w-3.5" />
                             </button>
@@ -425,7 +429,7 @@ export default function MessageList({
                               onClick={() => submitEdit(m)}
                               disabled={!editContent.trim()}
                               className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand text-white transition hover:bg-brand-hover disabled:opacity-40"
-                              title="Send edited message"
+                              title={t("chat.messages.sendEditedMessage")}
                             >
                               <SendHorizonal className="h-3.5 w-3.5" />
                             </button>
@@ -471,7 +475,7 @@ export default function MessageList({
                       )}
                       {m.draft && (
                         <span className="rounded-md bg-warning/10 border border-warning/20 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-warning">
-                          Draft
+                          {t("chat.messages.draft")}
                         </span>
                       )}
                     </div>

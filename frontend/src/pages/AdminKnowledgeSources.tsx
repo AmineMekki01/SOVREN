@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { Loader2, Plus, RefreshCw, Trash2, BookOpen, ChevronDown, ChevronRight, FileText, Clock, Layers, Pencil } from "lucide-react";
 import {
   api,
@@ -13,16 +15,22 @@ import {
 import ServiceIcon from "@/components/ServiceIcon";
 import AdminPageHeader from "@/components/admin/AdminPageHeader";
 
-function StatusBadge({ status }: { status: string }) {
+function StatusBadge({ status, t }: { status: string; t: TFunction }) {
   const styles: Record<string, string> = {
     ready: "bg-success-soft text-success border-success/20",
     syncing: "bg-warning-soft text-warning border-warning/20",
     pending: "bg-hover text-secondary border-line/60",
     error: "bg-danger-soft text-danger border-danger/20",
   };
+  const labels: Record<string, string> = {
+    ready: t("knowledgeSources.statusReady"),
+    syncing: t("knowledgeSources.statusSyncing"),
+    pending: t("knowledgeSources.statusPending"),
+    error: t("knowledgeSources.statusError"),
+  };
   return (
     <span className={`text-[10px] uppercase font-semibold tracking-wide rounded-md px-2 py-0.5 border ${styles[status] || styles.pending}`}>
-      {status}
+      {labels[status] || status}
     </span>
   );
 }
@@ -41,6 +49,7 @@ function SourceBadge({ type }: { type: string }) {
 }
 
 export default function AdminKnowledgeSources() {
+  const { t } = useTranslation("admin");
   const [sources, setSources] = useState<KnowledgeSource[]>([]);
   const [connectors, setConnectors] = useState<Connector[]>([]);
   const [loading, setLoading] = useState(false);
@@ -103,11 +112,11 @@ export default function AdminKnowledgeSources() {
   };
 
   const remove = async (slug: string) => {
-    if (!confirm("Delete this knowledge source?")) return;
+    if (!confirm(t("knowledgeSources.deleteConfirm"))) return;
     try {
       await api.deleteKnowledgeSource(slug);
     } catch (e: any) {
-      alert(`Delete failed: ${e.message}`);
+      alert(t("knowledgeSources.deleteFailed", { message: e.message }));
     }
     refresh();
   };
@@ -130,7 +139,7 @@ export default function AdminKnowledgeSources() {
       setEditingSlug(null);
       refresh();
     } catch (e: any) {
-      alert(`Update failed: ${e.message}`);
+      alert(t("knowledgeSources.updateFailed", { message: e.message }));
     }
   };
 
@@ -146,7 +155,7 @@ export default function AdminKnowledgeSources() {
         const data = await api.getSyncStatus(slug);
         setSyncStatusData((prev) => ({ ...prev, [slug]: data }));
       } catch (e: any) {
-        alert(`Failed to load sync status: ${e.message}`);
+        alert(t("knowledgeSources.loadSyncStatusFailed", { message: e.message }));
       } finally {
         setSyncStatusLoading(null);
       }
@@ -182,7 +191,7 @@ export default function AdminKnowledgeSources() {
       // Safety: stop polling after 2 minutes
       setTimeout(() => clearInterval(poll), 120_000);
     } catch (e: any) {
-      alert(`Sync failed: ${e.message}`);
+      alert(t("knowledgeSources.syncFailed", { message: e.message }));
       setSyncingSlugs((prev) => {
         const next = new Set(prev);
         next.delete(slug);
@@ -204,7 +213,7 @@ export default function AdminKnowledgeSources() {
           : await api.listNotionPages(conn.slug);
       setBrowseItems(items);
     } catch (e: any) {
-      alert(`Browse failed: ${e.message}`);
+      alert(t("knowledgeSources.browseFailed", { message: e.message }));
     } finally {
       setBrowseLoading(false);
     }
@@ -237,7 +246,7 @@ export default function AdminKnowledgeSources() {
       const buckets = await api.listS3Buckets(conn.slug);
       setS3Buckets(buckets);
     } catch (e: any) {
-      alert(`Browse failed: ${e.message}`);
+      alert(t("knowledgeSources.browseFailed", { message: e.message }));
     } finally {
       setS3BrowseLoading(false);
     }
@@ -255,7 +264,7 @@ export default function AdminKnowledgeSources() {
         : await api.listGDriveRoot(conn.slug);
       setGdriveItems(items);
     } catch (e: any) {
-      alert(`Browse failed: ${e.message}`);
+      alert(t("knowledgeSources.browseFailed", { message: e.message }));
     } finally {
       setGdriveBrowseLoading(false);
     }
@@ -283,7 +292,7 @@ export default function AdminKnowledgeSources() {
 
   const selectGdriveRoot = () => {
     const currentFolderId = gdriveFolderPath.length > 0 ? gdriveFolderPath[gdriveFolderPath.length - 1].id : "root";
-    const currentFolderName = gdriveFolderPath.length > 0 ? gdriveFolderPath[gdriveFolderPath.length - 1].name : "Google Drive Root";
+    const currentFolderName = gdriveFolderPath.length > 0 ? gdriveFolderPath[gdriveFolderPath.length - 1].name : t("knowledgeSources.googleDriveRoot");
     setForm({
       ...form,
       name: form.name || currentFolderName,
@@ -309,8 +318,8 @@ export default function AdminKnowledgeSources() {
   return (
     <div>
       <AdminPageHeader
-        title="Knowledge Sources"
-        description="Manage data sources for agent retrieval"
+        title={t("knowledgeSources.title")}
+        description={t("knowledgeSources.description")}
         icon={BookOpen}
         iconColor="text-warning"
         iconBg="bg-warning-soft"
@@ -320,30 +329,30 @@ export default function AdminKnowledgeSources() {
           className="flex items-center gap-1.5 text-sm bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 px-3 py-2 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
         >
           <Plus className="h-3.5 w-3.5" />
-          {showForm ? "Cancel" : "Add Source"}
+          {showForm ? t("knowledgeSources.cancel") : t("knowledgeSources.addSource")}
         </button>
         <button
           onClick={refresh}
           className="flex items-center gap-1.5 text-sm bg-card hover:bg-hover border border-line/60 px-3 py-2 rounded-lg transition"
         >
           <RefreshCw className="h-3.5 w-3.5" />
-          Refresh
+          {t("knowledgeSources.refresh")}
         </button>
       </AdminPageHeader>
 
       {showForm && (
         <div className="rounded-2xl border border-line/60 bg-card p-5 mb-6 space-y-3 max-w-lg shadow-sm backdrop-blur-sm transition hover:border-line/60">
-          <h2 className="font-medium text-primary">New Knowledge Source</h2>
+          <h2 className="font-medium text-primary">{t("knowledgeSources.newSource")}</h2>
           <input
             value={form.slug}
             onChange={(e) => setForm({ ...form, slug: e.target.value })}
-            placeholder="Slug (e.g. notion-hr)"
+            placeholder={t("knowledgeSources.slugPlaceholder")}
             className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm text-primary placeholder:text-tertiary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
           />
           <input
             value={form.name}
             onChange={(e) => setForm({ ...form, name: e.target.value })}
-            placeholder="Name"
+            placeholder={t("knowledgeSources.namePlaceholder")}
             className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm text-primary placeholder:text-tertiary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
           />
           <select
@@ -386,7 +395,7 @@ export default function AdminKnowledgeSources() {
             }}
             className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm text-primary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
           >
-            <option value="">Select connector credential…</option>
+            <option value="">{t("knowledgeSources.selectConnector")}</option>
             {connectorOptions.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name} ({c.slug})
@@ -407,22 +416,22 @@ export default function AdminKnowledgeSources() {
                   }}
                   className="bg-canvas border border-line rounded-lg px-2 py-1.5 text-sm text-primary focus:border-brand/50 outline-none transition"
                 >
-                  <option value="database">Browse Databases</option>
-                  <option value="page">Browse Pages</option>
+                  <option value="database">{t("knowledgeSources.browseDatabases")}</option>
+                  <option value="page">{t("knowledgeSources.browsePages")}</option>
                 </select>
                 <button
                   onClick={browseNotion}
                   disabled={browseLoading}
                   className="text-sm bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 disabled:opacity-50 px-3 py-1.5 rounded-lg text-white transition"
                 >
-                  {browseLoading ? "Browsing…" : "Browse Notion"}
+                  {browseLoading ? t("knowledgeSources.browsing") : t("knowledgeSources.browseNotion")}
                 </button>
               </div>
 
               {browseItems.length > 0 && (
                 <div className="border border-line rounded-lg p-2 space-y-1 max-h-40 overflow-y-auto bg-canvas">
                   <div className="text-xs text-tertiary mb-1">
-                    Select a {browseMode === "database" ? "database" : "page"}:
+                    {browseMode === "database" ? t("knowledgeSources.selectDatabaseLabel") : t("knowledgeSources.selectPageLabel")}
                   </div>
                   {browseItems.map((item) => (
                     <button
@@ -443,13 +452,13 @@ export default function AdminKnowledgeSources() {
 
               {!browseLoading && browseAttempted && browseItems.length === 0 && (
                 <p className="text-xs text-warning">
-                  No {browseMode === "database" ? "databases" : "pages"} found. Make sure your Notion integration token is correct and the content is shared with the integration.
+                  {browseMode === "database" ? t("knowledgeSources.noDatabasesFound") : t("knowledgeSources.noPagesFound")}
                 </p>
               )}
 
               {selectedItem && (
                 <div className="text-xs text-success">
-                  Selected: {selectedItem.name} ({selectedItem.id})
+                  {t("knowledgeSources.selected", { name: selectedItem.name, id: selectedItem.id })}
                 </div>
               )}
 
@@ -467,7 +476,7 @@ export default function AdminKnowledgeSources() {
                     setForm({ ...form, config: { ...form.config, page_id: val, database_id: undefined } });
                   }
                 }}
-                placeholder={`Notion ${browseMode === "database" ? "Database" : "Page"} ID (or pick above)`}
+                placeholder={browseMode === "database" ? t("knowledgeSources.notionDatabaseIdPlaceholder") : t("knowledgeSources.notionPageIdPlaceholder")}
                 className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm text-primary placeholder:text-tertiary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
               />
             </div>
@@ -482,7 +491,7 @@ export default function AdminKnowledgeSources() {
                   disabled={s3BrowseLoading}
                   className="text-sm bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 disabled:opacity-50 px-3 py-1.5 rounded-lg text-white transition"
                 >
-                  {s3BrowseLoading ? "Loading…" : "List Buckets"}
+                  {s3BrowseLoading ? t("knowledgeSources.loadingShort") : t("knowledgeSources.listBuckets")}
                 </button>
               </div>
 
@@ -494,7 +503,7 @@ export default function AdminKnowledgeSources() {
                   }
                   className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm text-primary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
                 >
-                  <option value="">Select bucket…</option>
+                  <option value="">{t("knowledgeSources.selectBucket")}</option>
                   {s3Buckets.map((b) => (
                     <option key={b.name} value={b.name}>
                       {b.name}
@@ -505,7 +514,7 @@ export default function AdminKnowledgeSources() {
 
               {!s3BrowseLoading && s3BrowseAttempted && s3Buckets.length === 0 && (
                 <p className="text-xs text-warning">
-                  No buckets found. Check your S3 connector credentials.
+                  {t("knowledgeSources.noBucketsFound")}
                 </p>
               )}
 
@@ -514,7 +523,7 @@ export default function AdminKnowledgeSources() {
                 onChange={(e) =>
                   setForm({ ...form, config: { ...form.config, bucket: e.target.value } })
                 }
-                placeholder="Or enter bucket name manually"
+                placeholder={t("knowledgeSources.bucketManualPlaceholder")}
                 className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm text-primary placeholder:text-tertiary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
               />
               <input
@@ -522,7 +531,7 @@ export default function AdminKnowledgeSources() {
                 onChange={(e) =>
                   setForm({ ...form, config: { ...form.config, prefix: e.target.value } })
                 }
-                placeholder="Folder prefix (optional, e.g. docs/hr/)"
+                placeholder={t("knowledgeSources.folderPrefixPlaceholder")}
                 className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm text-primary placeholder:text-tertiary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
               />
             </div>
@@ -537,7 +546,7 @@ export default function AdminKnowledgeSources() {
                   disabled={gdriveBrowseLoading}
                   className="text-sm bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 disabled:opacity-50 px-3 py-1.5 rounded-lg text-white transition"
                 >
-                  {gdriveBrowseLoading ? "Loading…" : "Browse Drive"}
+                  {gdriveBrowseLoading ? t("knowledgeSources.loadingShort") : t("knowledgeSources.browseDrive")}
                 </button>
               </div>
 
@@ -545,7 +554,7 @@ export default function AdminKnowledgeSources() {
               {gdriveFolderPath.length > 0 && (
                 <div className="flex items-center gap-1 text-xs text-secondary flex-wrap">
                   <button onClick={() => navigateGdriveTo(-1)} className="hover:text-brand transition">
-                    Root
+                    {t("knowledgeSources.root")}
                   </button>
                   {gdriveFolderPath.map((folder, i) => (
                     <span key={folder.id} className="flex items-center gap-1">
@@ -587,7 +596,7 @@ export default function AdminKnowledgeSources() {
                                 : "bg-hover hover:bg-hover text-secondary"
                             }`}
                           >
-                            {selected ? "✓ Selected" : "Select"}
+                            {selected ? t("knowledgeSources.selectedWord") : t("knowledgeSources.selectWord")}
                           </button>
                         )}
                       </div>
@@ -598,7 +607,7 @@ export default function AdminKnowledgeSources() {
 
               {!gdriveBrowseLoading && gdriveBrowseAttempted && gdriveItems.length === 0 && (
                 <p className="text-xs text-warning">
-                  No items found. Check your Google Drive connector credentials and permissions.
+                  {t("knowledgeSources.noItemsFoundGdrive")}
                 </p>
               )}
 
@@ -608,7 +617,7 @@ export default function AdminKnowledgeSources() {
                   onClick={selectGdriveRoot}
                   className="text-sm bg-success/80 hover:bg-success-hover px-3 py-1.5 rounded-lg text-white transition"
                 >
-                  Use this folder
+                  {t("knowledgeSources.useThisFolder")}
                 </button>
               )}
 
@@ -617,7 +626,7 @@ export default function AdminKnowledgeSources() {
                 onChange={(e) =>
                   setForm({ ...form, config: { ...form.config, folder_id: e.target.value } })
                 }
-                placeholder="Or enter folder ID manually"
+                placeholder={t("knowledgeSources.folderIdManualPlaceholder")}
                 className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm text-primary placeholder:text-tertiary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
               />
             </div>
@@ -625,19 +634,19 @@ export default function AdminKnowledgeSources() {
 
           {form.source_type === "notion" && !form.connector_id && (
             <p className="text-xs text-warning">
-              Select a Notion connector credential to browse databases or enter the ID manually.
+              {t("knowledgeSources.selectNotionPrompt")}
             </p>
           )}
 
           {form.source_type === "s3" && !form.connector_id && (
             <p className="text-xs text-warning">
-              Select an S3 connector credential to authenticate.
+              {t("knowledgeSources.selectS3Prompt")}
             </p>
           )}
 
           {form.source_type === "gdrive" && !form.connector_id && (
             <p className="text-xs text-warning">
-              Select a Google Drive connector credential to browse folders.
+              {t("knowledgeSources.selectGdrivePrompt")}
             </p>
           )}
 
@@ -646,7 +655,7 @@ export default function AdminKnowledgeSources() {
             className="flex items-center gap-1.5 bg-success hover:bg-success-hover px-4 py-2 rounded-lg text-sm font-medium text-white transition shadow-lg shadow-success/15"
           >
             <Plus className="h-4 w-4" />
-            Create Source
+            {t("knowledgeSources.createSource")}
           </button>
         </div>
       )}
@@ -654,7 +663,7 @@ export default function AdminKnowledgeSources() {
       {loading && (
         <div className="flex items-center gap-2 text-tertiary text-sm py-2">
           <Loader2 className="h-4 w-4 animate-spin" />
-          Loading sources…
+          {t("knowledgeSources.loadingSources")}
         </div>
       )}
       <div className="space-y-2">
@@ -686,34 +695,34 @@ export default function AdminKnowledgeSources() {
                         <button
                           onClick={() => saveEdit(s.slug)}
                           className="text-xs bg-success hover:bg-success-hover px-2 py-1 rounded-md text-white transition"
-                        >Save</button>
+                        >{t("knowledgeSources.save")}</button>
                         <button
                           onClick={() => setEditingSlug(null)}
                           className="text-xs text-tertiary hover:text-secondary px-2 py-1 transition"
-                        >Cancel</button>
+                        >{t("knowledgeSources.cancel")}</button>
                       </div>
                     ) : (
                       <div className="font-medium text-primary flex items-center gap-2">
                         {s.name}
                         <SourceBadge type={s.source_type} />
-                        <StatusBadge status={s.status} />
+                        <StatusBadge status={s.status} t={t} />
                       </div>
                     )}
                     <div className="text-xs text-tertiary">
-                      {s.slug} · {s.chunk_count} chunks
+                      {s.slug} · {s.chunk_count} {t("knowledgeSources.chunksWord")}
                       {s.last_sync_at && (
-                        <span className="ml-2">· Last sync: {new Date(s.last_sync_at).toLocaleString()}</span>
+                        <span className="ml-2">· {t("knowledgeSources.lastSync", { date: new Date(s.last_sync_at).toLocaleString() })}</span>
                       )}
                     </div>
                     {conn && (
-                      <div className="text-xs text-tertiary">Connector: {conn.name}</div>
+                      <div className="text-xs text-tertiary">{t("knowledgeSources.connectorLabel", { name: conn.name })}</div>
                     )}
                     {s.source_type === "notion" && (
                       <div className="text-xs text-tertiary">
                         {(() => {
                           const cfg = s.config as Record<string, string> | null;
-                          if (cfg?.database_id) return `Database: ${cfg.database_id.slice(0, 8)}…`;
-                          if (cfg?.page_id) return `Page: ${cfg.page_id.slice(0, 8)}…`;
+                          if (cfg?.database_id) return t("knowledgeSources.databaseLabel", { id: `${cfg.database_id.slice(0, 8)}…` });
+                          if (cfg?.page_id) return t("knowledgeSources.pageLabel", { id: `${cfg.page_id.slice(0, 8)}…` });
                           return null;
                         })()}
                       </div>
@@ -722,8 +731,8 @@ export default function AdminKnowledgeSources() {
                       <div className="text-xs text-tertiary">
                         {(() => {
                           const cfg = s.config as Record<string, string> | null;
-                          if (cfg?.folder_name) return `Folder: ${cfg.folder_name}`;
-                          if (cfg?.folder_id) return `Folder: ${cfg.folder_id.slice(0, 8)}…`;
+                          if (cfg?.folder_name) return t("knowledgeSources.folderLabel", { name: cfg.folder_name });
+                          if (cfg?.folder_id) return t("knowledgeSources.folderLabel", { name: `${cfg.folder_id.slice(0, 8)}…` });
                           return null;
                         })()}
                       </div>
@@ -744,7 +753,7 @@ export default function AdminKnowledgeSources() {
                     <button
                       onClick={() => startEdit(s)}
                       className="rounded-md p-2 text-tertiary hover:text-brand hover:bg-brand/10 transition"
-                      title="Rename"
+                      title={t("knowledgeSources.rename")}
                     >
                       <Pencil className="h-3.5 w-3.5" />
                     </button>
@@ -754,7 +763,7 @@ export default function AdminKnowledgeSources() {
                     className="flex items-center gap-1 text-sm bg-card hover:bg-hover border border-line/60 px-3 py-1.5 rounded-lg transition"
                   >
                     {expandedSync === s.slug ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-                    Details
+                    {t("knowledgeSources.details")}
                   </button>
                   <button
                     onClick={() => triggerSync(s.slug)}
@@ -762,12 +771,12 @@ export default function AdminKnowledgeSources() {
                     className="flex items-center gap-1.5 text-sm bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 disabled:opacity-50 disabled:cursor-not-allowed px-3 py-1.5 rounded-lg text-white transition"
                   >
                     <RefreshCw className={`h-3.5 w-3.5 ${syncingSlugs.has(s.slug) ? "animate-spin" : ""}`} />
-                    {syncingSlugs.has(s.slug) ? "Syncing…" : "Sync"}
+                    {syncingSlugs.has(s.slug) ? t("knowledgeSources.syncingLabel") : t("knowledgeSources.sync")}
                   </button>
                   <button
                     onClick={() => remove(s.slug)}
                     className="rounded-md p-2 text-tertiary hover:text-danger hover:bg-danger-soft transition"
-                    title="Delete"
+                    title={t("knowledgeSources.delete")}
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
@@ -779,7 +788,7 @@ export default function AdminKnowledgeSources() {
                   {syncStatusLoading === s.slug ? (
                     <div className="flex items-center gap-2 text-tertiary text-sm py-4">
                       <Loader2 className="h-4 w-4 animate-spin" />
-                      Loading sync status…
+                      {t("knowledgeSources.loadingSyncStatus")}
                     </div>
                   ) : syncStatusData[s.slug] ? (
                     (() => {
@@ -793,11 +802,11 @@ export default function AdminKnowledgeSources() {
                           <div className="flex items-center gap-4 text-xs">
                             <span className="flex items-center gap-1.5 text-secondary">
                               <Layers className="h-3.5 w-3.5 text-tertiary" />
-                              <span className="font-medium text-primary">{status.document_count}</span> docs
+                              <span className="font-medium text-primary">{status.document_count}</span> {t("knowledgeSources.docsWord")}
                             </span>
                             <span className="flex items-center gap-1.5 text-secondary">
                               <FileText className="h-3.5 w-3.5 text-tertiary" />
-                              <span className="font-medium text-primary">{status.chunk_count}</span> chunks
+                              <span className="font-medium text-primary">{status.chunk_count}</span> {t("knowledgeSources.chunksWord")}
                             </span>
                             {status.last_sync_at && (
                               <span className="flex items-center gap-1.5 text-secondary">
@@ -805,7 +814,7 @@ export default function AdminKnowledgeSources() {
                                 {new Date(status.last_sync_at).toLocaleDateString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
                               </span>
                             )}
-                            <StatusBadge status={status.status} />
+                            <StatusBadge status={status.status} t={t} />
                           </div>
 
                           {status.documents.length > 0 ? (
@@ -813,9 +822,9 @@ export default function AdminKnowledgeSources() {
                               <table className="w-full text-xs">
                                 <thead className="sticky top-0">
                                   <tr className="bg-hover text-tertiary">
-                                    <th className="text-left font-medium px-3 py-2">Document</th>
-                                    <th className="text-right font-medium px-3 py-2 w-16">Chunks</th>
-                                    <th className="text-left font-medium px-3 py-2 w-36">Modified</th>
+                                    <th className="text-left font-medium px-3 py-2">{t("knowledgeSources.colDocument")}</th>
+                                    <th className="text-right font-medium px-3 py-2 w-16">{t("knowledgeSources.colChunks")}</th>
+                                    <th className="text-left font-medium px-3 py-2 w-36">{t("knowledgeSources.colModified")}</th>
                                   </tr>
                                 </thead>
                                 <tbody>
@@ -841,7 +850,7 @@ export default function AdminKnowledgeSources() {
                           ) : (
                             <div className="flex flex-col items-center justify-center py-6 text-tertiary">
                               <FileText className="h-6 w-6 mb-2 opacity-50" />
-                              <p className="text-xs">No documents ingested yet. Run a sync to populate this source.</p>
+                              <p className="text-xs">{t("knowledgeSources.noDocumentsYet")}</p>
                             </div>
                           )}
 
@@ -856,13 +865,13 @@ export default function AdminKnowledgeSources() {
                             className="flex items-center gap-1.5 text-xs text-tertiary hover:text-secondary transition"
                           >
                             <RefreshCw className="h-3 w-3" />
-                            Refresh status
+                            {t("knowledgeSources.refreshStatus")}
                           </button>
                         </div>
                       );
                     })()
                   ) : (
-                    <p className="text-xs text-tertiary py-2">Failed to load sync status.</p>
+                    <p className="text-xs text-tertiary py-2">{t("knowledgeSources.failedToLoadSyncStatus")}</p>
                   )}
                 </div>
               )}
@@ -872,7 +881,7 @@ export default function AdminKnowledgeSources() {
         {!loading && sources.length === 0 && (
           <div className="flex flex-col items-center justify-center py-12 text-tertiary">
             <BookOpen className="h-10 w-10 text-tertiary mb-3" />
-            <p className="text-sm">No knowledge sources configured</p>
+            <p className="text-sm">{t("knowledgeSources.noSourcesConfigured")}</p>
           </div>
         )}
       </div>

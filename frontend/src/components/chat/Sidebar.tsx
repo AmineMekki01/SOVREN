@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { ChevronDown, ChevronRight, Folder, FolderPlus, LogOut, MessageSquare, MoreHorizontal, Pencil, Plus, Search, Settings, Trash2, X } from "lucide-react";
 import { Link } from "react-router-dom";
 
@@ -46,6 +47,7 @@ export default function Sidebar({
   onRename,
   onSearch,
 }: SidebarProps) {
+  const { t } = useTranslation();
   const { user, logout, isAdmin } = useAuth();
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
   const [creatingFolder, setCreatingFolder] = useState(false);
@@ -154,7 +156,7 @@ export default function Sidebar({
               if (e.key === "Escape") cancelRename();
             }}
             onBlur={submitRename}
-            placeholder="Conversation title…"
+            placeholder={t("chat.sidebar.conversationTitlePlaceholder")}
             className="flex-1 rounded-md bg-hover px-2 py-1 text-xs text-primary placeholder-tertiary outline-none ring-1 ring-line focus:ring-brand"
           />
         </div>
@@ -171,7 +173,7 @@ export default function Sidebar({
       onClick={() => onSelect(c.id)}
     >
       <MessageSquare className="h-3.5 w-3.5 shrink-0 text-tertiary" />
-      <span className="flex-1 truncate">{c.title ?? "New conversation"}</span>
+      <span className="flex-1 truncate">{c.title ?? t("chat.sidebar.newConversationTitle")}</span>
       <div className="relative">
         <button
           onClick={(e) => {
@@ -180,7 +182,7 @@ export default function Sidebar({
             setMoveMenuOpen(null);
           }}
           className="hidden shrink-0 rounded p-1 text-tertiary hover:text-primary group-hover:block"
-          aria-label="Conversation options"
+          aria-label={t("chat.sidebar.conversationOptions")}
         >
           <MoreHorizontal className="h-3.5 w-3.5" />
         </button>
@@ -197,7 +199,7 @@ export default function Sidebar({
               className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs text-secondary hover:bg-hover"
             >
               <Pencil className="h-3.5 w-3.5 text-tertiary" />
-              Rename…
+              {t("chat.sidebar.rename")}
             </button>
             <button
               onClick={(e) => {
@@ -208,7 +210,7 @@ export default function Sidebar({
               className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs text-secondary hover:bg-hover"
             >
               <Folder className="h-3.5 w-3.5 text-tertiary" />
-              Move to folder…
+              {t("chat.sidebar.moveToFolder")}
             </button>
             <div className="my-1 h-px bg-line" />
             <button
@@ -220,7 +222,7 @@ export default function Sidebar({
               className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs text-danger hover:bg-danger-soft"
             >
               <Trash2 className="h-3.5 w-3.5" />
-              Delete
+              {t("chat.sidebar.delete")}
             </button>
           </div>
         )}
@@ -230,7 +232,7 @@ export default function Sidebar({
             className="animate-scale-in absolute right-0 top-7 z-50 w-48 overflow-hidden rounded-xl border border-line bg-popover py-1 shadow-2xl backdrop-blur-sm"
           >
             {folders.length === 0 && (
-              <p className="px-3 py-2 text-xs text-tertiary">No folders yet</p>
+              <p className="px-3 py-2 text-xs text-tertiary">{t("chat.sidebar.noFoldersYet")}</p>
             )}
             {c.folder_id && (
               <button
@@ -242,7 +244,7 @@ export default function Sidebar({
                 className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-secondary hover:bg-hover"
               >
                 <MessageSquare className="h-3.5 w-3.5" />
-                Unfiled
+                {t("chat.sidebar.unfiled")}
               </button>
             )}
             {folders.map((f) => (
@@ -275,7 +277,7 @@ export default function Sidebar({
         <SovrenMark className="h-8 w-8 shrink-0" />
         <div>
           <span className="text-sm font-semibold tracking-tight text-primary block leading-tight">
-            {user?.tenant_name ?? "Workspace"}
+            {user?.tenant_name ?? t("chat.sidebar.workspaceFallback")}
           </span>
           <span className="text-[10px] text-tertiary leading-none">Sovren</span>
         </div>
@@ -287,7 +289,7 @@ export default function Sidebar({
           className="flex w-full items-center gap-2 rounded-xl border border-line/60 bg-gradient-to-r from-brand/10 to-brand/5 px-3 py-2.5 text-sm font-medium text-secondary transition-all hover:from-brand/15 hover:to-brand/10 hover:text-primary hover:border-brand/30 shadow-sm"
         >
           <Plus className="h-4 w-4 text-brand" />
-          New chat
+          {t("chat.sidebar.newChat")}
         </button>
       </div>
 
@@ -298,14 +300,14 @@ export default function Sidebar({
             type="text"
             value={searchQuery}
             onChange={(e) => handleSearchChange(e.target.value)}
-            placeholder="Search conversations…"
+            placeholder={t("chat.sidebar.searchPlaceholder")}
             className="w-full rounded-lg bg-hover py-1.5 pl-8 pr-7 text-xs text-primary placeholder-tertiary outline-none ring-1 ring-line focus:ring-brand"
           />
           {searchQuery && (
             <button
               onClick={() => handleSearchChange("")}
               className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-tertiary hover:text-secondary"
-              aria-label="Clear search"
+              aria-label={t("chat.sidebar.clearSearch")}
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -321,7 +323,7 @@ export default function Sidebar({
             className="mb-1 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium text-tertiary transition hover:bg-hover hover:text-secondary"
           >
             <FolderPlus className="h-3.5 w-3.5" />
-            New folder
+            {t("chat.sidebar.newFolder")}
           </button>
         ) : (
           <div className="mb-2 rounded-lg border border-line/60 bg-card p-2">
@@ -338,7 +340,7 @@ export default function Sidebar({
                     setNewFolderName("");
                   }
                 }}
-                placeholder="Folder name…"
+                placeholder={t("chat.sidebar.folderNamePlaceholder")}
                 className="flex-1 rounded-md bg-hover px-2 py-1 text-xs text-primary placeholder-tertiary outline-none ring-1 ring-line focus:ring-brand"
               />
               <button
@@ -366,7 +368,7 @@ export default function Sidebar({
               disabled={!newFolderName.trim()}
               className="mt-2 w-full rounded-md bg-brand px-2 py-1 text-xs font-medium text-white transition hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-40"
             >
-              Create folder
+              {t("chat.sidebar.createFolder")}
             </button>
           </div>
         )}
@@ -375,15 +377,15 @@ export default function Sidebar({
         {isSearching ? (
           <div className="space-y-0.5">
             {searching && (
-              <p className="px-2 py-3 text-xs text-tertiary">Searching…</p>
+              <p className="px-2 py-3 text-xs text-tertiary">{t("chat.sidebar.searching")}</p>
             )}
             {!searching && displayedConversations.length === 0 && (
               <div className="px-3 py-10 text-center">
                 <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-card ring-1 ring-line/60">
                   <Search className="h-5 w-5 text-tertiary" />
                 </div>
-                <p className="text-xs font-medium text-tertiary">No results found</p>
-                <p className="mt-1 text-[11px] text-tertiary">Try a different search term</p>
+                <p className="text-xs font-medium text-tertiary">{t("chat.sidebar.noResults")}</p>
+                <p className="mt-1 text-[11px] text-tertiary">{t("chat.sidebar.tryDifferentSearch")}</p>
               </div>
             )}
             {!searching && displayedConversations.map((c) => (
@@ -420,7 +422,7 @@ export default function Sidebar({
                     <button
                       onClick={() => onDeleteFolder(folder.id)}
                       className="ml-auto hidden rounded p-0.5 text-tertiary hover:text-danger group-hover:block"
-                      aria-label="Delete folder"
+                      aria-label={t("chat.sidebar.deleteFolder")}
                     >
                       <Trash2 className="h-3 w-3" />
                     </button>
@@ -428,7 +430,7 @@ export default function Sidebar({
                   {isExpanded && (
                     <div className="ml-4 space-y-0.5 border-l border-line/60 pl-2">
                       {items.length === 0 && (
-                        <p className="px-3 py-2 text-xs text-tertiary">Empty folder</p>
+                        <p className="px-3 py-2 text-xs text-tertiary">{t("chat.sidebar.emptyFolder")}</p>
                       )}
                       {items.map((c) => (
                         <ConversationItem key={c.id} c={c} />
@@ -444,7 +446,7 @@ export default function Sidebar({
               <div className="space-y-0.5 pt-1">
                 {folders.length > 0 && (
                   <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-tertiary">
-                    Unfiled
+                    {t("chat.sidebar.unfiled")}
                   </div>
                 )}
                 {unfiled.map((c) => (
@@ -458,8 +460,8 @@ export default function Sidebar({
                 <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-card ring-1 ring-line/60">
                   <MessageSquare className="h-5 w-5 text-tertiary" />
                 </div>
-                <p className="text-xs font-medium text-tertiary">No conversations yet</p>
-                <p className="mt-1 text-[11px] text-tertiary">Start a new chat to begin</p>
+                <p className="text-xs font-medium text-tertiary">{t("chat.sidebar.noConversationsYet")}</p>
+                <p className="mt-1 text-[11px] text-tertiary">{t("chat.sidebar.startNewChat")}</p>
               </div>
             )}
           </>
@@ -473,7 +475,7 @@ export default function Sidebar({
             className="flex flex-1 items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-secondary hover:bg-hover hover:text-primary transition-all"
           >
             <Settings className="h-4 w-4 text-tertiary" />
-            Admin Panel
+            {t("chat.sidebar.adminPanel")}
           </Link>
           <ThemeToggle />
         </div>
@@ -491,7 +493,7 @@ export default function Sidebar({
         <button
           onClick={logout}
           className="rounded-lg p-1.5 text-tertiary transition hover:bg-hover hover:text-secondary"
-          aria-label="Log out"
+          aria-label={t("actions.logout")}
         >
           <LogOut className="h-4 w-4" />
         </button>

@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import type { AgentSetting, AgentVersionDetail, KnowledgeSource } from "@/lib/api";
 import { diffWords, resolveSourceNames, formatDateTime } from "../agentUtils";
 
@@ -9,18 +10,19 @@ interface Props {
 }
 
 export default function VersionDiffModal({ versionDetail, selected, sources, onClose }: Props) {
+  const { t } = useTranslation("adminAgents");
   const config = versionDetail.config as Record<string, unknown>;
   const live = selected;
   const fields = [
-    { key: "name", label: "Name" },
-    { key: "description", label: "Description", textDiff: true },
-    { key: "llm_model", label: "LLM Model" },
-    { key: "system_prompt", label: "System Prompt", textDiff: true },
-    { key: "connected_sources", label: "Knowledge Sources", sourceNames: true },
-    { key: "tools", label: "Tools" },
-    { key: "is_orchestrator", label: "Orchestrator" },
-    { key: "routes_to", label: "Routes To" },
-    { key: "visibility", label: "Visibility" },
+    { key: "name", label: t("versionDiffModal.fieldName") },
+    { key: "description", label: t("versionDiffModal.fieldDescription"), textDiff: true },
+    { key: "llm_model", label: t("versionDiffModal.fieldLlmModel") },
+    { key: "system_prompt", label: t("versionDiffModal.fieldSystemPrompt"), textDiff: true },
+    { key: "connected_sources", label: t("versionDiffModal.fieldKnowledgeSources"), sourceNames: true },
+    { key: "tools", label: t("versionDiffModal.fieldTools") },
+    { key: "is_orchestrator", label: t("versionDiffModal.fieldOrchestrator") },
+    { key: "routes_to", label: t("versionDiffModal.fieldRoutesTo") },
+    { key: "visibility", label: t("versionDiffModal.fieldVisibility") },
   ];
 
   return (
@@ -29,10 +31,10 @@ export default function VersionDiffModal({ versionDetail, selected, sources, onC
         <div className="flex items-center justify-between">
           <div>
             <h2 className="font-semibold text-lg">
-              Version v{versionDetail.version_number}
+              {t("versionDiffModal.versionTitle", { number: versionDetail.version_number })}
             </h2>
             <p className="text-xs text-tertiary">
-              {versionDetail.notes || "No notes"} · {formatDateTime(versionDetail.created_at)}
+              {versionDetail.notes || t("versionDiffModal.noNotes")} · {formatDateTime(versionDetail.created_at)}
             </p>
           </div>
           <button onClick={onClose} className="text-tertiary hover:text-secondary transition">✕</button>
@@ -56,7 +58,7 @@ export default function VersionDiffModal({ versionDetail, selected, sources, onC
               <div key={key} className={`rounded-lg border px-3 py-2 text-sm ${changed ? "border-warning/30 bg-warning-soft/50" : "border-line bg-card/70"}`}>
                 <div className="flex items-center gap-2 mb-1">
                   <span className="font-medium text-secondary">{label}</span>
-                  {changed && <span className="text-[10px] font-medium text-warning uppercase tracking-wide">Changed</span>}
+                  {changed && <span className="text-[10px] font-medium text-warning uppercase tracking-wide">{t("versionDiffModal.changed")}</span>}
                 </div>
                 {textDiff && changed ? (
                   <div className="text-xs leading-relaxed">
@@ -78,11 +80,11 @@ export default function VersionDiffModal({ versionDetail, selected, sources, onC
                 ) : (
                   <div className="grid grid-cols-2 gap-3 text-xs">
                     <div>
-                      <span className="text-tertiary block mb-0.5">Version</span>
+                      <span className="text-tertiary block mb-0.5">{t("versionDiffModal.version")}</span>
                       <span className="text-secondary font-mono break-all">{oldText}</span>
                     </div>
                     <div>
-                      <span className="text-tertiary block mb-0.5">Current Live</span>
+                      <span className="text-tertiary block mb-0.5">{t("versionDiffModal.currentLive")}</span>
                       <span className="text-secondary font-mono break-all">{newText}</span>
                     </div>
                   </div>
@@ -97,7 +99,7 @@ export default function VersionDiffModal({ versionDetail, selected, sources, onC
             onClick={onClose}
             className="px-4 py-2 rounded-lg text-sm bg-card hover:bg-hover border border-line/60 transition"
           >
-            Close
+            {t("versionDiffModal.close")}
           </button>
         </div>
       </div>

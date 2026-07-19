@@ -1,11 +1,13 @@
 import { Link, NavLink } from "react-router-dom";
 
+import LangSwitch from "@/components/LangSwitch";
 import SovrenMark from "@/components/SovrenMark";
 import ThemeToggle from "@/components/ThemeToggle";
 import { useLang } from "@/lib/i18n";
 
 /** The wordmark. */
 export function Wordmark({ compact = false }: { compact?: boolean }) {
+  const { t } = useLang();
   return (
     <Link
       to="/"
@@ -17,41 +19,10 @@ export function Wordmark({ compact = false }: { compact?: boolean }) {
           Sovren
         </span>
         {!compact && (
-          <span className="sov-mark mt-1.5">Souveraineté&nbsp;·&nbsp;L3</span>
+          <span className="sov-mark mt-1.5">{t({ fr: "Souveraineté · L3", en: "Sovereignty · L3" })}</span>
         )}
       </span>
     </Link>
-  );
-}
-
-/** FR | EN */
-function LangSwitch() {
-  const { lang, setLang } = useLang();
-  return (
-    <div
-      className="font-mark flex items-center text-xs"
-      role="group"
-      aria-label={lang === "fr" ? "Choix de la langue" : "Language"}
-    >
-      {(["fr", "en"] as const).map((code, i) => (
-        <span key={code} className="flex items-center">
-          {i === 1 && <span className="sov-muted px-1 opacity-40">/</span>}
-          <button
-            type="button"
-            onClick={() => setLang(code)}
-            aria-pressed={lang === code}
-            className={`rounded px-1 py-0.5 uppercase transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
-              lang === code
-                ? "text-primary underline decoration-2 underline-offset-4 sov-seal-text"
-                : "sov-muted hover:text-primary"
-            }`}
-            style={lang === code ? { textDecorationColor: "var(--sov-seal)", color: "var(--primary)" } : undefined}
-          >
-            {code}
-          </button>
-        </span>
-      ))}
-    </div>
   );
 }
 
@@ -128,7 +99,7 @@ export function MarketingFooter() {
               {t({ fr: "Se connecter", en: "Sign in" })}
             </Link>
           </div>
-          <span className="sov-mark">France&nbsp;·&nbsp;Union européenne</span>
+          <span className="sov-mark">{t({ fr: "France · Union européenne", en: "France · European Union" })}</span>
           <span className="sov-mark opacity-60">© {new Date().getFullYear()} Sovren</span>
         </div>
       </div>

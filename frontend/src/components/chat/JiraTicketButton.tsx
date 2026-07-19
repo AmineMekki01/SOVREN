@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Ticket, Loader2 } from "lucide-react";
 import type { JiraTicketDraft } from "@/lib/api";
 import { api } from "@/lib/api";
@@ -9,6 +10,7 @@ interface JiraTicketButtonProps {
 }
 
 export default function JiraTicketButton({ conversationId }: JiraTicketButtonProps) {
+  const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
   const [draft, setDraft] = useState<JiraTicketDraft | null>(null);
   const [error, setError] = useState("");
@@ -20,7 +22,7 @@ export default function JiraTicketButton({ conversationId }: JiraTicketButtonPro
       const d = await api.generateJiraDraft(conversationId);
       setDraft(d);
     } catch (err: any) {
-      setError(err?.message || "Failed to generate draft");
+      setError(err?.message || t("chat.jira.generateFailed"));
     } finally {
       setLoading(false);
     }
@@ -51,12 +53,12 @@ export default function JiraTicketButton({ conversationId }: JiraTicketButtonPro
         {loading ? (
           <>
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            Generating...
+            {t("chat.jira.generating")}
           </>
         ) : (
           <>
             <Ticket className="h-3.5 w-3.5" />
-            Create Jira Ticket
+            {t("chat.jira.createTicket")}
           </>
         )}
       </button>

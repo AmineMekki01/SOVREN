@@ -1,19 +1,25 @@
+import type { TFunction } from "i18next";
 import type { AgentSetting, AgentSettingCreate, DbUser, KnowledgeSource } from "@/lib/api";
 import { Settings, Wrench, BookOpen, Workflow, Globe, History, ThumbsUp, Activity, Sparkles, TicketPlus, ListChecks, FileSearch2 } from "lucide-react";
 
 export type TabKey = "overview" | "tools" | "skills" | "knowledge" | "agent-to-agent" | "deploy" | "versions" | "feedback" | "evaluation";
 
-export const ALL_TABS: { key: TabKey; label: string; icon: typeof Settings }[] = [
-  { key: "overview", label: "Overview", icon: Settings },
-  { key: "tools", label: "Tools", icon: Wrench },
-  { key: "skills", label: "Skills", icon: Sparkles },
-  { key: "knowledge", label: "Knowledge", icon: BookOpen },
-  { key: "agent-to-agent", label: "Agent-to-Agent", icon: Workflow },
-  { key: "deploy", label: "Deploy", icon: Globe },
-  { key: "versions", label: "Versions", icon: History },
-  { key: "feedback", label: "Feedback", icon: ThumbsUp },
-  { key: "evaluation", label: "Evaluation", icon: Activity },
-];
+/** Built from `t` at render time (not a static const) so tab labels follow
+ * the active language -- the consuming component already calls
+ * useTranslation("adminAgents"), this just keeps the icon/key mapping in one place. */
+export function getAllTabs(t: TFunction): { key: TabKey; label: string; icon: typeof Settings }[] {
+  return [
+    { key: "overview", label: t("tabs.overview"), icon: Settings },
+    { key: "tools", label: t("tabs.tools"), icon: Wrench },
+    { key: "skills", label: t("tabs.skills"), icon: Sparkles },
+    { key: "knowledge", label: t("tabs.knowledge"), icon: BookOpen },
+    { key: "agent-to-agent", label: t("tabs.agentToAgent"), icon: Workflow },
+    { key: "deploy", label: t("tabs.deploy"), icon: Globe },
+    { key: "versions", label: t("tabs.versions"), icon: History },
+    { key: "feedback", label: t("tabs.feedback"), icon: ThumbsUp },
+    { key: "evaluation", label: t("tabs.evaluation"), icon: Activity },
+  ];
+}
 
 export const AVAILABLE_TOOLS = ["web_search", "create_jira_ticket", "get_my_jira_tickets", "get_jira_ticket"];
 
@@ -33,36 +39,43 @@ export interface ToolInfo {
   config?: ToolConfigField;
 }
 
-export const TOOL_INFO: Record<string, ToolInfo> = {
-  web_search: {
-    label: "Web Search",
-    description: "Searches the web for current information beyond this agent's knowledge sources.",
-    icon: Globe,
-    group: "General",
-    config: { key: "web_search_max_results", label: "Results returned", min: 1, max: 20, default: 5 },
-  },
-  create_jira_ticket: {
-    label: "Create Jira Ticket",
-    description: "Files a new Jira ticket for the user, attributed to them as reporter.",
-    icon: TicketPlus,
-    group: "Jira",
-  },
-  get_my_jira_tickets: {
-    label: "List My Tickets",
-    description: "Lists the requesting user's own Jira tickets — never anyone else's.",
-    icon: ListChecks,
-    group: "Jira",
-    config: { key: "jira_tickets_limit", label: "Ticket limit", min: 1, max: 50, default: 20 },
-  },
-  get_jira_ticket: {
-    label: "Look Up a Ticket",
-    description: "Looks up one ticket by number: status, description, and recent comments.",
-    icon: FileSearch2,
-    group: "Jira",
-  },
-};
+/** Same reasoning as getAllTabs -- rebuilt from `t` at render time. */
+export function getToolInfo(t: TFunction): Record<string, ToolInfo> {
+  return {
+    web_search: {
+      label: t("tools.webSearch.label"),
+      description: t("tools.webSearch.description"),
+      icon: Globe,
+      group: "General",
+      config: { key: "web_search_max_results", label: t("tools.webSearch.resultsLabel"), min: 1, max: 20, default: 5 },
+    },
+    create_jira_ticket: {
+      label: t("tools.createJiraTicket.label"),
+      description: t("tools.createJiraTicket.description"),
+      icon: TicketPlus,
+      group: "Jira",
+    },
+    get_my_jira_tickets: {
+      label: t("tools.listMyTickets.label"),
+      description: t("tools.listMyTickets.description"),
+      icon: ListChecks,
+      group: "Jira",
+      config: { key: "jira_tickets_limit", label: t("tools.listMyTickets.limitLabel"), min: 1, max: 50, default: 20 },
+    },
+    get_jira_ticket: {
+      label: t("tools.lookUpTicket.label"),
+      description: t("tools.lookUpTicket.description"),
+      icon: FileSearch2,
+      group: "Jira",
+    },
+  };
+}
 
 export const TOOL_GROUPS: ToolInfo["group"][] = ["General", "Jira"];
+
+export function toolGroupLabel(t: TFunction, group: ToolInfo["group"]): string {
+  return group === "General" ? t("tools.groupGeneral") : t("tools.groupJira");
+}
 
 export const DEFAULT_NEW_AGENT: AgentSettingCreate = {
   slug: "",

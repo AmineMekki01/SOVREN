@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import {
   Activity,
   RefreshCw,
@@ -17,19 +19,30 @@ const KS_STATUS_BADGE: Record<string, string> = {
   error: "bg-danger-soft text-danger border-danger/20",
 };
 
-function timeAgo(iso: string | null): string {
-  if (!iso) return "Never";
+function statusLabel(t: TFunction, status: string): string {
+  const labels: Record<string, string> = {
+    ready: t("health.statusReady"),
+    syncing: t("health.statusSyncing"),
+    pending: t("health.statusPending"),
+    error: t("health.statusError"),
+  };
+  return labels[status] || status;
+}
+
+function timeAgo(t: TFunction, iso: string | null): string {
+  if (!iso) return t("health.never");
   const diff = Date.now() - new Date(iso).getTime();
   const mins = Math.floor(diff / 60000);
-  if (mins < 1) return "Just now";
-  if (mins < 60) return `${mins}m ago`;
+  if (mins < 1) return t("health.justNow");
+  if (mins < 60) return t("health.minutesAgo", { count: mins });
   const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
+  if (hours < 24) return t("health.hoursAgo", { count: hours });
   const days = Math.floor(hours / 24);
-  return `${days}d ago`;
+  return t("health.daysAgo", { count: days });
 }
 
 export default function AdminHealth() {
+  const { t } = useTranslation("admin");
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -43,12 +56,12 @@ export default function AdminHealth() {
       setError("");
       setLastUpdated(new Date());
     } catch (err: unknown) {
-      const detail = err instanceof Error ? err.message : "Failed to fetch status";
+      const detail = err instanceof Error ? err.message : t("health.loadFailed");
       setError(detail);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     refresh();
@@ -65,8 +78,8 @@ export default function AdminHealth() {
   return (
     <div>
       <AdminPageHeader
-        title="System Status"
-        description="Real-time health of your data connectors and knowledge sources"
+        title={t("health.title")}
+        description={t("health.description")}
         icon={Activity}
         iconColor="text-brand"
         iconBg="bg-brand/10"
@@ -80,14 +93,14 @@ export default function AdminHealth() {
           }`}
         >
           <RefreshCw className={`h-3.5 w-3.5 ${autoRefresh ? "animate-spin" : ""}`} />
-          {autoRefresh ? "Live" : "Paused"}
+          {autoRefresh ? t("health.live") : t("health.paused")}
         </button>
         <button
           onClick={refresh}
           className="flex items-center gap-1.5 text-sm bg-card hover:bg-hover border border-line/60 px-3 py-2 rounded-lg transition"
         >
           <RefreshCw className="h-3.5 w-3.5" />
-          Refresh
+          {t("health.refresh")}
         </button>
       </AdminPageHeader>
 
@@ -100,7 +113,7 @@ export default function AdminHealth() {
       {loading && !status ? (
         <div className="flex items-center justify-center py-20 text-secondary">
           <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
-          Loading status…
+          {t("health.loadingStatus")}
         </div>
       ) : status ? (
         <>
@@ -123,33 +136,33 @@ export default function AdminHealth() {
                   overallOk ? "text-success" : "text-warning"
                 }`}
               >
-                {overallOk ? "All data sources operational" : "Some data sources are degraded"}
+                {overallOk ? t("health.allOperational") : t("health.someDegraded")}
               </p>
               <p className="text-xs text-tertiary">
-                {lastUpdated && `Updated ${timeAgo(lastUpdated.toISOString())}`}
+                {lastUpdated && t("health.updated", { time: timeAgo(t, lastUpdated.toISOString()) })}
               </p>
             </div>
           </div>
 
           {/* Knowledge Sources */}
           <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-tertiary">
-            Knowledge Sources
+            {t("health.knowledgeSourcesTitle")}
           </h2>
           {status.knowledge_sources.length === 0 ? (
             <div className="rounded-2xl border border-line/60 bg-card p-8 text-center text-sm text-tertiary mb-8">
-              No knowledge sources configured
+              {t("health.noKnowledgeSources")}
             </div>
           ) : (
             <div className="overflow-hidden rounded-2xl border border-line/60 bg-card mb-8">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-line/60 bg-hover/50">
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-tertiary">Name</th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-tertiary">Type</th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-tertiary">Status</th>
-                    <th className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-tertiary">Chunks</th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-tertiary">Connector</th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-tertiary">Last Sync</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-tertiary">{t("health.colName")}</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-tertiary">{t("health.colType")}</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-tertiary">{t("health.colStatus")}</th>
+                    <th className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-tertiary">{t("health.colChunks")}</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-tertiary">{t("health.colConnector")}</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-tertiary">{t("health.colLastSync")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line/40">
@@ -168,7 +181,7 @@ export default function AdminHealth() {
                             KS_STATUS_BADGE[ks.status] || KS_STATUS_BADGE.pending
                           }`}
                         >
-                          {ks.status}
+                          {statusLabel(t, ks.status)}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right text-secondary tabular-nums">
@@ -180,7 +193,7 @@ export default function AdminHealth() {
                       <td className="px-4 py-3 text-tertiary">
                         <span className="flex items-center gap-1">
                           <Clock className="h-3 w-3" />
-                          {timeAgo(ks.last_sync_at)}
+                          {timeAgo(t, ks.last_sync_at)}
                         </span>
                       </td>
                     </tr>
@@ -192,11 +205,11 @@ export default function AdminHealth() {
 
           {/* Connectors */}
           <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-tertiary">
-            Connectors
+            {t("health.connectorsTitle")}
           </h2>
           {status.connectors.length === 0 ? (
             <div className="rounded-2xl border border-line/60 bg-card p-8 text-center text-sm text-tertiary">
-              No connectors configured
+              {t("health.noConnectorsConfigured")}
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">

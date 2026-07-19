@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import {
   addEdge,
   applyEdgeChanges,
@@ -68,6 +70,7 @@ const createDefaultPosition = (index: number): WorkflowPosition => ({
 });
 
 const makeDefaultNode = (
+  t: TFunction,
   index: number,
   agents: AgentSetting[],
   ownerSlug: string,
@@ -78,31 +81,31 @@ const makeDefaultNode = (
   return {
     id: `step_${index + 1}`,
     agent_slug: agentSlug,
-    label: `Step ${index + 1}`,
+    label: t("workflowEditor.stepLabel", { n: index + 1 }),
     instructions:
       index === 0
-        ? "Inspect the user request and explain the task clearly before returning the result."
-        : "Use the upstream step output to continue the workflow and produce the next result.",
+        ? t("workflowEditor.canvasFirstStepInstructions")
+        : t("workflowEditor.canvasNextStepInstructions"),
     inputs:
       index === 0
         ? [
             {
               name: "query",
               source: "input.query",
-              description: "The user's request or message.",
+              description: t("workflowEditor.canvasQueryInputDescription"),
             },
           ]
         : [
             {
               name: "context",
               source: `step_${index}.${prevOutputVar ?? "result"}`,
-              description: "Output from the previous step.",
+              description: t("workflowEditor.canvasContextInputDescription"),
             },
           ],
     outputs: [
       {
         name: outputVar,
-        description: "Primary output from this agent.",
+        description: t("workflowEditor.canvasOutputDescription"),
       },
     ],
     prompt_template: null,
@@ -136,6 +139,7 @@ const serializeEdge = (edge: Edge): WorkflowEdge => ({
 
 function WorkflowCanvasNode(props: any) {
   const { data, selected } = props as { data: CanvasNodeData; selected?: boolean };
+  const { t } = useTranslation("adminAgents");
   return (
     <div
       className={
@@ -165,7 +169,7 @@ function WorkflowCanvasNode(props: any) {
             <div className="min-w-0">
               <div className="truncate text-sm font-semibold text-primary">{data.label}</div>
               <div className="truncate text-[11px] uppercase tracking-wide text-tertiary">
-                @{data.agentSlug || "select-agent"}
+                @{data.agentSlug || t("workflowEditor.selectAgentSlugPlaceholder")}
               </div>
             </div>
             <ArrowRight className="h-4 w-4 shrink-0 text-tertiary" />
@@ -176,22 +180,22 @@ function WorkflowCanvasNode(props: any) {
       <div className="mt-3 space-y-3 text-xs">
         <div>
           <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-tertiary">
-            What it should do
+            {t("workflowEditor.whatItShouldDo")}
           </div>
           <div className="line-clamp-3 rounded-lg border border-line bg-card/70 px-2.5 py-2 text-secondary">
-            {data.instructions || "Describe what this agent should do in the side panel."}
+            {data.instructions || t("workflowEditor.describeInSidePanel")}
           </div>
         </div>
 
         <div className="grid grid-cols-2 gap-2">
           <div>
             <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-tertiary">
-              Inputs
+              {t("workflowEditor.inputsLabel")}
             </div>
             <div className="space-y-1">
               {data.inputs.length === 0 && (
                 <div className="rounded-md border border-dashed border-line px-2 py-1 text-tertiary">
-                  No inputs
+                  {t("workflowEditor.noInputs")}
                 </div>
               )}
               {data.inputs.slice(0, 3).map((input) => (
@@ -206,12 +210,12 @@ function WorkflowCanvasNode(props: any) {
           </div>
           <div>
             <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-tertiary">
-              Outputs
+              {t("workflowEditor.outputsLabel")}
             </div>
             <div className="space-y-1">
               {data.outputs.length === 0 && (
                 <div className="rounded-md border border-dashed border-line px-2 py-1 text-tertiary">
-                  No outputs
+                  {t("workflowEditor.noOutputs")}
                 </div>
               )}
               {data.outputs.slice(0, 3).map((output) => (
@@ -228,7 +232,7 @@ function WorkflowCanvasNode(props: any) {
 
         {data.outputVar ? (
           <div className="rounded-md border border-brand/20 bg-brand/10 px-2 py-1 text-[11px] text-brand">
-            Primary output: <span className="font-mono">{data.outputVar}</span>
+            {t("workflowEditor.primaryOutputLabel")} <span className="font-mono">{data.outputVar}</span>
           </div>
         ) : null}
       </div>
@@ -237,6 +241,7 @@ function WorkflowCanvasNode(props: any) {
 }
 
 export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, workflow, onChange }: Props) {
+  const { t } = useTranslation("adminAgents");
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [canvasNodes, setCanvasNodes] = useState<Node<CanvasNodeData>[]>([]);
   const [canvasEdges, setCanvasEdges] = useState<Edge[]>([]);
@@ -256,7 +261,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
 
   const availableVariables = useMemo(() => {
     const refs: Array<{ label: string; value: string }> = [
-      { label: "User input", value: "input.query" },
+      { label: t("workflowEditor.userInputLabel"), value: "input.query" },
     ];
     if (!workflow) return refs;
     workflow.definition.nodes.forEach((node) => {
@@ -266,7 +271,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
       });
     });
     return refs;
-  }, [workflow]);
+  }, [workflow, t]);
 
   const syncToDraft = useCallback(
     (nextNodes: Node<CanvasNodeData>[], nextEdges: Edge[]) => {
@@ -301,7 +306,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
         data: {
           label,
           agentSlug: node.agent_slug,
-          agentName: availableAgents.find((a) => a.slug === node.agent_slug)?.name || node.agent_slug || "Choose agent",
+          agentName: availableAgents.find((a) => a.slug === node.agent_slug)?.name || node.agent_slug || t("workflowEditor.chooseAgent"),
           instructions: node.instructions || "",
           inputs: node.inputs || [],
           outputs: node.outputs || [],
@@ -343,7 +348,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
     const nextIndex = canvasNodes.length;
     const previousNode = workflow?.definition?.nodes[nextIndex - 1];
     const previousOutputVar = previousNode?.output_var || previousNode?.outputs?.[0]?.name || "result";
-    const newNode = makeDefaultNode(nextIndex, agents, agentSlug, previousOutputVar);
+    const newNode = makeDefaultNode(t, nextIndex, agents, agentSlug, previousOutputVar);
 
     const nextNodes = [
       ...canvasNodes,
@@ -354,7 +359,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
         data: {
           label: newNode.label || newNode.id,
           agentSlug: newNode.agent_slug,
-          agentName: availableAgents.find((a) => a.slug === newNode.agent_slug)?.name || newNode.agent_slug || "Choose agent",
+          agentName: availableAgents.find((a) => a.slug === newNode.agent_slug)?.name || newNode.agent_slug || t("workflowEditor.chooseAgent"),
           instructions: newNode.instructions || "",
           inputs: newNode.inputs || [],
           outputs: newNode.outputs || [],
@@ -385,7 +390,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
     if (!activeNode) return;
     const branchIndex = canvasNodes.length;
     const sourceOutputVar = activeNode.data.outputVar || activeNode.data.outputs?.[0]?.name || "result";
-    const newNode = makeDefaultNode(branchIndex, agents, agentSlug, sourceOutputVar);
+    const newNode = makeDefaultNode(t, branchIndex, agents, agentSlug, sourceOutputVar);
 
     // Position the branch node below the selected node with some offset
     const sourcePos = activeNode.position;
@@ -403,13 +408,13 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
         data: {
           label: newNode.label || newNode.id,
           agentSlug: newNode.agent_slug,
-          agentName: availableAgents.find((a) => a.slug === newNode.agent_slug)?.name || newNode.agent_slug || "Choose agent",
+          agentName: availableAgents.find((a) => a.slug === newNode.agent_slug)?.name || newNode.agent_slug || t("workflowEditor.chooseAgent"),
           instructions: newNode.instructions || "",
           inputs: [
             {
               name: "context",
               source: `${activeNode.id}.${sourceOutputVar}`,
-              description: `Output from ${activeNode.data.label || activeNode.id}`,
+              description: t("workflowEditor.outputFrom", { label: activeNode.data.label || activeNode.id }),
             },
           ],
           outputs: newNode.outputs || [],
@@ -502,7 +507,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
     updateNode(nodeId, (node) => ({
       ...node,
       agentSlug: agentSlugValue,
-      agentName: availableAgents.find((a) => a.slug === agentSlugValue)?.name || agentSlugValue || "Choose agent",
+      agentName: availableAgents.find((a) => a.slug === agentSlugValue)?.name || agentSlugValue || t("workflowEditor.chooseAgent"),
     }));
 
     setCanvasNodes((current) =>
@@ -513,7 +518,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
               data: {
                 ...node.data,
                 agentSlug: agentSlugValue,
-                agentName: availableAgents.find((a) => a.slug === agentSlugValue)?.name || agentSlugValue || "Choose agent",
+                agentName: availableAgents.find((a) => a.slug === agentSlugValue)?.name || agentSlugValue || t("workflowEditor.chooseAgent"),
               },
             }
           : node
@@ -548,7 +553,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
   if (!workflow) {
     return (
       <div className="rounded-2xl border border-dashed border-line bg-canvas p-6 text-sm text-tertiary">
-        Select or create a workflow to build the diagram.
+        {t("workflowEditor.selectWorkflowPrompt")}
       </div>
     );
   }
@@ -575,8 +580,8 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
               <WandSparkles className="h-4 w-4" />
             </div>
             <div>
-              <div className="text-xs font-semibold uppercase tracking-wide text-secondary">Diagram builder</div>
-              <div className="text-[11px] text-tertiary">Drag nodes, connect arrows, and describe what each agent expects.</div>
+              <div className="text-xs font-semibold uppercase tracking-wide text-secondary">{t("workflowEditor.diagramBuilderTitle")}</div>
+              <div className="text-[11px] text-tertiary">{t("workflowEditor.diagramBuilderHint")}</div>
             </div>
           </div>
         </Panel>
@@ -588,7 +593,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
               className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-2 text-xs font-medium text-white transition hover:bg-brand-hover"
             >
               <Plus className="h-3.5 w-3.5" />
-              Add node
+              {t("workflowEditor.addNode")}
             </button>
             <button
               onClick={addBranch}
@@ -596,7 +601,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
               className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-3 py-2 text-xs font-medium text-secondary transition hover:bg-hover disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <Plus className="h-3.5 w-3.5" />
-              Branch
+              {t("workflowEditor.branch")}
             </button>
             <button
               onClick={() => {
@@ -612,11 +617,11 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
               }}
               className="rounded-lg border border-line bg-card px-3 py-2 text-xs font-medium text-secondary transition hover:bg-hover"
             >
-              Reflow
+              {t("workflowEditor.reflow")}
             </button>
             <button
               onClick={toggleFullscreen}
-              title={fullscreen ? "Exit fullscreen" : "Open in fullscreen"}
+              title={fullscreen ? t("workflowEditor.exitFullscreen") : t("workflowEditor.openInFullscreen")}
               className="rounded-lg border border-line bg-card px-2 py-2 text-xs font-medium text-secondary transition hover:bg-hover"
             >
               {fullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
@@ -656,30 +661,30 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
         </ReactFlow>
 
         <div className="absolute bottom-4 right-4 rounded-xl border border-line bg-canvas/95 px-3 py-2 text-xs text-tertiary shadow-lg backdrop-blur">
-          Connect the arrows to define the execution order.
+          {t("workflowEditor.connectArrowsHint")}
         </div>
         </div>
 
         <aside className="rounded-2xl border border-line bg-canvas p-4 shadow-xl shadow-black/20 overflow-y-auto min-h-0">
         <div className="flex items-start justify-between gap-3 border-b border-line pb-3">
           <div>
-            <div className="text-sm font-semibold text-primary">Selected node</div>
-            <div className="text-xs text-tertiary">What this agent expects, does, and produces.</div>
+            <div className="text-sm font-semibold text-primary">{t("workflowEditor.selectedNodeTitle")}</div>
+            <div className="text-xs text-tertiary">{t("workflowEditor.selectedNodeHint")}</div>
           </div>
           {selectedNodeId ? (
             <div className="flex items-center gap-2">
               <button
                 onClick={addBranch}
                 className="flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-secondary transition hover:bg-hover"
-                title="Add branch from this node"
+                title={t("workflowEditor.addBranchTooltip")}
               >
                 <Plus className="h-3.5 w-3.5" />
-                Branch
+                {t("workflowEditor.branch")}
               </button>
               <button
                 onClick={() => removeStep(selectedNodeId)}
                 className="rounded-lg border border-line p-2 text-secondary transition hover:border-danger/30 hover:bg-danger-soft hover:text-danger"
-                title="Delete node"
+                title={t("workflowEditor.deleteNodeTooltip")}
               >
                 <Trash2 className="h-4 w-4" />
               </button>
@@ -690,12 +695,12 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
         {!activeNode ? (
           <div className="flex h-full flex-col items-center justify-center py-16 text-center text-tertiary">
             <AlertCircle className="mb-3 h-8 w-8 text-tertiary" />
-            <p className="text-sm">Click a node to edit it, or add a new node to start building the diagram.</p>
+            <p className="text-sm">{t("workflowEditor.clickNodeHint")}</p>
           </div>
         ) : (
           <div className="mt-4 space-y-4 overflow-y-auto pr-1">
             <label className="block">
-              <span className="text-xs font-medium text-secondary">Node label</span>
+              <span className="text-xs font-medium text-secondary">{t("workflowEditor.nodeLabelField")}</span>
               <input
                 value={activeNode.data.label}
                 onChange={(e) => updateNode(activeNode.id, (node) => ({ ...node, label: e.target.value }))}
@@ -704,13 +709,13 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
             </label>
 
             <label className="block">
-              <span className="text-xs font-medium text-secondary">Agent</span>
+              <span className="text-xs font-medium text-secondary">{t("workflowEditor.agentField")}</span>
               <select
                 value={activeNode.data.agentSlug}
                 onChange={(e) => setNodeAgent(activeNode.id, e.target.value)}
                 className="mt-1 w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50"
               >
-                <option value="">Select agent…</option>
+                <option value="">{t("workflowEditor.selectAgentOptionPlaceholder")}</option>
                 {availableAgents.map((agent) => (
                   <option key={agent.slug} value={agent.slug}>
                     {agent.name || agent.slug}
@@ -720,34 +725,34 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
             </label>
 
             <label className="block">
-              <span className="text-xs font-medium text-secondary">What should this agent do?</span>
+              <span className="text-xs font-medium text-secondary">{t("workflowEditor.whatShouldAgentDo")}</span>
               <textarea
                 value={activeNode.data.instructions}
                 onChange={(e) => updateNode(activeNode.id, (node) => ({ ...node, instructions: e.target.value }))}
                 rows={4}
                 className="mt-1 w-full resize-y rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50"
-                placeholder="Explain the task, success criteria, and any rules for this agent."
+                placeholder={t("workflowEditor.instructionsPlaceholder")}
               />
             </label>
 
             <div className="rounded-xl border border-line bg-card p-3">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <div className="text-xs font-semibold uppercase tracking-wide text-secondary">Inputs</div>
-                  <div className="text-[11px] text-tertiary">What the agent should expect.</div>
+                  <div className="text-xs font-semibold uppercase tracking-wide text-secondary">{t("workflowEditor.inputsLabel")}</div>
+                  <div className="text-[11px] text-tertiary">{t("workflowEditor.inputsHint")}</div>
                 </div>
                 <button
                   onClick={() => addInput(activeNode.id)}
                   className="flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-secondary transition hover:bg-hover"
                 >
                   <Plus className="h-3 w-3" />
-                  Add
+                  {t("workflowEditor.add")}
                 </button>
               </div>
               <div className="mt-3 space-y-2">
                 {activeNode.data.inputs.length === 0 && (
                   <div className="rounded-lg border border-dashed border-line px-3 py-2 text-xs text-tertiary">
-                    Add inputs like <span className="font-mono text-brand">query</span>, <span className="font-mono text-brand">context</span>, or <span className="font-mono text-brand">documents</span>.
+                    {t("workflowEditor.addInputsHintPrefix")} <span className="font-mono text-brand">query</span>, <span className="font-mono text-brand">context</span>, {t("workflowEditor.addInputsHintOr")} <span className="font-mono text-brand">documents</span>{t("workflowEditor.addInputsHintSuffix")}
                   </div>
                 )}
                 {activeNode.data.inputs.map((input, index) => (
@@ -758,14 +763,14 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                           value={input.name}
                           onChange={(e) => updateInput(activeNode.id, index, { name: e.target.value })}
                           className="rounded-md border border-line bg-card px-2 py-1 text-xs text-primary outline-none"
-                          placeholder="name"
+                          placeholder={t("workflowEditor.fieldNamePlaceholder")}
                         />
                         <select
                           value={input.source || ""}
                           onChange={(e) => updateInput(activeNode.id, index, { source: e.target.value })}
                           className="rounded-md border border-line bg-card px-2 py-1 text-xs text-primary outline-none"
                         >
-                          <option value="">Choose source…</option>
+                          <option value="">{t("workflowEditor.chooseSourcePlaceholder")}</option>
                           {availableVariables.map((variable) => (
                             <option key={variable.value} value={variable.value}>
                               {variable.label} — {variable.value}
@@ -776,13 +781,13 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                           className="col-span-2 rounded-md border border-line bg-card px-2 py-1 text-xs text-primary outline-none"
                           value={input.description || ""}
                           onChange={(e) => updateInput(activeNode.id, index, { description: e.target.value })}
-                          placeholder="Description"
+                          placeholder={t("workflowEditor.descriptionFieldPlaceholder")}
                         />
                       </div>
                       <button
                         onClick={() => removeInput(activeNode.id, index)}
                         className="rounded-md p-1.5 text-tertiary transition hover:bg-danger-soft hover:text-danger"
-                        title="Remove input"
+                        title={t("workflowEditor.removeInputTooltip")}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -795,21 +800,21 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
             <div className="rounded-xl border border-line bg-card p-3">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <div className="text-xs font-semibold uppercase tracking-wide text-secondary">Outputs</div>
-                  <div className="text-[11px] text-tertiary">What the agent should return.</div>
+                  <div className="text-xs font-semibold uppercase tracking-wide text-secondary">{t("workflowEditor.outputsLabel")}</div>
+                  <div className="text-[11px] text-tertiary">{t("workflowEditor.outputsHint")}</div>
                 </div>
                 <button
                   onClick={() => addOutput(activeNode.id)}
                   className="flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-secondary transition hover:bg-hover"
                 >
                   <Plus className="h-3 w-3" />
-                  Add
+                  {t("workflowEditor.add")}
                 </button>
               </div>
               <div className="mt-3 space-y-2">
                 {activeNode.data.outputs.length === 0 && (
                   <div className="rounded-lg border border-dashed border-line px-3 py-2 text-xs text-tertiary">
-                    Add outputs like <span className="font-mono text-success">result</span>, <span className="font-mono text-success">summary</span>, or <span className="font-mono text-success">citations</span>.
+                    {t("workflowEditor.addOutputsHintPrefix")} <span className="font-mono text-success">result</span>, <span className="font-mono text-success">summary</span>, {t("workflowEditor.addOutputsHintOr")} <span className="font-mono text-success">citations</span>{t("workflowEditor.addOutputsHintSuffix")}
                   </div>
                 )}
                 {activeNode.data.outputs.map((output, index) => (
@@ -820,19 +825,19 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                           value={output.name}
                           onChange={(e) => updateOutput(activeNode.id, index, { name: e.target.value })}
                           className="rounded-md border border-line bg-card px-2 py-1 text-xs text-primary outline-none"
-                          placeholder="name"
+                          placeholder={t("workflowEditor.fieldNamePlaceholder")}
                         />
                         <input
                           value={output.description || ""}
                           onChange={(e) => updateOutput(activeNode.id, index, { description: e.target.value })}
                           className="rounded-md border border-line bg-card px-2 py-1 text-xs text-primary outline-none"
-                          placeholder="Description"
+                          placeholder={t("workflowEditor.descriptionFieldPlaceholder")}
                         />
                       </div>
                       <button
                         onClick={() => removeOutput(activeNode.id, index)}
                         className="rounded-md p-1.5 text-tertiary transition hover:bg-danger-soft hover:text-danger"
-                        title="Remove output"
+                        title={t("workflowEditor.removeOutputTooltip")}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -843,19 +848,19 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
             </div>
 
             <label className="block">
-              <span className="text-xs font-medium text-secondary">Primary output variable</span>
+              <span className="text-xs font-medium text-secondary">{t("workflowEditor.primaryOutputVariableLabel")}</span>
               <input
                 value={activeNode.data.outputVar}
                 onChange={(e) => updateNode(activeNode.id, (node) => ({ ...node, outputVar: e.target.value }))}
                 className="mt-1 w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50"
-                placeholder="result"
+                placeholder={t("workflowEditor.primaryOutputVariablePlaceholder")}
               />
             </label>
 
             <div className="rounded-xl border border-brand/20 bg-brand/10 p-3 text-xs text-brand">
-              <div className="font-semibold text-brand">Prompting tip</div>
+              <div className="font-semibold text-brand">{t("workflowEditor.promptingTipTitle")}</div>
               <p className="mt-1 text-brand/80">
-                Describe the task here, define the inputs/outputs, and connect arrows to control which agent feeds the next one.
+                {t("workflowEditor.promptingTipBody")}
               </p>
             </div>
           </div>
@@ -876,8 +881,8 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                   <WandSparkles className="h-4 w-4" />
                 </div>
                 <div>
-                  <div className="text-sm font-semibold text-primary">Workflow Diagram Builder</div>
-                  <div className="text-[11px] text-tertiary">Fullscreen mode — press Esc or click the button to exit</div>
+                  <div className="text-sm font-semibold text-primary">{t("workflowEditor.workflowDiagramBuilderTitle")}</div>
+                  <div className="text-[11px] text-tertiary">{t("workflowEditor.fullscreenModeHint")}</div>
                 </div>
               </div>
               <button
@@ -885,7 +890,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                 className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-3 py-2 text-xs font-medium text-secondary transition hover:bg-hover"
               >
                 <Minimize2 className="h-3.5 w-3.5" />
-                Exit fullscreen
+                {t("workflowEditor.exitFullscreen")}
               </button>
             </div>
             <div className="flex-1 min-h-0">

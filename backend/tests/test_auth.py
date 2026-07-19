@@ -49,6 +49,44 @@ async def test_login_case_insensitive_email(client, create_test_user):
     assert res.json()["access_token"]
 
 
+async def test_new_user_defaults_to_french(client, create_test_user):
+    user = await create_test_user(CREDS["email"], CREDS["password"])
+    token = create_access_token(user.id, user.role, user.tenant_id)
+    res = await client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert res.json()["preferred_language"] == "fr"
+
+
+async def test_update_preferred_language(client, create_test_user):
+    user = await create_test_user(CREDS["email"], CREDS["password"])
+    token = create_access_token(user.id, user.role, user.tenant_id)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    res = await client.patch(
+        "/api/auth/me/preferences", headers=headers, json={"preferred_language": "en"}
+    )
+    assert res.status_code == 200
+    assert res.json()["preferred_language"] == "en"
+
+    res = await client.get("/api/auth/me", headers=headers)
+    assert res.json()["preferred_language"] == "en"
+
+
+async def test_update_preferred_language_rejects_unknown_locale(client, create_test_user):
+    user = await create_test_user(CREDS["email"], CREDS["password"])
+    token = create_access_token(user.id, user.role, user.tenant_id)
+    res = await client.patch(
+        "/api/auth/me/preferences",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"preferred_language": "de"},
+    )
+    assert res.status_code == 422
+
+
+async def test_update_preferred_language_requires_auth(client):
+    res = await client.patch("/api/auth/me/preferences", json={"preferred_language": "en"})
+    assert res.status_code == 401
+
+
 async def test_me_invalid_token(client):
     res = await client.get(
         "/api/auth/me", headers={"Authorization": "Bearer garbage.token.here"}

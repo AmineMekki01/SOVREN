@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { Loader2, Save, ChevronLeft, AlertTriangle, Eye, EyeOff, RotateCcw, Rocket } from "lucide-react";
 import type {
   AgentSetting, AgentSettingCreate, AgentVersion, AgentVersionDetail,
@@ -6,7 +7,7 @@ import type {
   ModelOption, Skill, SkillCreate,
 } from "@/lib/api";
 import AgentIcon from "@/components/AgentIcon";
-import { ALL_TABS, hasDraftChanges, type TabKey } from "./agentUtils";
+import { getAllTabs, hasDraftChanges, type TabKey } from "./agentUtils";
 import OverviewTab from "./tabs/OverviewTab";
 import ToolsTab from "./tabs/ToolsTab";
 import SkillsTab from "./tabs/SkillsTab";
@@ -109,10 +110,12 @@ interface Props {
 }
 
 export default function AgentDetailPanel(props: Props) {
+  const { t } = useTranslation("adminAgents");
   const s = props.selected;
+  const allTabs = getAllTabs(t);
   const visibleTabs = s.agent_type === "deep_research"
-    ? ALL_TABS.filter((t) => ["overview", "knowledge", "deploy", "versions", "feedback"].includes(t.key))
-    : ALL_TABS;
+    ? allTabs.filter((tab) => ["overview", "knowledge", "deploy", "versions", "feedback"].includes(tab.key))
+    : allTabs;
 
   return (
     <div className="flex-1 min-w-0 h-full">
@@ -124,7 +127,7 @@ export default function AgentDetailPanel(props: Props) {
               className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-secondary transition hover:bg-hover"
             >
               <ChevronLeft className="h-4 w-4" />
-              Back to list
+              {t("detailPanel.backToList")}
             </button>
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand/10 border border-brand/20">
@@ -137,18 +140,18 @@ export default function AgentDetailPanel(props: Props) {
                     hasDraftChanges(s) ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-medium text-warning border border-warning/20">
                         <AlertTriangle className="h-3 w-3" />
-                        Modified
+                        {t("detailPanel.modified")}
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 rounded-full bg-success-soft px-2 py-0.5 text-[11px] font-medium text-success border border-success/20">
                         <Eye className="h-3 w-3" />
-                        Published
+                        {t("detailPanel.published")}
                       </span>
                     )
                   ) : (
                     <span className="inline-flex items-center gap-1 rounded-full bg-hover/70 px-2 py-0.5 text-[11px] font-medium text-secondary border border-line/70">
                       <EyeOff className="h-3 w-3" />
-                      Draft
+                      {t("detailPanel.draft")}
                     </span>
                   )}
                 </div>
@@ -164,21 +167,21 @@ export default function AgentDetailPanel(props: Props) {
                   className="flex items-center gap-1.5 text-sm bg-card hover:bg-hover border border-line/60 px-3 py-2 rounded-lg transition"
                 >
                   <Eye className="h-3.5 w-3.5" />
-                  Test Draft
+                  {t("detailPanel.testDraft")}
                 </button>
                 <button
                   onClick={props.onDiscardDraft}
                   className="flex items-center gap-1.5 text-sm bg-card hover:bg-hover border border-line/60 px-3 py-2 rounded-lg transition"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  Discard
+                  {t("detailPanel.discard")}
                 </button>
                 <button
                   onClick={props.onOpenPublishModal}
                   className="flex items-center gap-1.5 text-sm bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 px-3 py-2 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
                 >
                   <Rocket className="h-3.5 w-3.5" />
-                  Publish
+                  {t("detailPanel.publish")}
                 </button>
               </>
             )}
@@ -188,7 +191,7 @@ export default function AgentDetailPanel(props: Props) {
                 className="flex items-center gap-1.5 text-sm bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 px-3 py-2 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
               >
                 <Rocket className="h-3.5 w-3.5" />
-                Publish
+                {t("detailPanel.publish")}
               </button>
             )}
           </div>
@@ -197,16 +200,16 @@ export default function AgentDetailPanel(props: Props) {
         <div className="flex flex-1 min-h-0">
           <div className="w-56 shrink-0 border-r border-line bg-canvas p-3 h-full overflow-y-auto">
             <div className="mb-3 px-2 text-[11px] font-medium uppercase tracking-wide text-tertiary">
-              Sections
+              {t("detailPanel.sections")}
             </div>
             <div className="space-y-1">
-              {visibleTabs.map((t: typeof ALL_TABS[number]) => {
-                const Icon = t.icon;
-                const active = props.activeTab === t.key;
+              {visibleTabs.map((tab) => {
+                const Icon = tab.icon;
+                const active = props.activeTab === tab.key;
                 return (
                   <button
-                    key={t.key}
-                    onClick={() => props.setActiveTab(t.key)}
+                    key={tab.key}
+                    onClick={() => props.setActiveTab(tab.key)}
                     className={
                       "flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm transition " +
                       (active
@@ -215,7 +218,7 @@ export default function AgentDetailPanel(props: Props) {
                     }
                   >
                     <Icon className={"h-4 w-4 " + (active ? "text-brand" : "text-tertiary")} />
-                    {t.label}
+                    {tab.label}
                   </button>
                 );
               })}
@@ -284,7 +287,7 @@ export default function AgentDetailPanel(props: Props) {
             className="flex items-center gap-1.5 bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 disabled:opacity-50 px-4 py-2.5 rounded-lg text-sm font-medium text-white transition shadow-lg shadow-brand/15"
           >
             {props.saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-            {props.saving ? "Saving…" : "Save Changes"}
+            {props.saving ? t("detailPanel.saving") : t("detailPanel.saveChanges")}
           </button>
         </div>
       </div>

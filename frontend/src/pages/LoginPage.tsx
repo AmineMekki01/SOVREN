@@ -116,7 +116,7 @@ export default function LoginPage() {
             </button>
           </form>
 
-          <p className="sov-mark mt-8 text-center">France&nbsp;·&nbsp;Union européenne</p>
+          <p className="sov-mark mt-8 text-center">{t({ fr: "France · Union européenne", en: "France · European Union" })}</p>
         </div>
       </main>
     </div>

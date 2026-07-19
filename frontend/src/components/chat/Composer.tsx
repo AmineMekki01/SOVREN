@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { AtSign, Paperclip, SendHorizonal, Square, X } from "lucide-react";
 
 import type { Agent } from "@/lib/api";
@@ -26,6 +27,7 @@ export default function Composer({
   awaitingClarification,
   onClarificationResponse,
 }: ComposerProps) {
+  const { t } = useTranslation();
   const [value, setValue] = useState("");
   const [forcedAgent, setForcedAgent] = useState<string | null>(null);
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
@@ -194,7 +196,7 @@ export default function Composer({
                 <button
                   onClick={() => setForcedAgent(null)}
                   className="ml-0.5 text-brand hover:text-brand-hover"
-                  aria-label="Clear forced agent"
+                  aria-label={t("chat.composer.clearForcedAgent")}
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -214,7 +216,7 @@ export default function Composer({
                   <button
                     onClick={() => removeFile(i)}
                     className="ml-0.5 text-tertiary hover:text-secondary"
-                    aria-label="Remove file"
+                    aria-label={t("chat.composer.removeFile")}
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -237,8 +239,8 @@ export default function Composer({
                   onClick={() => fileInputRef.current?.click()}
                   disabled={disabled}
                   className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-secondary transition hover:bg-hover hover:text-primary disabled:opacity-40"
-                  aria-label="Attach file"
-                  title="Attach file"
+                  aria-label={t("chat.composer.attachFile")}
+                  title={t("chat.composer.attachFile")}
                 >
                   <Paperclip className="h-4 w-4" />
                 </button>
@@ -251,20 +253,20 @@ export default function Composer({
               value={value}
               onChange={handleChange}
               onKeyDown={handleKeyDown}
-              placeholder={awaitingClarification ? "Answer the question and press Enter to continue research…" : "Message… (use @ to call a specific agent)"}
+              placeholder={awaitingClarification ? t("chat.composer.clarificationPlaceholder") : t("chat.composer.messagePlaceholder")}
               className="max-h-40 min-h-[24px] flex-1 resize-none bg-transparent text-sm leading-6 outline-none placeholder:text-tertiary"
               style={{ height: "auto" }}
               onInput={(e) => {
-                const t = e.currentTarget;
-                t.style.height = "auto";
-                t.style.height = `${Math.min(t.scrollHeight, 160)}px`;
+                const el = e.currentTarget;
+                el.style.height = "auto";
+                el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
               }}
             />
             {streaming ? (
               <button
                 onClick={onStop}
                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-hover text-primary transition hover:bg-tertiary active:scale-95"
-                aria-label="Stop streaming"
+                aria-label={t("chat.composer.stopStreaming")}
               >
                 <Square className="h-3.5 w-3.5" />
               </button>
@@ -277,7 +279,7 @@ export default function Composer({
                     ? "bg-gradient-to-br from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 shadow-emerald-500/20"
                     : "bg-gradient-to-br from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 shadow-indigo-500/20"
                 }`}
-                aria-label={awaitingClarification ? "Send clarification answer" : "Send message"}
+                aria-label={awaitingClarification ? t("chat.composer.sendClarification") : t("chat.composer.sendMessage")}
               >
                 <SendHorizonal className="h-4 w-4" />
               </button>
@@ -287,7 +289,7 @@ export default function Composer({
 
         <div className="mt-2 flex items-center justify-between px-1">
           <p className="text-[11px] text-tertiary">
-            Press <kbd className="rounded-md border border-line bg-card px-1.5 py-0.5 font-mono text-[10px] text-tertiary">/</kbd> to focus · <kbd className="rounded-md border border-line bg-card px-1.5 py-0.5 font-mono text-[10px] text-tertiary">Enter</kbd> to send
+            {t("chat.composer.pressToFocus")} <kbd className="rounded-md border border-line bg-card px-1.5 py-0.5 font-mono text-[10px] text-tertiary">/</kbd> {t("chat.composer.toFocus")} · <kbd className="rounded-md border border-line bg-card px-1.5 py-0.5 font-mono text-[10px] text-tertiary">Enter</kbd> {t("chat.composer.toSend")}
           </p>
           <span className={`text-[11px] font-mono tabular-nums transition ${
             value.length > 3000 ? "text-warning" : "text-tertiary"
@@ -296,7 +298,7 @@ export default function Composer({
           </span>
         </div>
         <p className="mt-1 text-center text-[11px] text-tertiary">
-          Agents can make mistakes. Verify important company information.
+          {t("chat.composer.disclaimer")}
         </p>
       </div>
     </div>

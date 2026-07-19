@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Plus, Pencil, Trash2, X, Save, Loader2, ExternalLink, Eye, Sparkles } from "lucide-react";
 import type { Skill, SkillCreate } from "@/lib/api";
 
@@ -27,6 +28,7 @@ export default function SkillsTab({
   onToggleSkill,
   onBatchAssign,
 }: Props) {
+  const { t } = useTranslation("adminAgents");
   const [editing, setEditing] = useState<Skill | null>(null);
   const [showEditor, setShowEditor] = useState(false);
   const [viewing, setViewing] = useState<Skill | null>(null);
@@ -138,21 +140,21 @@ export default function SkillsTab({
       <div>
         <div className="flex items-center justify-between mb-3">
           <div>
-            <span className="text-xs font-medium text-secondary">Agent Skills</span>
-            <p className="text-xs text-tertiary mt-0.5">Skills created specifically for this agent</p>
+            <span className="text-xs font-medium text-secondary">{t("skillsTab.agentSkills")}</span>
+            <p className="text-xs text-tertiary mt-0.5">{t("skillsTab.agentSkillsHint")}</p>
           </div>
           <button
             onClick={openCreate}
             className="flex items-center gap-1.5 text-xs bg-brand/10 hover:bg-brand/20 text-brand border border-brand/20 px-3 py-1.5 rounded-lg transition"
           >
             <Plus className="h-3.5 w-3.5" />
-            Create Skill
+            {t("skillsTab.createSkill")}
           </button>
         </div>
 
         {agentSkills.length === 0 ? (
           <div className="text-sm text-tertiary py-6 text-center border border-dashed border-line rounded-lg">
-            No agent-specific skills yet. Create one to give this agent procedural instructions.
+            {t("skillsTab.noAgentSkills")}
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -179,12 +181,12 @@ export default function SkillsTab({
                 <p className="text-xs text-tertiary line-clamp-2">{skill.description}</p>
                 {!skill.is_enabled && (
                   <span className="absolute top-2 right-8 text-[9px] uppercase tracking-wide text-tertiary bg-hover px-1.5 py-0.5 rounded">
-                    Disabled
+                    {t("skillsTab.disabled")}
                   </span>
                 )}
                 <div className="flex items-center gap-1 mt-2 opacity-0 group-hover:opacity-100 transition">
                   <span className="text-[10px] text-tertiary flex items-center gap-1">
-                    <Eye className="h-3 w-3" /> Click to view
+                    <Eye className="h-3 w-3" /> {t("skillsTab.clickToView")}
                   </span>
                 </div>
               </div>
@@ -197,21 +199,21 @@ export default function SkillsTab({
       <div>
         <div className="flex items-center justify-between mb-3">
           <div>
-            <span className="text-xs font-medium text-secondary">Shared Library Skills</span>
-            <p className="text-xs text-tertiary mt-0.5">Skills from the shared library — check to assign, then save</p>
+            <span className="text-xs font-medium text-secondary">{t("skillsTab.sharedLibrarySkills")}</span>
+            <p className="text-xs text-tertiary mt-0.5">{t("skillsTab.sharedLibraryHint")}</p>
           </div>
           <a
             href="/admin/skills"
             className="flex items-center gap-1 text-xs text-brand hover:underline"
           >
-            Manage Library
+            {t("skillsTab.manageLibrary")}
             <ExternalLink className="h-3 w-3" />
           </a>
         </div>
 
         {sharedSkills.length === 0 ? (
           <div className="text-sm text-tertiary py-6 text-center border border-dashed border-line rounded-lg">
-            No shared skills available. Create skills in the shared library to assign them across agents.
+            {t("skillsTab.noSharedSkills")}
           </div>
         ) : (
           <>
@@ -243,12 +245,12 @@ export default function SkillsTab({
                     <p className="text-xs text-tertiary line-clamp-2">{skill.description}</p>
                     {isPending && (
                       <span className="absolute top-2 right-8 text-[9px] uppercase tracking-wide text-brand bg-brand/10 px-1.5 py-0.5 rounded">
-                        Pending
+                        {t("skillsTab.pending")}
                       </span>
                     )}
                     <div className="flex items-center gap-1 mt-2 opacity-0 group-hover:opacity-100 transition">
                       <span className="text-[10px] text-tertiary flex items-center gap-1">
-                        <Eye className="h-3 w-3" /> Click to view
+                        <Eye className="h-3 w-3" /> {t("skillsTab.clickToView")}
                       </span>
                     </div>
                   </div>
@@ -259,14 +261,14 @@ export default function SkillsTab({
             {hasPendingChanges && (
               <div className="flex items-center justify-end gap-2 mt-3 pt-3 border-t border-line">
                 <span className="text-xs text-tertiary mr-auto">
-                  {pendingChecks.size + pendingUnchecks.size} pending change{pendingChecks.size + pendingUnchecks.size > 1 ? "s" : ""}
+                  {t("skillsTab.pendingChanges", { count: pendingChecks.size + pendingUnchecks.size })}
                 </span>
                 <button
                   onClick={handleDiscardChanges}
                   disabled={batchSaving}
                   className="px-3 py-1.5 text-xs border border-line rounded-lg hover:bg-hover transition"
                 >
-                  Discard
+                  {t("skillsTab.discard")}
                 </button>
                 <button
                   onClick={handleBatchSave}
@@ -274,7 +276,7 @@ export default function SkillsTab({
                   className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 disabled:opacity-50 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
                 >
                   {batchSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-                  {batchSaving ? "Saving…" : "Save Changes"}
+                  {batchSaving ? t("skillsTab.saving") : t("skillsTab.saveChanges")}
                 </button>
               </div>
             )}
@@ -294,7 +296,7 @@ export default function SkillsTab({
                 <Sparkles className="h-4 w-4 text-brand shrink-0" />
                 <h3 className="font-semibold text-primary truncate">{viewing.name}</h3>
                 {!viewing.is_enabled && (
-                  <span className="text-[10px] uppercase tracking-wide text-tertiary bg-hover px-1.5 py-0.5 rounded shrink-0">Disabled</span>
+                  <span className="text-[10px] uppercase tracking-wide text-tertiary bg-hover px-1.5 py-0.5 rounded shrink-0">{t("skillsTab.disabled")}</span>
                 )}
               </div>
               <button onClick={() => setViewing(null)} className="p-1.5 rounded-lg hover:bg-hover text-tertiary shrink-0">
@@ -303,12 +305,12 @@ export default function SkillsTab({
             </div>
             <div className="flex-1 overflow-y-auto p-5 space-y-4">
               <div>
-                <span className="text-xs font-medium text-secondary">Description</span>
+                <span className="text-xs font-medium text-secondary">{t("skillsTab.description")}</span>
                 <p className="text-sm text-primary mt-1">{viewing.description}</p>
               </div>
               {viewing.content && (
                 <div>
-                  <span className="text-xs font-medium text-secondary">Content</span>
+                  <span className="text-xs font-medium text-secondary">{t("skillsTab.content")}</span>
                   <pre className="mt-1 text-xs font-mono text-secondary bg-canvas border border-line rounded-lg p-3 overflow-x-auto whitespace-pre-wrap max-h-60 overflow-y-auto">
                     {viewing.content}
                   </pre>
@@ -319,7 +321,7 @@ export default function SkillsTab({
               <div className="flex justify-end gap-2 px-5 py-4 border-t border-line">
                 <button
                   onClick={() => {
-                    if (confirm(`Delete skill "${viewing.name}"?`)) {
+                    if (confirm(t("skillsTab.deleteSkillConfirm", { name: viewing.name }))) {
                       onDeleteSkill(viewing.id);
                       setViewing(null);
                     }
@@ -327,14 +329,14 @@ export default function SkillsTab({
                   className="flex items-center gap-1.5 px-3 py-2 text-sm border border-danger/30 text-danger rounded-lg hover:bg-danger-soft transition"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                  Delete
+                  {t("skillsTab.delete")}
                 </button>
                 <button
                   onClick={() => openEdit(viewing)}
                   className="flex items-center gap-1.5 px-3 py-2 text-sm bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
                 >
                   <Pencil className="h-3.5 w-3.5" />
-                  Edit
+                  {t("skillsTab.edit")}
                 </button>
               </div>
             )}
@@ -350,34 +352,34 @@ export default function SkillsTab({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-5 py-4 border-b border-line">
-              <h3 className="font-semibold text-primary">{editing ? "Edit Skill" : "Create Skill"}</h3>
+              <h3 className="font-semibold text-primary">{editing ? t("skillsTab.editSkill") : t("skillsTab.createSkillTitle")}</h3>
               <button onClick={() => setShowEditor(false)} className="p-1.5 rounded-lg hover:bg-hover text-tertiary">
                 <X className="h-4 w-4" />
               </button>
             </div>
             <div className="flex-1 overflow-y-auto p-5 space-y-4">
               <div>
-                <label className="block text-xs font-medium text-secondary mb-1">Name</label>
+                <label className="block text-xs font-medium text-secondary mb-1">{t("skillsTab.name")}</label>
                 <input
                   type="text"
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="e.g. jira-triage"
+                  placeholder={t("skillsTab.namePlaceholder")}
                   className="w-full px-3 py-2 text-sm bg-canvas border border-line rounded-lg focus:outline-none focus:border-brand"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-secondary mb-1">Description</label>
+                <label className="block text-xs font-medium text-secondary mb-1">{t("skillsTab.description")}</label>
                 <textarea
                   value={form.description}
                   onChange={(e) => setForm({ ...form, description: e.target.value })}
-                  placeholder="When to use this skill. Be specific so the agent can match it to user requests."
+                  placeholder={t("skillsTab.descriptionPlaceholder")}
                   rows={2}
                   className="w-full px-3 py-2 text-sm bg-canvas border border-line rounded-lg focus:outline-none focus:border-brand resize-none"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-secondary mb-1">Content (SKILL.md)</label>
+                <label className="block text-xs font-medium text-secondary mb-1">{t("skillsTab.contentSkillMd")}</label>
                 <textarea
                   value={form.content}
                   onChange={(e) => setForm({ ...form, content: e.target.value })}
@@ -386,7 +388,7 @@ export default function SkillsTab({
                   className="w-full px-3 py-2 text-sm font-mono bg-canvas border border-line rounded-lg focus:outline-none focus:border-brand resize-y"
                 />
                 <p className="text-xs text-tertiary mt-1">
-                  Markdown instructions the agent reads when it activates this skill.
+                  {t("skillsTab.contentHint")}
                 </p>
               </div>
             </div>
@@ -395,7 +397,7 @@ export default function SkillsTab({
                 onClick={() => setShowEditor(false)}
                 className="px-4 py-2 text-sm border border-line rounded-lg hover:bg-hover transition"
               >
-                Cancel
+                {t("skillsTab.cancel")}
               </button>
               <button
                 onClick={handleSave}
@@ -403,7 +405,7 @@ export default function SkillsTab({
                 className="flex items-center gap-1.5 px-4 py-2 text-sm bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 disabled:opacity-50 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
               >
                 {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                {saving ? "Saving…" : "Save Skill"}
+                {saving ? t("skillsTab.saving") : t("skillsTab.saveSkill")}
               </button>
             </div>
           </div>
