@@ -8,10 +8,13 @@ import AdminAgentTemplates from "@/pages/AdminAgentTemplates";
 import PlatformLayout from "@/components/PlatformLayout";
 import PlatformTenants from "@/pages/PlatformTenants";
 import PlatformAccessRequests from "@/pages/PlatformAccessRequests";
+import PlatformHealth from "@/pages/PlatformHealth";
+import PlatformIssueReports from "@/pages/PlatformIssueReports";
 import AdminAgents from "@/pages/AdminAgents";
 import AdminSkills from "@/pages/AdminSkills";
 import AdminConnectors from "@/pages/AdminConnectors";
 import AdminHealth from "@/pages/AdminHealth";
+import AdminSupport from "@/pages/AdminSupport";
 import AdminKnowledgeSources from "@/pages/AdminKnowledgeSources";
 import AdminLLMModels from "@/pages/AdminLLMModels";
 import AdminSecrets from "@/pages/AdminSecrets";
@@ -65,6 +68,8 @@ export default function App() {
         <Route index element={<Navigate to="/platform/access-requests" replace />} />
         <Route path="access-requests" element={<PlatformAccessRequests />} />
         <Route path="tenants" element={<PlatformTenants />} />
+        <Route path="health" element={<PlatformHealth />} />
+        <Route path="issue-reports" element={<PlatformIssueReports />} />
       </Route>
       <Route path="/admin" element={<AdminLayout />}>
         <Route index element={<Navigate to="/admin/agents" replace />} />
@@ -78,6 +83,7 @@ export default function App() {
         <Route path="secrets" element={<AdminSecrets />} />
         <Route path="connectors" element={<AdminConnectors />} />
         <Route path="system-status" element={<AdminHealth />} />
+        <Route path="support" element={<AdminSupport />} />
         <Route path="upload-settings" element={<AdminUploadSettings />} />
         <Route path="usage" element={<AdminUsage />} />
       </Route>

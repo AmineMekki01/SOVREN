@@ -1,5 +1,5 @@
 import { Link, Navigate, Outlet, useLocation } from "react-router-dom";
-import { Bot, BookOpen, ChevronRight, Cpu, HardDrive, KeyRound, LogOut, MessageSquare, Plug, ShieldCheck, Store, BarChart3, Activity, Sparkles } from "lucide-react";
+import { Bot, BookOpen, ChevronRight, Cpu, Flag, HardDrive, KeyRound, LogOut, MessageSquare, Plug, ShieldCheck, Store, BarChart3, Activity, Sparkles } from "lucide-react";
 import { useAuth } from "@/stores/auth";
 import SovrenMark from "@/components/SovrenMark";
 import ThemeToggle from "@/components/ThemeToggle";
@@ -28,6 +28,7 @@ const navGroups = [
     items: [
       { to: "/admin/usage", label: "Usage", icon: BarChart3 },
       { to: "/admin/system-status", label: "System Status", icon: Activity },
+      { to: "/admin/support", label: "Support", icon: Flag },
     ],
   },
 ];

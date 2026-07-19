@@ -411,6 +411,12 @@ export interface ConnectorStatus {
 
 export interface SystemStatus {
   status: "ok" | "degraded";
+  knowledge_sources: KnowledgeSourceStatus[];
+  connectors: ConnectorStatus[];
+}
+
+export interface PlatformStatus {
+  status: "ok" | "degraded";
   service: string;
   environment: string;
   services: {
@@ -418,8 +424,6 @@ export interface SystemStatus {
     qdrant: ServiceHealth;
     redis: ServiceHealth;
   };
-  knowledge_sources: KnowledgeSourceStatus[];
-  connectors: ConnectorStatus[];
 }
 
 export interface UploadSettings {
@@ -464,6 +468,41 @@ export interface AccessRequestOut {
   locale: string;
   status: AccessRequestStatus;
   created_at: string;
+}
+
+export type IssueReportStatus = "open" | "investigating" | "resolved" | "closed";
+
+export interface IssueReportCreate {
+  subject: string;
+  description: string;
+}
+
+export interface IssueReportOut {
+  id: string;
+  subject: string;
+  description: string;
+  status: IssueReportStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PlatformIssueReportOut extends IssueReportOut {
+  tenant_id: string;
+  tenant_name: string;
+  reported_by_email: string;
+  is_public: boolean;
+}
+
+/** A "known issue": a report staff flagged public. No tenant identity is
+ *  ever included -- marking one tenant's report public must not reveal to
+ *  other tenants which customer filed it. */
+export interface PublicIssueReportOut {
+  id: string;
+  subject: string;
+  description: string;
+  status: IssueReportStatus;
+  created_at: string;
+  updated_at: string;
 }
 
 export type TracingMode = "full" | "masked" | "off";
@@ -959,6 +998,34 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ status }),
     }),
+
+  // Issue reports
+  listIssueReports: (status?: IssueReportStatus) =>
+    request<IssueReportOut[]>(`/issue-reports${status ? `?status=${status}` : ""}`),
+  createIssueReport: (body: IssueReportCreate) =>
+    request<IssueReportOut>("/issue-reports", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  listKnownIssues: (status?: IssueReportStatus) =>
+    request<PublicIssueReportOut[]>(
+      `/issue-reports/known${status ? `?status=${status}` : ""}`
+    ),
+  listPlatformIssueReports: (status?: IssueReportStatus) =>
+    request<PlatformIssueReportOut[]>(
+      `/platform/issue-reports${status ? `?status=${status}` : ""}`
+    ),
+  updatePlatformIssueReportVisibility: (id: string, is_public: boolean) =>
+    request<PlatformIssueReportOut>(`/platform/issue-reports/${id}/visibility`, {
+      method: "PATCH",
+      body: JSON.stringify({ is_public }),
+    }),
+  updatePlatformIssueReportStatus: (id: string, status: IssueReportStatus) =>
+    request<PlatformIssueReportOut>(`/platform/issue-reports/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    }),
+
   listTenants: () => request<TenantOut[]>("/platform/tenants"),
   updateTenantStatus: (id: string, status: TenantStatus) =>
     request<TenantOut>(`/platform/tenants/${id}`, {
@@ -1156,6 +1223,7 @@ export const api = {
 
   // System Status
   getSystemStatus: () => request<SystemStatus>("/admin/status"),
+  getPlatformStatus: () => request<PlatformStatus>("/platform/status"),
 };
 
 export { getToken };

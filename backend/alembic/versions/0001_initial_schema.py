@@ -129,8 +129,6 @@ def upgrade() -> None:
         sa.Column("slug", sa.String(length=50), nullable=False, unique=True),
         sa.Column("name", sa.String(length=100), nullable=True),
         sa.Column("description", sa.Text(), nullable=True),
-        # No server_default: NULL means "use the code default", so the model id
-        # lives in app/agents/catalogue.py only and cannot go stale here.
         sa.Column("llm_model", sa.String(length=100), nullable=True),
         sa.Column("system_prompt", sa.Text(), nullable=True),
         sa.Column("retrieval_top_k", sa.Integer(), nullable=False, server_default="5"),
@@ -897,6 +895,35 @@ def upgrade() -> None:
     )
     op.create_index("ix_access_requests_email", "access_requests", ["email"])
 
+    # ===== issue reports (tenant admin -> platform staff) =====
+    op.create_table(
+        "issue_reports",
+        sa.Column("id", sa.Uuid(), primary_key=True),
+        sa.Column(
+            "tenant_id", sa.Uuid(),
+            sa.ForeignKey("tenants.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        sa.Column(
+            "reported_by_user_id", sa.Uuid(),
+            sa.ForeignKey("users.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        sa.Column("subject", sa.String(200), nullable=False),
+        sa.Column("description", sa.Text(), nullable=False),
+        sa.Column("status", sa.String(20), nullable=False, server_default="open"),
+        sa.Column("is_public", sa.Boolean(), nullable=False, server_default=sa.false()),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True),
+            server_default=sa.func.now(), nullable=False,
+        ),
+        sa.Column(
+            "updated_at", sa.DateTime(timezone=True),
+            server_default=sa.func.now(), nullable=False,
+        ),
+    )
+    op.create_index("ix_issue_reports_tenant_id", "issue_reports", ["tenant_id"])
+
     # ===== Row-Level Security =====
     apply_rls(op.execute)
 
@@ -914,6 +941,10 @@ def downgrade() -> None:
 
     # ===== undo Row-Level Security =====
     remove_rls(op.execute)
+
+    # ===== undo issue reports =====
+    op.drop_index("ix_issue_reports_tenant_id", table_name="issue_reports")
+    op.drop_table("issue_reports")
 
     # ===== undo access requests =====
     op.drop_index("ix_access_requests_email", table_name="access_requests")

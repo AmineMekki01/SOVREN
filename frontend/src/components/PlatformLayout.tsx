@@ -3,6 +3,7 @@ import {
   Activity,
   Building2,
   ChevronRight,
+  Flag,
   Inbox,
   LayoutGrid,
   LogOut,
@@ -21,7 +22,8 @@ const navItems = [
   { to: "/platform/access-requests", label: "Access Requests", icon: Inbox, ready: true },
   { to: "/platform/tenants", label: "Tenants", icon: Building2, ready: true },
   { to: "/platform/billing", label: "Usage & Billing", icon: Receipt, ready: false },
-  { to: "/platform/health", label: "System Health", icon: Activity, ready: false },
+  { to: "/platform/health", label: "System Health", icon: Activity, ready: true },
+  { to: "/platform/issue-reports", label: "Issue Reports", icon: Flag, ready: true },
 ];
 
 function Breadcrumbs() {

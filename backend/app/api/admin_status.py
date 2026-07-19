@@ -1,12 +1,17 @@
-"""Admin system status API — real-time health of services and connectors."""
+"""Admin system status API — real-time health of a tenant's own data connectors.
+
+Shared infrastructure health (Postgres/Qdrant/Redis) lives at
+/platform/status, gated to platform staff -- a customer admin can't act on
+that and it leaks details of our backend to them. This endpoint stays scoped
+to what a tenant admin can actually see and use: their own knowledge sources
+and connectors (both RLS-scoped via DbSession, same as everywhere else).
+"""
 
 from fastapi import APIRouter
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import AdminUser, DbSession
-from app.api.health import _check_db, _check_qdrant, _check_redis
-from app.core.config import settings
 from app.models import Connector, KnowledgeSource
 
 router = APIRouter(prefix="/admin/status", tags=["admin"])
@@ -14,19 +19,7 @@ router = APIRouter(prefix="/admin/status", tags=["admin"])
 
 @router.get("")
 async def get_system_status(user: AdminUser, db: DbSession) -> dict:
-    """Return real-time status of infrastructure services and data connectors."""
-    import asyncio
-
-    db_result, qdrant_result, redis_result = await asyncio.gather(
-        _check_db(), _check_qdrant(), _check_redis()
-    )
-
-    services = {
-        "database": db_result,
-        "qdrant": qdrant_result,
-        "redis": redis_result,
-    }
-
+    """Return real-time status of this tenant's data connectors."""
     ks_result = await db.scalars(
         select(KnowledgeSource)
         .options(selectinload(KnowledgeSource.connector))
@@ -60,13 +53,10 @@ async def get_system_status(user: AdminUser, db: DbSession) -> dict:
         for c in conn_result.all()
     ]
 
-    all_ok = all(d["status"] == "ok" for d in services.values())
+    all_ok = all(ks["status"] != "error" for ks in knowledge_sources)
 
     return {
         "status": "ok" if all_ok else "degraded",
-        "service": settings.app_name,
-        "environment": settings.environment,
-        "services": services,
         "knowledge_sources": knowledge_sources,
         "connectors": connectors,
     }
