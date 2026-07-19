@@ -22,7 +22,9 @@ from app.core.config import settings as app_settings
 from app.core.rate_limit import limiter
 from app.core.tracing import new_langfuse_handler, trace_config, trace_url_for
 from app.services.titles import generate_title
+from app.core.tenant_context import get_current_tenant
 from app.services.token_tracker import check_budget as _check_token_budget
+from app.services.token_tracker import check_premium_allowance as _check_premium_allowance
 
 logger = logging.getLogger(__name__)
 
@@ -187,6 +189,7 @@ def _make_stream_response(
                 "user_email": user_email,
                 "conversation_id": str(conversation_id),
                 "agent_message_id": message_id,
+                "premium_exhausted": False,
             }
             if force_agent:
                 forced = forced_agent_slug or default_agent
@@ -195,6 +198,21 @@ def _make_stream_response(
                 input_state["orchestrator_agent"] = forced
 
             logger.warning("Chat stream start conv=%s agent=%s mode=%s", conversation_id, agent, mode)
+
+            premium_exhausted, premium_used, premium_allowance = await _check_premium_allowance(
+                user_id, get_current_tenant()
+            )
+            if premium_exhausted:
+                input_state["premium_exhausted"] = True
+                yield {"event": "premium_limit", "data": json.dumps({
+                    "used_eur": premium_used,
+                    "allowance_eur": premium_allowance,
+                    "message": (
+                        f"Premium model allowance used for this month "
+                        f"(EUR {premium_used:.2f} of {premium_allowance:.2f}). "
+                        f"Continuing on the included model."
+                    ),
+                })}
 
             budget_exceeded, budget_used, budget_limit = await _check_token_budget(str(user_id), agent)
             if budget_exceeded:

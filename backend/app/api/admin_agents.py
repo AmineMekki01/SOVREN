@@ -8,7 +8,11 @@ from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel
 from sqlalchemy import func, select, text
 
-from app.agents.catalogue import DEFAULT_MODEL, models_for_profile
+from app.agents.catalogue import (
+    DEFAULT_MODEL,
+    is_allowed_for_deep_research,
+    models_for_profile,
+)
 from app.api.deps import AdminUser, DbSession
 from app.core.config import settings
 from app.core.tracing import new_langfuse_handler, trace_config, trace_url_for
@@ -93,6 +97,7 @@ async def list_models(user: AdminUser, db: DbSession) -> list[ModelOption]:
             provider=e.litellm_model.split("/", 1)[0],
             label=e.label,
             jurisdiction=e.jurisdiction,
+            deep_research_allowed=is_allowed_for_deep_research(e.id),
         )
         for e in entries
     ]

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   Building2,
+  Euro,
   FileText,
   Loader2,
   MessageSquare,
@@ -13,9 +14,9 @@ import {
 import AdminPageHeader from "@/components/admin/AdminPageHeader";
 import { api, type TenantOut, type TenantStatus } from "@/lib/api";
 
-/** Sovereignty profile shown as the jurisdiction it means, not the raw enum.
- *  L2 vs L3 is the distinction the product is sold on, so the console states
- *  it the same way the customer-facing settings page does. */
+const eur = (n: number) =>
+  new Intl.NumberFormat(undefined, { style: "currency", currency: "EUR", maximumFractionDigits: 2 }).format(n);
+
 const PROFILE_BADGE: Record<string, { label: string; level: string; className: string }> = {
   eu_sovereign: {
     label: "EU Sovereign",
@@ -56,6 +57,21 @@ export default function PlatformTenants() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState({
+    platform_fee_eur: 0,
+    seat_price_eur: 0,
+    premium_allowance_eur_per_seat: 3,
+  });
+
+  const totals = rows.reduce(
+    (a, t) => ({
+      mrr: a.mrr + t.billing.mrr_eur,
+      cogs: a.cogs + t.billing.cogs_30d_eur,
+      margin: a.margin + t.billing.margin_eur,
+    }),
+    { mrr: 0, cogs: 0, margin: 0 },
+  );
 
   async function load() {
     setLoading(true);
@@ -72,6 +88,19 @@ export default function PlatformTenants() {
   useEffect(() => {
     load();
   }, []);
+
+  async function saveBilling(id: string) {
+    setSavingId(id);
+    try {
+      await api.updateTenantBilling(id, draft);
+      setEditing(null);
+      await load();
+    } catch (err) {
+      setError((err as Error).message || "Failed to update pricing");
+    } finally {
+      setSavingId(null);
+    }
+  }
 
   async function setStatus(id: string, status: TenantStatus) {
     setSavingId(id);
@@ -96,6 +125,21 @@ export default function PlatformTenants() {
         iconColor="text-amber-500"
         iconBg="bg-amber-500/10"
       />
+
+      {rows.length > 0 && (
+        <div className="mb-5 grid grid-cols-3 gap-3">
+          {[
+            { label: "MRR", value: eur(totals.mrr), hint: "Recurring revenue across all tenants" },
+            { label: "Provider cost (30d)", value: eur(totals.cogs), hint: "What inference actually cost you" },
+            { label: "Gross margin", value: eur(totals.margin), hint: "MRR minus provider cost" },
+          ].map((c) => (
+            <div key={c.label} className="rounded-xl border border-line/60 bg-card px-4 py-3" title={c.hint}>
+              <p className="text-[10px] font-medium uppercase tracking-wide text-tertiary">{c.label}</p>
+              <p className="mt-1 text-lg font-semibold tabular-nums text-primary">{c.value}</p>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="mb-4 flex items-center justify-between">
         <p className="text-xs text-tertiary">
@@ -192,6 +236,22 @@ export default function PlatformTenants() {
                     </div>
                   </div>
 
+                  <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    onClick={() => {
+                      setEditing(editing === t.id ? null : t.id);
+                      setDraft({
+                        platform_fee_eur: t.billing.platform_fee_eur,
+                        seat_price_eur: t.billing.seat_price_eur,
+                        premium_allowance_eur_per_seat:
+                          t.billing.premium_allowance_eur_per_seat,
+                      });
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-line/60 px-2.5 py-1.5 text-xs text-secondary transition hover:bg-hover hover:text-primary"
+                  >
+                    <Euro className="h-3.5 w-3.5" />
+                    Pricing
+                  </button>
                   <button
                     onClick={() => setStatus(t.id, suspended ? "active" : "suspended")}
                     disabled={savingId === t.id}
@@ -210,7 +270,119 @@ export default function PlatformTenants() {
                     )}
                     {suspended ? "Reactivate" : "Suspend"}
                   </button>
+                  </div>
                 </div>
+
+                {/* Revenue line: what they pay, against what they cost. */}
+                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line/40 pt-2 text-xs">
+                  {t.billing.mrr_eur > 0 ? (
+                    <>
+                      <span className="font-medium tabular-nums text-primary">
+                        {eur(t.billing.mrr_eur)}/mo
+                      </span>
+                      <span className="text-tertiary">
+                        {eur(t.billing.platform_fee_eur)} + {t.billing.seats} ×{" "}
+                        {eur(t.billing.seat_price_eur)}
+                      </span>
+                      <span className="text-tertiary">−{eur(t.billing.cogs_30d_eur)} cost</span>
+                      {t.billing.min_margin_pct !== null && (
+                        <span
+                          className="text-tertiary"
+                          title={`If every seat spent its full premium allowance, cost would be ${eur(t.billing.max_cogs_eur)}`}
+                        >
+                          floor ≥{t.billing.min_margin_pct}%
+                        </span>
+                      )}
+                      <span
+                        className={`font-medium tabular-nums ${
+                          t.billing.margin_eur >= 0 ? "text-success" : "text-danger"
+                        }`}
+                      >
+                        {eur(t.billing.margin_eur)}
+                        {t.billing.margin_pct !== null && ` (${t.billing.margin_pct}%)`}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="text-tertiary">
+                      No contract set · costs {eur(t.billing.cogs_30d_eur)} to serve
+                    </span>
+                  )}
+                </div>
+
+                {editing === t.id && (
+                  <div className="mt-2 flex flex-wrap items-end gap-3 rounded-lg border border-line/60 bg-canvas px-3 py-2.5">
+                    <label className="block">
+                      <span className="text-[10px] uppercase tracking-wide text-tertiary">
+                        Platform fee €/mo
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        step={10}
+                        value={draft.platform_fee_eur}
+                        onChange={(e) =>
+                          setDraft({ ...draft, platform_fee_eur: Number(e.target.value) })
+                        }
+                        className="mt-0.5 w-28 rounded-lg border border-line bg-card px-2 py-1 text-sm tabular-nums text-primary outline-none focus:border-brand/50"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-[10px] uppercase tracking-wide text-tertiary">
+                        Per seat €/mo
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        step={5}
+                        value={draft.seat_price_eur}
+                        onChange={(e) =>
+                          setDraft({ ...draft, seat_price_eur: Number(e.target.value) })
+                        }
+                        className="mt-0.5 w-28 rounded-lg border border-line bg-card px-2 py-1 text-sm tabular-nums text-primary outline-none focus:border-brand/50"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-[10px] uppercase tracking-wide text-tertiary">
+                        Premium €/seat
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        step={1}
+                        value={draft.premium_allowance_eur_per_seat}
+                        onChange={(e) =>
+                          setDraft({
+                            ...draft,
+                            premium_allowance_eur_per_seat: Number(e.target.value),
+                          })
+                        }
+                        className="mt-0.5 w-28 rounded-lg border border-line bg-card px-2 py-1 text-sm tabular-nums text-primary outline-none focus:border-brand/50"
+                        title="0 = unlimited premium access"
+                      />
+                    </label>
+                    {/* Worst case, not expected case: this is the number that
+                        makes the seat price safe to quote. */}
+                    {(() => {
+                      const mrr =
+                        draft.platform_fee_eur + t.billing.seats * draft.seat_price_eur;
+                      const worst =
+                        t.billing.seats * draft.premium_allowance_eur_per_seat;
+                      return (
+                        <span className="pb-1 text-xs text-tertiary">
+                          {eur(mrr)}/mo · worst case {eur(worst)} cost
+                          {mrr > 0 && ` · ≥${Math.round((100 * (mrr - worst)) / mrr)}% margin`}
+                        </span>
+                      );
+                    })()}
+                    <button
+                      onClick={() => saveBilling(t.id)}
+                      disabled={savingId === t.id}
+                      className="ml-auto rounded-lg bg-brand px-3 py-1.5 text-xs font-medium text-white transition hover:bg-brand-hover disabled:opacity-50"
+                    >
+                      {savingId === t.id ? "Saving…" : "Save"}
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })}

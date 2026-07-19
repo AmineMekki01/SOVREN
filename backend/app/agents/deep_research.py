@@ -36,7 +36,11 @@ from app.agents.deep_research_prompts import (
     RESEARCH_BRIEF_PROMPT,
     SUPERVISOR_PROMPT,
 )
-from app.agents.catalogue import DEFAULT_MODEL
+from app.agents.catalogue import (
+    DEFAULT_MODEL,
+    is_allowed_for_deep_research,
+    is_premium_model,
+)
 from app.agents.content import as_text
 from app.agents.llm import get_chat_model
 from app.agents.tools import retrieve, web_search
@@ -83,6 +87,36 @@ class DeepResearchConfig:
     connected_sources: list[str] = field(default_factory=list)
     user_id: str | None = None
     conversation_id: str | None = None
+
+    def _map_models(self, fn) -> "DeepResearchConfig":
+        """Apply `fn` to every model slot. Iterating the dataclass fields rather
+        than naming them means a slot added later cannot silently escape both
+        the ceiling and the allowance."""
+        from dataclasses import fields, replace
+
+        slots = {f.name for f in fields(self) if f.name.endswith("_model")}
+        return replace(self, **{s: fn(getattr(self, s)) for s in slots})
+
+    def clamped_to_ceiling(self) -> "DeepResearchConfig":
+        """Force every model slot within the deep-research cost ceiling.
+
+        A hard rule, applied on every run regardless of allowance: one research
+        run is ~124 LLM calls, so an expensive model here costs multiples of a
+        month's seat allowance in a single request, and the allowance is only
+        checked between requests. Capping the model is what makes the first run
+        affordable -- the allowance check alone cannot.
+        """
+        return self._map_models(
+            lambda m: m if is_allowed_for_deep_research(m) else DEFAULT_MODEL
+        )
+
+    def without_premium_models(self) -> "DeepResearchConfig":
+        """Swap premium slots for the included default once the per-seat
+        allowance is spent. Complements the ceiling: the ceiling bounds the cost
+        of any single run, this stops further premium spend entirely."""
+        return self._map_models(
+            lambda m: DEFAULT_MODEL if is_premium_model(m) else m
+        )
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> "DeepResearchConfig":

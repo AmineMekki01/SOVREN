@@ -24,6 +24,34 @@ class TenantMetrics(BaseModel):
     last_activity_at: datetime | None = None
 
 
+class TenantBilling(BaseModel):
+    """What this tenant pays us, against what it costs us to serve them.
+
+    Revenue is EUR (the invoicing currency); provider costs are quoted in USD,
+    so `cogs_30d_eur` is converted at a static configured rate and is an
+    internal estimate, never an invoice figure. `fx_rate` is echoed back so the
+    console can show the assumption rather than hide it.
+    """
+
+    platform_fee_eur: float = 0.0
+    seat_price_eur: float = 0.0
+    seats: int = 0
+    mrr_eur: float = 0.0
+    cogs_30d_eur: float = 0.0
+    margin_eur: float = 0.0
+    margin_pct: float | None = None
+    fx_rate: float = 1.0
+    premium_allowance_eur_per_seat: float = 0.0
+    max_cogs_eur: float = 0.0
+    min_margin_pct: float | None = None
+
+
+class TenantBillingUpdate(BaseModel):
+    platform_fee_eur: float = Field(ge=0)
+    seat_price_eur: float = Field(ge=0)
+    premium_allowance_eur_per_seat: float = Field(default=3.0, ge=0)
+
+
 class TenantOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -34,6 +62,7 @@ class TenantOut(BaseModel):
     created_at: datetime
     sovereignty_profile: str = "eu_sovereign"
     metrics: TenantMetrics = Field(default_factory=TenantMetrics)
+    billing: TenantBilling = Field(default_factory=TenantBilling)
 
 
 class TenantStatusUpdate(BaseModel):

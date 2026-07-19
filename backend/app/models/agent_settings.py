@@ -33,9 +33,7 @@ class AgentSettings(Base):
     slug: Mapped[str] = mapped_column(String(50), nullable=False)
     name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     description: Mapped[str | None] = mapped_column(Text(), nullable=True)
-    llm_model: Mapped[str | None] = mapped_column(
-        String(100), nullable=True, server_default="glm-5.2"
-    )
+    llm_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
     system_prompt: Mapped[str | None] = mapped_column(Text(), nullable=True)
     retrieval_top_k: Mapped[int] = mapped_column(nullable=False, server_default="5")
     retrieval_enabled: Mapped[bool] = mapped_column(nullable=False, server_default="1")

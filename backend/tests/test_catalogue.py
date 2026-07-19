@@ -108,3 +108,34 @@ def test_default_model_belongs_to_the_default_sovereignty_profile():
     from app.agents.catalogue import DEFAULT_MODEL
 
     assert get_entry(DEFAULT_MODEL).profile == "eu_sovereign"
+
+
+def test_agent_templates_do_not_pin_model_ids():
+    """Templates must not hardcode models. Three places pinned an id at once
+    (templates, the DB column default, DeepResearchConfig) and they drifted
+    apart every time the catalogue changed -- one of them ended up naming a
+    model that had been retired, another one barred from research."""
+    import json
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parents[1] / "app/data/agent_templates"
+    offenders = []
+
+    def walk(obj, where):
+        if isinstance(obj, dict):
+            for k, v in obj.items():
+                if k.endswith("_model") and isinstance(v, str) and v:
+                    offenders.append(f"{where}:{k}={v}")
+                else:
+                    walk(v, where)
+        elif isinstance(obj, list):
+            for item in obj:
+                walk(item, where)
+
+    for f in root.glob("*.json"):
+        walk(json.loads(f.read_text()), f.name)
+
+    assert not offenders, (
+        "templates pin model ids: " + ", ".join(offenders) +
+        " — omit them so app/agents/catalogue.py stays the single source"
+    )

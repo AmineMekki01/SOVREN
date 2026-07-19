@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     tavily_api_key: str = ""
     notion_token: str = ""
 
+    usd_to_eur_rate: float = 0.92
+
+    token_mix_input_ratio: float = 0.60
 
     llm_api_concurrency: int = 50
     llm_timeout: float = 60.0

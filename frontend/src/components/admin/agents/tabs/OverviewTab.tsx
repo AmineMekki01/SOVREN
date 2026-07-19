@@ -12,6 +12,12 @@ interface Props {
 export default function OverviewTab({ selected, setSelected, users, models }: Props) {
   const providers = [...new Set(models.map((m) => m.provider))];
 
+  // Research models are a stricter subset: one run makes ~124 LLM calls, so the
+  // backend caps them by cost and silently substitutes anything above it.
+  // Offering a model here that the server will replace would be a lie.
+  const researchModels = models.filter((m) => m.deep_research_allowed);
+  const researchProviders = [...new Set(researchModels.map((m) => m.provider))];
+
   return (
     <>
       <div className="grid grid-cols-2 gap-4">
@@ -89,10 +95,10 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
                 max_researcher_iterations: 5,
                 max_concurrent_research_units: 3,
                 max_react_tool_calls: 8,
-                clarification_model: models[0]?.name ?? "",
-                research_model: models[0]?.name ?? "",
-                compression_model: models[0]?.name ?? "",
-                final_report_model: models[0]?.name ?? "",
+                clarification_model: researchModels[0]?.name ?? "",
+                research_model: researchModels[0]?.name ?? "",
+                compression_model: researchModels[0]?.name ?? "",
+                final_report_model: researchModels[0]?.name ?? "",
                 search_tools: ["web_search"],
                 connected_sources: [],
               };
@@ -274,9 +280,9 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
                 }}
                 className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
               >
-                {providers.map((prov) => (
+                {researchProviders.map((prov) => (
                   <optgroup key={prov} label={prov.charAt(0).toUpperCase() + prov.slice(1)}>
-                    {models.filter((m) => m.provider === prov).map((m) => (
+                    {researchModels.filter((m) => m.provider === prov).map((m) => (
                       <option key={m.name} value={m.name}>{m.label}</option>
                     ))}
                   </optgroup>
@@ -293,9 +299,9 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
                 }}
                 className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
               >
-                {providers.map((prov) => (
+                {researchProviders.map((prov) => (
                   <optgroup key={prov} label={prov.charAt(0).toUpperCase() + prov.slice(1)}>
-                    {models.filter((m) => m.provider === prov).map((m) => (
+                    {researchModels.filter((m) => m.provider === prov).map((m) => (
                       <option key={m.name} value={m.name}>{m.label}</option>
                     ))}
                   </optgroup>
@@ -312,9 +318,9 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
                 }}
                 className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
               >
-                {providers.map((prov) => (
+                {researchProviders.map((prov) => (
                   <optgroup key={prov} label={prov.charAt(0).toUpperCase() + prov.slice(1)}>
-                    {models.filter((m) => m.provider === prov).map((m) => (
+                    {researchModels.filter((m) => m.provider === prov).map((m) => (
                       <option key={m.name} value={m.name}>{m.label}</option>
                     ))}
                   </optgroup>
@@ -331,9 +337,9 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
                 }}
                 className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
               >
-                {providers.map((prov) => (
+                {researchProviders.map((prov) => (
                   <optgroup key={prov} label={prov.charAt(0).toUpperCase() + prov.slice(1)}>
-                    {models.filter((m) => m.provider === prov).map((m) => (
+                    {researchModels.filter((m) => m.provider === prov).map((m) => (
                       <option key={m.name} value={m.name}>{m.label}</option>
                     ))}
                   </optgroup>
