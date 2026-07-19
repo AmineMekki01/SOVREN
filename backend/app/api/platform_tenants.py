@@ -86,7 +86,7 @@ async def list_tenants(user: PlatformStaff, db: DbSession, pdb: PlatformDb) -> l
         mrr = t.platform_fee_eur + seats * t.seat_price_eur
         cogs_eur = cost * fx
         margin = mrr - cogs_eur
-        max_cogs = seats * t.premium_allowance_eur_per_seat
+        max_cogs = seats * (t.plus_allowance_eur_per_seat + t.pro_allowance_eur_per_seat)
         out.append(
             TenantOut(
                 id=t.id,
@@ -113,7 +113,8 @@ async def list_tenants(user: PlatformStaff, db: DbSession, pdb: PlatformDb) -> l
                     margin_eur=round(margin, 2),
                     margin_pct=round(100 * margin / mrr, 1) if mrr > 0 else None,
                     fx_rate=fx,
-                    premium_allowance_eur_per_seat=t.premium_allowance_eur_per_seat,
+                    plus_allowance_eur_per_seat=t.plus_allowance_eur_per_seat,
+                    pro_allowance_eur_per_seat=t.pro_allowance_eur_per_seat,
                     max_cogs_eur=round(max_cogs, 2),
                     min_margin_pct=(
                         round(100 * (mrr - max_cogs) / mrr, 1) if mrr > 0 else None
@@ -146,7 +147,8 @@ async def update_tenant_billing(
 
     tenant.platform_fee_eur = body.platform_fee_eur
     tenant.seat_price_eur = body.seat_price_eur
-    tenant.premium_allowance_eur_per_seat = body.premium_allowance_eur_per_seat
+    tenant.plus_allowance_eur_per_seat = body.plus_allowance_eur_per_seat
+    tenant.pro_allowance_eur_per_seat = body.pro_allowance_eur_per_seat
     await db.commit()
     await db.refresh(tenant)
 
@@ -159,7 +161,8 @@ async def update_tenant_billing(
         billing=TenantBilling(
             platform_fee_eur=tenant.platform_fee_eur,
             seat_price_eur=tenant.seat_price_eur,
-            premium_allowance_eur_per_seat=tenant.premium_allowance_eur_per_seat,
+            plus_allowance_eur_per_seat=tenant.plus_allowance_eur_per_seat,
+            pro_allowance_eur_per_seat=tenant.pro_allowance_eur_per_seat,
         ),
     )
 

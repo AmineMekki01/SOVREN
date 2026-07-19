@@ -1,5 +1,6 @@
 import logging
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from sqlalchemy import and_, func, or_, select
@@ -123,55 +124,108 @@ async def check_budget(
         return False, 0, 0
 
 
+@dataclass(frozen=True)
+class TierAllowance:
+    """One metered tier's status for a user this month."""
+
+    exhausted: bool
+    used_eur: float
+    allowance_eur: float
+
+
+@dataclass(frozen=True)
+class AllowanceStatus:
+    """Both metered tiers' status for a user this month.
+
+    Two independent pools, not one -- see app/agents/catalogue.py for why a
+    single allowance can't fit the ~10x price range within the metered
+    models. Exhausting Plus has no effect on Pro, and vice versa: each tier
+    is its own budget with its own price ceiling.
+    """
+
+    plus: TierAllowance
+    pro: TierAllowance
+
+    def exhausted_for(self, model_id: str) -> bool:
+        """Whether the tier THIS model belongs to is exhausted.
+
+        This, not `.plus.exhausted` or `.pro.exhausted` directly, is the check
+        that matters at call time: a user who maxed out Plus may still have
+        Pro budget left (or vice versa), and an included model is never
+        exhausted regardless of either tier's state.
+        """
+        from app.agents.catalogue import model_tier
+
+        tier = model_tier(model_id)
+        if tier == "plus":
+            return self.plus.exhausted
+        if tier == "pro":
+            return self.pro.exhausted
+        return False
+
+
+_EMPTY_TIER = TierAllowance(False, 0.0, 0.0)
+_EMPTY_STATUS = AllowanceStatus(_EMPTY_TIER, _EMPTY_TIER)
+
+
 async def check_premium_allowance(
     user_id: str | uuid.UUID,
     tenant_id: uuid.UUID | None,
-) -> tuple[bool, float, float]:
-    """Has this user exhausted their premium-model allowance this month?
+) -> AllowanceStatus:
+    """Has this user exhausted their Plus and/or Pro allowance this month?
 
     The allowance is denominated in EUR of *our* provider cost, not tokens,
-    because the catalogue spans ~75x in price: 1M tokens costs €0.17 on the
-    default model and €16 on the most expensive. A cost allowance self-balances
-    across models and caps COGS per seat, which is what makes the seat price
-    safe to quote.
+    because 1M tokens costs $0.33 on the cheapest included model and $26 on
+    the most expensive. A cost allowance self-balances across models and caps
+    COGS per seat, which is what makes the seat price safe to quote.
 
-    Only premium-model spend counts against it. Usage of the included default
-    model is unmetered — its breakeven is ~113M tokens per user per month,
-    which no human reaches.
+    Only metered-model spend counts against either tier. Usage of the
+    included default model is unmetered -- its breakeven is well beyond what
+    any human reaches in a month.
 
-    Returns (exhausted, used_eur, allowance_eur). An allowance of 0 means
-    unlimited rather than blocked: a tenant with no entitlement configured must
-    not have premium access silently switched off.
+    An allowance of 0 means unlimited rather than blocked for that tier: a
+    tenant with no entitlement configured must not have that tier silently
+    switched off.
     """
-    from app.agents.catalogue import CATALOGUE, is_premium_model
+    from app.agents.catalogue import CATALOGUE, model_tier
     from app.core.config import settings
     from app.models import Tenant
 
-    premium_ids = [e.id for e in CATALOGUE if is_premium_model(e.id)]
-    if not premium_ids or tenant_id is None:
-        return False, 0.0, 0.0
+    if tenant_id is None:
+        return _EMPTY_STATUS
+
+    plus_ids = [e.id for e in CATALOGUE if model_tier(e.id) == "plus"]
+    pro_ids = [e.id for e in CATALOGUE if model_tier(e.id) == "pro"]
 
     now = datetime.now(UTC)
     month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+    async def _tier_status(session, model_ids: list[str], allowance: float) -> TierAllowance:
+        if not model_ids or allowance <= 0:
+            return _EMPTY_TIER
+        used_usd = await session.scalar(
+            select(func.coalesce(func.sum(TokenUsage.estimated_cost_usd), 0.0)).where(
+                TokenUsage.user_id == uuid.UUID(str(user_id)),
+                TokenUsage.created_at >= month_start,
+                TokenUsage.model.in_(model_ids),
+            )
+        )
+        used_eur = float(used_usd or 0.0) * settings.usd_to_eur_rate
+        return TierAllowance(used_eur >= allowance, round(used_eur, 4), round(allowance, 2))
 
     try:
         async with async_session_factory() as session:
             tenant = await session.get(Tenant, tenant_id)
             if tenant is None:
-                return False, 0.0, 0.0
-            allowance = float(tenant.premium_allowance_eur_per_seat or 0.0)
-            if allowance <= 0:
-                return False, 0.0, 0.0
+                return _EMPTY_STATUS
 
-            used_usd = await session.scalar(
-                select(func.coalesce(func.sum(TokenUsage.estimated_cost_usd), 0.0)).where(
-                    TokenUsage.user_id == uuid.UUID(str(user_id)),
-                    TokenUsage.created_at >= month_start,
-                    TokenUsage.model.in_(premium_ids),
-                )
+            plus = await _tier_status(
+                session, plus_ids, float(tenant.plus_allowance_eur_per_seat or 0.0)
             )
-            used_eur = float(used_usd or 0.0) * settings.usd_to_eur_rate
-            return used_eur >= allowance, round(used_eur, 4), round(allowance, 2)
+            pro = await _tier_status(
+                session, pro_ids, float(tenant.pro_allowance_eur_per_seat or 0.0)
+            )
+            return AllowanceStatus(plus, pro)
     except Exception:
         logger.warning("Premium allowance check failed; allowing", exc_info=True)
-        return False, 0.0, 0.0
+        return _EMPTY_STATUS

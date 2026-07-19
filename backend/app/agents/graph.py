@@ -3,6 +3,7 @@ import json
 import logging
 import re
 import time
+import uuid
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.graph import END, START, StateGraph
@@ -10,7 +11,7 @@ from langgraph.graph import END, START, StateGraph
 from app.agents.catalogue import (
     DEFAULT_MODEL,
     is_allowed_for_deep_research,
-    is_premium_model,
+    model_tier,
 )
 from app.agents.content import as_text
 from app.agents.context import (
@@ -24,6 +25,7 @@ from app.agents.registry import AgentSpec
 from app.agents.state import AgentState
 from app.agents.tools import read_skill, retrieve, web_search
 from app.agents.tools_jira import create_jira_ticket, get_jira_ticket, get_my_jira_tickets
+from app.services.history_summary import maintain_history_summary
 from app.services.token_tracker import record_usage as _record_token_usage
 
 logger = logging.getLogger(__name__)
@@ -857,14 +859,10 @@ def make_agent_node(
             )
         dr_config = clamped
 
-        if state.get("premium_exhausted"):
-            downgraded = dr_config.without_premium_models()
-            if downgraded != dr_config:
-                logger.info(
-                    "Deep research agent=%s premium allowance exhausted; "
-                    "downgrading to %s", spec.slug, DEFAULT_MODEL,
-                )
-            dr_config = downgraded
+        # No separate allowance-exhaustion downgrade here: clamped_to_ceiling
+        # already forces every slot to a research-eligible (included-tier)
+        # model, and included models are never metered by either tier, so
+        # there is nothing left for an allowance check to downgrade.
         if source_ids and not dr_config.connected_sources:
             dr_config.connected_sources = source_ids
 
@@ -1057,7 +1055,16 @@ def make_agent_node(
         effective_tools_llm = llm_with_tools
         effective_model_name = model_name
         effective_window = context_window
-        if state.get("premium_exhausted") and is_premium_model(model_name):
+        # Which tier's allowance to check depends on which tier THIS model is
+        # in -- a user who exhausted Plus may still have Pro budget (or vice
+        # versa), so the two flags are checked against the model actually in
+        # play, not against each other.
+        _tier = model_tier(model_name)
+        _tier_exhausted = (
+            (_tier == "plus" and state.get("plus_exhausted"))
+            or (_tier == "pro" and state.get("pro_exhausted"))
+        )
+        if _tier_exhausted:
             effective_model_name = DEFAULT_MODEL
             effective_llm = get_chat_model(DEFAULT_MODEL)
             effective_tools_llm = (
@@ -1103,6 +1110,23 @@ def make_agent_node(
         )
 
         trimmed_history = trim_history(state["messages"], history_budget, effective_llm)
+
+        conv_id_raw = state.get("conversation_id")
+        history_summary = None
+        if conv_id_raw:
+            try:
+                history_summary = await maintain_history_summary(
+                    uuid.UUID(conv_id_raw), state["messages"], trimmed_history
+                )
+            except Exception:
+                logger.warning(
+                    "History summary maintenance failed for conv=%s", conv_id_raw, exc_info=True
+                )
+        if history_summary:
+            system_msg = SystemMessage(
+                content=system_msg.content
+                + f"\n\n## Earlier in this conversation\n{history_summary}"
+            )
 
         messages = [system_msg]
         messages.extend(trimmed_history)

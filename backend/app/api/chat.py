@@ -189,7 +189,8 @@ def _make_stream_response(
                 "user_email": user_email,
                 "conversation_id": str(conversation_id),
                 "agent_message_id": message_id,
-                "premium_exhausted": False,
+                "plus_exhausted": False,
+                "pro_exhausted": False,
             }
             if force_agent:
                 forced = forced_agent_slug or default_agent
@@ -199,19 +200,22 @@ def _make_stream_response(
 
             logger.warning("Chat stream start conv=%s agent=%s mode=%s", conversation_id, agent, mode)
 
-            premium_exhausted, premium_used, premium_allowance = await _check_premium_allowance(
-                user_id, get_current_tenant()
-            )
-            if premium_exhausted:
-                input_state["premium_exhausted"] = True
-                yield {"event": "premium_limit", "data": json.dumps({
-                    "used_eur": premium_used,
-                    "allowance_eur": premium_allowance,
-                    "message": (
-                        f"Premium model allowance used for this month "
-                        f"(EUR {premium_used:.2f} of {premium_allowance:.2f}). "
-                        f"Continuing on the included model."
-                    ),
+            allowance_status = await _check_premium_allowance(user_id, get_current_tenant())
+            input_state["plus_exhausted"] = allowance_status.plus.exhausted
+            input_state["pro_exhausted"] = allowance_status.pro.exhausted
+
+
+            if allowance_status.plus.exhausted or allowance_status.pro.exhausted:
+                logger.info(
+                    "conv=%s user=%s allowance exhausted: plus=%s (%.2f/%.2f) pro=%s (%.2f/%.2f)",
+                    conversation_id, user_id,
+                    allowance_status.plus.exhausted,
+                    allowance_status.plus.used_eur, allowance_status.plus.allowance_eur,
+                    allowance_status.pro.exhausted,
+                    allowance_status.pro.used_eur, allowance_status.pro.allowance_eur,
+                )
+                yield {"event": "model_adjusted", "data": json.dumps({
+                    "message": "Switched to a faster model to keep your conversation going.",
                 })}
 
             budget_exceeded, budget_used, budget_limit = await _check_token_budget(str(user_id), agent)

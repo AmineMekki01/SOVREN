@@ -16,6 +16,7 @@ from app.agents.catalogue import (
     included_cost_per_1m,
     is_allowed_for_deep_research,
     is_premium_model,
+    model_tier,
     _blended_cost_per_1m,
 )
 
@@ -28,13 +29,36 @@ def test_default_model_is_included_not_premium():
 
 def test_models_dearer_than_the_included_tier_are_metered():
     """Premium is derived from price, not from the model's name. Hand-set flags
-    drifted: mistral-large ($0.60) was metered while glm-5.2 ($2.17) was free,
-    because "Large" sounds expensive and "5.2" does not."""
+    drifted from the prices they were supposed to reflect twice in one
+    session: mistral-large ($0.60/1M) was flagged premium while glm-5.2
+    ($2.17/1M) was flagged free, because "Large" sounds expensive and "5.2"
+    does not. Deriving it means the flag can never disagree with the price."""
     line = included_cost_per_1m() * 1.25
     for e in CATALOGUE:
         if e.cost_per_1k_in is None:
             continue
         assert is_premium_model(e.id) == (_blended_cost_per_1m(e) > line), e.id
+
+
+def test_research_eligibility_tracks_premium_exactly():
+    """One line, not two. A separate research ceiling anchored to its own model
+    means two thresholds that must be kept consistent -- exactly the drift
+    that made the premium flags wrong in the first place."""
+    for e in CATALOGUE:
+        assert is_allowed_for_deep_research(e.id) is (not is_premium_model(e.id)), e.id
+
+
+def test_plus_and_pro_tiers_split_at_the_widest_price_gap():
+    """Two tiers exist because the metered range alone spans ~10x. The
+    boundary sits at the largest jump in the price ladder (44%, between
+    claude-sonnet-5 and gpt-5.6-terra) so that a small price change on either
+    model is unlikely to cross tiers."""
+    assert model_tier("claude-haiku-4-5") == "plus"
+    assert model_tier("glm-5.2") == "plus"
+    assert model_tier("claude-sonnet-5") == "plus"
+    assert model_tier("gpt-5.6-terra") == "pro"
+    assert model_tier("claude-opus-4-8") == "pro"
+    assert model_tier("claude-fable-5") == "pro"
 
 
 def test_the_included_default_is_never_metered():
@@ -47,13 +71,6 @@ def test_the_included_default_is_never_metered():
 def test_genuinely_expensive_models_are_barred_from_research():
     for mid in ("claude-fable-5", "claude-opus-4-8", "gpt-5.6-sol", "gpt-5.6-terra"):
         assert not is_allowed_for_deep_research(mid), f"{mid} is too dear for research"
-
-
-def test_research_eligibility_tracks_premium_exactly():
-    """One line, not two. A separate research ceiling meant two thresholds that
-    had to be kept consistent -- the drift this module keeps suffering from."""
-    for e in CATALOGUE:
-        assert is_allowed_for_deep_research(e.id) is (not is_premium_model(e.id)), e.id
 
 
 def test_at_least_one_included_model_per_sovereign_tenant():
@@ -73,20 +90,23 @@ def test_default_model_is_affordable_to_give_away():
 
 @pytest.mark.asyncio
 async def test_zero_allowance_means_unlimited_not_blocked(session_factory, monkeypatch):
-    """0 must not silently switch off premium access for a tenant that simply
-    has no entitlement configured -- that would break existing customers."""
+    """0 must not silently switch off a tier for a tenant that simply has no
+    entitlement configured for it -- that would break existing customers."""
     from app.models import Tenant
     from app.services import token_tracker
 
     tid = uuid.uuid4()
     async with session_factory() as session:
-        session.add(Tenant(id=tid, slug="zero-allow", name="Zero",
-                           premium_allowance_eur_per_seat=0.0))
+        session.add(Tenant(
+            id=tid, slug="zero-allow", name="Zero",
+            plus_allowance_eur_per_seat=0.0, pro_allowance_eur_per_seat=0.0,
+        ))
         await session.commit()
 
     monkeypatch.setattr(token_tracker, "async_session_factory", session_factory)
-    exhausted, used, allowance = await token_tracker.check_premium_allowance(uuid.uuid4(), tid)
-    assert exhausted is False
+    status = await token_tracker.check_premium_allowance(uuid.uuid4(), tid)
+    assert status.plus.exhausted is False
+    assert status.pro.exhausted is False
 
 
 @pytest.mark.asyncio
@@ -95,46 +115,107 @@ async def test_unknown_tenant_fails_open(session_factory, monkeypatch):
     from app.services import token_tracker
 
     monkeypatch.setattr(token_tracker, "async_session_factory", session_factory)
-    exhausted, _, _ = await token_tracker.check_premium_allowance(uuid.uuid4(), uuid.uuid4())
-    assert exhausted is False
+    status = await token_tracker.check_premium_allowance(uuid.uuid4(), uuid.uuid4())
+    assert status.plus.exhausted is False
+    assert status.pro.exhausted is False
 
 
 @pytest.mark.asyncio
-async def test_premium_spend_exhausts_allowance(session_factory, monkeypatch):
+async def test_plus_spend_exhausts_plus_allowance(session_factory, monkeypatch):
     from app.models import Tenant, TokenUsage
     from app.services import token_tracker
 
     tid, uid = uuid.uuid4(), uuid.uuid4()
-    premium = next(e for e in CATALOGUE if is_premium_model(e.id))
+    plus_model = next(e for e in CATALOGUE if model_tier(e.id) == "plus")
 
     async with session_factory() as session:
-        session.add(Tenant(id=tid, slug="spender", name="Spender",
-                           premium_allowance_eur_per_seat=3.0))
+        session.add(Tenant(
+            id=tid, slug="plus-spender", name="Plus Spender",
+            plus_allowance_eur_per_seat=6.0, pro_allowance_eur_per_seat=3.0,
+        ))
         session.add(TokenUsage(
-            tenant_id=tid, user_id=uid, agent_slug="hr", model=premium.id,
+            tenant_id=tid, user_id=uid, agent_slug="hr", model=plus_model.id,
             input_tokens=0, output_tokens=0, total_tokens=0,
             estimated_cost_usd=10.0, created_at=datetime.now(UTC),
         ))
         await session.commit()
 
     monkeypatch.setattr(token_tracker, "async_session_factory", session_factory)
-    exhausted, used, allowance = await token_tracker.check_premium_allowance(uid, tid)
-    assert exhausted is True
-    assert used > 3.0
-    assert allowance == 3.0
+    status = await token_tracker.check_premium_allowance(uid, tid)
+    assert status.plus.exhausted is True
+    assert status.plus.used_eur > 6.0
+    assert status.plus.allowance_eur == 6.0
+
+
+@pytest.mark.asyncio
+async def test_the_two_tiers_are_independent_budgets(session_factory, monkeypatch):
+    """The whole point of splitting the allowance: exhausting Plus must not
+    touch Pro, and vice versa. A shared pool would put us back to one number
+    that cannot fit both the moderate and the genuinely expensive models."""
+    from app.models import Tenant, TokenUsage
+    from app.services import token_tracker
+
+    tid, uid = uuid.uuid4(), uuid.uuid4()
+    plus_model = next(e for e in CATALOGUE if model_tier(e.id) == "plus")
+
+    async with session_factory() as session:
+        session.add(Tenant(
+            id=tid, slug="plus-only-spender", name="Plus Only",
+            plus_allowance_eur_per_seat=6.0, pro_allowance_eur_per_seat=3.0,
+        ))
+        session.add(TokenUsage(
+            tenant_id=tid, user_id=uid, agent_slug="hr", model=plus_model.id,
+            input_tokens=0, output_tokens=0, total_tokens=0,
+            estimated_cost_usd=10.0, created_at=datetime.now(UTC),
+        ))
+        await session.commit()
+
+    monkeypatch.setattr(token_tracker, "async_session_factory", session_factory)
+    status = await token_tracker.check_premium_allowance(uid, tid)
+    assert status.plus.exhausted is True
+    assert status.pro.exhausted is False
+    assert status.pro.used_eur == 0.0
+
+
+@pytest.mark.asyncio
+async def test_pro_spend_exhausts_pro_allowance_independently(session_factory, monkeypatch):
+    from app.models import Tenant, TokenUsage
+    from app.services import token_tracker
+
+    tid, uid = uuid.uuid4(), uuid.uuid4()
+    pro_model = next(e for e in CATALOGUE if model_tier(e.id) == "pro")
+
+    async with session_factory() as session:
+        session.add(Tenant(
+            id=tid, slug="pro-spender", name="Pro Spender",
+            plus_allowance_eur_per_seat=6.0, pro_allowance_eur_per_seat=3.0,
+        ))
+        session.add(TokenUsage(
+            tenant_id=tid, user_id=uid, agent_slug="hr", model=pro_model.id,
+            input_tokens=0, output_tokens=0, total_tokens=0,
+            estimated_cost_usd=10.0, created_at=datetime.now(UTC),
+        ))
+        await session.commit()
+
+    monkeypatch.setattr(token_tracker, "async_session_factory", session_factory)
+    status = await token_tracker.check_premium_allowance(uid, tid)
+    assert status.pro.exhausted is True
+    assert status.plus.exhausted is False
 
 
 @pytest.mark.asyncio
 async def test_included_model_spend_does_not_count(session_factory, monkeypatch):
     """Usage of the included model is unmetered. If it counted, a user could be
-    locked out of premium by activity that costs us almost nothing."""
+    locked out of every tier by activity that costs us almost nothing."""
     from app.models import Tenant, TokenUsage
     from app.services import token_tracker
 
     tid, uid = uuid.uuid4(), uuid.uuid4()
     async with session_factory() as session:
-        session.add(Tenant(id=tid, slug="included", name="Included",
-                           premium_allowance_eur_per_seat=3.0))
+        session.add(Tenant(
+            id=tid, slug="included", name="Included",
+            plus_allowance_eur_per_seat=6.0, pro_allowance_eur_per_seat=3.0,
+        ))
         session.add(TokenUsage(
             tenant_id=tid, user_id=uid, agent_slug="hr", model=DEFAULT_MODEL,
             input_tokens=0, output_tokens=0, total_tokens=0,
@@ -143,9 +224,29 @@ async def test_included_model_spend_does_not_count(session_factory, monkeypatch)
         await session.commit()
 
     monkeypatch.setattr(token_tracker, "async_session_factory", session_factory)
-    exhausted, used, _ = await token_tracker.check_premium_allowance(uid, tid)
-    assert exhausted is False
-    assert used == 0.0
+    status = await token_tracker.check_premium_allowance(uid, tid)
+    assert status.plus.exhausted is False
+    assert status.pro.exhausted is False
+    assert status.plus.used_eur == 0.0
+    assert status.pro.used_eur == 0.0
+
+
+def test_exhausted_for_checks_the_models_own_tier():
+    """The check that matters at call time: a status object's `.plus` and
+    `.pro` flags alone are not enough -- the caller needs to know which one
+    applies to the specific model in play."""
+    from app.services.token_tracker import AllowanceStatus, TierAllowance
+
+    plus_model = next(e for e in CATALOGUE if model_tier(e.id) == "plus")
+    pro_model = next(e for e in CATALOGUE if model_tier(e.id) == "pro")
+
+    status = AllowanceStatus(
+        plus=TierAllowance(exhausted=True, used_eur=7.0, allowance_eur=6.0),
+        pro=TierAllowance(exhausted=False, used_eur=0.0, allowance_eur=3.0),
+    )
+    assert status.exhausted_for(plus_model.id) is True
+    assert status.exhausted_for(pro_model.id) is False
+    assert status.exhausted_for(DEFAULT_MODEL) is False
 
 
 def test_config_is_clamped_to_the_ceiling_regardless_of_allowance():

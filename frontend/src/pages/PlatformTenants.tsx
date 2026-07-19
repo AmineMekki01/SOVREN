@@ -61,7 +61,8 @@ export default function PlatformTenants() {
   const [draft, setDraft] = useState({
     platform_fee_eur: 0,
     seat_price_eur: 0,
-    premium_allowance_eur_per_seat: 3,
+    plus_allowance_eur_per_seat: 6,
+    pro_allowance_eur_per_seat: 3,
   });
 
   const totals = rows.reduce(
@@ -243,8 +244,8 @@ export default function PlatformTenants() {
                       setDraft({
                         platform_fee_eur: t.billing.platform_fee_eur,
                         seat_price_eur: t.billing.seat_price_eur,
-                        premium_allowance_eur_per_seat:
-                          t.billing.premium_allowance_eur_per_seat,
+                        plus_allowance_eur_per_seat: t.billing.plus_allowance_eur_per_seat,
+                        pro_allowance_eur_per_seat: t.billing.pro_allowance_eur_per_seat,
                       });
                     }}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-line/60 px-2.5 py-1.5 text-xs text-secondary transition hover:bg-hover hover:text-primary"
@@ -288,7 +289,7 @@ export default function PlatformTenants() {
                       {t.billing.min_margin_pct !== null && (
                         <span
                           className="text-tertiary"
-                          title={`If every seat spent its full premium allowance, cost would be ${eur(t.billing.max_cogs_eur)}`}
+                          title={`If every seat spent its full Plus + Pro allowance, cost would be ${eur(t.billing.max_cogs_eur)}`}
                         >
                           floor ≥{t.billing.min_margin_pct}%
                         </span>
@@ -343,21 +344,40 @@ export default function PlatformTenants() {
                     </label>
                     <label className="block">
                       <span className="text-[10px] uppercase tracking-wide text-tertiary">
-                        Premium €/seat
+                        Plus €/seat
                       </span>
                       <input
                         type="number"
                         min={0}
                         step={1}
-                        value={draft.premium_allowance_eur_per_seat}
+                        value={draft.plus_allowance_eur_per_seat}
                         onChange={(e) =>
                           setDraft({
                             ...draft,
-                            premium_allowance_eur_per_seat: Number(e.target.value),
+                            plus_allowance_eur_per_seat: Number(e.target.value),
                           })
                         }
-                        className="mt-0.5 w-28 rounded-lg border border-line bg-card px-2 py-1 text-sm tabular-nums text-primary outline-none focus:border-brand/50"
-                        title="0 = unlimited premium access"
+                        className="mt-0.5 w-24 rounded-lg border border-line bg-card px-2 py-1 text-sm tabular-nums text-primary outline-none focus:border-brand/50"
+                        title="Moderately-priced models (haiku, luna, glm-5.2, medium, sonnet). 0 = unlimited."
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-[10px] uppercase tracking-wide text-tertiary">
+                        Pro €/seat
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        step={1}
+                        value={draft.pro_allowance_eur_per_seat}
+                        onChange={(e) =>
+                          setDraft({
+                            ...draft,
+                            pro_allowance_eur_per_seat: Number(e.target.value),
+                          })
+                        }
+                        className="mt-0.5 w-24 rounded-lg border border-line bg-card px-2 py-1 text-sm tabular-nums text-primary outline-none focus:border-brand/50"
+                        title="The most expensive models (terra, opus, gpt-sol, fable-5). 0 = unlimited."
                       />
                     </label>
                     {/* Worst case, not expected case: this is the number that
@@ -366,7 +386,8 @@ export default function PlatformTenants() {
                       const mrr =
                         draft.platform_fee_eur + t.billing.seats * draft.seat_price_eur;
                       const worst =
-                        t.billing.seats * draft.premium_allowance_eur_per_seat;
+                        t.billing.seats *
+                        (draft.plus_allowance_eur_per_seat + draft.pro_allowance_eur_per_seat);
                       return (
                         <span className="pb-1 text-xs text-tertiary">
                           {eur(mrr)}/mo · worst case {eur(worst)} cost

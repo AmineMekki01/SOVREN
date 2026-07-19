@@ -22,15 +22,16 @@ def test_truncate_collapses_whitespace():
 
 
 async def test_generate_title_no_api_key(monkeypatch):
-    from app.core.config import settings
-    monkeypatch.setattr(settings, "openai_api_key", "")
+    """Must check the key DEFAULT_MODEL actually needs. A deployment running
+    only Mistral (no OpenAI key at all) is a real, targeted customer profile,
+    not an edge case -- it must still get real titles."""
+    monkeypatch.setattr("app.services.titles.is_available", lambda entry: False)
     title = await generate_title("What is the vacation policy?")
     assert "vacation" in title.lower()
 
 
 async def test_generate_title_with_llm(monkeypatch):
-    from app.core.config import settings
-    monkeypatch.setattr(settings, "openai_api_key", "fake-key")
+    monkeypatch.setattr("app.services.titles.is_available", lambda entry: True)
 
     class FakeLLM:
         async def ainvoke(self, messages):
@@ -44,8 +45,7 @@ async def test_generate_title_with_llm(monkeypatch):
 
 
 async def test_generate_title_llm_failure(monkeypatch):
-    from app.core.config import settings
-    monkeypatch.setattr(settings, "openai_api_key", "fake-key")
+    monkeypatch.setattr("app.services.titles.is_available", lambda entry: True)
 
     class FakeLLM:
         async def ainvoke(self, messages):

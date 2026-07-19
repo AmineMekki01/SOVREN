@@ -41,7 +41,8 @@ class TenantBilling(BaseModel):
     margin_eur: float = 0.0
     margin_pct: float | None = None
     fx_rate: float = 1.0
-    premium_allowance_eur_per_seat: float = 0.0
+    plus_allowance_eur_per_seat: float = 0.0
+    pro_allowance_eur_per_seat: float = 0.0
     max_cogs_eur: float = 0.0
     min_margin_pct: float | None = None
 
@@ -49,7 +50,8 @@ class TenantBilling(BaseModel):
 class TenantBillingUpdate(BaseModel):
     platform_fee_eur: float = Field(ge=0)
     seat_price_eur: float = Field(ge=0)
-    premium_allowance_eur_per_seat: float = Field(default=3.0, ge=0)
+    plus_allowance_eur_per_seat: float = Field(default=6.0, ge=0)
+    pro_allowance_eur_per_seat: float = Field(default=3.0, ge=0)
 
 
 class TenantOut(BaseModel):

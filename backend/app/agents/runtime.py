@@ -8,6 +8,7 @@ from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 from sqlalchemy import select
 
+from app.agents.catalogue import DEFAULT_MODEL
 from app.agents.graph import build_graph, get_builtin_chat_spec, CHAT_AGENT_SLUG
 from app.agents.registry import AgentSpec
 from app.core.config import settings

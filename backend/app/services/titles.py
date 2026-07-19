@@ -2,10 +2,9 @@ import logging
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from app.agents.catalogue import DEFAULT_MODEL
+from app.agents.catalogue import DEFAULT_MODEL, get_entry, is_available
 from app.agents.content import as_text
 from app.agents.llm import get_chat_model
-from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +39,8 @@ async def generate_title(first_message: str) -> str:
     Returns:
         str: Generated title
     """
-    if not settings.openai_api_key:
+    entry = get_entry(DEFAULT_MODEL)
+    if entry is None or not is_available(entry):
         return _truncate(first_message)
 
     try:

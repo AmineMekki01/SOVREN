@@ -22,7 +22,10 @@ class Tenant(Base):
     seat_price_eur: Mapped[float] = mapped_column(
         Float(), nullable=False, server_default="0"
     )
-    premium_allowance_eur_per_seat: Mapped[float] = mapped_column(
+    plus_allowance_eur_per_seat: Mapped[float] = mapped_column(
+        Float(), nullable=False, server_default="6"
+    )
+    pro_allowance_eur_per_seat: Mapped[float] = mapped_column(
         Float(), nullable=False, server_default="3"
     )
     created_at: Mapped[datetime] = mapped_column(

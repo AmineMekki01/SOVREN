@@ -492,7 +492,11 @@ export interface TenantBilling {
   margin_eur: number;
   margin_pct: number | null;
   fx_rate: number;
-  premium_allowance_eur_per_seat: number;
+  /** EUR of provider cost included per seat per month, per metered tier.
+   *  Two tiers, not one: the metered price range spans ~10x on its own. */
+  plus_allowance_eur_per_seat: number;
+  pro_allowance_eur_per_seat: number;
+  /** Worst case: every seat spends its full allowance on both tiers. */
   max_cogs_eur: number;
   min_margin_pct: number | null;
 }
@@ -966,7 +970,8 @@ export const api = {
     body: {
       platform_fee_eur: number;
       seat_price_eur: number;
-      premium_allowance_eur_per_seat: number;
+      plus_allowance_eur_per_seat: number;
+      pro_allowance_eur_per_seat: number;
     },
   ) =>
     request<TenantOut>(`/platform/tenants/${id}/billing`, {

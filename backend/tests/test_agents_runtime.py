@@ -71,3 +71,27 @@ async def test_refresh_if_stale_swallows_redis_errors(monkeypatch):
 
     runtime._rebuild.assert_not_awaited()
     assert runtime._registry_version == 1
+
+
+@pytest.mark.asyncio
+async def test_build_graph_config_handles_agent_with_no_llm_model(session_factory):
+    """Regression: llm_model is nullable with no server_default -- NULL means
+    "use the code default" (see app/models/agent_settings.py). build_graph_config
+    referenced DEFAULT_MODEL as a fallback without importing it, so ANY agent
+    row with llm_model=None raised NameError inside the loop. _rebuild() and
+    the startup path both swallow that in a bare `except Exception`, so the
+    entire registry silently ended up empty -- every agent invisible to chat,
+    with a 200 OK on publish and no visible error.
+    """
+    from app.agents.catalogue import DEFAULT_MODEL
+    from app.agents.runtime import build_graph_config
+    from app.models import AgentSettings
+
+    async with session_factory() as session:
+        session.add(AgentSettings(slug="no-model-agent", name="No Model", llm_model=None))
+        await session.commit()
+
+        registry, _settings_map, _workflows = await build_graph_config(session)
+
+    assert "no-model-agent" in registry
+    assert registry["no-model-agent"].default_model == DEFAULT_MODEL

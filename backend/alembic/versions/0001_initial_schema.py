@@ -79,6 +79,9 @@ def upgrade() -> None:
         ),
         sa.Column("title", sa.String(length=255), nullable=True),
         sa.Column("entry_agent", sa.String(length=50), nullable=True),
+        sa.Column("history_summary", sa.Text(), nullable=True),
+        sa.Column("history_summary_message_count", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("history_summary_fold_count", sa.Integer(), nullable=False, server_default="0"),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
@@ -813,8 +816,10 @@ def upgrade() -> None:
         # Negotiated per tenant; EUR/month. See app/models/tenant.py.
         sa.Column("platform_fee_eur", sa.Float(), nullable=False, server_default="0"),
         sa.Column("seat_price_eur", sa.Float(), nullable=False, server_default="0"),
-        # EUR of premium-model provider cost included per seat per month.
-        sa.Column("premium_allowance_eur_per_seat", sa.Float(), nullable=False, server_default="3"),
+        # EUR of provider cost included per seat per month, per metered tier.
+        # See app/agents/catalogue.py for tier boundaries.
+        sa.Column("plus_allowance_eur_per_seat", sa.Float(), nullable=False, server_default="6"),
+        sa.Column("pro_allowance_eur_per_seat", sa.Float(), nullable=False, server_default="3"),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
     )
     op.bulk_insert(
