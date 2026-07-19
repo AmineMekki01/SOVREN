@@ -1,13 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Activity,
-  Database,
   RefreshCw,
   AlertTriangle,
   CheckCircle2,
-  XCircle,
   Clock,
-  Layers,
   Plug,
 } from "lucide-react";
 import { api, type SystemStatus } from "@/lib/api";
@@ -19,54 +16,6 @@ const KS_STATUS_BADGE: Record<string, string> = {
   pending: "bg-hover text-tertiary border-line",
   error: "bg-danger-soft text-danger border-danger/20",
 };
-
-function ServiceCard({
-  name,
-  icon: Icon,
-  health,
-}: {
-  name: string;
-  icon: typeof Database;
-  health: { status: string; detail?: string; collections?: number };
-}) {
-  const ok = health.status === "ok";
-  return (
-    <div className="rounded-2xl border border-line/60 bg-card p-5 shadow-sm backdrop-blur-sm transition hover:border-line">
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-hover ring-1 ring-line/60">
-            <Icon className="h-5 w-5 text-secondary" />
-          </div>
-          <div>
-            <p className="text-sm font-medium text-primary capitalize">{name}</p>
-            {health.collections !== undefined && (
-              <p className="text-[11px] text-tertiary">{health.collections} collections</p>
-            )}
-          </div>
-        </div>
-        {ok ? (
-          <CheckCircle2 className="h-5 w-5 text-success" />
-        ) : (
-          <XCircle className="h-5 w-5 text-danger" />
-        )}
-      </div>
-      <div className="flex items-center gap-2">
-        <span
-          className={`text-xs font-semibold uppercase tracking-wide ${
-            ok ? "text-success" : "text-danger"
-          }`}
-        >
-          {ok ? "Operational" : "Down"}
-        </span>
-        {!ok && health.detail && (
-          <span className="text-[11px] text-tertiary truncate" title={health.detail}>
-            — {health.detail}
-          </span>
-        )}
-      </div>
-    </div>
-  );
-}
 
 function timeAgo(iso: string | null): string {
   if (!iso) return "Never";
@@ -117,7 +66,7 @@ export default function AdminHealth() {
     <div>
       <AdminPageHeader
         title="System Status"
-        description="Real-time health of infrastructure services and data connectors"
+        description="Real-time health of your data connectors and knowledge sources"
         icon={Activity}
         iconColor="text-brand"
         iconBg="bg-brand/10"
@@ -174,23 +123,12 @@ export default function AdminHealth() {
                   overallOk ? "text-success" : "text-warning"
                 }`}
               >
-                {overallOk ? "All systems operational" : "Some services are degraded"}
+                {overallOk ? "All data sources operational" : "Some data sources are degraded"}
               </p>
               <p className="text-xs text-tertiary">
-                {status.service} · {status.environment}
-                {lastUpdated && ` · Updated ${timeAgo(lastUpdated.toISOString())}`}
+                {lastUpdated && `Updated ${timeAgo(lastUpdated.toISOString())}`}
               </p>
             </div>
-          </div>
-
-          {/* Service cards */}
-          <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-tertiary">
-            Infrastructure Services
-          </h2>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 mb-8">
-            <ServiceCard name="PostgreSQL" icon={Database} health={status.services.database} />
-            <ServiceCard name="Qdrant" icon={Layers} health={status.services.qdrant} />
-            <ServiceCard name="Redis" icon={Activity} health={status.services.redis} />
           </div>
 
           {/* Knowledge Sources */}
