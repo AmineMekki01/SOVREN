@@ -113,7 +113,7 @@
       "thumbsUp": "Pouce levé",
       "thumbsDown": "Pouce baissé",
       "regenerateResponse": "Régénérer la réponse",
-      "viewTraceInLangfuse": "Voir la trace dans Langfuse",
+      "viewTrace": "Voir la trace",
       "handedOffTo": "Transmis à {{agent}}",
       "you": "Vous",
       "editMessage": "Modifier le message",

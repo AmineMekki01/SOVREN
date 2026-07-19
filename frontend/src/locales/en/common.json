@@ -113,7 +113,7 @@
       "thumbsUp": "Thumbs up",
       "thumbsDown": "Thumbs down",
       "regenerateResponse": "Regenerate response",
-      "viewTraceInLangfuse": "View trace in Langfuse",
+      "viewTrace": "View trace",
       "handedOffTo": "Handed off to {{agent}}",
       "you": "You",
       "editMessage": "Edit message",

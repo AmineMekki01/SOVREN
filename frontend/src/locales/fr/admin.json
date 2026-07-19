@@ -355,5 +355,25 @@
     "minutesAgo": "il y a {{count}} min",
     "hoursAgo": "il y a {{count}} h",
     "daysAgo": "il y a {{count}} j"
+  },
+  "traceView": {
+    "title": "Trace",
+    "backToConversation": "Retour à la conversation",
+    "conversationLabel": "Conversation",
+    "agentLabel": "Agent",
+    "modelLabel": "Modèle",
+    "toolsLabel": "Outils",
+    "descriptionLabel": "Description",
+    "noAgentInfo": "Aucune information d'agent disponible pour ce message.",
+    "loading": "Chargement de la trace…",
+    "loadFailed": "Échec du chargement de la trace",
+    "latency": "Latence",
+    "cost": "Coût",
+    "timestamp": "Heure",
+    "steps": "Étapes",
+    "tokens": "Jetons",
+    "input": "Entrée",
+    "output": "Sortie",
+    "redacted": "Contenu masqué (mode de traçage masqué)"
   }
 }

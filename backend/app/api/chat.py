@@ -374,8 +374,7 @@ def _make_stream_response(
             done_data: dict = {"message_id": message_id, "title": title}
             if user_message_id:
                 done_data["user_message_id"] = user_message_id
-            if trace_url:
-                done_data["trace_url"] = trace_url
+            done_data["has_trace"] = trace_url is not None
             yield {
                 "event": "done",
                 "data": json.dumps(done_data),

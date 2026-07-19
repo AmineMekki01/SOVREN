@@ -58,9 +58,40 @@ export interface Message {
   content: string;
   agent_id: string | null;
   citations: unknown[] | null;
-  trace_url: string | null;
+  has_trace: boolean;
   attachments: ChatAttachment[];
   created_at: string;
+}
+
+export interface TraceObservation {
+  id: string;
+  type: string;
+  name: string | null;
+  model: string | null;
+  input: unknown | null;
+  output: unknown | null;
+  start_time: string;
+  end_time: string | null;
+  latency: number | null;
+  level: string;
+  status_message: string | null;
+  prompt_tokens: number | null;
+  completion_tokens: number | null;
+  total_tokens: number | null;
+  cost: number | null;
+}
+
+export interface TraceDetail {
+  id: string;
+  name: string | null;
+  timestamp: string;
+  latency: number | null;
+  total_cost: number | null;
+  input: unknown | null;
+  output: unknown | null;
+  observations: TraceObservation[];
+  conversation_id: string | null;
+  agent_id: string | null;
 }
 
 export interface ConversationDetail extends Conversation {
@@ -1104,6 +1135,12 @@ export const api = {
   getLLMSettings: () => request<LLMSettings>("/admin/llm-settings"),
   updateLLMSettings: (body: LLMSettingsUpdate) =>
     request<LLMSettings>("/admin/llm-settings", { method: "PUT", body: JSON.stringify(body) }),
+
+  // Trace viewer (tenant-scoped proxy — admins never get direct Langfuse access)
+  getMessageTrace: (messageId: string) =>
+    request<TraceDetail>(`/admin/messages/${encodeURIComponent(messageId)}/trace`),
+  getAgentSetting: (slug: string) =>
+    request<AgentSetting>(`/admin/agents/${encodeURIComponent(slug)}`),
 
   // Chat file upload
   uploadChatFile: (conversationId: string, file: File, subfolder?: string) => {

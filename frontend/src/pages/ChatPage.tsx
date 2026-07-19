@@ -96,7 +96,7 @@ export default function ChatPage() {
             role: m.role,
             content: m.content,
             agent_id: m.agent_id,
-            trace_url: m.trace_url,
+            has_trace: m.has_trace,
             sources: (m.citations as SourceInfo[] | undefined) ?? undefined,
             attachments: m.attachments?.map((att) => ({
               filename: att.filename,
@@ -326,10 +326,10 @@ export default function ChatPage() {
             m.id === placeholderId ? { ...m, sources } : m
           )
         ),
-      onDone: ({ message_id, title, user_message_id, trace_url }) => {
+      onDone: ({ message_id, title, user_message_id, has_trace }) => {
         setMessages((ms) =>
           ms.map((m) => {
-            if (m.id === placeholderId) return { ...m, serverId: message_id, streaming: false, step: undefined, trace_url };
+            if (m.id === placeholderId) return { ...m, serverId: message_id, streaming: false, step: undefined, has_trace };
             if (user_message_id && m.id === userMsg.id) return { ...m, serverId: user_message_id };
             return m;
           })
@@ -401,10 +401,10 @@ export default function ChatPage() {
             m.id === placeholderId ? { ...m, sources } : m
           )
         ),
-      onDone: ({ message_id, title, trace_url }) => {
+      onDone: ({ message_id, title, has_trace }) => {
         setMessages((ms) =>
           ms.map((m) =>
-            m.id === placeholderId ? { ...m, serverId: message_id, streaming: false, step: undefined, trace_url } : m
+            m.id === placeholderId ? { ...m, serverId: message_id, streaming: false, step: undefined, has_trace } : m
           )
         );
         if (title) {
@@ -476,10 +476,10 @@ export default function ChatPage() {
             m.id === placeholderId ? { ...m, sources } : m
           )
         ),
-      onDone: ({ message_id, title, trace_url }) => {
+      onDone: ({ message_id, title, has_trace }) => {
         setMessages((ms) =>
           ms.map((m) =>
-            m.id === placeholderId ? { ...m, serverId: message_id, streaming: false, step: undefined, trace_url } : m
+            m.id === placeholderId ? { ...m, serverId: message_id, streaming: false, step: undefined, has_trace } : m
           )
         );
         if (title) {

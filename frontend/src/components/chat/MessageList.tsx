@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -32,7 +33,7 @@ export interface DisplayMessage {
   attachments?: AttachmentInfo[];
   draft?: boolean;
   awaitingClarification?: boolean;
-  trace_url?: string | null;
+  has_trace?: boolean;
 }
 
 interface MessageListProps {
@@ -86,6 +87,7 @@ function AssistantMessage({
   isAdmin?: boolean;
 }) {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const [highlightedRank, setHighlightedRank] = useState<number | null>(null);
   const [showModal, setShowModal] = useState(false);
   const [modalInitialUp, setModalInitialUp] = useState(true);
@@ -263,16 +265,14 @@ function AssistantMessage({
               <RotateCcw className="h-4 w-4" />
             </button>
           )}
-          {isAdmin && m.trace_url && (
-            <a
-              href={m.trace_url}
-              target="_blank"
-              rel="noopener noreferrer"
+          {isAdmin && m.has_trace && (
+            <button
+              onClick={() => navigate(`/admin/traces/${m.serverId || m.id}`)}
               className="flex items-center gap-1 rounded-lg p-1.5 text-tertiary opacity-40 transition hover:opacity-100 hover:text-secondary hover:bg-hover"
-              title={t("chat.messages.viewTraceInLangfuse")}
+              title={t("chat.messages.viewTrace")}
             >
               <ExternalLink className="h-4 w-4" />
-            </a>
+            </button>
           )}
         </div>
       )}

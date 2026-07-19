@@ -17,6 +17,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from app.core.config import settings
+from app.schemas.trace import TraceDetailOut, TraceObservationOut
 
 logger = logging.getLogger(__name__)
 
@@ -92,6 +93,69 @@ def purge_traces_older_than(days: int | None = None) -> int:
     except Exception:
         logger.exception("Langfuse retention purge failed (customer content may be over-retained)")
         return 0
+
+
+def _to_trace_detail_out(trace) -> TraceDetailOut:
+    observations = sorted(trace.observations, key=lambda o: o.start_time)
+    return TraceDetailOut(
+        id=trace.id,
+        name=trace.name,
+        timestamp=trace.timestamp,
+        latency=trace.latency,
+        total_cost=trace.total_cost,
+        input=trace.input,
+        output=trace.output,
+        observations=[
+            TraceObservationOut(
+                id=o.id,
+                type=o.type,
+                name=o.name,
+                model=o.model,
+                input=o.input,
+                output=o.output,
+                start_time=o.start_time,
+                end_time=o.end_time,
+                latency=getattr(o, "latency", None),
+                level=o.level,
+                status_message=o.status_message,
+                prompt_tokens=o.usage.input if o.usage else None,
+                completion_tokens=o.usage.output if o.usage else None,
+                total_tokens=o.usage.total if o.usage else None,
+                cost=getattr(o, "total_price", None) or getattr(o, "calculated_total_cost", None),
+            )
+            for o in observations
+        ],
+    )
+
+
+def get_trace_detail(trace_id: str, tenant_id: uuid.UUID | str) -> TraceDetailOut | None:
+    """Fetch one trace from Langfuse, scoped to `tenant_id`.
+
+    Returns None if Langfuse isn't configured, the fetch fails, or the trace's
+    tenant tag doesn't match. RLS should already prevent an admin from reaching
+    a message belonging to another tenant, so a tag mismatch here means
+    something upstream is wrong (e.g. a corrupted trace_url) - it's logged
+    loudly rather than silently trusted.
+    """
+    client = _client()
+    if client is None:
+        return None
+    try:
+        trace = client.api.trace.get(trace_id)
+    except Exception:
+        logger.warning("Failed to fetch Langfuse trace %s", trace_id, exc_info=True)
+        return None
+
+    expected_tag = tenant_tag(tenant_id)
+    if expected_tag not in (trace.tags or []):
+        logger.warning(
+            "Langfuse trace %s missing expected tenant tag %s; refusing to return it",
+            trace_id,
+            expected_tag,
+        )
+        return None
+
+    return _to_trace_detail_out(trace)
 
 
 def purge_tenant_traces(tenant_id: uuid.UUID | str) -> int:

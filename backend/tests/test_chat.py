@@ -246,9 +246,13 @@ async def test_chat_stream_persists_messages_and_title(client, auth_headers, cha
     assert detail["messages"][1]["agent_id"] == "hr"
 
 
-async def test_chat_stream_includes_trace_url_when_tracing_enabled(client, auth_headers, chat_env, monkeypatch):
+async def test_chat_stream_includes_has_trace_when_tracing_enabled(client, auth_headers, chat_env, monkeypatch):
     """When Langfuse is enabled, the done event and persisted assistant message
-    should both carry a trace_url so the UI can link to the exact trace."""
+    should both flag has_trace=True. The raw Langfuse trace_url is no longer
+    sent to the client at all -- it stays server-side, and viewing it goes
+    through the admin-only, tenant-scoped /admin/messages/{id}/trace proxy
+    instead, so a plain user fetching their own conversation can no longer see
+    a live link into the (shared, un-tenant-scoped) Langfuse instance."""
     from unittest.mock import MagicMock
 
     fake_handler = MagicMock()
@@ -262,12 +266,14 @@ async def test_chat_stream_includes_trace_url_when_tracing_enabled(client, auth_
         json={"content": "What is the vacation policy?"},
     )
     assert res.status_code == 200
-    assert '"trace_url": "http://localhost:3000/trace/abc123"' in res.text
+    assert '"has_trace": true' in res.text
+    assert "trace_url" not in res.text
 
     detail = (
         await client.get(f"/api/conversations/{convo['id']}", headers=auth_headers)
     ).json()
-    assert detail["messages"][1]["trace_url"] == "http://localhost:3000/trace/abc123"
+    assert detail["messages"][1]["has_trace"] is True
+    assert "trace_url" not in detail["messages"][1]
 
 
 async def test_chat_rejects_unknown_agent(client, auth_headers, chat_env):

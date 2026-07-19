@@ -355,5 +355,25 @@
     "minutesAgo": "{{count}}m ago",
     "hoursAgo": "{{count}}h ago",
     "daysAgo": "{{count}}d ago"
+  },
+  "traceView": {
+    "title": "Trace",
+    "backToConversation": "Back to conversation",
+    "conversationLabel": "Conversation",
+    "agentLabel": "Agent",
+    "modelLabel": "Model",
+    "toolsLabel": "Tools",
+    "descriptionLabel": "Description",
+    "noAgentInfo": "No agent information available for this message.",
+    "loading": "Loading trace…",
+    "loadFailed": "Failed to load trace",
+    "latency": "Latency",
+    "cost": "Cost",
+    "timestamp": "Time",
+    "steps": "Steps",
+    "tokens": "Tokens",
+    "input": "Input",
+    "output": "Output",
+    "redacted": "Content redacted (masked tracing mode)"
   }
 }

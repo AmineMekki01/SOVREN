@@ -21,6 +21,7 @@ import AdminLLMModels from "@/pages/AdminLLMModels";
 import AdminSecrets from "@/pages/AdminSecrets";
 import AdminUploadSettings from "@/pages/AdminUploadSettings";
 import AdminUsage from "@/pages/AdminUsage";
+import AdminTraceView from "@/pages/AdminTraceView";
 import AboutPage from "@/pages/AboutPage";
 import ChatPage from "@/pages/ChatPage";
 import HomePage from "@/pages/HomePage";
@@ -88,6 +89,7 @@ export default function App() {
         <Route path="support" element={<AdminSupport />} />
         <Route path="upload-settings" element={<AdminUploadSettings />} />
         <Route path="usage" element={<AdminUsage />} />
+        <Route path="traces/:messageId" element={<AdminTraceView />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

@@ -40,6 +40,10 @@ class Message(Base):
         nullable=False,
     )
 
+    @property
+    def has_trace(self) -> bool:
+        return self.trace_url is not None
+
     attachments: Mapped[list["ChatAttachment"]] = relationship(
         "ChatAttachment",
         back_populates="message",
