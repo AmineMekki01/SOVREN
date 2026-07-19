@@ -96,7 +96,7 @@ async def staff_headers(client, session_factory):
         s.add(user)
         await s.commit()
         await s.refresh(user)
-    return {"Authorization": f"Bearer {create_access_token(user.id, user.role)}"}
+    return {"Authorization": f"Bearer {create_access_token(user.id, user.role, user.tenant_id)}"}
 
 
 async def _submit(client, company="Acme", email="marie@acme.com"):

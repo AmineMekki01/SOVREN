@@ -2,6 +2,8 @@
 dependency (notably get_db) runs, so the DB session can scope RLS correctly."""
 import uuid
 
+from starlette.responses import JSONResponse
+
 from app.core.security import decode_access_token
 from app.core.tenant_context import reset_current_tenant, set_current_tenant
 
@@ -21,10 +23,15 @@ class TenantMiddleware:
                 try:
                     payload = decode_access_token(value[7:].decode())
                     tid = payload.get("tenant_id")
-                    if tid:
-                        token = set_current_tenant(uuid.UUID(tid))
+                    if not tid:
+                        raise ValueError("token has no tenant_id claim")
+                    token = set_current_tenant(uuid.UUID(tid))
                 except Exception:
-                    pass
+                    response = JSONResponse(
+                        {"detail": "Invalid or expired token"}, status_code=401
+                    )
+                    await response(scope, receive, send)
+                    return
                 break
 
         try:

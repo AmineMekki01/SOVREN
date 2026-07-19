@@ -16,7 +16,7 @@ from app.agents.deep_research import DeepResearchConfig, run_deep_research
 from app.agents.runtime import AgentRuntime
 from app.core.config import settings
 from app.core.rate_limit import check_rate_limit
-from app.db.session import async_session_factory
+from app.db.session import async_session_factory, tenant_scoped_session
 from app.models import AgentSettings, Conversation, Message, UserRole
 from app.models.user import User
 from app.services.token_tracker import check_budget as _check_token_budget
@@ -26,23 +26,29 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["chat-ws"])
 
 
-async def _authenticate_ws(websocket: WebSocket) -> User | None:
-    """Authenticate a WebSocket connection via query param token."""
+async def _authenticate_ws(websocket: WebSocket) -> tuple[User, uuid.UUID | None] | None:
+    """Authenticate a WebSocket connection via query param token.
+
+    Returns (user, tenant_id) so the caller can set tenant context for the
+    connection's lifetime -- WebSocket scope is never seen by TenantMiddleware
+    (it only handles ASGI scope type "http"), so nothing else establishes it.
+    """
     token = websocket.query_params.get("token")
     if not token:
         return None
     try:
         from app.core.security import decode_access_token
-        import jwt
         payload = decode_access_token(token)
         user_id = uuid.UUID(payload["sub"])
+        tenant_id = uuid.UUID(payload["tenant_id"]) if payload.get("tenant_id") else None
     except Exception:
         return None
 
-    from app.db.session import async_session_factory
     async with async_session_factory() as session:
         user = await session.get(User, user_id)
-        return user
+        if user is None:
+            return None
+        return user, tenant_id
 
 
 def _agent_visible(row: AgentSettings, user: User) -> bool:
@@ -81,13 +87,21 @@ async def chat_ws(websocket: WebSocket, conversation_id: uuid.UUID):
             {"type": "done", "message_id": "..."}
             {"type": "error", "detail": "..."}
     """
-    user = await _authenticate_ws(websocket)
-    if user is None:
+    auth = await _authenticate_ws(websocket)
+    if auth is None:
         await websocket.close(code=4001, reason="Not authenticated")
         return
+    user, tenant_id = auth
 
     await websocket.accept()
 
+    # Set once for the whole connection, not per-message: this is the
+    # WebSocket equivalent of what TenantMiddleware does per HTTP request. RLS
+    # and the tenant_id auto-stamp both read this contextvar, so without it
+    # every DB write on this connection is unscoped.
+    from app.core.tenant_context import reset_current_tenant, set_current_tenant
+
+    tenant_token = set_current_tenant(tenant_id) if tenant_id is not None else None
     try:
         while True:
             raw = await websocket.receive_text()
@@ -111,6 +125,9 @@ async def chat_ws(websocket: WebSocket, conversation_id: uuid.UUID):
             await websocket.send_text(json.dumps({"type": "error", "detail": str(e)}))
         except Exception:
             pass
+    finally:
+        if tenant_token is not None:
+            reset_current_tenant(tenant_token)
 
 
 async def _handle_message(
@@ -138,7 +155,7 @@ async def _handle_message(
         }))
         return
 
-    async with async_session_factory() as db:
+    async with tenant_scoped_session() as db:
         # Verify conversation ownership
         conv = await db.scalar(
             select(Conversation).where(
@@ -340,7 +357,7 @@ async def _handle_clarification_response(
         }))
         return
 
-    async with async_session_factory() as db:
+    async with tenant_scoped_session() as db:
         # Save user's clarification answer
         msg = Message(
             conversation_id=conversation_id,

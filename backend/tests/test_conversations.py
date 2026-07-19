@@ -31,7 +31,7 @@ async def test_cannot_access_other_users_conversation(client, auth_headers, crea
 
     other = await create_test_user("other@example.com", "password123")
     from app.core.security import create_access_token
-    token = create_access_token(other.id, other.role)
+    token = create_access_token(other.id, other.role, other.tenant_id)
     other_headers = {"Authorization": f"Bearer {token}"}
 
     res = await client.get(f"/api/conversations/{convo['id']}", headers=other_headers)
