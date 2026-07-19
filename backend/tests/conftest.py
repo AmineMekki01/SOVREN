@@ -14,7 +14,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.core.security import hash_password
 from app.db.base import Base
-from app.db.session import get_db
+from app.db.session import get_db, get_platform_db
 from app.main import app as fastapi_app
 import app.models  # register models on Base.metadata
 from app.models.user import User, UserRole
@@ -70,6 +70,7 @@ async def client(db_engine, session_factory) -> AsyncGenerator[AsyncClient, None
             yield session
 
     fastapi_app.dependency_overrides[get_db] = override_get_db
+    fastapi_app.dependency_overrides[get_platform_db] = override_get_db
     transport = ASGITransport(app=fastapi_app)
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
         yield ac

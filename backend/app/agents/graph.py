@@ -7,7 +7,11 @@ import time
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.graph import END, START, StateGraph
 
-from app.agents.catalogue import DEFAULT_MODEL
+from app.agents.catalogue import (
+    DEFAULT_MODEL,
+    is_allowed_for_deep_research,
+    is_premium_model,
+)
 from app.agents.content import as_text
 from app.agents.context import (
     auto_select_mode,
@@ -844,6 +848,23 @@ def make_agent_node(
         from app.agents.deep_research import DeepResearchConfig, run_deep_research
 
         dr_config = DeepResearchConfig.from_dict(research_config)
+
+        clamped = dr_config.clamped_to_ceiling()
+        if clamped != dr_config:
+            logger.info(
+                "Deep research agent=%s: models above the research cost ceiling "
+                "replaced with %s", spec.slug, DEFAULT_MODEL,
+            )
+        dr_config = clamped
+
+        if state.get("premium_exhausted"):
+            downgraded = dr_config.without_premium_models()
+            if downgraded != dr_config:
+                logger.info(
+                    "Deep research agent=%s premium allowance exhausted; "
+                    "downgrading to %s", spec.slug, DEFAULT_MODEL,
+                )
+            dr_config = downgraded
         if source_ids and not dr_config.connected_sources:
             dr_config.connected_sources = source_ids
 
@@ -1032,8 +1053,25 @@ def make_agent_node(
                 if ctx:
                     dynamic_prompt += "\n\n" + ctx
 
+        effective_llm = llm
+        effective_tools_llm = llm_with_tools
+        effective_model_name = model_name
+        effective_window = context_window
+        if state.get("premium_exhausted") and is_premium_model(model_name):
+            effective_model_name = DEFAULT_MODEL
+            effective_llm = get_chat_model(DEFAULT_MODEL)
+            effective_tools_llm = (
+                effective_llm.bind_tools(agent_tools) if agent_tools else effective_llm
+            )
+
+            effective_window = resolve_context_window(DEFAULT_MODEL)
+            logger.info(
+                "Agent[%s] premium allowance exhausted; %s -> %s",
+                spec.slug, model_name, DEFAULT_MODEL,
+            )
+
         system_msg = SystemMessage(content=dynamic_prompt)
-        system_tokens = llm.get_num_tokens(system_msg.content or "")
+        system_tokens = effective_llm.get_num_tokens(system_msg.content or "")
 
         if mode == "auto":
             mode = auto_select_mode(last_user_msg)
@@ -1057,31 +1095,29 @@ def make_agent_node(
             )
         if mode_suffix:
             system_msg = SystemMessage(content=dynamic_prompt + mode_suffix)
-            system_tokens = llm.get_num_tokens(system_msg.content or "")
+            system_tokens = effective_llm.get_num_tokens(system_msg.content or "")
 
         retrieval_tokens = 0
         history_budget = profile.history_budget_after(
-            context_window, system_tokens, retrieval_tokens
+            effective_window, system_tokens, retrieval_tokens
         )
 
-        trimmed_history = trim_history(state["messages"], history_budget, llm)
+        trimmed_history = trim_history(state["messages"], history_budget, effective_llm)
 
         messages = [system_msg]
         messages.extend(trimmed_history)
 
         logger.info(
             "mode=%s agent=%s model=%s window=%s history=%d->%d sys=%d ctx=%d hist_budget=%d step=%s",
-            mode, spec.slug, model_name, context_window,
+            mode, spec.slug, effective_model_name, effective_window,
             len(state["messages"]), len(trimmed_history),
             system_tokens, retrieval_tokens, history_budget,
             state.get("step_count", 0),
         )
 
-        response = await llm_with_tools.ainvoke(messages)
-        _extract_and_record_tokens(response, spec.slug, model_name, state)
-        # as_text, not str(): a reasoning model returns content as a list of
-        # blocks, and str() would stringify the raw chain-of-thought straight
-        # into response_text -- which is what the UI streams to the customer.
+        response = await effective_tools_llm.ainvoke(messages)
+        _extract_and_record_tokens(response, spec.slug, effective_model_name, state)
+
         raw_text = as_text(getattr(response, "content", response))
         cleaned_text = _clean_citations(raw_text)
         if cleaned_text != raw_text and hasattr(response, "content"):

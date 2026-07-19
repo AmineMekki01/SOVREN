@@ -15,7 +15,14 @@ from app.models import (
     TokenUsage,
     User,
 )
-from app.schemas.tenant import TenantMetrics, TenantOut, TenantStatusUpdate
+from app.core.config import settings
+from app.schemas.tenant import (
+    TenantBilling,
+    TenantBillingUpdate,
+    TenantMetrics,
+    TenantOut,
+    TenantStatusUpdate,
+)
 
 router = APIRouter(prefix="/platform/tenants", tags=["platform"])
 
@@ -70,9 +77,16 @@ async def list_tenants(user: PlatformStaff, db: DbSession, pdb: PlatformDb) -> l
     )
     profiles = {tid: p for tid, p in profile_rows.all() if tid is not None}
 
+    fx = settings.usd_to_eur_rate
+
     out: list[TenantOut] = []
     for t in tenants:
         tokens, cost = usage.get(t.id, (0, 0.0))
+        seats = users.get(t.id, 0)
+        mrr = t.platform_fee_eur + seats * t.seat_price_eur
+        cogs_eur = cost * fx
+        margin = mrr - cogs_eur
+        max_cogs = seats * t.premium_allowance_eur_per_seat
         out.append(
             TenantOut(
                 id=t.id,
@@ -90,9 +104,64 @@ async def list_tenants(user: PlatformStaff, db: DbSession, pdb: PlatformDb) -> l
                     cost_30d_usd=round(cost, 4),
                     last_activity_at=last_activity.get(t.id),
                 ),
+                billing=TenantBilling(
+                    platform_fee_eur=t.platform_fee_eur,
+                    seat_price_eur=t.seat_price_eur,
+                    seats=seats,
+                    mrr_eur=round(mrr, 2),
+                    cogs_30d_eur=round(cogs_eur, 4),
+                    margin_eur=round(margin, 2),
+                    margin_pct=round(100 * margin / mrr, 1) if mrr > 0 else None,
+                    fx_rate=fx,
+                    premium_allowance_eur_per_seat=t.premium_allowance_eur_per_seat,
+                    max_cogs_eur=round(max_cogs, 2),
+                    min_margin_pct=(
+                        round(100 * (mrr - max_cogs) / mrr, 1) if mrr > 0 else None
+                    ),
+                ),
             )
         )
     return out
+
+
+@router.patch("/{tenant_id}/billing", response_model=TenantOut)
+async def update_tenant_billing(
+    tenant_id: uuid.UUID,
+    body: TenantBillingUpdate,
+    user: PlatformStaff,
+    db: DbSession,
+) -> TenantOut:
+    """Set what a tenant pays.
+
+    Negotiated per tenant, so this writes the two numbers directly rather than
+    assigning a named plan. Model access is NOT gated by price yet -- the
+    catalogue is still fenced only by sovereignty profile -- so a cheap
+    contract can still select an expensive model. That gap is deliberate for
+    now and is the thing to close before list pricing exists, because COGS per
+    user varies ~75x across the catalogue.
+    """
+    tenant = await db.get(Tenant, tenant_id)
+    if tenant is None:
+        raise HTTPException(status_code=404, detail="Tenant not found")
+
+    tenant.platform_fee_eur = body.platform_fee_eur
+    tenant.seat_price_eur = body.seat_price_eur
+    tenant.premium_allowance_eur_per_seat = body.premium_allowance_eur_per_seat
+    await db.commit()
+    await db.refresh(tenant)
+
+    return TenantOut(
+        id=tenant.id,
+        slug=tenant.slug,
+        name=tenant.name,
+        status=tenant.status,
+        created_at=tenant.created_at,
+        billing=TenantBilling(
+            platform_fee_eur=tenant.platform_fee_eur,
+            seat_price_eur=tenant.seat_price_eur,
+            premium_allowance_eur_per_seat=tenant.premium_allowance_eur_per_seat,
+        ),
+    )
 
 
 @router.patch("/{tenant_id}", response_model=TenantOut)

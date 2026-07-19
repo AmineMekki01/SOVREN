@@ -126,7 +126,9 @@ def upgrade() -> None:
         sa.Column("slug", sa.String(length=50), nullable=False, unique=True),
         sa.Column("name", sa.String(length=100), nullable=True),
         sa.Column("description", sa.Text(), nullable=True),
-        sa.Column("llm_model", sa.String(length=100), nullable=True, server_default="glm-5.2"),
+        # No server_default: NULL means "use the code default", so the model id
+        # lives in app/agents/catalogue.py only and cannot go stale here.
+        sa.Column("llm_model", sa.String(length=100), nullable=True),
         sa.Column("system_prompt", sa.Text(), nullable=True),
         sa.Column("retrieval_top_k", sa.Integer(), nullable=False, server_default="5"),
         sa.Column("retrieval_enabled", sa.Boolean(), nullable=False, server_default=sa.true()),
@@ -808,6 +810,11 @@ def upgrade() -> None:
         sa.Column("slug", sa.String(50), nullable=False, unique=True),
         sa.Column("name", sa.String(200), nullable=False),
         sa.Column("status", sa.String(20), nullable=False, server_default="active"),
+        # Negotiated per tenant; EUR/month. See app/models/tenant.py.
+        sa.Column("platform_fee_eur", sa.Float(), nullable=False, server_default="0"),
+        sa.Column("seat_price_eur", sa.Float(), nullable=False, server_default="0"),
+        # EUR of premium-model provider cost included per seat per month.
+        sa.Column("premium_allowance_eur_per_seat", sa.Float(), nullable=False, server_default="3"),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
     )
     op.bulk_insert(

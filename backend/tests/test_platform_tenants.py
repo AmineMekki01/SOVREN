@@ -130,3 +130,72 @@ def test_no_delete_endpoint_exists():
 
     methods = {m for route in router.routes for m in getattr(route, "methods", set())}
     assert "DELETE" not in methods
+
+
+@pytest.mark.asyncio
+async def test_billing_defaults_to_zero(client, staff_headers, a_tenant):
+    """A tenant with no negotiated contract bills nothing and reports no
+    margin percentage — not 0%, which would read as a failing account."""
+    r = await client.get("/api/platform/tenants", headers=staff_headers)
+    row = next(t for t in r.json() if t["id"] == str(a_tenant))
+    b = row["billing"]
+    assert b["platform_fee_eur"] == 0
+    assert b["seat_price_eur"] == 0
+    assert b["mrr_eur"] == 0
+    assert b["margin_pct"] is None
+
+
+@pytest.mark.asyncio
+async def test_mrr_is_platform_fee_plus_seats(client, staff_headers, a_tenant):
+    r = await client.patch(
+        f"/api/platform/tenants/{a_tenant}/billing",
+        headers=staff_headers,
+        json={"platform_fee_eur": 300, "seat_price_eur": 40},
+    )
+    assert r.status_code == 200
+
+    r = await client.get("/api/platform/tenants", headers=staff_headers)
+    row = next(t for t in r.json() if t["id"] == str(a_tenant))
+    b, seats = row["billing"], row["metrics"]["users"]
+    assert b["seats"] == seats
+    assert b["mrr_eur"] == pytest.approx(300 + 40 * seats)
+
+
+@pytest.mark.asyncio
+async def test_margin_is_revenue_minus_converted_cogs(client, staff_headers, a_tenant):
+    """COGS is tracked in USD but revenue is EUR, so margin must convert.
+    Comparing the two raw would overstate margin by roughly the FX gap."""
+    from app.core.config import settings
+
+    await client.patch(
+        f"/api/platform/tenants/{a_tenant}/billing",
+        headers=staff_headers,
+        json={"platform_fee_eur": 100, "seat_price_eur": 0},
+    )
+    r = await client.get("/api/platform/tenants", headers=staff_headers)
+    row = next(t for t in r.json() if t["id"] == str(a_tenant))
+    b, m = row["billing"], row["metrics"]
+
+    assert b["fx_rate"] == settings.usd_to_eur_rate
+    assert b["cogs_30d_eur"] == pytest.approx(m["cost_30d_usd"] * b["fx_rate"], abs=0.01)
+    assert b["margin_eur"] == pytest.approx(b["mrr_eur"] - b["cogs_30d_eur"], abs=0.01)
+
+
+@pytest.mark.asyncio
+async def test_negative_prices_are_rejected(client, staff_headers, a_tenant):
+    r = await client.patch(
+        f"/api/platform/tenants/{a_tenant}/billing",
+        headers=staff_headers,
+        json={"platform_fee_eur": -50, "seat_price_eur": 40},
+    )
+    assert r.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_customer_admin_cannot_set_pricing(client, admin_headers, a_tenant):
+    r = await client.patch(
+        f"/api/platform/tenants/{a_tenant}/billing",
+        headers=admin_headers,
+        json={"platform_fee_eur": 0, "seat_price_eur": 0},
+    )
+    assert r.status_code == 403

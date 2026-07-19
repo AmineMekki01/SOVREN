@@ -11,6 +11,7 @@ class ModelOption(BaseModel):
     provider: str
     label: str
     jurisdiction: str = ""
+    deep_research_allowed: bool = True
 
 
 class AgentSettingOut(BaseModel):

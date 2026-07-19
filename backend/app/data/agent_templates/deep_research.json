@@ -1,15 +1,20 @@
 {
   "name": "Deep Research Agent",
   "description": "Autonomous multi-agent research pipeline that plans, searches, and synthesizes comprehensive reports. Uses parallel sub-researchers with web search and optional internal knowledge base. Includes a clarification step to refine the research scope before starting.",
-  "tags": ["research", "advanced", "deep"],
+  "tags": [
+    "research",
+    "advanced",
+    "deep"
+  ],
   "agent_config": {
     "slug": "",
     "name": "",
     "description": "",
-    "llm_model": "glm-5.2",
     "system_prompt": "",
     "agent_type": "deep_research",
-    "tools": ["web_search"],
+    "tools": [
+      "web_search"
+    ],
     "retrieval_enabled": false,
     "web_search_enabled": true,
     "connected_sources": [],
@@ -24,11 +29,9 @@
       "max_researcher_iterations": 5,
       "max_concurrent_research_units": 3,
       "max_react_tool_calls": 8,
-      "clarification_model": "glm-5.2",
-      "research_model": "glm-5.2",
-      "compression_model": "glm-5.2",
-      "final_report_model": "glm-5.2",
-      "search_tools": ["web_search"],
+      "search_tools": [
+        "web_search"
+      ],
       "connected_sources": []
     }
   },

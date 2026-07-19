@@ -149,8 +149,8 @@ export interface ModelOption {
   name: string;
   provider: string;
   label: string;
-  /** Governing law for this model, e.g. "EU jurisdiction, CLOUD Act immune". */
   jurisdiction: string;
+  deep_research_allowed: boolean;
 }
 
 export interface AgentSetting {
@@ -483,6 +483,20 @@ export interface TenantMetrics {
   last_activity_at: string | null;
 }
 
+export interface TenantBilling {
+  platform_fee_eur: number;
+  seat_price_eur: number;
+  seats: number;
+  mrr_eur: number;
+  cogs_30d_eur: number;
+  margin_eur: number;
+  margin_pct: number | null;
+  fx_rate: number;
+  premium_allowance_eur_per_seat: number;
+  max_cogs_eur: number;
+  min_margin_pct: number | null;
+}
+
 export interface TenantOut {
   id: string;
   slug: string;
@@ -491,6 +505,7 @@ export interface TenantOut {
   created_at: string;
   sovereignty_profile: string;
   metrics: TenantMetrics;
+  billing: TenantBilling;
 }
 
 export type SovereigntyProfile = "frontier_eu_resident" | "eu_sovereign";
@@ -945,6 +960,18 @@ export const api = {
     request<TenantOut>(`/platform/tenants/${id}`, {
       method: "PATCH",
       body: JSON.stringify({ status }),
+    }),
+  updateTenantBilling: (
+    id: string,
+    body: {
+      platform_fee_eur: number;
+      seat_price_eur: number;
+      premium_allowance_eur_per_seat: number;
+    },
+  ) =>
+    request<TenantOut>(`/platform/tenants/${id}/billing`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
     }),
   listKnowledgeSources: () => request<KnowledgeSource[]>("/admin/knowledge-sources"),
   createKnowledgeSource: (body: KnowledgeSourceCreate) =>
