@@ -1,7 +1,7 @@
-"""Deep Research agent - 3-tier multi-agent research subgraph.
+"""Deep Research agent, 3-tier multi-agent research subgraph.
 
 Architecture:
-    clarify_with_user → write_research_brief → research_supervisor → final_report_generation
+    clarify_with_user -> write_research_brief -> research_supervisor -> final_report_generation
 
 The supervisor subgraph delegates to parallel researcher subgraphs, each doing
 ReAct-style search loops with configurable search tools (web search, internal KB, or both).
@@ -399,17 +399,18 @@ async def supervisor_tools(state: SupervisorState, dr_config: DeepResearchConfig
             },
         )
 
-    all_tool_messages: list[ToolMessage] = []
     update_payload: dict[str, Any] = {"supervisor_messages": []}
+
+    messages_by_call_id: dict[str, ToolMessage] = {}
 
     think_calls = [tc for tc in tool_calls if tc["name"] == "think_tool"]
     for tc in think_calls:
         reflection = tc["args"]["reflection"]
-        all_tool_messages.append(ToolMessage(
+        messages_by_call_id[tc["id"]] = ToolMessage(
             content=f"Reflection recorded: {reflection}",
             name="think_tool",
             tool_call_id=tc["id"],
-        ))
+        )
 
     research_calls = [tc for tc in tool_calls if tc["name"] == "ConductResearch"]
     if research_calls:
@@ -446,25 +447,29 @@ async def supervisor_tools(state: SupervisorState, dr_config: DeepResearchConfig
                 )
                 content = f"Research error: {obs}"
             else:
-                content = obs.get("compressed_research", "Error: no research output")
+                # `or` rather than a .get default: an empty compressed_research
+                # would make an empty ToolMessage, which LiteLLM's Mistral
+                # transform drops entirely, breaking tool call/result pairing. Knonw error in litellm
+                content = obs.get("compressed_research") or "Error: no research output"
                 researcher_sources.extend(obs.get("sources", []))
-            all_tool_messages.append(ToolMessage(
+            messages_by_call_id[tc["id"]] = ToolMessage(
                 content=content,
                 name="ConductResearch",
                 tool_call_id=tc["id"],
-            ))
+            )
 
         if researcher_sources:
             update_payload["sources"] = researcher_sources
 
         for tc in overflow:
-            all_tool_messages.append(ToolMessage(
+            messages_by_call_id[tc["id"]] = ToolMessage(
                 content=f"Error: exceeded max concurrent research units ({dr_config.max_concurrent_research_units}). "
                         f"Please conduct remaining research in a later iteration.",
                 name="ConductResearch",
                 tool_call_id=tc["id"],
-            ))
+            )
 
+    all_tool_messages = [messages_by_call_id[tc["id"]] for tc in tool_calls if tc["id"] in messages_by_call_id]
     update_payload["supervisor_messages"] = all_tool_messages
     return Command(goto="supervisor", update=update_payload)
 
@@ -481,7 +486,7 @@ def _get_notes_from_messages(messages: list[AnyMessage]) -> list[str]:
 async def researcher(state: ResearcherState, dr_config: DeepResearchConfig) -> Command:
     """Individual researcher conducting focused research on a specific topic."""
     tools = _get_research_tools(dr_config)
-    if len(tools) <= 1:  # only think_tool
+    if len(tools) <= 1:
         raise ValueError(
             "No search tools configured for deep research. "
             "Enable web_search or retrieve in research_config."
@@ -558,7 +563,7 @@ async def researcher_tools(state: ResearcherState, dr_config: DeepResearchConfig
             continue
         try:
             result = await tool_fn.ainvoke(tc["args"])
-            result_str = str(result)
+            result_str = str(result) or f"({tool_name} returned no output)"
 
             try:
                 import json as _json
@@ -612,6 +617,16 @@ async def compress_research(state: ResearcherState, dr_config: DeepResearchConfi
     except Exception as e:
         logger.exception("Compression failed")
         compressed = f"Error synthesizing research: {e}"
+
+    if not compressed.strip():
+        # The compression model can return empty content (observed with Mistral Small). An empty string here becomes an empty supervisor ToolMessage,
+        # which LiteLLM's Mistral transform silently DROPS, desyncing tool calls/results and failing the whole run with invalid_request_message_order. 
+        # Fall back to the raw findings so the research isn't lost and the ToolMessage is never empty. Known issue in litellm
+        logger.warning("Compression model returned empty output; falling back to raw findings")
+        raw = "\n\n".join(
+            as_text(m.content) for m in researcher_messages if isinstance(m, ToolMessage)
+        )
+        compressed = raw.strip() or "No research findings were produced for this topic."
 
     return {
         "compressed_research": compressed,
