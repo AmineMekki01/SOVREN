@@ -1,6 +1,6 @@
 import pytest
 
-from app.agents.catalogue import CATALOGUE, get_entry, models_for_profile
+from app.agents.catalogue import CATALOGUE, cheapest_model_id, get_entry, models_for_profile
 
 
 def test_every_model_declares_a_known_profile():
@@ -139,3 +139,32 @@ def test_agent_templates_do_not_pin_model_ids():
         "templates pin model ids: " + ", ".join(offenders) +
         " — omit them so app/agents/catalogue.py stays the single source"
     )
+
+
+def test_cheapest_model_id_picks_the_lowest_blended_cost(monkeypatch):
+    """mistral-small-2603 is cheapest on both input and output within
+    eu_sovereign, so the ranking shouldn't depend on the input/output mix.
+    Credentials aren't configured in this sandbox, so every model is made
+    available here to isolate the cost-ranking logic from that."""
+    import app.agents.catalogue as catalogue_module
+
+    monkeypatch.setattr(catalogue_module, "is_available", lambda entry: True)
+    assert cheapest_model_id("eu_sovereign") == "mistral-small-2603"
+
+
+def test_cheapest_model_id_only_considers_available_models(monkeypatch):
+    import app.agents.catalogue as catalogue_module
+
+    monkeypatch.setattr(
+        catalogue_module,
+        "is_available",
+        lambda entry: entry.id != "mistral-small-2603",
+    )
+    assert cheapest_model_id("eu_sovereign") == "mistral-large-2512"
+
+
+def test_cheapest_model_id_falls_back_to_default_when_profile_is_unusable(monkeypatch):
+    import app.agents.catalogue as catalogue_module
+
+    monkeypatch.setattr(catalogue_module, "is_available", lambda entry: False)
+    assert cheapest_model_id("eu_sovereign") == catalogue_module.DEFAULT_MODEL

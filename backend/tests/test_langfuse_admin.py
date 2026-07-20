@@ -8,6 +8,7 @@ import pytest
 from app.services.langfuse_admin import (
     purge_tenant_traces,
     purge_traces_older_than,
+    sync_model_pricing,
     tenant_tag,
 )
 
@@ -89,3 +90,66 @@ def test_tenant_purge_paginates():
     assert deleted == 105
     assert client.api.trace.list.call_count == 2
     assert client.api.trace.delete_multiple.call_count == 2
+
+
+def _models_client(existing_names=()):
+    client = MagicMock()
+    client.api.models.list.return_value = SimpleNamespace(
+        data=[SimpleNamespace(model_name=n) for n in existing_names]
+    )
+    return client
+
+
+def test_sync_model_pricing_registers_open_weight_and_mistral_models():
+    client = _models_client()
+    with patch("app.services.langfuse_admin._client", return_value=client):
+        created = sync_model_pricing()
+
+    assert created == 4
+    registered = {c.kwargs["model_name"] for c in client.api.models.create.call_args_list}
+    assert registered == {
+        "scaleway/glm-5.2",
+        "mistral/mistral-large-2512",
+        "mistral/mistral-medium-3-5",
+        "mistral/mistral-small-2603",
+    }
+    for c in client.api.models.create.call_args_list:
+        assert not c.kwargs["model_name"].startswith("openai/")
+        assert not c.kwargs["model_name"].startswith("anthropic/")
+
+
+def test_sync_model_pricing_skips_already_registered():
+    client = _models_client(existing_names=["scaleway/glm-5.2"])
+    with patch("app.services.langfuse_admin._client", return_value=client):
+        created = sync_model_pricing()
+
+    assert created == 3
+    registered = {c.kwargs["model_name"] for c in client.api.models.create.call_args_list}
+    assert "scaleway/glm-5.2" not in registered
+
+
+def test_sync_model_pricing_converts_per_1k_price_to_per_token():
+    client = _models_client()
+    with patch("app.services.langfuse_admin._client", return_value=client):
+        sync_model_pricing()
+
+    glm_call = next(
+        c for c in client.api.models.create.call_args_list
+        if c.kwargs["model_name"] == "scaleway/glm-5.2"
+    )
+    assert glm_call.kwargs["input_price"] == pytest.approx(0.0018 / 1000)
+    assert glm_call.kwargs["output_price"] == pytest.approx(0.0055 / 1000)
+
+
+def test_sync_model_pricing_noop_when_unconfigured(monkeypatch):
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "langfuse_public_key", "")
+    monkeypatch.setattr(settings, "langfuse_secret_key", "")
+    assert sync_model_pricing() == 0
+
+
+def test_sync_model_pricing_survives_api_failure():
+    client = MagicMock()
+    client.api.models.list.side_effect = RuntimeError("langfuse down")
+    with patch("app.services.langfuse_admin._client", return_value=client):
+        assert sync_model_pricing() == 0

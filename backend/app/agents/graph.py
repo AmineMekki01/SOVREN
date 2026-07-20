@@ -10,6 +10,7 @@ from langgraph.graph import END, START, StateGraph
 
 from app.agents.catalogue import (
     DEFAULT_MODEL,
+    cheapest_model_id,
     is_allowed_for_deep_research,
     model_tier,
 )
@@ -113,11 +114,16 @@ def _clean_citations(text: str) -> str:
     return text
 
 
-async def _expand_query(query: str, model: str = DEFAULT_MODEL) -> str:
-    """Rewrite a vague/short user query into a precise search query for RAG."""
+async def _expand_query(query: str, model: str | None = None) -> str:
+    """Rewrite a vague/short user query into a precise search query for RAG.
+
+    Uses the cheapest available model rather than the calling agent's own
+    configured model -- this is a throwaway rewrite, not a task that needs
+    whatever the agent was set up for.
+    """
     if not query or len(query.split()) < 3:
         return query
-    llm = get_chat_model(model, temperature=0.1)
+    llm = get_chat_model(model or cheapest_model_id(), temperature=0.1)
     prompt = (
         f"Rewrite the following user question into a concise, keyword-rich search query. "
         f"Keep the original meaning but use specific keywords. "
@@ -1657,9 +1663,12 @@ def build_graph(
                 _route_from_agent,
                 {"tools": "tools", "reflect": "reflect", "router": "router", END: check_name}
             )
+            def _route_after_conscience_check(state: AgentState) -> str:
+                return "revise" if state.get("_needs_revision") else "continue"
+
             builder.add_conditional_edges(
                 check_name,
-                lambda state: "revise" if state.get("_needs_revision") else "continue",
+                _route_after_conscience_check,
                 {"revise": slug, "continue": post_name},
             )
             builder.add_edge(post_name, END)
@@ -1679,21 +1688,21 @@ def build_graph(
         else:
             router_targets[slug] = slug
 
-    builder.add_conditional_edges(
-        "tools",
-        lambda state: state.get("current_agent", default_agent),
-        plain_targets
-    )
+    def _dispatch_to_current_agent(state: AgentState) -> str:
+        return state.get("current_agent", default_agent)
+
+    def _route_after_reflect(state: AgentState) -> str:
+        if state.get("_needs_rethink"):
+            return state.get("current_agent", default_agent)
+        return END
+
+    builder.add_conditional_edges("tools", _dispatch_to_current_agent, plain_targets)
 
     builder.add_conditional_edges(
         "reflect",
-        lambda state: state.get("current_agent", default_agent) if state.get("_needs_rethink") else END,
+        _route_after_reflect,
         {**plain_targets, END: END}
     )
 
-    builder.add_conditional_edges(
-        "router",
-        lambda state: state.get("current_agent", default_agent),
-        router_targets,
-    )
+    builder.add_conditional_edges("router", _dispatch_to_current_agent, router_targets)
     return builder.compile(checkpointer=checkpointer)

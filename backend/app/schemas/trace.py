@@ -23,6 +23,7 @@ class TraceObservationOut(BaseModel):
     completion_tokens: int | None = None
     total_tokens: int | None = None
     cost: float | None = None
+    parent_observation_id: str | None = None
 
 
 class TraceDetailOut(BaseModel):

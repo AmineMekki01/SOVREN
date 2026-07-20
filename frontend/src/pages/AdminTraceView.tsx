@@ -12,16 +12,95 @@ function isRedacted(value: unknown): boolean {
   return value === MASK_PLACEHOLDER;
 }
 
+/** A LangChain-style chat transcript: list of {role|type, content, ...}. */
+function isMessageList(value: unknown): value is Array<Record<string, unknown>> {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every((v) => {
+      if (v === null || typeof v !== "object") return false;
+      const rec = v as Record<string, unknown>;
+      return "content" in rec && ("role" in rec || "type" in rec);
+    })
+  );
+}
+
+/** A plain object whose values are all primitives (or short primitive arrays) -
+ * e.g. tool call args - worth a label:value list instead of a JSON dump. */
+function isFlatObject(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const isPrimitive = (v: unknown) => v === null || v === undefined || typeof v === "string" || typeof v === "number" || typeof v === "boolean";
+  return Object.values(value as Record<string, unknown>).every(
+    (v) => isPrimitive(v) || (Array.isArray(v) && v.every(isPrimitive))
+  );
+}
+
 function ContentBlock({ label, value }: { label: string; value: unknown }) {
   const { t } = useTranslation("admin");
+  const [view, setView] = useState<"pretty" | "raw">("pretty");
   if (value === null || value === undefined) return null;
-  return (
-    <div>
-      <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-tertiary">{label}</div>
-      {isRedacted(value) ? (
+
+  if (isRedacted(value)) {
+    return (
+      <div>
+        <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-tertiary">{label}</div>
         <span className="inline-block rounded px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-warning bg-warning-soft">
           {t("traceView.redacted")}
         </span>
+      </div>
+    );
+  }
+
+  const messageList = isMessageList(value) ? value : null;
+  const flatObject = !messageList && isFlatObject(value) ? (value as Record<string, unknown>) : null;
+  const hasPrettyView = messageList !== null || flatObject !== null;
+
+  return (
+    <div>
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <div className="text-[10px] font-semibold uppercase tracking-wide text-tertiary">{label}</div>
+        {hasPrettyView && (
+          <div className="flex items-center gap-1.5 text-[10px]">
+            <button
+              onClick={() => setView("pretty")}
+              className={view === "pretty" ? "font-medium text-brand" : "text-tertiary hover:text-secondary"}
+            >
+              {t("traceView.prettyView")}
+            </button>
+            <span className="text-tertiary">·</span>
+            <button
+              onClick={() => setView("raw")}
+              className={view === "raw" ? "font-medium text-brand" : "text-tertiary hover:text-secondary"}
+            >
+              {t("traceView.rawView")}
+            </button>
+          </div>
+        )}
+      </div>
+      {hasPrettyView && view === "pretty" ? (
+        messageList ? (
+          <div className="space-y-1.5">
+            {messageList.map((m, i) => (
+              <div key={i} className="rounded-lg border border-line/60 bg-canvas px-2.5 py-1.5">
+                <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-brand">
+                  {String(m.role ?? m.type ?? "")}
+                </div>
+                <div className="whitespace-pre-wrap text-[11px] text-secondary">
+                  {typeof m.content === "string" ? m.content : JSON.stringify(m.content)}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="space-y-1 rounded-lg border border-line/60 bg-canvas px-2.5 py-2 text-[11px]">
+            {Object.entries(flatObject as Record<string, unknown>).map(([k, v]) => (
+              <div key={k} className="flex gap-1.5">
+                <span className="shrink-0 font-medium text-tertiary">{k}:</span>
+                <span className="break-all text-secondary">{Array.isArray(v) ? v.join(", ") : String(v)}</span>
+              </div>
+            ))}
+          </div>
+        )
       ) : (
         <pre className="whitespace-pre-wrap rounded-lg border border-line/60 bg-canvas px-2.5 py-2 text-[11px] text-secondary font-mono overflow-x-auto">
           {typeof value === "string" ? value : JSON.stringify(value, null, 2)}
@@ -31,38 +110,72 @@ function ContentBlock({ label, value }: { label: string; value: unknown }) {
   );
 }
 
-function ObservationRow({ obs }: { obs: TraceObservation }) {
+interface ObservationTreeNode {
+  obs: TraceObservation;
+  children: ObservationTreeNode[];
+}
+
+function buildObservationTree(observations: TraceObservation[]): ObservationTreeNode[] {
+  const byId = new Map<string, ObservationTreeNode>();
+  observations.forEach((obs) => byId.set(obs.id, { obs, children: [] }));
+
+  const roots: ObservationTreeNode[] = [];
+  byId.forEach((node) => {
+    const parentId = node.obs.parent_observation_id;
+    const parent = parentId ? byId.get(parentId) : undefined;
+    (parent ? parent.children : roots).push(node);
+  });
+
+  const sortRec = (nodes: ObservationTreeNode[]) => {
+    nodes.sort((a, b) => a.obs.start_time.localeCompare(b.obs.start_time));
+    nodes.forEach((n) => sortRec(n.children));
+  };
+  sortRec(roots);
+  return roots;
+}
+
+function ObservationNode({ node }: { node: ObservationTreeNode }) {
   const { t } = useTranslation("admin");
   const [expanded, setExpanded] = useState(false);
+  const obs = node.obs;
 
   return (
-    <div className="bg-card border border-line/60 rounded-xl px-3 py-2">
-      <div className="flex items-center justify-between gap-2 cursor-pointer" onClick={() => setExpanded((e) => !e)}>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold text-brand truncate">{obs.name || obs.type}</span>
-            {obs.model && (
-              <span className="text-[10px] text-tertiary font-mono truncate">{obs.model}</span>
-            )}
+    <div>
+      <div className="bg-card border border-line/60 rounded-xl px-3 py-2">
+        <div className="flex items-center justify-between gap-2 cursor-pointer" onClick={() => setExpanded((e) => !e)}>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-brand truncate">{obs.name || obs.type}</span>
+              {obs.model && (
+                <span className="text-[10px] text-tertiary font-mono truncate">{obs.model}</span>
+              )}
+            </div>
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-tertiary">
+              {obs.total_tokens != null && (
+                <span>{t("traceView.tokens")}: {obs.prompt_tokens ?? 0}/{obs.completion_tokens ?? 0}/{obs.total_tokens}</span>
+              )}
+              {obs.latency != null && <span>{obs.latency.toFixed(2)}s</span>}
+              {obs.cost != null && <span>${obs.cost.toFixed(4)}</span>}
+            </div>
           </div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-tertiary">
-            {obs.total_tokens != null && (
-              <span>{t("traceView.tokens")}: {obs.prompt_tokens ?? 0}/{obs.completion_tokens ?? 0}/{obs.total_tokens}</span>
-            )}
-            {obs.latency != null && <span>{obs.latency.toFixed(2)}s</span>}
-            {obs.cost != null && <span>${obs.cost.toFixed(4)}</span>}
-          </div>
+          {expanded ? (
+            <ChevronUp className="h-3.5 w-3.5 text-tertiary shrink-0" />
+          ) : (
+            <ChevronDown className="h-3.5 w-3.5 text-tertiary shrink-0" />
+          )}
         </div>
-        {expanded ? (
-          <ChevronUp className="h-3.5 w-3.5 text-tertiary shrink-0" />
-        ) : (
-          <ChevronDown className="h-3.5 w-3.5 text-tertiary shrink-0" />
+        {expanded && (
+          <div className="mt-2 space-y-2 border-t border-line/60 pt-2">
+            <ContentBlock label={t("traceView.input")} value={obs.input} />
+            <ContentBlock label={t("traceView.output")} value={obs.output} />
+          </div>
         )}
       </div>
-      {expanded && (
-        <div className="mt-2 space-y-2 border-t border-line/60 pt-2">
-          <ContentBlock label={t("traceView.input")} value={obs.input} />
-          <ContentBlock label={t("traceView.output")} value={obs.output} />
+      {node.children.length > 0 && (
+        <div className="mt-2 ml-4 space-y-2 border-l border-line/40 pl-3">
+          {node.children.map((child) => (
+            <ObservationNode key={child.obs.id} node={child} />
+          ))}
         </div>
       )}
     </div>
@@ -226,8 +339,8 @@ export default function AdminTraceView() {
               {t("traceView.steps")} ({trace.observations.length})
             </div>
             <div className="space-y-2">
-              {trace.observations.map((obs) => (
-                <ObservationRow key={obs.id} obs={obs} />
+              {buildObservationTree(trace.observations).map((node) => (
+                <ObservationNode key={node.obs.id} node={node} />
               ))}
             </div>
           </div>

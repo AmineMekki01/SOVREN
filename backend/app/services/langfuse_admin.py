@@ -122,6 +122,7 @@ def _to_trace_detail_out(trace) -> TraceDetailOut:
                 completion_tokens=o.usage.output if o.usage else None,
                 total_tokens=o.usage.total if o.usage else None,
                 cost=getattr(o, "total_price", None) or getattr(o, "calculated_total_cost", None),
+                parent_observation_id=o.parent_observation_id,
             )
             for o in observations
         ],
@@ -156,6 +157,52 @@ def get_trace_detail(trace_id: str, tenant_id: uuid.UUID | str) -> TraceDetailOu
         return None
 
     return _to_trace_detail_out(trace)
+
+
+def sync_model_pricing() -> int:
+    """Register catalogue pricing for open-weight/Mistral models in Langfuse.
+
+    Langfuse computes trace/observation cost itself, server-side, purely from
+    its own Settings > Models price table matched against the literal
+    generation.model string -- it has no idea what glm-5.2 or
+    mistral-large-2512 cost unless told. Idempotent: skips any model_name
+    already registered (Langfuse allows duplicates and resolves by
+    precedence, but that's just clutter we don't want). Returns how many
+    were newly created.
+    """
+    client = _client()
+    if client is None:
+        return 0
+    try:
+        import re
+
+        from langfuse.api import ModelUsageUnit
+
+        from app.agents.catalogue import CATALOGUE
+
+        existing = {m.model_name for m in client.api.models.list().data}
+        created = 0
+        for entry in CATALOGUE:
+            if entry.litellm_model in existing:
+                continue
+            if not (entry.open_weight or entry.litellm_model.startswith("mistral/")):
+                continue
+            if entry.cost_per_1k_in is None or entry.cost_per_1k_out is None:
+                continue
+            client.api.models.create(
+                model_name=entry.litellm_model,
+                match_pattern=f"(?i)^{re.escape(entry.litellm_model)}$",
+                unit=ModelUsageUnit.TOKENS,
+                input_price=entry.cost_per_1k_in / 1000,
+                output_price=entry.cost_per_1k_out / 1000,
+            )
+            created += 1
+        if created:
+            logger.info("Registered %d model price definitions in Langfuse", created)
+        return created
+    except Exception:
+        logger.warning("Langfuse model pricing sync failed", exc_info=True)
+        return 0
 
 
 def purge_tenant_traces(tenant_id: uuid.UUID | str) -> int:

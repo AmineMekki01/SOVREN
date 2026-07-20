@@ -374,6 +374,8 @@
     "tokens": "Tokens",
     "input": "Input",
     "output": "Output",
-    "redacted": "Content redacted (masked tracing mode)"
+    "redacted": "Content redacted (masked tracing mode)",
+    "prettyView": "Pretty",
+    "rawView": "Raw"
   }
 }

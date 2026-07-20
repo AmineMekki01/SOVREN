@@ -79,6 +79,7 @@ export interface TraceObservation {
   completion_tokens: number | null;
   total_tokens: number | null;
   cost: number | null;
+  parent_observation_id: string | null;
 }
 
 export interface TraceDetail {

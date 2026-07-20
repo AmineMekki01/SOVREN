@@ -63,6 +63,7 @@ def _fake_observation(**overrides):
         usage=SimpleNamespace(input=10, output=20, total=30),
         total_price=0.002,
         calculated_total_cost=None,
+        parent_observation_id=None,
     )
     defaults.update(overrides)
     return SimpleNamespace(**defaults)
@@ -124,6 +125,18 @@ def test_get_trace_detail_happy_path():
     assert obs.completion_tokens == 20
     assert obs.total_tokens == 30
     assert obs.cost == 0.002
+    assert obs.parent_observation_id is None
+
+
+def test_get_trace_detail_maps_parent_observation_id():
+    tid = uuid.uuid4()
+    child = _fake_observation(id="child", parent_observation_id="root-span")
+    client = MagicMock()
+    client.api.trace.get.return_value = _fake_trace(tid, observations=[child])
+    with patch("app.services.langfuse_admin._client", return_value=client):
+        detail = get_trace_detail("trace1", tid)
+
+    assert detail.observations[0].parent_observation_id == "root-span"
 
 
 def test_get_trace_detail_sorts_observations_by_start_time():

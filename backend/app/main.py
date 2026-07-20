@@ -115,6 +115,12 @@ async def lifespan(app: FastAPI):
     except Exception:
         logger.exception("Memories collection init failed")
 
+    try:
+        from app.services.langfuse_admin import sync_model_pricing
+        sync_model_pricing()
+    except Exception:
+        logger.exception("Langfuse model pricing sync failed at startup")
+
     yield
     await runtime.shutdown()
     await rag.close()

@@ -374,6 +374,8 @@
     "tokens": "Jetons",
     "input": "Entrée",
     "output": "Sortie",
-    "redacted": "Contenu masqué (mode de traçage masqué)"
+    "redacted": "Contenu masqué (mode de traçage masqué)",
+    "prettyView": "Lisible",
+    "rawView": "Brut"
   }
 }

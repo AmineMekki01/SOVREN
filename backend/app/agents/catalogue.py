@@ -23,6 +23,7 @@ class ModelEntry:
     cost_per_1k_in: float | None = None
     cost_per_1k_out: float | None = None
     emits_reasoning: bool = False
+    open_weight: bool = False
 
 
 
@@ -54,7 +55,7 @@ CATALOGUE: tuple[ModelEntry, ...] = (
     ModelEntry("glm-5.2", "scaleway/glm-5.2", EU_SOVEREIGN, _L3,
                262_144, "GLM-5.2 (Scaleway)", "scw_secret_key",
                cost_per_1k_in=0.0018, cost_per_1k_out=0.0055,
-               emits_reasoning=True),
+               emits_reasoning=True, open_weight=True),
 
     # -- EU Sovereign via Mistral's own API (L3). Needs MISTRAL_API_KEY, which
     ModelEntry("mistral-large-2512", "mistral/mistral-large-2512",
@@ -106,6 +107,17 @@ def models_for_profile(profile: str, only_available: bool = False) -> tuple[Mode
     if only_available:
         entries = tuple(e for e in entries if is_available(e))
     return entries
+
+
+def cheapest_model_id(profile: str = EU_SOVEREIGN) -> str:
+    """Lowest blended-cost, credential-available model in a sovereignty
+    profile. For cheap utility calls (e.g. query rewriting) that don't need
+    the calling agent's own configured model. Falls back to DEFAULT_MODEL if
+    nothing in the profile is currently usable."""
+    entries = models_for_profile(profile, only_available=True)
+    if not entries:
+        return DEFAULT_MODEL
+    return min(entries, key=_blended_cost_per_1m).id
 
 
 MODEL_CONTEXT_WINDOWS: dict[str, int] = {e.id: e.context_window for e in CATALOGUE}
