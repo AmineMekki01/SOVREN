@@ -59,6 +59,80 @@ async def test_missing_company_is_rejected(client):
     assert resp.status_code == 422
 
 
+async def test_submit_sends_acknowledgement_to_requester(client, monkeypatch):
+    acked = {}
+
+    async def fake_ack(req):
+        acked["email"] = req.email
+        acked["company"] = req.company
+        return True
+
+    async def fake_notify(req):
+        return True
+
+    monkeypatch.setattr(
+        "app.api.access_requests.send_access_request_acknowledgement", fake_ack
+    )
+    monkeypatch.setattr(
+        "app.api.access_requests.send_access_request_notification", fake_notify
+    )
+
+    resp = await client.post(
+        "/api/access-requests",
+        json={"company": "Acme SA", "full_name": "Marie Dupont", "email": "marie@acme.com"},
+    )
+    assert resp.status_code == 201
+    assert acked["email"] == "marie@acme.com"
+    assert acked["company"] == "Acme SA"
+
+
+async def test_submit_sends_internal_notification(client, monkeypatch):
+    notified = {}
+
+    async def fake_ack(req):
+        return True
+
+    async def fake_notify(req):
+        notified["email"] = req.email
+        return True
+
+    monkeypatch.setattr(
+        "app.api.access_requests.send_access_request_acknowledgement", fake_ack
+    )
+    monkeypatch.setattr(
+        "app.api.access_requests.send_access_request_notification", fake_notify
+    )
+
+    resp = await client.post(
+        "/api/access-requests",
+        json={"company": "Globex", "full_name": "Jane Doe", "email": "jane@globex.com"},
+    )
+    assert resp.status_code == 201
+    assert notified["email"] == "jane@globex.com"
+
+
+async def test_submit_succeeds_even_if_email_sending_fails(client, monkeypatch):
+    """Email is a side effect of lead capture, not a precondition -- a
+    misconfigured/down email provider must never block the actual lead
+    from being recorded."""
+
+    async def fake_send_that_fails(req):
+        return False
+
+    monkeypatch.setattr(
+        "app.api.access_requests.send_access_request_acknowledgement", fake_send_that_fails
+    )
+    monkeypatch.setattr(
+        "app.api.access_requests.send_access_request_notification", fake_send_that_fails
+    )
+
+    resp = await client.post(
+        "/api/access-requests",
+        json={"company": "Initech", "full_name": "Peter", "email": "peter@initech.com"},
+    )
+    assert resp.status_code == 201
+
+
 async def test_blank_optional_strings_stored_as_null(client, session_factory):
     """Empty text inputs from the form should not become empty strings in the DB."""
     resp = await client.post(

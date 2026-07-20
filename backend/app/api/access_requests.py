@@ -8,6 +8,10 @@ from app.core.config import settings as app_settings
 from app.core.rate_limit import limiter
 from app.models import AccessRequest
 from app.schemas.access_request import AccessRequestAck, AccessRequestCreate
+from app.services.email import (
+    send_access_request_acknowledgement,
+    send_access_request_notification,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +36,9 @@ async def create_access_request(
     )
     db.add(row)
     await db.commit()
+
+    await send_access_request_acknowledgement(row)
+    await send_access_request_notification(row)
 
     logger.warning(
         "ACCESS REQUEST - %s at %s <%s> [%s]",
