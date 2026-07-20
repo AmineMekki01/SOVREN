@@ -110,8 +110,6 @@ export interface Agent {
   is_orchestrator: boolean;
   icon_url?: string | null;
   memory_enabled?: boolean;
-  emotions_enabled?: boolean;
-  episodes_enabled?: boolean;
 }
 
 export interface AgentMemoryOut {
@@ -212,8 +210,6 @@ export interface AgentSetting {
   agent_type: string;
   research_config: ResearchConfig | null;
   memory_enabled: boolean;
-  emotions_enabled: boolean;
-  episodes_enabled: boolean;
   icon_url?: string | null;
   created_at: string;
   updated_at: string;
@@ -274,8 +270,6 @@ export interface AgentSettingUpdate {
   agent_type?: string;
   research_config?: ResearchConfig | null;
   memory_enabled?: boolean;
-  emotions_enabled?: boolean;
-  episodes_enabled?: boolean;
 }
 
 export interface AgentSettingCreate {
@@ -303,8 +297,6 @@ export interface AgentSettingCreate {
   agent_type?: string;
   research_config?: ResearchConfig | null;
   memory_enabled?: boolean;
-  emotions_enabled?: boolean;
-  episodes_enabled?: boolean;
 }
 
 export interface AgentTemplate {

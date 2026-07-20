@@ -131,7 +131,7 @@ def test_all_tenant_owned_models_have_tenant_id():
     from app.db.base import Base
     owned = {
         "users", "agent_settings", "agent_versions", "agent_workflows", "agent_skills",
-        "skills", "agent_memories", "agent_emotion_states", "agent_episodes",
+        "skills", "agent_memories",
         "agent_eval_tests", "agent_eval_test_sets", "agent_eval_runs", "agent_eval_results",
         "agent_eval_schedules", "conversations", "conversation_folders", "messages",
         "chat_attachments", "message_feedback", "feedback_attachments", "connectors",

@@ -96,8 +96,6 @@ export const DEFAULT_NEW_AGENT: AgentSettingCreate = {
   allow_uploads: true,
   allowed_users: [],
   memory_enabled: false,
-  emotions_enabled: false,
-  episodes_enabled: false,
 };
 
 export const formatUserLabel = (u: DbUser) => [u.first_name, u.last_name].filter(Boolean).join(" ") || u.email;
@@ -174,8 +172,6 @@ export function mergeAgentDraft(agent: AgentSetting): AgentSetting {
   if ("agent_type" in draft) merged.agent_type = draft.agent_type as string;
   if ("research_config" in draft) merged.research_config = draft.research_config as AgentSetting["research_config"];
   if ("memory_enabled" in draft) merged.memory_enabled = draft.memory_enabled as boolean;
-  if ("emotions_enabled" in draft) merged.emotions_enabled = draft.emotions_enabled as boolean;
-  if ("episodes_enabled" in draft) merged.episodes_enabled = draft.episodes_enabled as boolean;
   return merged;
 }
 

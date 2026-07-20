@@ -25,7 +25,7 @@ DEFAULT_TENANT_ID = settings.default_tenant_id
 
 OWNED = [
     "users", "agent_settings", "agent_versions", "agent_workflows", "agent_skills",
-    "skills", "agent_memories", "agent_emotion_states", "agent_episodes",
+    "skills", "agent_memories",
     "agent_eval_tests", "agent_eval_test_sets", "agent_eval_runs", "agent_eval_results",
     "agent_eval_schedules", "conversations", "conversation_folders", "messages",
     "chat_attachments", "message_feedback", "feedback_attachments", "connectors",
@@ -34,7 +34,7 @@ OWNED = [
 
 NOT_NULL = [
     "users", "agent_settings", "agent_versions", "agent_workflows", "agent_skills",
-    "skills", "agent_memories", "agent_emotion_states", "agent_episodes",
+    "skills", "agent_memories",
     "agent_eval_tests", "agent_eval_test_sets", "agent_eval_runs", "agent_eval_results",
     "agent_eval_schedules", "conversations", "conversation_folders", "messages",
     "chat_attachments", "message_feedback", "feedback_attachments", "connectors",
@@ -155,8 +155,6 @@ def upgrade() -> None:
         sa.Column("published_version_id", sa.Uuid(), nullable=True),
         sa.Column("beta_users", sa.JSON(), nullable=True, server_default="[]"),
         sa.Column("memory_enabled", sa.Boolean(), nullable=False, server_default="0"),
-        sa.Column("emotions_enabled", sa.Boolean(), nullable=False, server_default="0"),
-        sa.Column("episodes_enabled", sa.Boolean(), nullable=False, server_default="0"),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
     )
@@ -740,48 +738,6 @@ def upgrade() -> None:
         ),
     )
 
-    # agent_emotion_states
-    op.create_table(
-        "agent_emotion_states",
-        sa.Column("id", sa.Uuid(), primary_key=True, nullable=False),
-        sa.Column("user_id", sa.Uuid(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("agent_slug", sa.String(length=50), nullable=False),
-        sa.Column("joy", sa.Float(), nullable=False, server_default="0.3"),
-        sa.Column("trust", sa.Float(), nullable=False, server_default="0.3"),
-        sa.Column("fear", sa.Float(), nullable=False, server_default="0.1"),
-        sa.Column("surprise", sa.Float(), nullable=False, server_default="0.1"),
-        sa.Column("sadness", sa.Float(), nullable=False, server_default="0.1"),
-        sa.Column("disgust", sa.Float(), nullable=False, server_default="0.1"),
-        sa.Column("anger", sa.Float(), nullable=False, server_default="0.1"),
-        sa.Column("anticipation", sa.Float(), nullable=False, server_default="0.3"),
-        sa.Column("joy_baseline", sa.Float(), nullable=False, server_default="0.3"),
-        sa.Column("trust_baseline", sa.Float(), nullable=False, server_default="0.3"),
-        sa.Column("fear_baseline", sa.Float(), nullable=False, server_default="0.1"),
-        sa.Column("surprise_baseline", sa.Float(), nullable=False, server_default="0.1"),
-        sa.Column("sadness_baseline", sa.Float(), nullable=False, server_default="0.1"),
-        sa.Column("disgust_baseline", sa.Float(), nullable=False, server_default="0.1"),
-        sa.Column("anger_baseline", sa.Float(), nullable=False, server_default="0.1"),
-        sa.Column("anticipation_baseline", sa.Float(), nullable=False, server_default="0.3"),
-        sa.Column("last_interaction_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.UniqueConstraint("user_id", "agent_slug", name="uq_emotion_user_agent"),
-    )
-
-    op.create_table(
-        "agent_episodes",
-        sa.Column("id", sa.Uuid(), primary_key=True, nullable=False),
-        sa.Column("user_id", sa.Uuid(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("agent_slug", sa.String(length=50), nullable=False),
-        sa.Column("conversation_id", sa.Uuid(), sa.ForeignKey("conversations.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("summary", sa.Text(), nullable=False),
-        sa.Column("emotion_snapshot", sa.JSON(), nullable=False),
-        sa.Column("significance_score", sa.Float(), nullable=False, server_default="0.5"),
-        sa.Column("trigger", sa.String(length=50), nullable=False, server_default="high_emotion"),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-    )
-    op.create_index("ix_agent_episodes_user_agent", "agent_episodes", ["user_id", "agent_slug"])
-
     op.create_table(
         "agent_memories",
         sa.Column("id", sa.Uuid(), primary_key=True, nullable=False),
@@ -987,15 +943,10 @@ def downgrade() -> None:
     op.drop_table("tenants")
 
     # ===== drop base tables =====
-    op.drop_column("agent_settings", "episodes_enabled")
-    op.drop_column("agent_settings", "emotions_enabled")
     op.drop_column("agent_settings", "memory_enabled")
     op.drop_index("ix_agent_memories_user_category", table_name="agent_memories")
     op.drop_index("ix_agent_memories_user_agent", table_name="agent_memories")
     op.drop_table("agent_memories")
-    op.drop_index("ix_agent_episodes_user_agent", table_name="agent_episodes")
-    op.drop_table("agent_episodes")
-    op.drop_table("agent_emotion_states")
     op.drop_table("agent_skills")
     op.drop_table("skills")
     op.drop_table("llm_settings")

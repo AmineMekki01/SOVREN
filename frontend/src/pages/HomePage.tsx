@@ -182,7 +182,7 @@ export default function HomePage() {
       }),
     },
     {
-      title: t({ fr: "Une mémoire, et une conscience", en: "Memory, and a conscience" }),
+      title: t({ fr: "Une mémoire qui sait oublier", en: "A memory that knows what to forget" }),
       body: t({
         fr: "Les agents retiennent ce qui compte pour chaque personne, et laissent partir ce qui ne compte plus.",
         en: "Agents remember what matters to each person, and let go of what stops mattering.",

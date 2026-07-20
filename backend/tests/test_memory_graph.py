@@ -1,4 +1,4 @@
-"""Tests for graph integration: built-in chat agent, conscience nodes, routing."""
+"""Tests for graph integration: built-in chat agent, memory nodes, routing."""
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
@@ -7,9 +7,9 @@ from app.agents.graph import (
     CHAT_AGENT_SLUG,
     CHAT_SYSTEM_PROMPT,
     get_builtin_chat_spec,
-    make_conscience_check_node,
-    make_conscience_post_node,
-    make_conscience_pre_node,
+    make_memory_check_node,
+    make_memory_post_node,
+    make_memory_pre_node,
     make_router_node,
 )
 from app.agents.registry import AgentSpec
@@ -24,7 +24,6 @@ def test_get_builtin_chat_spec():
     assert spec.slug == "chat"
     assert spec.name == "Chat"
     assert "memory" in spec.description.lower()
-    assert "emotional" in spec.description.lower()
     assert "retrieve" in spec.tools
     assert "web_search" in spec.tools
     assert spec.is_orchestrator is True
@@ -34,30 +33,29 @@ def test_get_builtin_chat_spec():
 def test_chat_system_prompt_content():
     assert "empathetic" in CHAT_SYSTEM_PROMPT.lower()
     assert "memory" in CHAT_SYSTEM_PROMPT.lower()
-    assert "emotional" in CHAT_SYSTEM_PROMPT.lower()
 
 
-def test_make_conscience_pre_node_name():
-    node = make_conscience_pre_node("chat")
-    assert node.__name__ == "conscience_pre_chat"
+def test_make_memory_pre_node_name():
+    node = make_memory_pre_node("chat")
+    assert node.__name__ == "memory_pre_chat"
 
 
-def test_make_conscience_post_node_name():
-    node = make_conscience_post_node("chat")
-    assert node.__name__ == "conscience_post_chat"
+def test_make_memory_post_node_name():
+    node = make_memory_post_node("chat")
+    assert node.__name__ == "memory_post_chat"
 
 
 @pytest.mark.asyncio
-async def test_conscience_pre_node_no_user_id():
-    node = make_conscience_pre_node("chat")
+async def test_memory_pre_node_no_user_id():
+    node = make_memory_pre_node("chat")
     state = {"messages": [], "user_id": None}
     result = await node(state)
-    assert result["conscience_enabled"] is True
+    assert result["memory_pipeline_enabled"] is True
 
 
 @pytest.mark.asyncio
-async def test_conscience_post_node_no_user_id():
-    node = make_conscience_post_node("chat")
+async def test_memory_post_node_no_user_id():
+    node = make_memory_post_node("chat")
     state = {"messages": [], "user_id": None}
     result = await node(state)
     assert result == {}
@@ -97,14 +95,14 @@ async def test_router_chat_orchestrator_ignores_stale_routes_to(monkeypatch):
     assert captured_registry["slugs"] == [CHAT_AGENT_SLUG, "hr", "it"]
 
 
-def test_make_conscience_check_node_name():
-    node = make_conscience_check_node("chat")
-    assert node.__name__ == "conscience_check_chat"
+def test_make_memory_check_node_name():
+    node = make_memory_check_node("chat")
+    assert node.__name__ == "memory_check_chat"
 
 
 @pytest.mark.asyncio
-async def test_conscience_check_node_skips_without_context():
-    node = make_conscience_check_node("chat")
+async def test_memory_check_node_skips_without_context():
+    node = make_memory_check_node("chat")
     state = {
         "messages": [HumanMessage(content="hi"), AIMessage(content="hello")],
         "memory_context": "",
@@ -115,26 +113,26 @@ async def test_conscience_check_node_skips_without_context():
 
 
 @pytest.mark.asyncio
-async def test_conscience_check_node_skips_when_already_revised():
-    node = make_conscience_check_node("chat")
+async def test_memory_check_node_skips_when_already_revised():
+    node = make_memory_check_node("chat")
     state = {
         "messages": [HumanMessage(content="hi"), AIMessage(content="hello")],
         "memory_context": "## What You Remember About This User\n- Name is Sam",
         "commitment_context": "",
-        "_conscience_revised": True,
+        "_memory_revised": True,
     }
     result = await node(state)
     assert result == {"_needs_revision": False}
 
 
 @pytest.mark.asyncio
-async def test_conscience_check_node_flags_conflict(monkeypatch):
+async def test_memory_check_node_flags_conflict(monkeypatch):
     async def fake_check(user_msg, draft, memory_ctx, commitment_ctx):
         return True, "called them the wrong name"
 
     monkeypatch.setattr("app.agents.graph._check_response_consistency", fake_check)
 
-    node = make_conscience_check_node("chat")
+    node = make_memory_check_node("chat")
     state = {
         "messages": [HumanMessage(content="hi"), AIMessage(content="Hi Alex!")],
         "memory_context": "## What You Remember About This User\n- Name is Sam",
@@ -142,18 +140,18 @@ async def test_conscience_check_node_flags_conflict(monkeypatch):
     }
     result = await node(state)
     assert result["_needs_revision"] is True
-    assert result["_conscience_revised"] is True
+    assert result["_memory_revised"] is True
     assert len(result["messages"]) == 1
 
 
 @pytest.mark.asyncio
-async def test_conscience_check_node_no_conflict(monkeypatch):
+async def test_memory_check_node_no_conflict(monkeypatch):
     async def fake_check(user_msg, draft, memory_ctx, commitment_ctx):
         return False, ""
 
     monkeypatch.setattr("app.agents.graph._check_response_consistency", fake_check)
 
-    node = make_conscience_check_node("chat")
+    node = make_memory_check_node("chat")
     state = {
         "messages": [HumanMessage(content="hi"), AIMessage(content="Hi Sam!")],
         "memory_context": "## What You Remember About This User\n- Name is Sam",
@@ -172,7 +170,7 @@ async def test_check_response_consistency_skips_without_known_context():
     assert reason == ""
 
 
-def test_build_graph_wires_conscience_nodes(monkeypatch):
+def test_build_graph_wires_memory_nodes(monkeypatch):
     from langchain_core.language_models.base import BaseLanguageModel
     from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
     from langgraph.checkpoint.memory import MemorySaver
@@ -193,7 +191,7 @@ def test_build_graph_wires_conscience_nodes(monkeypatch):
     settings_map = {
         CHAT_AGENT_SLUG: {
             "model": None, "system_prompt": None, "connected_sources": [],
-            "memory_enabled": True, "emotions_enabled": True, "episodes_enabled": True,
+            "memory_enabled": True,
         },
         "it": {"model": None, "system_prompt": None, "connected_sources": []},
     }
@@ -201,16 +199,13 @@ def test_build_graph_wires_conscience_nodes(monkeypatch):
         MemorySaver(), agent_registry=registry, agent_settings=settings_map, workflows={}
     )
     node_names = set(g.get_graph().nodes.keys())
-    assert f"conscience_pre_{CHAT_AGENT_SLUG}" in node_names
-    assert f"conscience_check_{CHAT_AGENT_SLUG}" in node_names
-    assert f"conscience_post_{CHAT_AGENT_SLUG}" in node_names
-    assert "conscience_pre_it" not in node_names
+    assert f"memory_pre_{CHAT_AGENT_SLUG}" in node_names
+    assert f"memory_check_{CHAT_AGENT_SLUG}" in node_names
+    assert f"memory_post_{CHAT_AGENT_SLUG}" in node_names
+    assert "memory_pre_it" not in node_names
 
 
-def test_build_graph_wires_conscience_nodes_for_memory_only(monkeypatch):
-    """Nodes must still be wired when only one of the two independent flags is
-    set - conscience_enabled (topology-level) is memory_enabled or emotions_enabled,
-    not both required."""
+def test_build_graph_no_memory_nodes_when_disabled(monkeypatch):
     from langchain_core.language_models.base import BaseLanguageModel
     from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
     from langgraph.checkpoint.memory import MemorySaver
@@ -230,91 +225,26 @@ def test_build_graph_wires_conscience_nodes_for_memory_only(monkeypatch):
     settings_map = {
         CHAT_AGENT_SLUG: {
             "model": None, "system_prompt": None, "connected_sources": [],
-            "memory_enabled": True, "emotions_enabled": False, "episodes_enabled": False,
+            "memory_enabled": False,
         },
     }
     g = graph_module.build_graph(
         MemorySaver(), agent_registry=registry, agent_settings=settings_map, workflows={}
     )
     node_names = set(g.get_graph().nodes.keys())
-    assert f"conscience_pre_{CHAT_AGENT_SLUG}" in node_names
-    assert f"conscience_check_{CHAT_AGENT_SLUG}" in node_names
-    assert f"conscience_post_{CHAT_AGENT_SLUG}" in node_names
-
-
-def test_build_graph_no_conscience_nodes_when_both_disabled(monkeypatch):
-    from langchain_core.language_models.base import BaseLanguageModel
-    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-    from langgraph.checkpoint.memory import MemorySaver
-
-    from app.agents import graph as graph_module
-
-    def fake_chat_model(model, temperature=0.3):
-        return GenericFakeChatModel(messages=iter([AIMessage(content="hi")]))
-
-    monkeypatch.setattr(graph_module, "get_chat_model", fake_chat_model)
-    monkeypatch.setattr(BaseLanguageModel, "get_num_tokens", lambda self, text: len(text.split()))
-    monkeypatch.setattr(GenericFakeChatModel, "bind_tools", lambda self, tools, **kw: self)
-
-    registry = {
-        CHAT_AGENT_SLUG: get_builtin_chat_spec(),
-    }
-    settings_map = {
-        CHAT_AGENT_SLUG: {
-            "model": None, "system_prompt": None, "connected_sources": [],
-            "memory_enabled": False, "emotions_enabled": False, "episodes_enabled": False,
-        },
-    }
-    g = graph_module.build_graph(
-        MemorySaver(), agent_registry=registry, agent_settings=settings_map, workflows={}
-    )
-    node_names = set(g.get_graph().nodes.keys())
-    assert f"conscience_pre_{CHAT_AGENT_SLUG}" not in node_names
-    assert f"conscience_check_{CHAT_AGENT_SLUG}" not in node_names
-    assert f"conscience_post_{CHAT_AGENT_SLUG}" not in node_names
-
-
-def test_build_graph_episodes_defensively_requires_emotions(monkeypatch):
-    """episodes_enabled=True in settings shouldn't matter if emotions_enabled is
-    False - episodes are derived from emotion intensity and can't exist without it."""
-    from langchain_core.language_models.base import BaseLanguageModel
-    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-    from langgraph.checkpoint.memory import MemorySaver
-
-    from app.agents import graph as graph_module
-
-    def fake_chat_model(model, temperature=0.3):
-        return GenericFakeChatModel(messages=iter([AIMessage(content="hi")]))
-
-    monkeypatch.setattr(graph_module, "get_chat_model", fake_chat_model)
-    monkeypatch.setattr(BaseLanguageModel, "get_num_tokens", lambda self, text: len(text.split()))
-    monkeypatch.setattr(GenericFakeChatModel, "bind_tools", lambda self, tools, **kw: self)
-
-    registry = {
-        CHAT_AGENT_SLUG: get_builtin_chat_spec(),
-    }
-    settings_map = {
-        CHAT_AGENT_SLUG: {
-            "model": None, "system_prompt": None, "connected_sources": [],
-            "memory_enabled": True, "emotions_enabled": False, "episodes_enabled": True,
-        },
-    }
-
-    g = graph_module.build_graph(
-        MemorySaver(), agent_registry=registry, agent_settings=settings_map, workflows={}
-    )
-    node_names = set(g.get_graph().nodes.keys())
-    assert f"conscience_pre_{CHAT_AGENT_SLUG}" in node_names
+    assert f"memory_pre_{CHAT_AGENT_SLUG}" not in node_names
+    assert f"memory_check_{CHAT_AGENT_SLUG}" not in node_names
+    assert f"memory_post_{CHAT_AGENT_SLUG}" not in node_names
 
 
 @pytest.mark.asyncio
-async def test_conscience_check_node_logs_timing(caplog):
+async def test_memory_check_node_logs_timing(caplog):
     """Fix for cost/latency visibility: every check-node pass should emit a
-    conscience_timing log record, even when it short-circuits without a
+    memory_timing log record, even when it short-circuits without a
     conflict, so latency is measurable in production without a redesign."""
     import logging
 
-    node = make_conscience_check_node("chat")
+    node = make_memory_check_node("chat")
     state = {
         "messages": [HumanMessage(content="hi"), AIMessage(content="hello")],
         "memory_context": "",
@@ -323,7 +253,7 @@ async def test_conscience_check_node_logs_timing(caplog):
     with caplog.at_level(logging.INFO, logger="app.agents.graph"):
         await node(state)
 
-    timing_records = [r for r in caplog.records if r.message == "conscience_timing"]
+    timing_records = [r for r in caplog.records if r.message == "memory_timing"]
     assert len(timing_records) == 1
     assert timing_records[0].node == "check"
     assert timing_records[0].agent == "chat"
@@ -331,30 +261,32 @@ async def test_conscience_check_node_logs_timing(caplog):
 
 
 @pytest.mark.asyncio
-async def test_conscience_pre_node_logs_timing(caplog, monkeypatch, session_factory, create_test_user):
+async def test_memory_pre_node_logs_timing(caplog, monkeypatch, session_factory, create_test_user):
     import logging
-    from unittest.mock import AsyncMock, MagicMock
 
     monkeypatch.setattr("app.db.session.async_session_factory", session_factory)
-
-    mock_response = MagicMock()
-    mock_response.content = '{"label": "neutral", "intensity": 0.0}'
-    mock_llm = AsyncMock()
-    mock_llm.ainvoke = AsyncMock(return_value=mock_response)
-    monkeypatch.setattr("app.services.emotion.get_chat_model", lambda *a, **kw: mock_llm)
+    monkeypatch.setattr("app.services.memory.is_recall_query", lambda *a, **kw: _false_coro())
 
     user = await create_test_user("timinguser@example.com", "pass123")
 
-    node = make_conscience_pre_node("chat")
+    node = make_memory_pre_node("chat")
     state = {"messages": [HumanMessage(content="hi")], "user_id": str(user.id)}
 
     with caplog.at_level(logging.INFO, logger="app.agents.graph"):
         await node(state)
 
-    timing_records = [r for r in caplog.records if r.message == "conscience_timing"]
+    timing_records = [r for r in caplog.records if r.message == "memory_timing"]
     assert len(timing_records) == 1
     assert timing_records[0].node == "pre"
     assert timing_records[0].agent == "chat"
+
+
+async def _false_coro():
+    return False
+
+
+async def _true_coro():
+    return True
 
 
 @pytest.mark.asyncio
@@ -365,7 +297,7 @@ async def test_post_processing_supersedes_old_fact(monkeypatch, session_factory,
     not merged by string length via the embedding-similarity path."""
     from unittest.mock import AsyncMock, MagicMock
 
-    from app.agents.graph import _run_conscience_post_processing
+    from app.agents.graph import _run_memory_post_processing
     from app.models.agent_memory import AgentMemory
     from app.services.memory import create_memory
 
@@ -377,12 +309,6 @@ async def test_post_processing_supersedes_old_fact(monkeypatch, session_factory,
         await session.commit()
         old_fact_id = old_fact.id
 
-    emotion_response = MagicMock()
-    emotion_response.content = '{"joy": 0.0, "trust": 0.0, "fear": 0.0, "surprise": 0.0, "sadness": 0.0, "disgust": 0.0, "anger": 0.0, "anticipation": 0.0}'
-    emotion_llm = AsyncMock()
-    emotion_llm.ainvoke = AsyncMock(return_value=emotion_response)
-    monkeypatch.setattr("app.services.emotion.get_chat_model", lambda *a, **kw: emotion_llm)
-
     memory_response = MagicMock()
     memory_response.content = (
         '{"memories": [{"category": "fact", "content": "Works at Meta", "importance": 0.6, '
@@ -392,7 +318,7 @@ async def test_post_processing_supersedes_old_fact(monkeypatch, session_factory,
     memory_llm.ainvoke = AsyncMock(return_value=memory_response)
     monkeypatch.setattr("app.services.memory.get_chat_model", lambda *a, **kw: memory_llm)
 
-    await _run_conscience_post_processing(
+    await _run_memory_post_processing(
         "chat", user.id, None, "I changed jobs, I work at Meta now", "Got it, updated!"
     )
 
@@ -409,23 +335,62 @@ async def test_post_processing_supersedes_old_fact(monkeypatch, session_factory,
 
 
 @pytest.mark.asyncio
-async def test_conscience_pre_node_hydrates_recall_context(monkeypatch, session_factory, create_test_user):
-    """When the affect check flags a recall query, the pre-node should follow a
+async def test_post_processing_attaches_background_llm_calls_to_conversation_trace(
+    monkeypatch, session_factory, create_test_user
+):
+    """The memory-extraction LLM call runs as a detached background task, so it
+    can't rely on the graph invocation's own Langfuse callback propagation -
+    it must attach to the conversation's known trace_id explicitly (see
+    app.core.tracing.set_trace_handler), or it ends up in its own untagged
+    trace that the trace-viewer endpoint then refuses to serve."""
+    from unittest.mock import AsyncMock, MagicMock
+
+    from app.agents.graph import _run_memory_post_processing
+    from app.core.tracing import llm_callbacks
+
+    monkeypatch.setattr("app.db.session.async_session_factory", session_factory)
+
+    user = await create_test_user("tracelinkuser@example.com", "pass123")
+
+    fake_handler = object()
+    captured_callbacks: list = []
+
+    monkeypatch.setattr(
+        "app.core.tracing.new_langfuse_handler",
+        lambda trace_id=None: fake_handler if trace_id == "abc123" else None,
+    )
+
+    memory_response = MagicMock()
+    memory_response.content = '{"memories": [], "resolved_commitment_ids": []}'
+
+    async def fake_ainvoke(messages, config=None):
+        captured_callbacks.append((config or {}).get("callbacks"))
+        return memory_response
+
+    memory_llm = AsyncMock()
+    memory_llm.ainvoke = fake_ainvoke
+    monkeypatch.setattr("app.services.memory.get_chat_model", lambda *a, **kw: memory_llm)
+
+    await _run_memory_post_processing(
+        "chat", user.id, None, "hi", "hello", trace_id="abc123",
+    )
+
+    assert captured_callbacks == [[fake_handler]]
+    assert llm_callbacks() == []
+
+
+@pytest.mark.asyncio
+async def test_memory_pre_node_hydrates_recall_context(monkeypatch, session_factory, create_test_user):
+    """When the recall-query check is flagged, the pre-node should follow a
     hydratable memory's provenance back to the real conversation and inject the
     verbatim exchange, not just the memory's gisted summary."""
     import uuid as uuid_module
-    from unittest.mock import AsyncMock, MagicMock
 
     from app.models import Conversation, Message
     from app.models.agent_memory import AgentMemory
 
     monkeypatch.setattr("app.db.session.async_session_factory", session_factory)
-
-    mock_response = MagicMock()
-    mock_response.content = '{"label": "neutral", "intensity": 0.0, "is_recall_query": true}'
-    mock_llm = AsyncMock()
-    mock_llm.ainvoke = AsyncMock(return_value=mock_response)
-    monkeypatch.setattr("app.services.emotion.get_chat_model", lambda *a, **kw: mock_llm)
+    monkeypatch.setattr("app.services.memory.is_recall_query", lambda *a, **kw: _true_coro())
 
     user = await create_test_user("recallhydrationuser@example.com", "pass123")
 
@@ -453,7 +418,7 @@ async def test_conscience_pre_node_hydrates_recall_context(monkeypatch, session_
         session.add(memory)
         await session.commit()
 
-    node = make_conscience_pre_node("chat")
+    node = make_memory_pre_node("chat")
     state = {
         "messages": [HumanMessage(content="Do you remember how we fixed the pod crash?")],
         "user_id": user.id,
@@ -465,20 +430,13 @@ async def test_conscience_pre_node_hydrates_recall_context(monkeypatch, session_
 
 
 @pytest.mark.asyncio
-async def test_conscience_pre_node_no_recall_context_when_not_flagged(monkeypatch, session_factory, create_test_user):
-    from unittest.mock import AsyncMock, MagicMock
-
+async def test_memory_pre_node_no_recall_context_when_not_flagged(monkeypatch, session_factory, create_test_user):
     monkeypatch.setattr("app.db.session.async_session_factory", session_factory)
-
-    mock_response = MagicMock()
-    mock_response.content = '{"label": "neutral", "intensity": 0.0, "is_recall_query": false}'
-    mock_llm = AsyncMock()
-    mock_llm.ainvoke = AsyncMock(return_value=mock_response)
-    monkeypatch.setattr("app.services.emotion.get_chat_model", lambda *a, **kw: mock_llm)
+    monkeypatch.setattr("app.services.memory.is_recall_query", lambda *a, **kw: _false_coro())
 
     user = await create_test_user("norecalluser@example.com", "pass123")
 
-    node = make_conscience_pre_node("chat")
+    node = make_memory_pre_node("chat")
     state = {"messages": [HumanMessage(content="What's the weather like?")], "user_id": str(user.id)}
     result = await node(state)
 
@@ -486,7 +444,7 @@ async def test_conscience_pre_node_no_recall_context_when_not_flagged(monkeypatc
 
 
 @pytest.mark.asyncio
-async def test_conscience_check_node_skips_llm_call_when_memory_disabled(monkeypatch):
+async def test_memory_check_node_skips_llm_call_when_memory_disabled(monkeypatch):
     """The consistency check is purely a Memory feature - it must not call the
     LLM at all when memory is disabled for this agent, regardless of context."""
     called = False
@@ -498,7 +456,7 @@ async def test_conscience_check_node_skips_llm_call_when_memory_disabled(monkeyp
 
     monkeypatch.setattr("app.agents.graph._check_response_consistency", fake_check)
 
-    node = make_conscience_check_node("chat", memory_enabled=False)
+    node = make_memory_check_node("chat", memory_enabled=False)
     state = {
         "messages": [HumanMessage(content="hi"), AIMessage(content="Hi Alex!")],
         "memory_context": "## What You Remember About This User\n- Name is Sam",
@@ -511,77 +469,11 @@ async def test_conscience_check_node_skips_llm_call_when_memory_disabled(monkeyp
 
 
 @pytest.mark.asyncio
-async def test_conscience_pre_node_memory_only_skips_emotion_and_episode_fetch(
-    monkeypatch, session_factory, create_test_user
-):
-    """A memory-only agent should never populate emotion_context/episode_context,
-    even if this user/agent pair already has emotion state in the DB."""
-    from unittest.mock import AsyncMock, MagicMock
-
-    from app.services.emotion import update_emotion_state
-
-    monkeypatch.setattr("app.db.session.async_session_factory", session_factory)
-
-    mock_response = MagicMock()
-    mock_response.content = '{"label": "neutral", "intensity": 0.0, "is_recall_query": false}'
-    mock_llm = AsyncMock()
-    mock_llm.ainvoke = AsyncMock(return_value=mock_response)
-    monkeypatch.setattr("app.services.emotion.get_chat_model", lambda *a, **kw: mock_llm)
-
-    user = await create_test_user("memoryonlyuser@example.com", "pass123")
-    async with session_factory() as session:
-        await update_emotion_state(
-            session, user.id, "chat",
-            {"joy": 0.9, "trust": 0.9, "fear": 0.0, "surprise": 0.0,
-             "sadness": 0.0, "disgust": 0.0, "anger": 0.0, "anticipation": 0.0},
-        )
-        await session.commit()
-
-    node = make_conscience_pre_node("chat", memory_enabled=True, emotions_enabled=False, episodes_enabled=False)
-    state = {"messages": [HumanMessage(content="hi")], "user_id": user.id}
-    result = await node(state)
-
-    assert result["emotion_context"] == ""
-    assert result["episode_context"] == ""
-    assert result["user_affect_context"] == ""
-
-
-@pytest.mark.asyncio
-async def test_conscience_pre_node_emotions_only_skips_memory_fetch(monkeypatch, session_factory, create_test_user):
-    """An emotions-only agent should never populate memory_context/commitment_context,
-    even if this user/agent pair already has memories in the DB."""
-    from unittest.mock import AsyncMock, MagicMock
-
-    from app.services.memory import create_memory
-
-    monkeypatch.setattr("app.db.session.async_session_factory", session_factory)
-
-    mock_response = MagicMock()
-    mock_response.content = '{"label": "neutral", "intensity": 0.0, "is_recall_query": false}'
-    mock_llm = AsyncMock()
-    mock_llm.ainvoke = AsyncMock(return_value=mock_response)
-    monkeypatch.setattr("app.services.emotion.get_chat_model", lambda *a, **kw: mock_llm)
-
-    user = await create_test_user("emotiononlyuser@example.com", "pass123")
-    async with session_factory() as session:
-        await create_memory(session, user.id, "chat", "fact", "Works at Meta", 0.9, [])
-        await session.commit()
-
-    node = make_conscience_pre_node("chat", memory_enabled=False, emotions_enabled=True, episodes_enabled=True)
-    state = {"messages": [HumanMessage(content="hi")], "user_id": user.id}
-    result = await node(state)
-
-    assert result["memory_context"] == ""
-    assert result["commitment_context"] == ""
-    assert result["recall_context"] == ""
-
-
-@pytest.mark.asyncio
-async def test_conscience_post_node_spawns_nothing_when_both_disabled():
+async def test_memory_post_node_spawns_nothing_when_disabled():
     from app.agents import graph as graph_module
 
     before = len(graph_module._BACKGROUND_TASKS)
-    node = make_conscience_post_node("chat", memory_enabled=False, emotions_enabled=False, episodes_enabled=False)
+    node = make_memory_post_node("chat", memory_enabled=False)
     state = {
         "messages": [HumanMessage(content="hi"), AIMessage(content="hello")],
         "user_id": "some-user-id",

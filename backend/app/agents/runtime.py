@@ -324,8 +324,6 @@ async def build_graph_config(
         agent_type = _val("agent_type", row.agent_type) if (draft and "agent_type" in draft) else (row.agent_type or "standard")
         research_config = _val("research_config", row.research_config) if (draft and "research_config" in draft) else row.research_config
         memory_enabled = _val("memory_enabled", row.memory_enabled) if (draft and "memory_enabled" in draft) else (row.memory_enabled if row.memory_enabled is not None else False)
-        emotions_enabled = _val("emotions_enabled", row.emotions_enabled) if (draft and "emotions_enabled" in draft) else (row.emotions_enabled if row.emotions_enabled is not None else False)
-        episodes_enabled = _val("episodes_enabled", row.episodes_enabled) if (draft and "episodes_enabled" in draft) else (row.episodes_enabled if row.episodes_enabled is not None else False)
 
         registry[row.slug] = AgentSpec(
             slug=row.slug,
@@ -354,8 +352,6 @@ async def build_graph_config(
             "research_config": research_config,
             "skills": skills_map.get(row.slug, []),
             "memory_enabled": bool(memory_enabled),
-            "emotions_enabled": bool(emotions_enabled),
-            "episodes_enabled": bool(episodes_enabled),
         }
 
         if slug and row.slug == slug and draft:
@@ -377,8 +373,6 @@ async def build_graph_config(
             "research_config": None,
             "skills": [],
             "memory_enabled": True,
-            "emotions_enabled": True,
-            "episodes_enabled": True,
         }
         logger.info("build_graph_config: injected built-in chat agent fallback")
 

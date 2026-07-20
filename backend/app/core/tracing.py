@@ -17,6 +17,35 @@ MASK_PLACEHOLDER = "[redacted: tenant tracing_mode=masked]"
 
 _tracing_mode: ContextVar[str] = ContextVar("tracing_mode", default=DEFAULT_TRACING_MODE)
 
+_trace_handler: ContextVar[object | None] = ContextVar("trace_handler", default=None)
+
+
+def set_trace_handler(handler) -> Token:
+    """Set the Langfuse handler bare llm.ainvoke() calls in this task should
+    attach to (see llm_callbacks()). Returns a reset token.
+
+    For detached background work (asyncio.create_task) that calls an LLM
+    directly rather than through a graph invocation: ordinary LangChain
+    callback propagation only reaches nested calls made within the same node's
+    execution, not a task that outlives it, so those calls would otherwise
+    land in their own untagged trace instead of the conversation's trace.
+    """
+    return _trace_handler.set(handler)
+
+
+def reset_trace_handler(token: Token) -> None:
+    _trace_handler.reset(token)
+
+
+def llm_callbacks() -> list:
+    """Callbacks to pass to a bare llm.ainvoke(..., config={"callbacks": ...})
+    call so it attaches to whatever trace set_trace_handler() configured for
+    this task, if any. Returns [] when nothing is set - a safe no-op for
+    calls made inline within a graph invocation, which are already covered by
+    ordinary callback propagation."""
+    handler = _trace_handler.get()
+    return [handler] if handler is not None else []
+
 
 def set_tracing_mode(mode: str) -> Token:
     """Set the current request/task's tracing mode. Returns a reset token."""
@@ -126,15 +155,23 @@ def trace_config(
         return config
 
 
-def new_langfuse_handler():
+def new_langfuse_handler(trace_id: str | None = None):
     """Construct a fresh, non-shared Langfuse CallbackHandler, or None if
     tracing is disabled or construction fails.
 
     Unlike get_langfuse_handler()'s cached singleton, this is for callers that
-    need to read the handler's own `last_trace_id` back afterward (e.g. to link
-    to the trace from elsewhere in the app) - sharing the singleton across
-    concurrent calls would race, since last_trace_id reflects whichever call
-    finished most recently across the whole process, not necessarily this one.
+    need to know this call's trace id afterward (e.g. to link to the trace
+    from elsewhere in the app) - sharing the singleton across concurrent calls
+    would race.
+
+    Pass `trace_id` (e.g. derived from a message id the caller already
+    generated) to pin the root run to that exact trace id instead of letting
+    Langfuse assign one. Callers with any background/fire-and-forget work
+    that might also emit Langfuse spans around the same time (e.g. this
+    conversation's memory-extraction task) should always pass an explicit
+    `trace_id` and build the trace URL from that same known id rather than
+    reading it back from the handler - reading back is a race, since an
+    unrelated concurrent call can be the one most recently recorded.
 
     Returns None when the tenant's tracing_mode is 'off'.
     """
@@ -147,7 +184,8 @@ def new_langfuse_handler():
         from langfuse.langchain import CallbackHandler
 
         _init_client()
-        return CallbackHandler()
+        trace_context = {"trace_id": trace_id} if trace_id else None
+        return CallbackHandler(trace_context=trace_context)
     except Exception:
         logger.warning("Langfuse handler init failed", exc_info=True)
         return None
@@ -157,10 +195,24 @@ def trace_url_for(handler) -> str | None:
     """Return a browser-viewable link to the trace this handler just recorded,
     or None if tracing is disabled, the handler never recorded a trace, or no
     public host is configured to build a link against.
+
+    Only safe to use when nothing else could have emitted a Langfuse span
+    concurrently with this handler's call (it reads the handler's
+    last-recorded trace id, which a concurrent unrelated call could
+    overwrite). Prefer trace_url_from_id() with a trace id you chose
+    yourself via new_langfuse_handler(trace_id=...) whenever background work
+    might race with this call.
     """
     if handler is None:
         return None
     trace_id = getattr(handler, "last_trace_id", None)
+    return trace_url_from_id(trace_id)
+
+
+def trace_url_from_id(trace_id: str | None) -> str | None:
+    """Return a browser-viewable link for a known trace id, or None if no id
+    was given or no public host is configured to build a link against.
+    """
     if not trace_id or not settings.langfuse_public_host:
         return None
     return f"{settings.langfuse_public_host.rstrip('/')}/trace/{trace_id}"

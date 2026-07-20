@@ -1,6 +1,4 @@
 from app.models.access_request import AccessRequest
-from app.models.agent_emotion_state import AgentEmotionState
-from app.models.agent_episode import AgentEpisode
 from app.models.agent_eval_run import AgentEvalRun
 from app.models.agent_eval_schedule import AgentEvalSchedule
 from app.models.agent_eval_result import AgentEvalResult
@@ -31,8 +29,6 @@ from app.models.user import User, UserRole
 
 __all__ = [
     "AccessRequest",
-    "AgentEmotionState",
-    "AgentEpisode",
     "AgentEvalRun",
     "AgentEvalSchedule",
     "AgentEvalResult",

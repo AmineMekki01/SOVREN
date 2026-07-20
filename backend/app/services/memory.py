@@ -23,6 +23,7 @@ from app.agents.catalogue import DEFAULT_MODEL
 from app.services.embeddings import EMBED_DIM, EMBED_MODEL, ScalewayEmbeddings
 from app.agents.llm import get_chat_model
 from app.core.config import settings
+from app.core.tracing import llm_callbacks
 from app.models.agent_memory import AgentMemory
 from app.models.message import Message
 
@@ -209,7 +210,9 @@ async def _same_underlying_memory(existing_content: str, new_content: str) -> bo
     )
     try:
         llm = get_chat_model(DEFAULT_MODEL, temperature=0.0)
-        response = await llm.ainvoke([SystemMessage(content=prompt)])
+        response = await llm.ainvoke(
+            [SystemMessage(content=prompt)], config={"callbacks": llm_callbacks()}
+        )
         text = as_text(getattr(response, "content", response)).strip().lower()
         return text.startswith("same")
     except Exception:
@@ -309,7 +312,7 @@ async def get_recent_commitments(
     Returned by recency rather than semantic relevance to the current message, so a
     promise made last week still gets surfaced even if today's question is unrelated.
     Excludes commitments already marked resolved (see extract_memories /
-    _run_conscience_post_processing) so a fulfilled promise stops being brought up
+    _run_memory_post_processing) so a fulfilled promise stops being brought up
     immediately rather than waiting for newer commitments to push it out of the window.
     """
     result = await session.scalars(
@@ -502,6 +505,33 @@ async def _sync_memory_to_qdrant(memory: AgentMemory, session: AsyncSession) -> 
     return point_id
 
 
+async def is_recall_query(user_message: str) -> bool:
+    """Whether the user is asking to recall a specific past exchange or
+    resolved issue (e.g. "do you remember when we...", "what did we do
+    about..."), as opposed to a general question.
+    """
+    if not user_message or not user_message.strip():
+        return False
+
+    prompt = (
+        "Does this message ask the assistant to recall a SPECIFIC past "
+        "exchange or resolved issue (e.g. 'do you remember when we...', "
+        "'what did we do about...', 'how did we fix...')? Not a general "
+        "question, an actual look-back.\n\n"
+        f"Message: {user_message[:800]}\n\n"
+        'Return ONLY JSON: {"is_recall_query": false}'
+    )
+    try:
+        llm = get_chat_model(DEFAULT_MODEL, temperature=0.0)
+        response = await llm.ainvoke([SystemMessage(content=prompt)])
+        text = as_text(getattr(response, "content", response)).strip()
+        parsed = json.loads(text)
+        return bool(parsed.get("is_recall_query", False))
+    except Exception:
+        logger.debug("Recall-query detection failed", exc_info=True)
+        return False
+
+
 async def extract_memories(
     user_message: str,
     agent_response: str,
@@ -548,7 +578,9 @@ async def extract_memories(
     )
     try:
         llm = get_chat_model(DEFAULT_MODEL, temperature=0.1)
-        response = await llm.ainvoke([SystemMessage(content=prompt)])
+        response = await llm.ainvoke(
+            [SystemMessage(content=prompt)], config={"callbacks": llm_callbacks()}
+        )
         text = as_text(getattr(response, "content", response)).strip()
         parsed = json.loads(text)
         if not isinstance(parsed, dict):

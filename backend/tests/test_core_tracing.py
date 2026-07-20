@@ -104,7 +104,7 @@ def test_new_langfuse_handler_returns_fresh_instance_each_call(monkeypatch):
     monkeypatch.setattr(settings, "langfuse_public_key", "pk-test")
     monkeypatch.setattr(settings, "langfuse_secret_key", "sk-test")
 
-    with patch("langfuse.langchain.CallbackHandler", side_effect=lambda: MagicMock()) as mock_ctor:
+    with patch("langfuse.langchain.CallbackHandler", side_effect=lambda **kw: MagicMock()) as mock_ctor:
         first = new_langfuse_handler()
         second = new_langfuse_handler()
 

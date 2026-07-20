@@ -51,8 +51,6 @@ class AgentSettingOut(BaseModel):
     agent_type: str = "standard"
     research_config: dict[str, Any] | None = None
     memory_enabled: bool = False
-    emotions_enabled: bool = False
-    episodes_enabled: bool = False
     created_at: datetime
     updated_at: datetime
     draft_config: dict[str, Any] | None = None
@@ -97,8 +95,6 @@ class AgentSettingUpdate(BaseModel):
     agent_type: str = "standard"
     research_config: dict[str, Any] | None = None
     memory_enabled: bool = False
-    emotions_enabled: bool = False
-    episodes_enabled: bool = False
 
 
 class AgentSettingCreate(BaseModel):
@@ -134,8 +130,6 @@ class AgentSettingCreate(BaseModel):
     agent_type: str = "standard"
     research_config: dict[str, Any] | None = None
     memory_enabled: bool = False
-    emotions_enabled: bool = False
-    episodes_enabled: bool = False
 
 
 class AgentVersionOut(BaseModel):
@@ -188,8 +182,6 @@ class AgentDraftSave(BaseModel):
     agent_type: str = "standard"
     research_config: dict[str, Any] | None = None
     memory_enabled: bool = False
-    emotions_enabled: bool = False
-    episodes_enabled: bool = False
 
 
 class AgentTemplateOut(BaseModel):

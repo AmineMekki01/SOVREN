@@ -67,10 +67,10 @@ async def chat_env(monkeypatch, session_factory):
 
 
 @pytest.fixture
-async def conscience_chat_env(monkeypatch, session_factory):
-    """Like chat_env, but the entry agent has conscience_enabled=True end to end.
+async def memory_chat_env(monkeypatch, session_factory):
+    """Like chat_env, but the entry agent has memory_enabled=True end to end.
 
-    Patches async_session_factory and get_chat_model everywhere the conscience
+    Patches async_session_factory and get_chat_model everywhere the memory
     pre/check/post nodes resolve them at call time (they use local imports), not
     just where chat.py itself resolves them, so background persistence hits the
     in-memory test DB instead of the real one.
@@ -84,7 +84,6 @@ async def conscience_chat_env(monkeypatch, session_factory):
     monkeypatch.setattr(graph_module, "get_chat_model", fake_chat_model)
     monkeypatch.setattr(llm_module, "get_chat_model", fake_chat_model)
     monkeypatch.setattr("app.services.memory.get_chat_model", fake_chat_model)
-    monkeypatch.setattr("app.services.emotion.get_chat_model", fake_chat_model)
 
     from langchain_core.language_models.base import BaseLanguageModel
     monkeypatch.setattr(BaseLanguageModel, "get_num_tokens", lambda self, text: len(text.split()))
@@ -97,15 +96,13 @@ async def conscience_chat_env(monkeypatch, session_factory):
         session.add(AgentSettings(
             slug="chat",
             name="Chat",
-            description="Conscience chat test agent",
+            description="Memory chat test agent",
             system_prompt="You are Chat.",
             tools=[],
             is_published=True,
             is_router=True,
             is_orchestrator=True,
             memory_enabled=True,
-            emotions_enabled=True,
-            episodes_enabled=True,
         ))
         await session.commit()
 
@@ -123,7 +120,7 @@ async def conscience_chat_env(monkeypatch, session_factory):
     agent_settings = {
         "chat": {
             "model": None, "system_prompt": None, "connected_sources": None,
-            "memory_enabled": True, "emotions_enabled": True, "episodes_enabled": True,
+            "memory_enabled": True,
         },
     }
 
@@ -135,10 +132,10 @@ async def conscience_chat_env(monkeypatch, session_factory):
     fastapi_app.state.runtime = None
 
 
-async def test_chat_stream_with_conscience_enabled_completes(client, auth_headers, conscience_chat_env):
-    """The conscience-enabled entry point should still stream a normal response -
+async def test_chat_stream_with_memory_enabled_completes(client, auth_headers, memory_chat_env):
+    """The memory-enabled entry point should still stream a normal response -
     the pre-node/check-node/post-node wiring shouldn't hang or break the SSE stream,
-    and post-processing (memory/emotion extraction) must not block "done"."""
+    and post-processing (memory extraction) must not block "done"."""
     convo = (await client.post("/api/conversations", headers=auth_headers)).json()
 
     res = await client.post(
@@ -159,18 +156,18 @@ async def test_chat_stream_with_conscience_enabled_completes(client, auth_header
     assert roles == ["user", "assistant"]
 
 
-async def test_chat_stream_threads_agent_message_id_into_conscience_post_processing(
-    client, auth_headers, conscience_chat_env, monkeypatch
+async def test_chat_stream_threads_agent_message_id_into_memory_post_processing(
+    client, auth_headers, memory_chat_env, monkeypatch
 ):
     """chat.py generates the assistant message id upfront and later persists it as
     the real Message row (see _make_stream_response). This confirms that exact id
-    is what reaches conscience post-processing as agent_message_id - the thing
+    is what reaches memory post-processing as agent_message_id - the thing
     memories use as provenance - rather than some other/no id.
 
-    _run_conscience_post_processing itself is stubbed out here: this test is about
+    _run_memory_post_processing itself is stubbed out here: this test is about
     the wiring (does the right id arrive), not about the extraction/persistence
     logic, which is covered directly in test_conscience_memory.py and
-    test_conscience_graph.py.
+    test_memory_graph.py.
     """
     import asyncio
 
@@ -180,12 +177,12 @@ async def test_chat_stream_threads_agent_message_id_into_conscience_post_process
 
     async def fake_post_processing(
         agent_slug, user_id, conversation_id, last_user_msg, last_agent_msg, agent_message_id=None,
-        memory_enabled=True, emotions_enabled=True, episodes_enabled=True,
+        memory_enabled=True, trace_id=None,
     ):
         captured["agent_message_id"] = agent_message_id
         captured["conversation_id"] = conversation_id
 
-    monkeypatch.setattr(graph_module, "_run_conscience_post_processing", fake_post_processing)
+    monkeypatch.setattr(graph_module, "_run_memory_post_processing", fake_post_processing)
 
     convo = (await client.post("/api/conversations", headers=auth_headers)).json()
 
@@ -256,8 +253,8 @@ async def test_chat_stream_includes_has_trace_when_tracing_enabled(client, auth_
     from unittest.mock import MagicMock
 
     fake_handler = MagicMock()
-    monkeypatch.setattr(chat_module, "new_langfuse_handler", lambda: fake_handler)
-    monkeypatch.setattr(chat_module, "trace_url_for", lambda handler: "http://localhost:3000/trace/abc123" if handler is fake_handler else None)
+    monkeypatch.setattr(chat_module, "new_langfuse_handler", lambda trace_id=None: fake_handler)
+    monkeypatch.setattr(chat_module, "trace_url_from_id", lambda trace_id: f"http://localhost:3000/trace/{trace_id}")
 
     convo = (await client.post("/api/conversations", headers=auth_headers)).json()
     res = await client.post(
@@ -451,3 +448,41 @@ async def test_non_orchestrator_stays_fixed_despite_cross_domain_message(monkeyp
     }
     result = await node(state)
     assert result["current_agent"] == "it"
+
+
+async def test_router_skips_llm_call_when_registry_has_single_candidate(monkeypatch):
+    """A "chat"-orchestrator with no other registered agents has nowhere to route to -
+    the LLM classification call is pure waste (and pure exposure to the provider's
+    rate limits) in that case, so it must be skipped entirely."""
+    from langchain_core.messages import HumanMessage
+
+    from app.agents.graph import CHAT_AGENT_SLUG, make_router_node
+    from app.agents.registry import AgentSpec
+
+    called = False
+
+    async def fake_llm_route(user_msg, current_agent, registry):
+        nonlocal called
+        called = True
+        return CHAT_AGENT_SLUG
+
+    monkeypatch.setattr("app.agents.graph._llm_route", fake_llm_route)
+
+    registry = {
+        CHAT_AGENT_SLUG: AgentSpec(slug=CHAT_AGENT_SLUG, name="Chat", description="Chat", tools=[]),
+    }
+    node = make_router_node(
+        registry, routes_map={}, orchestrator_slugs={CHAT_AGENT_SLUG}, default_agent=CHAT_AGENT_SLUG
+    )
+    state = {
+        "messages": [HumanMessage(content="hi")],
+        "current_agent": CHAT_AGENT_SLUG,
+        "orchestrator_agent": CHAT_AGENT_SLUG,
+        "forced_agent": None,
+        "sources": None,
+        "mode": None,
+    }
+    result = await node(state)
+
+    assert result["current_agent"] == CHAT_AGENT_SLUG
+    assert called is False

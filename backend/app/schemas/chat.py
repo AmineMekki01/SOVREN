@@ -111,8 +111,6 @@ class AgentOut(BaseModel):
     is_router: bool = False
     is_orchestrator: bool = False
     memory_enabled: bool = False
-    emotions_enabled: bool = False
-    episodes_enabled: bool = False
 
 
 class AgentMemoryOut(BaseModel):

@@ -1,5 +1,5 @@
-"""User-facing view/control over what an agent's conscience has remembered
-about the requesting user scoped strictly to their own data.
+"""User-facing view/control over what an agent has remembered about the
+requesting user, scoped strictly to their own data.
 """
 
 import uuid

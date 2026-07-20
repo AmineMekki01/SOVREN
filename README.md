@@ -20,11 +20,7 @@ Internal AI platform for company use. A chat interface backed by LangGraph agent
 
 **Agent runtime** (`app/agents/`): a compiled LangGraph that routes each message to an agent node. Agents are rows in the `agent_settings` table (slug, system prompt, model, tools, knowledge sources) and can be edited as a draft, then published. Every published version is kept, so an agent can be rolled back.
 
-**Agent conscience** (`app/services/emotion.py`, `app/services/memory.py`): optional, three separate switches per agent.
-- **Memory**: the agent remembers facts, preferences and commitments about each user, merges duplicates, and updates a fact instead of contradicting itself when something changes (e.g. a job change keeps the old fact as history and marks it no longer current). Each memory keeps a link back to the exact message it came from, so the agent can quote the original conversation when asked to recall something specific. Old, unused memories fade over time through a weekly cleanup task.
-- **Emotions**: the agent keeps a running emotional state toward each user that settles back to a baseline over time, and reads the mood of the user's current message. Both quietly shape the tone of the reply, never stated out loud.
-- **Episodes**: a memory of moments that genuinely went wrong (not just strong feelings) for the agent to be more careful next time.
-- When memory is on, the agent also checks its own draft reply against what it knows before sending, and rewrites it if it contradicts itself.
+**Agent memory** (`app/services/memory.py`): optional, one switch per agent. The agent remembers facts, preferences and commitments about each user, merges duplicates, and updates a fact instead of contradicting itself when something changes (e.g. a job change keeps the old fact as history and marks it no longer current). Each memory keeps a link back to the exact message it came from, so the agent can quote the original conversation when asked to recall something specific. Old, unused memories fade over time through a weekly cleanup task. When memory is on, the agent also checks its own draft reply against what it knows before sending, and rewrites it if it contradicts itself.
 
 **RAG pipeline** (`app/services/rag.py`): documents are split into chunks, embedded, and stored in Qdrant. A search combines a semantic (embedding) search and a keyword search, then reranks the combined results before handing them to the agent. Answers link back to the original document.
 
@@ -103,7 +99,7 @@ Internal AI platform for company use. A chat interface backed by LangGraph agent
 ## Key Concepts
 
 - **Agents:** rows in `agent_settings`. Each has a slug, system prompt, model, tools, and optional knowledge sources, and can act as a router or orchestrator that hands off to other agents.
-- **Conscience:** memory, emotions and episodes, each a separate switch per agent (see Architecture above).
+- **Memory:** a single switch per agent (see Architecture above).
 - **Knowledge sources:** synced document sets stored in Qdrant, scoped to specific agents.
 - **Connectors:** saved, encrypted credentials for Notion, Google Drive, S3 and Jira.
 - **Context modes:** chat supports `quick`, `mid`, and `deep` modes, adjusting how much is retrieved and how large the token budget is.

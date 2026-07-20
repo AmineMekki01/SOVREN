@@ -320,7 +320,7 @@ export default function CreateAgentPanel({
           </div>
         )}
 
-        {/* Conscience: memory / emotions / episodes */}
+        {/* Memory */}
         <label className="flex items-center gap-2 cursor-pointer">
           <input
             type="checkbox"
@@ -330,42 +330,6 @@ export default function CreateAgentPanel({
           />
           <span className="text-sm text-secondary">
             {t("createAgentPanel.enableMemoryInline")}
-          </span>
-        </label>
-
-        <label className="flex items-center gap-2 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={agent.emotions_enabled || false}
-            onChange={(e) => {
-              const emotionsEnabled = e.target.checked;
-              onChange({
-                ...agent,
-                emotions_enabled: emotionsEnabled,
-                episodes_enabled: emotionsEnabled ? agent.episodes_enabled : false,
-              });
-            }}
-            className="accent-brand"
-          />
-          <span className="text-sm text-secondary">
-            {t("createAgentPanel.enableEmotionsInline")}
-          </span>
-        </label>
-
-        <label
-          className={`ml-6 flex items-center gap-2 ${
-            agent.emotions_enabled ? "cursor-pointer" : "cursor-not-allowed opacity-50"
-          }`}
-        >
-          <input
-            type="checkbox"
-            checked={agent.episodes_enabled || false}
-            disabled={!agent.emotions_enabled}
-            onChange={(e) => onChange({ ...agent, episodes_enabled: e.target.checked })}
-            className="accent-brand"
-          />
-          <span className="text-sm text-secondary">
-            {t("createAgentPanel.rememberSignificantMomentsInline")}
           </span>
         </label>
 

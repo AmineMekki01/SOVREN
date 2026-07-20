@@ -34,7 +34,7 @@ SELECT id, slug, name, description, llm_model, system_prompt, retrieval_top_k,
        retrieval_enabled, web_search_enabled, web_search_max_results, jira_tickets_limit,
        connected_sources, tools, is_orchestrator, is_router,
        routes_to, mode_profile, visibility, created_by, allow_uploads, allowed_users, beta_users,
-       agent_type, research_config, memory_enabled, emotions_enabled, episodes_enabled,
+       agent_type, research_config, memory_enabled,
        created_at, updated_at, draft_config, is_published, published_at, published_version_id
 FROM agent_settings
 """
@@ -445,8 +445,6 @@ async def publish_agent(
         "agent_type": row.agent_type,
         "research_config": row.research_config,
         "memory_enabled": row.memory_enabled,
-        "emotions_enabled": row.emotions_enabled,
-        "episodes_enabled": row.episodes_enabled,
     }
 
     if row.is_published or row.published_version_id is not None:
@@ -552,8 +550,6 @@ async def restore_agent_version(
         "agent_type": row.agent_type,
         "research_config": row.research_config,
         "memory_enabled": row.memory_enabled,
-        "emotions_enabled": row.emotions_enabled,
-        "episodes_enabled": row.episodes_enabled,
     }
 
     version_num = await _next_version_number(db, str(row.id))

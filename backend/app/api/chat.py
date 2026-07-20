@@ -20,7 +20,7 @@ from app.schemas.chat import AgentOut, ChatRequest, EditMessageRequest, JiraTick
 from app.services.jira import get_first_jira_connector, get_jira_service_from_connector
 from app.core.config import settings as app_settings
 from app.core.rate_limit import limiter
-from app.core.tracing import new_langfuse_handler, trace_config, trace_url_for
+from app.core.tracing import new_langfuse_handler, trace_config, trace_url_from_id
 from app.services.titles import generate_title
 from app.core.tenant_context import get_current_tenant
 from app.services.token_tracker import check_budget as _check_token_budget
@@ -77,8 +77,6 @@ async def list_agents(user: CurrentUser, db: DbSession) -> list[AgentOut]:
             is_router=bool(r.is_router),
             is_orchestrator=bool(r.is_orchestrator),
             memory_enabled=bool(r.memory_enabled),
-            emotions_enabled=bool(r.emotions_enabled),
-            episodes_enabled=bool(r.episodes_enabled),
         )
         for r in rows
         if _agent_visible(r, user)
@@ -156,7 +154,15 @@ def _make_stream_response(
     async def event_generator():
         collected: list[str] = []
         try:
-            langfuse_handler = new_langfuse_handler()
+            message_id = str(uuid.uuid4())
+            # This turn's memory-extraction step runs as a detached background
+            # task that can still be emitting its own Langfuse spans around the
+            # time this generator finishes - reading the trace id back off the
+            # handler afterward is a race against that. Pin the root run to a
+            # trace id we already know (derived from message_id) instead, and
+            # build the "view trace" link from that same known id below.
+            trace_id = message_id.replace("-", "")
+            langfuse_handler = new_langfuse_handler(trace_id=trace_id)
             config = {"configurable": {"thread_id": str(conversation_id)}}
             config = trace_config(
                 config, conversation_id=str(conversation_id), user_id=str(user_id), agent_slug=agent,
@@ -169,8 +175,6 @@ def _make_stream_response(
                 except Exception:
                     logger.warning("Failed to reset checkpoint for conv=%s", conversation_id)
 
-            message_id = str(uuid.uuid4())
-
             input_state = {
                 "messages": input_messages if input_messages is not None else [HumanMessage(content=llm_content)],
                 "current_agent": agent,
@@ -181,7 +185,7 @@ def _make_stream_response(
                 "reflection_done": False,
                 "_needs_rethink": False,
                 "_needs_revision": False,
-                "_conscience_revised": False,
+                "_memory_revised": False,
                 "sources": all_sources,
                 "source_offset": len(all_sources),
                 "user_allowed_slugs": user_allowed_slugs,
@@ -189,6 +193,7 @@ def _make_stream_response(
                 "user_email": user_email,
                 "conversation_id": str(conversation_id),
                 "agent_message_id": message_id,
+                "trace_id": trace_id,
                 "plus_exhausted": False,
                 "pro_exhausted": False,
             }
@@ -370,7 +375,7 @@ def _make_stream_response(
                 yield {"event": "sources", "data": json.dumps({"sources": sources})}
 
             logger.warning("Streaming done for conv=%s", conversation_id)
-            trace_url = trace_url_for(langfuse_handler)
+            trace_url = trace_url_from_id(trace_id) if langfuse_handler is not None else None
             done_data: dict = {"message_id": message_id, "title": title}
             if user_message_id:
                 done_data["user_message_id"] = user_message_id
@@ -415,13 +420,18 @@ def _make_stream_response(
                     logger.warning("Message persisted, id=%s", message_id)
             except Exception:
                 logger.exception("Persistence failed for conv=%s", conversation_id)
-        except Exception:
+        except Exception as exc:
             logger.exception("Chat stream failed for conversation %s", conversation_id)
+            detail = "The agent failed to respond. Check backend logs."
+            try:
+                import litellm
+                if isinstance(exc, litellm.exceptions.RateLimitError):
+                    detail = "The model provider is rate-limited right now. Please wait a few seconds and try again."
+            except Exception:
+                pass
             yield {
                 "event": "error",
-                "data": json.dumps(
-                    {"detail": "The agent failed to respond. Check backend logs."}
-                ),
+                "data": json.dumps({"detail": detail}),
             }
 
     return EventSourceResponse(event_generator())

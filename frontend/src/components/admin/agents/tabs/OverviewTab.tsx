@@ -134,48 +134,6 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
         </span>
       </label>
 
-      <label className="flex items-center gap-2 cursor-pointer rounded-lg border border-line bg-canvas px-3 py-2.5">
-        <input
-          type="checkbox"
-          checked={selected.emotions_enabled || false}
-          onChange={(e) => {
-            const emotionsEnabled = e.target.checked;
-            setSelected({
-              ...selected,
-              emotions_enabled: emotionsEnabled,
-              episodes_enabled: emotionsEnabled ? selected.episodes_enabled : false,
-            });
-          }}
-          className="accent-brand"
-        />
-        <span>
-          <span className="block text-sm font-medium text-primary">{t("overviewTab.enableEmotions")}</span>
-          <span className="block text-xs text-tertiary">
-            {t("overviewTab.enableEmotionsDescription")}
-          </span>
-        </span>
-      </label>
-
-      <label
-        className={`ml-6 flex items-center gap-2 rounded-lg border border-line bg-canvas px-3 py-2.5 ${
-          selected.emotions_enabled ? "cursor-pointer" : "cursor-not-allowed opacity-50"
-        }`}
-      >
-        <input
-          type="checkbox"
-          checked={selected.episodes_enabled || false}
-          disabled={!selected.emotions_enabled}
-          onChange={(e) => setSelected({ ...selected, episodes_enabled: e.target.checked })}
-          className="accent-brand"
-        />
-        <span>
-          <span className="block text-sm font-medium text-primary">{t("overviewTab.rememberSignificantMoments")}</span>
-          <span className="block text-xs text-tertiary">
-            {t("overviewTab.rememberSignificantMomentsDescription")}
-          </span>
-        </span>
-      </label>
-
       {selected.agent_type === "deep_research" && selected.research_config && (
         <div className="rounded-lg border border-brand/20 bg-brand/10 p-4 space-y-4">
           <div className="flex items-center gap-2 text-sm font-medium text-brand">
