@@ -84,31 +84,37 @@ async def web_search(
     """
     from app.core.config import settings
 
-    if not settings.tavily_api_key:
-        return json.dumps({"text": "Web search is not configured (missing TAVILY_API_KEY).", "sources": []})
+    if not settings.linkup_api_key:
+        return json.dumps({"text": "Web search is not configured (missing LINKUP_API_KEY).", "sources": []})
 
     max_results = max(1, min(max_results or 5, 20))
 
     try:
-        from tavily import AsyncTavilyClient
+        from linkup import LinkupClient
 
-        client = AsyncTavilyClient(api_key=settings.tavily_api_key)
-        resp = await client.search(query, max_results=max_results, search_depth="basic")
-        results = resp.get("results", [])
+        client = LinkupClient(api_key=settings.linkup_api_key)
+        response = await client.async_search(
+            query=query,
+            depth="standard",
+            output_type="searchResults",
+            max_results=max_results,
+        )
+
+        results = response.results
         if not results:
             return json.dumps({"text": "No results found on the web.", "sources": []})
 
         lines = []
         sources = []
         for i, r in enumerate(results, start=1):
-            title = r.get("title", "Untitled")
-            url = r.get("url", "")
-            content = r.get("content", "")
+            title = r.name or "Untitled"
+            url = r.url
+            content = getattr(r, "content", "") or ""
             lines.append(f"[{i}] {title}\n{url}\n{content[:600]}")
             sources.append({"rank": i, "title": title, "url": url, "id": url})
         return json.dumps({"text": "\n\n---\n\n".join(lines), "sources": sources})
     except Exception as exc:
-        logger.exception("Tavily search failed")
+        logger.exception("Linkup search failed")
         return json.dumps({"text": f"Web search error: {exc}", "sources": []})
 
 

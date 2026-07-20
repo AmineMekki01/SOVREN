@@ -15,7 +15,7 @@ class Settings(BaseSettings):
         qdrant_url: Qdrant vector database URL
         redis_url: Redis URL
         openai_api_key: OpenAI API key
-        tavily_api_key: Tavily API key
+        linkup_api_key: Linkup API key
         notion_token: Notion API token
         jira_base_url: Jira base URL
         jira_email: Jira email
@@ -50,7 +50,7 @@ class Settings(BaseSettings):
     scw_secret_key: str = ""
     scaleway_base_url: str = "https://api.scaleway.ai/v1"
 
-    tavily_api_key: str = ""
+    linkup_api_key: str = ""
     notion_token: str = ""
 
     usd_to_eur_rate: float = 0.92

@@ -58,7 +58,7 @@
     "groupJira": "Jira",
     "webSearch": {
       "label": "Web Search",
-      "description": "Searches the web for current information beyond this agent's knowledge sources.",
+      "description": "Searches the public web via Linkup (France) for current information beyond this agent's knowledge sources. GDPR-compliant, data processed within the EU.",
       "resultsLabel": "Results returned"
     },
     "createJiraTicket": {

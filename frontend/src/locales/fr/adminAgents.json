@@ -58,7 +58,7 @@
     "groupJira": "Jira",
     "webSearch": {
       "label": "Recherche web",
-      "description": "Recherche des informations actuelles sur le web au-delà des sources de connaissances de cet agent.",
+      "description": "Recherche sur le web public via Linkup (France) pour des informations actuelles au-delà des sources de connaissances de cet agent. Conforme au RGPD, données traitées au sein de l'UE.",
       "resultsLabel": "Résultats retournés"
     },
     "createJiraTicket": {

@@ -54,78 +54,90 @@ async def test_web_search_no_api_key(monkeypatch):
     from app.agents import tools
     from app.core.config import settings
 
-    monkeypatch.setattr(settings, "tavily_api_key", "")
+    monkeypatch.setattr(settings, "linkup_api_key", "")
     result = await tools.web_search.ainvoke({"query": "test query"})
     data = json.loads(result)
     assert "not configured" in data["text"].lower()
+    assert "LINKUP_API_KEY" in data["text"]
+
+
+class _FakeLinkupClient:
+    """Stands in for `linkup.LinkupClient`."""
+
+    def __init__(self, response=None, exc=None):
+        self._response = response
+        self._exc = exc
+        self.calls = []
+
+    async def async_search(self, **kwargs):
+        self.calls.append(kwargs)
+        if self._exc:
+            raise self._exc
+        return self._response
 
 
 async def test_web_search_success(monkeypatch):
+    from linkup import LinkupSearchResults, LinkupSearchTextResult
+
     from app.agents import tools
     from app.core.config import settings
 
-    monkeypatch.setattr(settings, "tavily_api_key", "fake-key")
+    monkeypatch.setattr(settings, "linkup_api_key", "fake-key")
+    fake_response = LinkupSearchResults(
+        results=[
+            LinkupSearchTextResult(
+                type="text", name="Result 1", url="http://example.com", content="Content here", favicon=""
+            )
+        ]
+    )
+    fake_client = _FakeLinkupClient(response=fake_response)
+    monkeypatch.setattr("linkup.LinkupClient", lambda api_key: fake_client)
 
-    class FakeTavilyClient:
-        async def search(self, query, max_results=5, search_depth="basic"):
-            return {
-                "results": [
-                    {"title": "Result 1", "url": "http://example.com", "content": "Content here"}
-                ]
-            }
-
-    monkeypatch.setattr("tavily.AsyncTavilyClient", lambda api_key: FakeTavilyClient())
     result = await tools.web_search.ainvoke({"query": "test"})
     data = json.loads(result)
     assert len(data["sources"]) == 1
     assert data["sources"][0]["title"] == "Result 1"
+    assert data["sources"][0]["url"] == "http://example.com"
 
 
 async def test_web_search_uses_configured_max_results(monkeypatch):
+    from linkup import LinkupSearchResults
+
     from app.agents import tools
     from app.core.config import settings
 
-    monkeypatch.setattr(settings, "tavily_api_key", "fake-key")
-    captured = {}
+    monkeypatch.setattr(settings, "linkup_api_key", "fake-key")
+    fake_client = _FakeLinkupClient(response=LinkupSearchResults(results=[]))
+    monkeypatch.setattr("linkup.LinkupClient", lambda api_key: fake_client)
 
-    class FakeTavilyClient:
-        async def search(self, query, max_results=5, search_depth="basic"):
-            captured["max_results"] = max_results
-            return {"results": []}
-
-    monkeypatch.setattr("tavily.AsyncTavilyClient", lambda api_key: FakeTavilyClient())
     await tools.web_search.ainvoke({"query": "test", "max_results": 3})
-    assert captured["max_results"] == 3
+    assert fake_client.calls[0]["max_results"] == 3
 
 
 async def test_web_search_clamps_max_results(monkeypatch):
+    from linkup import LinkupSearchResults
+
     from app.agents import tools
     from app.core.config import settings
 
-    monkeypatch.setattr(settings, "tavily_api_key", "fake-key")
-    captured = {}
+    monkeypatch.setattr(settings, "linkup_api_key", "fake-key")
+    fake_client = _FakeLinkupClient(response=LinkupSearchResults(results=[]))
+    monkeypatch.setattr("linkup.LinkupClient", lambda api_key: fake_client)
 
-    class FakeTavilyClient:
-        async def search(self, query, max_results=5, search_depth="basic"):
-            captured["max_results"] = max_results
-            return {"results": []}
-
-    monkeypatch.setattr("tavily.AsyncTavilyClient", lambda api_key: FakeTavilyClient())
     await tools.web_search.ainvoke({"query": "test", "max_results": 100})
-    assert captured["max_results"] == 20
+    assert fake_client.calls[0]["max_results"] == 20
 
 
 async def test_web_search_no_results(monkeypatch):
+    from linkup import LinkupSearchResults
+
     from app.agents import tools
     from app.core.config import settings
 
-    monkeypatch.setattr(settings, "tavily_api_key", "fake-key")
+    monkeypatch.setattr(settings, "linkup_api_key", "fake-key")
+    fake_client = _FakeLinkupClient(response=LinkupSearchResults(results=[]))
+    monkeypatch.setattr("linkup.LinkupClient", lambda api_key: fake_client)
 
-    class FakeTavilyClient:
-        async def search(self, query, max_results=5, search_depth="basic"):
-            return {"results": []}
-
-    monkeypatch.setattr("tavily.AsyncTavilyClient", lambda api_key: FakeTavilyClient())
     result = await tools.web_search.ainvoke({"query": "test"})
     data = json.loads(result)
     assert "No results" in data["text"]
@@ -135,13 +147,10 @@ async def test_web_search_error(monkeypatch):
     from app.agents import tools
     from app.core.config import settings
 
-    monkeypatch.setattr(settings, "tavily_api_key", "fake-key")
+    monkeypatch.setattr(settings, "linkup_api_key", "fake-key")
+    fake_client = _FakeLinkupClient(exc=RuntimeError("API error"))
+    monkeypatch.setattr("linkup.LinkupClient", lambda api_key: fake_client)
 
-    class FakeTavilyClient:
-        async def search(self, query, max_results=5, search_depth="basic"):
-            raise RuntimeError("API error")
-
-    monkeypatch.setattr("tavily.AsyncTavilyClient", lambda api_key: FakeTavilyClient())
     result = await tools.web_search.ainvoke({"query": "test"})
     data = json.loads(result)
     assert "error" in data["text"].lower()
