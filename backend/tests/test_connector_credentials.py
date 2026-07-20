@@ -54,6 +54,47 @@ async def test_create_connector_type_mismatch(client, admin_headers, monkeypatch
     assert res.status_code == 400
 
 
+async def test_create_connector_is_audited(client, admin_headers, monkeypatch, session_factory):
+    from sqlalchemy import select
+    from app.models.audit_log import AuditLog
+
+    monkeypatch.setattr(settings, "fernet_key", Fernet.generate_key().decode())
+    secret_id = await _create_s3_secret(client, admin_headers, slug="audited-conn-secret")
+    await client.post(
+        "/api/admin/connectors",
+        headers=admin_headers,
+        json={"slug": "audited-conn", "name": "Audited", "connector_type": "s3", "secret_id": secret_id},
+    )
+
+    async with session_factory() as session:
+        entry = await session.scalar(
+            select(AuditLog).where(AuditLog.action == "connector.create")
+        )
+        assert entry is not None
+        assert entry.target_id == "audited-conn"
+
+
+async def test_delete_connector_is_audited(client, admin_headers, monkeypatch, session_factory):
+    from sqlalchemy import select
+    from app.models.audit_log import AuditLog
+
+    monkeypatch.setattr(settings, "fernet_key", Fernet.generate_key().decode())
+    secret_id = await _create_s3_secret(client, admin_headers, slug="to-delete-conn-secret")
+    await client.post(
+        "/api/admin/connectors",
+        headers=admin_headers,
+        json={"slug": "to-delete-conn", "name": "To Delete", "connector_type": "s3", "secret_id": secret_id},
+    )
+    await client.delete("/api/admin/connectors/to-delete-conn", headers=admin_headers)
+
+    async with session_factory() as session:
+        entry = await session.scalar(
+            select(AuditLog).where(AuditLog.action == "connector.delete")
+        )
+        assert entry is not None
+        assert entry.target_id == "to-delete-conn"
+
+
 async def test_create_duplicate_slug(client, admin_headers, monkeypatch):
     monkeypatch.setattr(settings, "fernet_key", Fernet.generate_key().decode())
     secret_id = await _create_s3_secret(client, admin_headers, slug="dup-secret")

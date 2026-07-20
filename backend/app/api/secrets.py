@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from app.api.deps import AdminUser, DbSession
 from app.models import Connector, Secret
 from app.schemas.secret import SecretCreate, SecretDetailOut, SecretOut, SecretUpdate
+from app.services.audit import record_audit
 from app.services.secret_schemas import non_sensitive_fields, validate_credentials, validate_s3_region
 from app.services.secrets import decrypt_credentials, encrypt_credentials
 
@@ -58,6 +59,11 @@ async def create_secret(user: AdminUser, db: DbSession, body: SecretCreate) -> S
         credentials_encrypted=encrypt_credentials(body.credentials),
     )
     db.add(secret)
+    await record_audit(
+        db, actor_email=user.email, actor_user_id=user.id,
+        action="secret.create", target_type="secret", target_id=body.slug,
+        secret_type=body.secret_type,
+    )
     await db.commit()
     await db.refresh(secret)
     return SecretOut(
@@ -104,6 +110,10 @@ async def update_secret(slug: str, user: AdminUser, db: DbSession, body: SecretU
         if region_error:
             raise HTTPException(status_code=400, detail=region_error)
         secret.credentials_encrypted = encrypt_credentials(merged)
+        await record_audit(
+            db, actor_email=user.email, actor_user_id=user.id,
+            action="secret.rotate", target_type="secret", target_id=slug,
+        )
 
     await db.commit()
     await db.refresh(secret)
@@ -130,5 +140,9 @@ async def delete_secret(slug: str, user: AdminUser, db: DbSession):
             detail=f"Secret is used by connector(s): {', '.join(in_use)}",
         )
 
+    await record_audit(
+        db, actor_email=user.email, actor_user_id=user.id,
+        action="secret.delete", target_type="secret", target_id=slug,
+    )
     await db.delete(secret)
     await db.commit()

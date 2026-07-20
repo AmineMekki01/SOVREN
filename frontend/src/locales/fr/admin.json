@@ -325,6 +325,21 @@
     "hoursAgo": "il y a {{count}} h",
     "daysAgo": "il y a {{count}} j"
   },
+  "auditLog": {
+    "title": "Journal d'audit",
+    "description": "Un historique des actions d'administration sensibles sur cet espace - qui a fait quoi, et quand",
+    "refresh": "Actualiser",
+    "allActions": "Toutes les actions",
+    "allActors": "Tous les utilisateurs",
+    "loading": "Chargement du journal d'audit…",
+    "loadMore": "Charger plus",
+    "loadFailed": "Échec du chargement du journal d'audit",
+    "empty": "Aucune entrée pour le moment.",
+    "columnWhen": "Quand",
+    "columnActor": "Acteur",
+    "columnAction": "Action",
+    "columnTarget": "Cible"
+  },
   "health": {
     "title": "État du système",
     "description": "État de santé en temps réel de vos connecteurs et sources de connaissances",

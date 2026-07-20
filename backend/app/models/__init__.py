@@ -1,4 +1,5 @@
 from app.models.access_request import AccessRequest
+from app.models.audit_log import AuditLog
 from app.models.agent_eval_run import AgentEvalRun
 from app.models.agent_eval_schedule import AgentEvalSchedule
 from app.models.agent_eval_result import AgentEvalResult
@@ -29,6 +30,7 @@ from app.models.user import User, UserRole
 
 __all__ = [
     "AccessRequest",
+    "AuditLog",
     "AgentEvalRun",
     "AgentEvalSchedule",
     "AgentEvalResult",

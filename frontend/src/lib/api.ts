@@ -124,6 +124,16 @@ export interface AgentMemoryOut {
   updated_at: string;
 }
 
+export interface AuditLogEntry {
+  id: string;
+  actor_email: string;
+  action: string;
+  target_type: string;
+  target_id: string | null;
+  extra: Record<string, unknown> | null;
+  created_at: string;
+}
+
 export class ApiError extends Error {
   status: number;
 
@@ -1134,6 +1144,12 @@ export const api = {
     request<TraceDetail>(`/admin/messages/${encodeURIComponent(messageId)}/trace`),
   getAgentSetting: (slug: string) =>
     request<AgentSetting>(`/admin/agents/${encodeURIComponent(slug)}`),
+
+  // Audit log (read-only)
+  getAuditLog: (params?: { action?: string; actor_email?: string; skip?: number; limit?: number }) => {
+    const qs = params ? `?${new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)])).toString()}` : "";
+    return request<AuditLogEntry[]>(`/admin/audit-log${qs}`);
+  },
 
   // Chat file upload
   uploadChatFile: (conversationId: string, file: File, subfolder?: string) => {

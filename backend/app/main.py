@@ -21,6 +21,7 @@ from app.api.agent_eval import router as agent_eval_router
 from app.api.agent_memory import router as agent_memory_router
 from app.api.agent_workflows import router as agent_workflows_router
 from app.api.admin_users import router as admin_users_router
+from app.api.admin_audit_log import router as admin_audit_log_router
 from app.api.auth import router as auth_router
 from app.api.chat import router as chat_router
 from app.api.chat_upload import router as chat_upload_router
@@ -172,6 +173,7 @@ def create_app() -> FastAPI:
     app.include_router(agent_eval_router, prefix="/api")
     app.include_router(agent_workflows_router, prefix="/api")
     app.include_router(admin_users_router, prefix="/api")
+    app.include_router(admin_audit_log_router, prefix="/api")
     app.include_router(admin_status_router, prefix="/api")
     app.include_router(admin_upload_settings_router, prefix="/api")
     app.include_router(admin_llm_settings_router, prefix="/api")

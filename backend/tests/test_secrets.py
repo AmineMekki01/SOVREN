@@ -18,6 +18,52 @@ async def test_list_secrets_admin_only(client, auth_headers):
     assert res.status_code == 403
 
 
+async def test_create_secret_is_audited(client, admin_headers, session_factory):
+    """Who created a credential is exactly the kind of question a security
+    review asks -- creating a secret must leave an audit trail."""
+    from sqlalchemy import select
+    from app.models.audit_log import AuditLog
+
+    await client.post(
+        "/api/admin/secrets",
+        headers=admin_headers,
+        json={
+            "slug": "audited-secret", "name": "Audited", "secret_type": "notion",
+            "credentials": {"token": "tok"},
+        },
+    )
+
+    async with session_factory() as session:
+        entry = await session.scalar(
+            select(AuditLog).where(AuditLog.action == "secret.create")
+        )
+        assert entry is not None
+        assert entry.target_id == "audited-secret"
+        assert entry.actor_email
+
+
+async def test_delete_secret_is_audited(client, admin_headers, session_factory):
+    from sqlalchemy import select
+    from app.models.audit_log import AuditLog
+
+    await client.post(
+        "/api/admin/secrets",
+        headers=admin_headers,
+        json={
+            "slug": "to-delete-secret", "name": "To Delete", "secret_type": "notion",
+            "credentials": {"token": "tok"},
+        },
+    )
+    await client.delete("/api/admin/secrets/to-delete-secret", headers=admin_headers)
+
+    async with session_factory() as session:
+        entry = await session.scalar(
+            select(AuditLog).where(AuditLog.action == "secret.delete")
+        )
+        assert entry is not None
+        assert entry.target_id == "to-delete-secret"
+
+
 async def test_create_secret_missing_required_field(client, admin_headers):
     res = await client.post(
         "/api/admin/secrets",

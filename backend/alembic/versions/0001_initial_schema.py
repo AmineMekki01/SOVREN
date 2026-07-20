@@ -881,6 +881,33 @@ def upgrade() -> None:
     )
     op.create_index("ix_issue_reports_tenant_id", "issue_reports", ["tenant_id"])
 
+    # ===== audit log (sensitive admin actions, for security review) =====
+    op.create_table(
+        "audit_logs",
+        sa.Column("id", sa.Uuid(), primary_key=True),
+        sa.Column(
+            "tenant_id", sa.Uuid(),
+            sa.ForeignKey("tenants.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        sa.Column(
+            "actor_user_id", sa.Uuid(),
+            sa.ForeignKey("users.id", ondelete="SET NULL"),
+            nullable=True,
+        ),
+        sa.Column("actor_email", sa.String(255), nullable=False),
+        sa.Column("action", sa.String(100), nullable=False),
+        sa.Column("target_type", sa.String(50), nullable=False),
+        sa.Column("target_id", sa.String(255), nullable=True),
+        sa.Column("extra", sa.JSON(), nullable=True),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True),
+            server_default=sa.func.now(), nullable=False,
+        ),
+    )
+    op.create_index("ix_audit_logs_tenant_id", "audit_logs", ["tenant_id"])
+    op.create_index("ix_audit_logs_created_at", "audit_logs", ["created_at"])
+
     # ===== Row-Level Security =====
     apply_rls(op.execute)
 
@@ -898,6 +925,11 @@ def downgrade() -> None:
 
     # ===== undo Row-Level Security =====
     remove_rls(op.execute)
+
+    # ===== undo audit log =====
+    op.drop_index("ix_audit_logs_created_at", table_name="audit_logs")
+    op.drop_index("ix_audit_logs_tenant_id", table_name="audit_logs")
+    op.drop_table("audit_logs")
 
     # ===== undo issue reports =====
     op.drop_index("ix_issue_reports_tenant_id", table_name="issue_reports")

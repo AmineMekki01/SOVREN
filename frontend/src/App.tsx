@@ -16,6 +16,7 @@ import AdminSkills from "@/pages/AdminSkills";
 import AdminConnectors from "@/pages/AdminConnectors";
 import AdminHealth from "@/pages/AdminHealth";
 import AdminSupport from "@/pages/AdminSupport";
+import AdminAuditLog from "@/pages/AdminAuditLog";
 import AdminKnowledgeSources from "@/pages/AdminKnowledgeSources";
 import AdminLLMModels from "@/pages/AdminLLMModels";
 import AdminSecrets from "@/pages/AdminSecrets";
@@ -87,6 +88,7 @@ export default function App() {
         <Route path="connectors" element={<AdminConnectors />} />
         <Route path="system-status" element={<AdminHealth />} />
         <Route path="support" element={<AdminSupport />} />
+        <Route path="audit-log" element={<AdminAuditLog />} />
         <Route path="upload-settings" element={<AdminUploadSettings />} />
         <Route path="usage" element={<AdminUsage />} />
         <Route path="traces/:messageId" element={<AdminTraceView />} />

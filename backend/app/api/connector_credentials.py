@@ -7,6 +7,7 @@ from sqlalchemy import select
 from app.api.deps import AdminUser, DbSession
 from app.models import Connector, Secret
 from app.schemas.connector import ConnectorCreate, ConnectorOut, ConnectorUpdate
+from app.services.audit import record_audit
 
 router = APIRouter(prefix="/admin/connectors", tags=["admin"])
 
@@ -57,6 +58,11 @@ async def create_connector(
         config=body.config,
     )
     db.add(conn)
+    await record_audit(
+        db, actor_email=user.email, actor_user_id=user.id,
+        action="connector.create", target_type="connector", target_id=body.slug,
+        connector_type=body.connector_type,
+    )
     await db.commit()
     await db.refresh(conn)
     return ConnectorOut.model_validate(conn)
@@ -103,5 +109,9 @@ async def delete_connector(slug: str, user: AdminUser, db: DbSession):
     conn = await db.scalar(select(Connector).where(Connector.slug == slug))
     if conn is None:
         raise HTTPException(status_code=404, detail="Connector not found")
+    await record_audit(
+        db, actor_email=user.email, actor_user_id=user.id,
+        action="connector.delete", target_type="connector", target_id=slug,
+    )
     await db.delete(conn)
     await db.commit()

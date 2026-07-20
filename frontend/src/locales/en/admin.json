@@ -325,6 +325,21 @@
     "hoursAgo": "{{count}}h ago",
     "daysAgo": "{{count}}d ago"
   },
+  "auditLog": {
+    "title": "Audit Log",
+    "description": "A record of sensitive admin actions on this workspace - who did what, and when",
+    "refresh": "Refresh",
+    "allActions": "All actions",
+    "allActors": "All users",
+    "loading": "Loading audit log…",
+    "loadMore": "Load more",
+    "loadFailed": "Failed to load audit log",
+    "empty": "No audit entries yet.",
+    "columnWhen": "When",
+    "columnActor": "Actor",
+    "columnAction": "Action",
+    "columnTarget": "Target"
+  },
   "health": {
     "title": "System Status",
     "description": "Real-time health of your data connectors and knowledge sources",

@@ -251,6 +251,28 @@ async def test_publish_with_draft(client, admin_headers, session_factory, monkey
     assert data["system_prompt"] == "draft prompt"
 
 
+async def test_publish_agent_is_audited(client, admin_headers, session_factory, monkeypatch):
+    """Publishing changes what a live agent actually says and does -- exactly
+    the kind of action a security review asks "who did this and when"."""
+    from sqlalchemy import select
+    from app.models.audit_log import AuditLog
+
+    await _seed_upload_settings(session_factory, monkeypatch)
+    await _seed_agent(session_factory, slug="hr", name="HR")
+    await client.post(
+        "/api/admin/agents/hr/publish",
+        headers=admin_headers,
+        json={"notes": "Initial publish"},
+    )
+
+    async with session_factory() as session:
+        entry = await session.scalar(
+            select(AuditLog).where(AuditLog.action == "agent.publish")
+        )
+        assert entry is not None
+        assert entry.target_id == "hr"
+
+
 async def test_restore_agent_version(client, admin_headers, session_factory):
     agent = await _seed_agent(session_factory, slug="hr", name="HR", system_prompt="current")
     async with session_factory() as session:

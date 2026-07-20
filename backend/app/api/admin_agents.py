@@ -19,6 +19,7 @@ from app.api.deps import AdminUser, DbSession
 from app.core.config import settings
 from app.core.tracing import new_langfuse_handler, trace_config, trace_url_for
 from app.models import AgentSettings, AgentSkill, AgentVersion, Connector, LLMSettings, Skill, UploadSettings
+from app.services.audit import record_audit
 from app.schemas.agent_settings import (
     AgentDraftSave,
     AgentPublishRequest,
@@ -524,6 +525,10 @@ async def publish_agent(
     await _enforce_sovereignty(db, row.llm_model, row.research_config)
     row.is_published = True
     row.published_at = func.now()
+    await record_audit(
+        db, actor_email=user.email, actor_user_id=user.id,
+        action="agent.publish", target_type="agent", target_id=slug,
+    )
     await db.commit()
     await db.refresh(row)
 
