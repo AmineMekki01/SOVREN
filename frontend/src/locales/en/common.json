@@ -17,9 +17,11 @@
   },
   "adminNav": {
     "rootLabel": "Admin",
+    "groupTeam": "Team",
     "groupAgentStudio": "Agent Studio",
     "groupIntegrations": "Integrations",
     "groupMonitoring": "Monitoring",
+    "users": "Users",
     "agents": "Agents",
     "agentTemplates": "Templates",
     "skills": "Skills",

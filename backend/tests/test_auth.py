@@ -27,6 +27,81 @@ async def test_login_nonexistent_user(client):
     assert res.status_code == 401
 
 
+async def test_login_rejects_deactivated_user(client, create_test_user, session_factory):
+    user = await create_test_user(CREDS["email"], CREDS["password"])
+    async with session_factory() as session:
+        row = await session.get(type(user), user.id)
+        row.is_active = False
+        await session.commit()
+
+    res = await client.post("/api/auth/login", json=CREDS)
+    assert res.status_code == 401
+
+
+async def test_accept_invite_activates_the_account_and_sets_password(
+    client, session_factory
+):
+    from app.core.security import create_invite_token
+    from app.models.user import User
+
+    async with session_factory() as session:
+        pending = User(
+            email="invitee@example.com",
+            password_hash="unusable-placeholder",
+            role="user",
+            is_active=False,
+        )
+        session.add(pending)
+        await session.commit()
+        await session.refresh(pending)
+        user_id = pending.id
+
+    token = create_invite_token(user_id)
+    res = await client.post(
+        "/api/auth/accept-invite", json={"token": token, "password": "new-password-123"},
+    )
+    assert res.status_code == 200, res.text
+    assert res.json()["access_token"]
+
+    login_res = await client.post(
+        "/api/auth/login", json={"email": "invitee@example.com", "password": "new-password-123"},
+    )
+    assert login_res.status_code == 200
+
+
+async def test_accept_invite_rejects_an_already_activated_account(client, create_test_user):
+    from app.core.security import create_invite_token
+
+    user = await create_test_user("already-active@example.com", "password123")
+    token = create_invite_token(user.id)
+
+    res = await client.post(
+        "/api/auth/accept-invite", json={"token": token, "password": "new-password-123"},
+    )
+    assert res.status_code == 400
+
+
+async def test_accept_invite_rejects_a_garbage_token(client):
+    res = await client.post(
+        "/api/auth/accept-invite", json={"token": "not-a-real-token", "password": "new-password-123"},
+    )
+    assert res.status_code == 401
+
+
+async def test_accept_invite_rejects_a_login_token_used_as_invite(client, create_test_user):
+    """A stolen/leaked session token must not double as a way to reset the
+    account's password."""
+    from app.core.security import create_access_token
+
+    user = await create_test_user("someone@example.com", "password123")
+    login_token = create_access_token(user.id, user.role, user.tenant_id)
+
+    res = await client.post(
+        "/api/auth/accept-invite", json={"token": login_token, "password": "new-password-123"},
+    )
+    assert res.status_code == 401
+
+
 async def test_login_is_rate_limited(client, create_test_user, monkeypatch):
     """Unlike /access-requests, /auth/login had no rate limit at all -- a
     brute-force attempt against a known email could hammer it unthrottled."""

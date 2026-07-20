@@ -58,6 +58,9 @@ def upgrade() -> None:
         sa.Column("occupation", sa.String(length=100), nullable=True),
         sa.Column("role", sa.String(length=20), nullable=False, server_default="user"),
         sa.Column("is_platform_staff", sa.Boolean(), nullable=False, server_default="0"),
+        sa.Column("is_active", sa.Boolean(), nullable=False, server_default="1"),
+        sa.Column("invited_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("invite_accepted_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("preferred_language", sa.String(length=5), nullable=False, server_default="fr"),
         sa.Column(
             "created_at",

@@ -3,6 +3,7 @@ export interface User {
   email: string;
   role: "user" | "admin";
   is_platform_staff?: boolean;
+  is_active?: boolean;
   preferred_language?: "fr" | "en";
   tenant_name?: string | null;
   tenant_slug?: string | null;
@@ -22,6 +23,8 @@ export interface DbUser {
   last_name: string | null;
   occupation: string | null;
   role: string;
+  is_active?: boolean;
+  invite_status?: "pending" | "expired" | null;
   created_at: string;
 }
 
@@ -930,6 +933,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ email, password }),
     }),
+  acceptInvite: (token: string, password: string) =>
+    request<AuthResponse>("/auth/accept-invite", {
+      method: "POST",
+      body: JSON.stringify({ token, password }),
+    }),
   me: () => request<User>("/auth/me"),
   updatePreferredLanguage: (preferred_language: "fr" | "en") =>
     request<User>("/auth/me/preferences", {
@@ -977,6 +985,14 @@ export const api = {
 
   // Admin users
   listUsers: () => request<DbUser[]>("/admin/users"),
+  inviteUser: (body: { email: string; role: "user" | "admin" }) =>
+    request<DbUser>("/admin/users/invite", { method: "POST", body: JSON.stringify(body) }),
+  updateUser: (id: string, body: { role?: "user" | "admin"; is_active?: boolean }) =>
+    request<DbUser>(`/admin/users/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }),
+  resendInvite: (id: string) =>
+    request<DbUser>(`/admin/users/${encodeURIComponent(id)}/resend-invite`, { method: "POST" }),
+  cancelInvite: (id: string) =>
+    request<void>(`/admin/users/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
   // Admin agent settings
   listModels: () => request<ModelOption[]>("/admin/agents/models"),

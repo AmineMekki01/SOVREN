@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-import { api, type User } from "@/lib/api";
+import { api, type AuthResponse, type User } from "@/lib/api";
 import i18n from "@/lib/i18n";
 
 interface AuthState {
@@ -9,9 +9,18 @@ interface AuthState {
   loading: boolean;
   isAdmin: () => boolean;
   login: (email: string, password: string) => Promise<void>;
+  acceptInvite: (token: string, password: string) => Promise<void>;
   logout: () => void;
   restore: () => Promise<void>;
   updatePreferredLanguage: (lang: "fr" | "en") => Promise<void>;
+}
+
+function applySession(set: (partial: Partial<AuthState>) => void, res: AuthResponse) {
+  localStorage.setItem("token", res.access_token);
+  set({ token: res.access_token, user: res.user });
+  if (res.user.preferred_language) {
+    void i18n.changeLanguage(res.user.preferred_language);
+  }
 }
 
 export const useAuth = create<AuthState>((set, get) => ({
@@ -21,12 +30,11 @@ export const useAuth = create<AuthState>((set, get) => ({
   isAdmin: () => get().user?.role === "admin",
 
   login: async (email, password) => {
-    const res = await api.login(email, password);
-    localStorage.setItem("token", res.access_token);
-    set({ token: res.access_token, user: res.user });
-    if (res.user.preferred_language) {
-      void i18n.changeLanguage(res.user.preferred_language);
-    }
+    applySession(set, await api.login(email, password));
+  },
+
+  acceptInvite: async (token, password) => {
+    applySession(set, await api.acceptInvite(token, password));
   },
 
   logout: () => {
@@ -59,9 +67,7 @@ export const useAuth = create<AuthState>((set, get) => ({
     try {
       await api.updatePreferredLanguage(lang);
     } catch {
-      // i18next and the local user object already reflect the change;
-      // the account-level setting just didn't persist this time. Not worth
-      // surfacing an error for a preference toggle.
+
     }
   },
 }));

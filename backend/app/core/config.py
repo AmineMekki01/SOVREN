@@ -48,6 +48,8 @@ class Settings(BaseSettings):
     mistral_api_key: str = ""
 
     scw_secret_key: str = ""
+    scw_tem_secret_key: str = ""
+    scw_project_id: str = ""
     scaleway_base_url: str = "https://api.scaleway.ai/v1"
 
     linkup_api_key: str = ""
@@ -83,5 +85,11 @@ class Settings(BaseSettings):
     langfuse_host: str = ""
     langfuse_public_host: str = ""
     langfuse_trace_retention_days: int = 30
+
+    email_from: str = ""
+    email_from_name: str = "Sovren"
+    access_request_notify_to: str = ""
+
+    frontend_base_url: str = "http://localhost:5173"
 
 settings = Settings()

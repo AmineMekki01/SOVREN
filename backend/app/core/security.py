@@ -8,6 +8,7 @@ from app.core.config import settings
 
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24
+INVITE_TOKEN_EXPIRE_DAYS = 7
 
 _password_hash = PasswordHash.recommended()
 
@@ -68,11 +69,38 @@ def create_access_token(
 def decode_access_token(token: str) -> dict:
     """
     Decode and verify a JWT access token.
-    
+
     Args:
         token: The JWT access token to decode
-        
+
     Returns:
         The decoded token payload
     """
     return jwt.decode(token, settings.jwt_secret, algorithms=[ALGORITHM])
+
+
+def create_invite_token(user_id: uuid.UUID) -> str:
+    """Create a short-lived, single-purpose token for the "set your password
+    and activate your account" step of a user invite. Deliberately not a
+    login token: it carries no role/tenant_id claim, so it can never
+    authenticate a session even if the purpose check below were bypassed.
+    """
+    payload = {
+        "sub": str(user_id),
+        "purpose": "invite",
+        "exp": datetime.now(UTC) + timedelta(days=INVITE_TOKEN_EXPIRE_DAYS),
+        "iat": datetime.now(UTC),
+    }
+    return jwt.encode(payload, settings.jwt_secret, algorithm=ALGORITHM)
+
+
+def decode_invite_token(token: str) -> dict:
+    """Decode and verify an invite token, rejecting anything without the
+    invite purpose claim, including a validly-signed login token, since
+    both are JWTs signed with the same secret and only the claim tells them
+    apart.
+    """
+    payload = jwt.decode(token, settings.jwt_secret, algorithms=[ALGORITHM])
+    if payload.get("purpose") != "invite":
+        raise jwt.InvalidTokenError("not an invite token")
+    return payload

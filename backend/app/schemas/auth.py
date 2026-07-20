@@ -1,8 +1,10 @@
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, computed_field
+
+from app.core.security import INVITE_TOKEN_EXPIRE_DAYS
 
 
 class LoginRequest(BaseModel):
@@ -31,14 +33,49 @@ class UserOut(BaseModel):
     occupation: str | None
     role: str
     is_platform_staff: bool = False
+    is_active: bool = True
+    invited_at: datetime | None = None
+    invite_accepted_at: datetime | None = None
     preferred_language: str = "fr"
     tenant_name: str | None = None
     tenant_slug: str | None = None
     created_at: datetime
 
+    @computed_field
+    @property
+    def invite_status(self) -> Literal["pending", "expired"] | None:
+        """None means either never invited (legacy/seed user) or the invite
+        was already accepted -- is_active alone can't tell "never accepted"
+        apart from "accepted, then later deactivated by an admin"."""
+        if self.invited_at is None or self.invite_accepted_at is not None:
+            return None
+        invited_at = self.invited_at
+        if invited_at.tzinfo is None:
+            invited_at = invited_at.replace(tzinfo=UTC)
+        expiry = invited_at + timedelta(days=INVITE_TOKEN_EXPIRE_DAYS)
+        return "pending" if datetime.now(UTC) < expiry else "expired"
+
 
 class UserPreferencesUpdate(BaseModel):
     preferred_language: Literal["fr", "en"]
+
+
+class UserInviteCreate(BaseModel):
+    """Body for inviting a new teammate into the current tenant."""
+    email: EmailStr
+    role: Literal["user", "admin"] = "user"
+
+
+class UserRoleUpdate(BaseModel):
+    """Body for changing an existing teammate's role or active state."""
+    role: Literal["user", "admin"] | None = None
+    is_active: bool | None = None
+
+
+class AcceptInviteRequest(BaseModel):
+    """Body for completing an invite: set a password, activate the account."""
+    token: str
+    password: str = Field(min_length=8)
 
 
 class TokenResponse(BaseModel):

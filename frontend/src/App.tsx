@@ -17,6 +17,7 @@ import AdminConnectors from "@/pages/AdminConnectors";
 import AdminHealth from "@/pages/AdminHealth";
 import AdminSupport from "@/pages/AdminSupport";
 import AdminAuditLog from "@/pages/AdminAuditLog";
+import AdminUsers from "@/pages/AdminUsers";
 import AdminKnowledgeSources from "@/pages/AdminKnowledgeSources";
 import AdminLLMModels from "@/pages/AdminLLMModels";
 import AdminSecrets from "@/pages/AdminSecrets";
@@ -27,6 +28,7 @@ import AboutPage from "@/pages/AboutPage";
 import ChatPage from "@/pages/ChatPage";
 import HomePage from "@/pages/HomePage";
 import LoginPage from "@/pages/LoginPage";
+import AcceptInvitePage from "@/pages/AcceptInvitePage";
 import RequestAccessPage from "@/pages/RequestAccessPage";
 import { useAuth } from "@/stores/auth";
 
@@ -64,6 +66,10 @@ export default function App() {
       <Route path="/about" element={<AboutPage />} />
       <Route path="/request-access" element={<RequestAccessPage />} />
       <Route
+        path="/accept-invite"
+        element={user ? <Navigate to="/" replace /> : <AcceptInvitePage />}
+      />
+      <Route
         path="/:conversationId"
         element={user ? <ChatPage /> : <Navigate to="/login" replace />}
       />
@@ -81,6 +87,7 @@ export default function App() {
         <Route path="agents/:agentSlug" element={<AdminAgents />} />
         <Route path="agents/:agentSlug/:tab" element={<AdminAgents />} />
         <Route path="agent-templates" element={<AdminAgentTemplates />} />
+        <Route path="users" element={<AdminUsers />} />
         <Route path="skills" element={<AdminSkills />} />
         <Route path="knowledge-sources" element={<AdminKnowledgeSources />} />
         <Route path="llm-models" element={<AdminLLMModels />} />

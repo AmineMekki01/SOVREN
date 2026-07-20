@@ -8,12 +8,14 @@ from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
-_BREVO_ENDPOINT = "https://api.brevo.com/v3/smtp/email"
+_TEM_ENDPOINT = "https://api.scaleway.com/transactional-email/v1alpha1/regions/fr-par/emails"
 _TIMEOUT = 10.0
 
 
 def is_configured() -> bool:
-    return bool(settings.brevo_api_key and settings.email_from)
+    return bool(
+        settings.scw_tem_secret_key and settings.scw_project_id and settings.email_from
+    )
 
 
 async def _send(
@@ -25,31 +27,34 @@ async def _send(
     text_body: str,
     reply_to: str | None = None,
 ) -> bool:
-    """Send one email. Returns True if the provider accepted it."""
+    """Send one email via Scaleway Transactional Email. Returns True if the
+    provider accepted it."""
     if not is_configured():
         logger.warning(
-            "Email not configured (BREVO_API_KEY / EMAIL_FROM); would have sent %r to %s",
+            "Email not configured (SCW_TEM_SECRET_KEY / SCW_PROJECT_ID / EMAIL_FROM); "
+            "would have sent %r to %s",
             subject,
             to_email,
         )
         return False
 
     payload: dict = {
-        "sender": {"name": settings.email_from_name, "email": settings.email_from},
+        "project_id": settings.scw_project_id,
+        "from": {"name": settings.email_from_name, "email": settings.email_from},
         "to": [{"email": to_email, **({"name": to_name} if to_name else {})}],
         "subject": subject,
-        "htmlContent": html_body,
-        "textContent": text_body,
+        "html": html_body,
+        "text": text_body,
     }
     if reply_to:
-        payload["replyTo"] = {"email": reply_to}
+        payload["additional_headers"] = [{"key": "Reply-To", "value": reply_to}]
 
     try:
         async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
             resp = await client.post(
-                _BREVO_ENDPOINT,
+                _TEM_ENDPOINT,
                 json=payload,
-                headers={"api-key": settings.brevo_api_key, "accept": "application/json"},
+                headers={"X-Auth-Token": settings.scw_tem_secret_key},
             )
             resp.raise_for_status()
         logger.info("Sent %r to %s", subject, to_email)
@@ -82,6 +87,36 @@ def _row(label: str, value: str) -> str:
     return (
         f'<tr><td style="padding:6px 16px 6px 0;color:#6b6459;font-size:13px;vertical-align:top;">{html.escape(label)}</td>'
         f'<td style="padding:6px 0;color:#18181b;font-size:13px;">{html.escape(value)}</td></tr>'
+    )
+
+
+async def send_user_invite(*, to_email: str, invite_url: str, inviter_email: str) -> bool:
+    """Invite a new teammate to an existing tenant. Sent in French (can be adjusted later),
+    matching this app's primary market. Unlike the access-request flow there's no
+    locale on the invitee yet to switch on."""
+    subject = "Vous êtes invité·e à rejoindre Sovren"
+    body = (
+        f'<div style="font-size:17px;color:#18181b;margin-bottom:16px;">Vous êtes invité·e à rejoindre Sovren</div>'
+        f'<div style="color:#18181b;font-size:14px;line-height:1.6;">'
+        f"{html.escape(inviter_email)} vous invite à rejoindre son espace de travail Sovren. "
+        f"Cliquez sur le lien ci-dessous pour créer votre mot de passe et activer votre compte."
+        f"</div>"
+        f'<div style="margin-top:20px;">'
+        f'<a href="{html.escape(invite_url)}" style="display:inline-block;background:#18181b;color:#faf8f4;'
+        f'padding:10px 20px;border-radius:8px;text-decoration:none;font-size:14px;">Activer mon compte</a>'
+        f"</div>"
+        f'<div style="margin-top:16px;color:#6b6459;font-size:12px;word-break:break-all;">{html.escape(invite_url)}</div>'
+    )
+    text = (
+        f"{inviter_email} vous invite à rejoindre son espace de travail Sovren.\n\n"
+        f"Activez votre compte : {invite_url}\n"
+    )
+    return await _send(
+        to_email=to_email,
+        to_name=None,
+        subject=subject,
+        html_body=_shell(body),
+        text_body=text,
     )
 
 
@@ -206,8 +241,5 @@ async def send_access_request_acknowledgement(req) -> bool:
         subject=subject,
         html_body=_shell(body),
         text_body="\n".join(text_lines),
-        # We send from noreply@ (a domain we authenticate but hold no mailbox on),
-        # so point replies at a inbox that actually exists — otherwise a prospect
-        # answering this email gets a bounce.
         reply_to=settings.access_request_notify_to or None,
     )
