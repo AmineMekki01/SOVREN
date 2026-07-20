@@ -27,6 +27,23 @@ async def test_login_nonexistent_user(client):
     assert res.status_code == 401
 
 
+async def test_login_is_rate_limited(client, create_test_user, monkeypatch):
+    """Unlike /access-requests, /auth/login had no rate limit at all -- a
+    brute-force attempt against a known email could hammer it unthrottled."""
+    from app.core.config import settings as app_settings
+
+    monkeypatch.setattr(app_settings, "rate_limit_login", "3/minute")
+    await create_test_user(CREDS["email"], CREDS["password"])
+
+    wrong_creds = {"email": CREDS["email"], "password": "wrong-password"}
+    for _ in range(3):
+        res = await client.post("/api/auth/login", json=wrong_creds)
+        assert res.status_code == 401
+
+    res = await client.post("/api/auth/login", json=wrong_creds)
+    assert res.status_code == 429
+
+
 async def test_me_requires_auth(client):
     res = await client.get("/api/auth/me")
     assert res.status_code == 401

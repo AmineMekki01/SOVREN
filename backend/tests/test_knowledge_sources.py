@@ -55,7 +55,7 @@ async def test_list_knowledge_sources_admin_only(client, auth_headers):
 
 async def test_create_knowledge_source(client, admin_headers, monkeypatch):
     monkeypatch.setattr(settings, "fernet_key", Fernet.generate_key().decode())
-    connector_id = await _create_connector_via_api(client, admin_headers, "s3-conn", "s3", {"access_key": "ak", "secret_key": "sk"})
+    connector_id = await _create_connector_via_api(client, admin_headers, "s3-conn", "s3", {"access_key": "ak", "secret_key": "sk", "region": "eu-west-3"})
     res = await client.post(
         "/api/admin/knowledge-sources",
         headers=admin_headers,
@@ -113,7 +113,7 @@ async def test_sync_nonexistent_ks(client, admin_headers):
 
 async def test_create_duplicate_slug(client, admin_headers, monkeypatch):
     monkeypatch.setattr(settings, "fernet_key", Fernet.generate_key().decode())
-    await _create_connector_via_api(client, admin_headers, "s3-conn-dup", "s3", {"access_key": "ak", "secret_key": "sk"})
+    await _create_connector_via_api(client, admin_headers, "s3-conn-dup", "s3", {"access_key": "ak", "secret_key": "sk", "region": "eu-west-3"})
     payload = {
         "slug": "dup-source",
         "name": "First",

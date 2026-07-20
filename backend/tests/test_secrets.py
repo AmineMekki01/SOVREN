@@ -47,6 +47,56 @@ async def test_create_secret_success(client, admin_headers):
     assert "api_token" not in str(body)
 
 
+async def test_create_s3_secret_rejects_a_non_eu_region(client, admin_headers):
+    """Uploaded chat attachments must not silently land in the US -- a
+    real-AWS S3 secret with a non-EU region must be refused at creation."""
+    res = await client.post(
+        "/api/admin/secrets",
+        headers=admin_headers,
+        json={
+            "slug": "us-bucket-secret",
+            "name": "US Bucket",
+            "secret_type": "s3",
+            "credentials": {"access_key": "a", "secret_key": "b", "region": "us-east-1"},
+        },
+    )
+    assert res.status_code == 400
+    assert "us-east-1" in res.json()["detail"]
+
+
+async def test_create_s3_secret_accepts_an_eu_region(client, admin_headers):
+    res = await client.post(
+        "/api/admin/secrets",
+        headers=admin_headers,
+        json={
+            "slug": "eu-bucket-secret",
+            "name": "EU Bucket",
+            "secret_type": "s3",
+            "credentials": {"access_key": "a", "secret_key": "b", "region": "eu-west-3"},
+        },
+    )
+    assert res.status_code == 201, res.text
+
+
+async def test_create_s3_secret_with_custom_endpoint_skips_region_check(client, admin_headers):
+    """An OVH/Scaleway/MinIO-style endpoint_url means the AWS region
+    allowlist doesn't apply -- residency is the admin's own choice of URL."""
+    res = await client.post(
+        "/api/admin/secrets",
+        headers=admin_headers,
+        json={
+            "slug": "ovh-bucket-secret",
+            "name": "OVH Bucket",
+            "secret_type": "s3",
+            "credentials": {
+                "access_key": "a", "secret_key": "b",
+                "endpoint_url": "https://s3.gra.io.cloud.ovh.net",
+            },
+        },
+    )
+    assert res.status_code == 201, res.text
+
+
 async def test_create_secret_duplicate_slug(client, admin_headers):
     payload = {
         "slug": "dup-secret",
@@ -118,11 +168,33 @@ async def test_patch_secret_partial_credential_merge(client, admin_headers, sess
         assert creds["email"] == "svc@x.com"
 
 
+async def test_patch_s3_secret_rejects_a_non_eu_region(client, admin_headers):
+    """A rotation that changes the region must be checked too, not just
+    creation -- otherwise an EU secret could be quietly moved to the US."""
+    await client.post(
+        "/api/admin/secrets",
+        headers=admin_headers,
+        json={
+            "slug": "s3-rotate-secret",
+            "name": "S3 Rotate",
+            "secret_type": "s3",
+            "credentials": {"access_key": "a", "secret_key": "b", "region": "eu-west-3"},
+        },
+    )
+    res = await client.patch(
+        "/api/admin/secrets/s3-rotate-secret",
+        headers=admin_headers,
+        json={"credentials": {"region": "us-east-1"}},
+    )
+    assert res.status_code == 400
+    assert "us-east-1" in res.json()["detail"]
+
+
 async def test_delete_secret_blocked_while_referenced(client, admin_headers):
     secret_res = await client.post(
         "/api/admin/secrets",
         headers=admin_headers,
-        json={"slug": "inuse-secret", "name": "In Use", "secret_type": "s3", "credentials": {"access_key": "a", "secret_key": "b"}},
+        json={"slug": "inuse-secret", "name": "In Use", "secret_type": "s3", "credentials": {"access_key": "a", "secret_key": "b", "region": "eu-west-3"}},
     )
     secret_id = secret_res.json()["id"]
     await client.post(

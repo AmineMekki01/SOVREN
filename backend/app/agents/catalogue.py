@@ -97,6 +97,26 @@ def is_available(entry: ModelEntry) -> bool:
     return bool(getattr(settings, entry.api_key_setting, ""))
 
 
+class SovereigntyViolation(Exception):
+    """Raised when a model id is not permitted under a sovereignty profile."""
+
+
+def validate_model_allowed(model_id: str, profile: str) -> None:
+    """Raise SovereigntyViolation unless `model_id` belongs to `profile`.
+
+    Unlike the models-list endpoint (a UI affordance that only ever *offers*
+    compliant choices), this is the actual guard: call it wherever a model id
+    gets persisted into an agent's config, so a stale profile change or an
+    API caller bypassing the UI can't put a non-compliant model into a live
+    config. An unknown id fails closed rather than silently passing.
+    """
+    allowed = {e.id for e in models_for_profile(profile)}
+    if model_id not in allowed:
+        raise SovereigntyViolation(
+            f"model '{model_id}' is not permitted under sovereignty profile '{profile}'"
+        )
+ 
+
 def models_for_profile(profile: str, only_available: bool = False) -> tuple[ModelEntry, ...]:
     """Models belonging to a sovereignty profile.
 

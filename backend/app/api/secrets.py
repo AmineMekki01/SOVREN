@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from app.api.deps import AdminUser, DbSession
 from app.models import Connector, Secret
 from app.schemas.secret import SecretCreate, SecretDetailOut, SecretOut, SecretUpdate
-from app.services.secret_schemas import non_sensitive_fields, validate_credentials
+from app.services.secret_schemas import non_sensitive_fields, validate_credentials, validate_s3_region
 from app.services.secrets import decrypt_credentials, encrypt_credentials
 
 router = APIRouter(prefix="/admin/secrets", tags=["admin"])
@@ -47,6 +47,9 @@ async def create_secret(user: AdminUser, db: DbSession, body: SecretCreate) -> S
     missing = validate_credentials(body.secret_type, body.credentials)
     if missing:
         raise HTTPException(status_code=400, detail=f"Missing required field(s): {', '.join(missing)}")
+    region_error = validate_s3_region(body.secret_type, body.credentials)
+    if region_error:
+        raise HTTPException(status_code=400, detail=region_error)
 
     secret = Secret(
         slug=body.slug,
@@ -97,6 +100,9 @@ async def update_secret(slug: str, user: AdminUser, db: DbSession, body: SecretU
         missing = validate_credentials(secret.secret_type, merged)
         if missing:
             raise HTTPException(status_code=400, detail=f"Missing required field(s): {', '.join(missing)}")
+        region_error = validate_s3_region(secret.secret_type, merged)
+        if region_error:
+            raise HTTPException(status_code=400, detail=region_error)
         secret.credentials_encrypted = encrypt_credentials(merged)
 
     await db.commit()

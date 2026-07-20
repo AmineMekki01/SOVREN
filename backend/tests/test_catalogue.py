@@ -110,6 +110,30 @@ def test_default_model_belongs_to_the_default_sovereignty_profile():
     assert get_entry(DEFAULT_MODEL).profile == "eu_sovereign"
 
 
+def test_validate_model_allowed_accepts_a_model_in_profile():
+    from app.agents.catalogue import EU_SOVEREIGN, validate_model_allowed
+
+    validate_model_allowed("glm-5.2", EU_SOVEREIGN)  # must not raise
+
+
+def test_validate_model_allowed_rejects_a_model_outside_profile():
+    """The whole point of this check: a frontier model must never validate
+    as allowed under the eu_sovereign profile, regardless of who's asking."""
+    from app.agents.catalogue import EU_SOVEREIGN, SovereigntyViolation, validate_model_allowed
+
+    with pytest.raises(SovereigntyViolation):
+        validate_model_allowed("gpt-5.6-sol", EU_SOVEREIGN)
+
+
+def test_validate_model_allowed_rejects_an_unknown_model_id():
+    """An id that isn't in the catalogue at all must fail closed, not pass
+    through as if it were fine."""
+    from app.agents.catalogue import EU_SOVEREIGN, SovereigntyViolation, validate_model_allowed
+
+    with pytest.raises(SovereigntyViolation):
+        validate_model_allowed("not-a-real-model", EU_SOVEREIGN)
+
+
 def test_agent_templates_do_not_pin_model_ids():
     """Templates must not hardcode models. Three places pinned an id at once
     (templates, the DB column default, DeepResearchConfig) and they drifted

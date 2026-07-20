@@ -10,8 +10,10 @@ from sqlalchemy import func, select, text
 
 from app.agents.catalogue import (
     DEFAULT_MODEL,
+    SovereigntyViolation,
     is_allowed_for_deep_research,
     models_for_profile,
+    validate_model_allowed,
 )
 from app.api.deps import AdminUser, DbSession
 from app.core.config import settings
@@ -70,6 +72,38 @@ async def _fetch_agent_settings(db: DbSession, slug: str | None = None) -> list[
 
 async def _get_llm_settings(db: DbSession) -> LLMSettings | None:
     return await db.scalar(select(LLMSettings))
+
+
+_RESEARCH_MODEL_FIELDS = (
+    "clarification_model", "research_model", "compression_model", "final_report_model",
+)
+
+
+async def _enforce_sovereignty(
+    db: DbSession, model_id: str | None, research_config: dict | None
+) -> None:
+    """Reject an agent-level or Deep-Research model id that isn't permitted
+    under this tenant's sovereignty profile.
+
+    The models-list endpoint only ever *offers* compliant choices -- this is
+    the actual guard, called wherever a model id gets persisted, so a stale
+    profile change or a caller bypassing the UI dropdown can't put a
+    non-compliant model into a live config.
+    """
+    candidates = [model_id] if model_id else []
+    if research_config:
+        candidates.extend(research_config.get(f) for f in _RESEARCH_MODEL_FIELDS)
+    candidates = [c for c in candidates if c]
+    if not candidates:
+        return
+
+    llm_settings = await _get_llm_settings(db)
+    profile = getattr(llm_settings, "sovereignty_profile", None) or "eu_sovereign"
+    for candidate in candidates:
+        try:
+            validate_model_allowed(candidate, profile)
+        except SovereigntyViolation as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get("/models", response_model=list[ModelOption])
@@ -167,6 +201,7 @@ async def create_agent_setting(
         raise HTTPException(status_code=409, detail="Agent slug already exists")
     data = body.model_dump(exclude_unset=True)
     await _validate_upload_settings(db, data.get("allow_uploads", True))
+    await _enforce_sovereignty(db, data.get("llm_model"), data.get("research_config"))
     data["retrieval_enabled"] = bool(data.get("connected_sources"))
     data["created_by"] = (data.get("created_by") or user.email).strip().lower()
     if data.get("visibility") == "restricted":
@@ -219,6 +254,7 @@ async def update_agent_setting(
     data = body.model_dump(exclude_unset=True)
     if "allow_uploads" in data:
         await _validate_upload_settings(db, data["allow_uploads"])
+    await _enforce_sovereignty(db, data.get("llm_model"), data.get("research_config"))
 
     if "connected_sources" in data:
         data["retrieval_enabled"] = bool(data["connected_sources"])
@@ -373,6 +409,7 @@ async def save_agent_draft(
     data = body.model_dump(exclude_unset=True)
     if "allow_uploads" in data:
         await _validate_upload_settings(db, data["allow_uploads"])
+    await _enforce_sovereignty(db, data.get("llm_model"), data.get("research_config"))
     if "connected_sources" in data:
         data["retrieval_enabled"] = bool(data["connected_sources"])
     if "created_by" in data and data["created_by"] is not None:
@@ -484,6 +521,7 @@ async def publish_agent(
         row.draft_config = None
 
     await _validate_upload_settings(db, row.allow_uploads)
+    await _enforce_sovereignty(db, row.llm_model, row.research_config)
     row.is_published = True
     row.published_at = func.now()
     await db.commit()
@@ -566,6 +604,7 @@ async def restore_agent_version(
     config = vdata["config"]
     if isinstance(config, str):
         config = json.loads(config)
+    await _enforce_sovereignty(db, config.get("llm_model"), config.get("research_config"))
     for key, value in config.items():
         if hasattr(row, key):
             setattr(row, key, value)

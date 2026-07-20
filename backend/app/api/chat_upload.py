@@ -13,6 +13,7 @@ from app.api.deps import CurrentUser, DbSession
 from app.models import ChatAttachment, Connector, UploadSettings
 from app.schemas.chat import ChatAttachmentOut
 from app.services.parsers import parse_upload
+from app.services.secret_schemas import DEFAULT_S3_REGION
 from app.services.secrets import get_connector_credentials
 
 logger = logging.getLogger(__name__)
@@ -32,7 +33,7 @@ def _get_s3_client(credentials: dict):
     kwargs = {
         "aws_access_key_id": credentials.get("access_key"),
         "aws_secret_access_key": credentials.get("secret_key"),
-        "region_name": credentials.get("region", "us-east-1"),
+        "region_name": credentials.get("region") or DEFAULT_S3_REGION,
     }
     endpoint = credentials.get("endpoint_url")
     if endpoint:

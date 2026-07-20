@@ -1,6 +1,6 @@
 """Tests for the typed secret field registry (app.services.secret_schemas)."""
 
-from app.services.secret_schemas import non_sensitive_fields, validate_credentials
+from app.services.secret_schemas import non_sensitive_fields, validate_credentials, validate_s3_region
 
 
 def test_validate_credentials_missing_required_field():
@@ -33,3 +33,33 @@ def test_non_sensitive_fields_filters_out_sensitive_keys():
 
 def test_non_sensitive_fields_custom_type_reveals_nothing():
     assert non_sensitive_fields("custom", {"anything": "goes"}) == {}
+
+
+def test_validate_s3_region_accepts_an_eu_region():
+    assert validate_s3_region("s3", {"region": "eu-west-3"}) is None
+
+
+def test_validate_s3_region_rejects_a_non_eu_region():
+    """Uploaded chat attachments must not silently land outside the EU --
+    a real-AWS S3 secret pointed at a US region breaks that guarantee."""
+    error = validate_s3_region("s3", {"region": "us-east-1"})
+    assert error is not None
+    assert "us-east-1" in error
+
+
+def test_validate_s3_region_rejects_a_missing_region():
+    """No region + no endpoint_url used to silently default to us-east-1
+    downstream -- that default must never be reachable again."""
+    error = validate_s3_region("s3", {})
+    assert error is not None
+
+
+def test_validate_s3_region_skips_check_when_endpoint_url_is_set():
+    """An explicit endpoint_url means a different S3-compatible provider
+    (OVH, Scaleway, MinIO...) is in play; its residency is the admin's own
+    choice of URL, not something an AWS-region allowlist can judge."""
+    assert validate_s3_region("s3", {"endpoint_url": "https://s3.gra.io.cloud.ovh.net"}) is None
+
+
+def test_validate_s3_region_skips_non_s3_secret_types():
+    assert validate_s3_region("jira", {}) is None

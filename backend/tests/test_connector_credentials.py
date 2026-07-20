@@ -11,7 +11,7 @@ pytestmark = pytest.mark.asyncio
 
 async def _create_s3_secret(client, admin_headers, slug="s3-secret", **creds) -> str:
     """Create an s3-type secret and return its id."""
-    credentials = {"access_key": "AKIA...", "secret_key": "secret", **creds}
+    credentials = {"access_key": "AKIA...", "secret_key": "secret", "region": "eu-west-3", **creds}
     res = await client.post(
         "/api/admin/secrets",
         headers=admin_headers,

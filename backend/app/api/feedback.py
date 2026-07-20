@@ -14,6 +14,7 @@ from fastapi import UploadFile
 
 from app.api.conversations import get_owned_conversation
 from app.api.deps import AdminUser, CurrentUser, DbSession
+from app.services.secret_schemas import DEFAULT_S3_REGION
 from app.services.secrets import get_connector_credentials
 from app.models import (
     Conversation,
@@ -48,10 +49,8 @@ async def submit_feedback(
     Submit thumbs up/down feedback for an assistant message.
     One feedback per user per message (upsert).
     """
-    # Verify conversation ownership
     await get_owned_conversation(conversation_id, user.id, db)
 
-    # Verify message exists, is assistant role, belongs to conversation
     message = await db.get(Message, message_id)
     if message is None:
         raise HTTPException(
@@ -68,7 +67,6 @@ async def submit_feedback(
             detail="Feedback can only be submitted on assistant messages",
         )
 
-    # Validate screenshot attachment exists and belongs to this user
     if body.screenshot_attachment_id:
         att = await db.get(FeedbackAttachment, body.screenshot_attachment_id)
         if att is None or att.user_id != user.id:
@@ -77,7 +75,6 @@ async def submit_feedback(
                 detail="Invalid screenshot attachment",
             )
 
-    # Build conversation snapshot (all messages in conversation)
     stmt = (
         select(Message)
         .where(Message.conversation_id == conversation_id)
@@ -97,7 +94,6 @@ async def submit_feedback(
         for m in messages
     ]
 
-    # Extract conversation actions from system messages (Jira tickets, etc.)
     actions = []
     for m in messages:
         if m.role == "assistant" and m.agent_id == "system":
@@ -122,7 +118,6 @@ async def submit_feedback(
                         "created_at": m.created_at.isoformat() if m.created_at else None,
                     })
 
-    # Check for existing feedback from this user on this message
     existing_stmt = select(MessageFeedback).where(
         MessageFeedback.message_id == message_id,
         MessageFeedback.user_id == user.id,
@@ -231,7 +226,7 @@ def _get_s3_client(credentials: dict):
     kwargs = {
         "aws_access_key_id": credentials.get("access_key"),
         "aws_secret_access_key": credentials.get("secret_key"),
-        "region_name": credentials.get("region", "us-east-1"),
+        "region_name": credentials.get("region") or DEFAULT_S3_REGION,
     }
     endpoint = credentials.get("endpoint_url")
     if endpoint:

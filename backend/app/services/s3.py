@@ -10,6 +10,7 @@ from app.db.celery_session import run_async
 from app.tasks.base import TenantTask
 from app.services.parsers import _detect_file_type, parse_upload
 from app.services.rag import get_rag_service
+from app.services.secret_schemas import DEFAULT_S3_REGION
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +32,7 @@ def _get_s3_client(credentials: dict[str, Any]):
     kwargs = {
         "aws_access_key_id": credentials.get("access_key"),
         "aws_secret_access_key": credentials.get("secret_key"),
-        "region_name": credentials.get("region", "us-east-1"),
+        "region_name": credentials.get("region") or DEFAULT_S3_REGION,
     }
     endpoint = credentials.get("endpoint_url")
     if endpoint:
@@ -116,7 +117,7 @@ def _build_s3_url(credentials: dict[str, Any], bucket: str, key: str) -> str:
     endpoint = credentials.get("endpoint_url")
     if endpoint:
         return f"{endpoint.rstrip('/')}/{bucket}/{key}"
-    region = credentials.get("region", "us-east-1")
+    region = credentials.get("region") or DEFAULT_S3_REGION
     if region == "us-east-1":
         return f"https://s3.amazonaws.com/{bucket}/{key}"
     return f"https://s3.{region}.amazonaws.com/{bucket}/{key}"

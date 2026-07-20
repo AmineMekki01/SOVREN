@@ -1,7 +1,9 @@
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, status
 from sqlalchemy import select
 
 from app.api.deps import CurrentUser, DbSession
+from app.core.config import settings as app_settings
+from app.core.rate_limit import limiter
 from app.core.security import create_access_token, verify_password
 from app.models.tenant import Tenant
 from app.models.user import User
@@ -27,17 +29,22 @@ async def _user_out(db, user: User) -> UserOut:
 
 
 @router.post("/login", response_model=TokenResponse)
-async def login(body: LoginRequest, db: DbSession) -> TokenResponse:
+@limiter.limit(lambda: app_settings.rate_limit_login)
+async def login(request: Request, body: LoginRequest, db: DbSession) -> TokenResponse:
     """
     Authenticate a user and return an access token.
-    
+
+    Rate-limited by client IP (no user/token exists yet at this point) to
+    slow down credential-stuffing/brute-force attempts against a known email.
+
     Args:
+        request: FastAPI request, required by the rate limiter
         body: Login request data
         db: Database session
-        
+
     Returns:
         TokenResponse with access token and user data
-        
+
     Raises:
         HTTPException: If email or password is invalid
     """

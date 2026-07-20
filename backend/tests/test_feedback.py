@@ -283,7 +283,7 @@ async def test_upload_screenshot_success(client, admin_headers, session_factory,
     secret_res = await client.post(
         "/api/admin/secrets",
         headers=admin_headers,
-        json={"slug": "s3-test-secret", "name": "S3 Test Secret", "secret_type": "s3", "credentials": {"access_key": "ak", "secret_key": "sk"}},
+        json={"slug": "s3-test-secret", "name": "S3 Test Secret", "secret_type": "s3", "credentials": {"access_key": "ak", "secret_key": "sk", "region": "eu-west-3"}},
     )
     await client.post(
         "/api/admin/connectors",
@@ -329,7 +329,7 @@ async def test_feedback_with_screenshot_attachment(client, auth_headers, admin_h
     secret_res = await client.post(
         "/api/admin/secrets",
         headers=admin_headers,
-        json={"slug": "s3-test2-secret", "name": "S3 Test2 Secret", "secret_type": "s3", "credentials": {"access_key": "ak", "secret_key": "sk"}},
+        json={"slug": "s3-test2-secret", "name": "S3 Test2 Secret", "secret_type": "s3", "credentials": {"access_key": "ak", "secret_key": "sk", "region": "eu-west-3"}},
     )
     await client.post(
         "/api/admin/connectors",

@@ -80,3 +80,115 @@ async def test_models_without_a_configured_key_are_hidden(client, admin_headers)
     unusable = {e.id for e in CATALOGUE if not is_available(e)}
 
     assert not (offered & unusable), f"offered models with no key: {offered & unusable}"
+
+
+@pytest.mark.asyncio
+async def test_create_agent_rejects_a_model_outside_the_tenant_profile(client, admin_headers):
+    """The models-list endpoint only ever *offers* compliant choices -- this
+    proves the create endpoint itself refuses a non-compliant id too, so a
+    caller bypassing the UI dropdown can't slip one through."""
+    r = await client.post(
+        "/api/admin/agents",
+        headers=admin_headers,
+        json={
+            "slug": "frontier-model-agent",
+            "name": "Frontier",
+            "llm_model": "gpt-5.6-sol",
+            "allow_uploads": False,
+        },
+    )
+    assert r.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_update_agent_rejects_a_model_outside_the_tenant_profile(
+    client, admin_headers, session_factory
+):
+    from app.models import AgentSettings
+
+    async with session_factory() as session:
+        session.add(AgentSettings(slug="update-model-test", name="Update Test"))
+        await session.commit()
+
+    r = await client.put(
+        "/api/admin/agents/update-model-test",
+        headers=admin_headers,
+        json={"llm_model": "claude-opus-4-8"},
+    )
+    assert r.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_save_draft_rejects_a_model_outside_the_tenant_profile(
+    client, admin_headers, session_factory
+):
+    from app.models import AgentSettings
+
+    async with session_factory() as session:
+        session.add(AgentSettings(slug="draft-model-test", name="Draft Test", is_published=True))
+        await session.commit()
+
+    r = await client.post(
+        "/api/admin/agents/draft-model-test/draft",
+        headers=admin_headers,
+        json={"llm_model": "gpt-5.6-terra"},
+    )
+    assert r.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_publish_rejects_config_drift_after_a_profile_change(
+    client, admin_headers, session_factory
+):
+    """A live row can end up carrying a non-compliant model if the tenant's
+    sovereignty profile changed after it was saved (or via a path this
+    fencing didn't yet cover) -- publish is the final gate before that config
+    actually runs, so it must catch this even when create/update didn't."""
+    from app.models import AgentSettings
+
+    async with session_factory() as session:
+        session.add(AgentSettings(
+            slug="drift-test", name="Drift Test", llm_model="gpt-5.6-sol", allow_uploads=False,
+        ))
+        await session.commit()
+
+    r = await client.post(
+        "/api/admin/agents/drift-test/publish",
+        headers=admin_headers,
+        json={},
+    )
+    assert r.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_restore_version_rejects_a_model_outside_the_tenant_profile(
+    client, admin_headers, session_factory
+):
+    """An old version snapshot can carry a model that was fine under a
+    profile the tenant has since moved away from -- rollback must not
+    silently reintroduce it."""
+    from app.models import AgentSettings, AgentVersion
+
+    async with session_factory() as session:
+        agent = AgentSettings(
+            slug="restore-model-test", name="Restore Test",
+            llm_model="glm-5.2", allow_uploads=False, is_published=True,
+        )
+        session.add(agent)
+        await session.flush()
+        version = AgentVersion(
+            agent_settings_id=agent.id,
+            version_number=1,
+            config={"llm_model": "gpt-5.6-sol", "allow_uploads": False},
+            created_by="test@example.com",
+        )
+        session.add(version)
+        await session.commit()
+        version_id = str(version.id)
+
+    r = await client.post(
+        f"/api/admin/agents/restore-model-test/restore/{version_id}",
+        headers=admin_headers,
+        json={},
+    )
+    assert r.status_code == 422

@@ -26,6 +26,15 @@ def test_get_s3_client_basic():
         assert call_kwargs.kwargs["region_name"] == "us-west-2"
 
 
+def test_get_s3_client_defaults_to_an_eu_region():
+    """A secret with no region set must default to an EU region, not
+    boto3/AWS's own us-east-1 default."""
+    with patch("boto3.client") as mock_client:
+        _get_s3_client({"access_key": "ak", "secret_key": "sk"})
+        call_kwargs = mock_client.call_args
+        assert call_kwargs.kwargs["region_name"] == "eu-west-3"
+
+
 def test_get_s3_client_with_endpoint():
     with patch("boto3.client") as mock_client:
         _get_s3_client({"access_key": "ak", "secret_key": "sk", "endpoint_url": "http://minio:9000"})
@@ -122,8 +131,11 @@ def test_build_s3_url_other_region():
 
 
 def test_build_s3_url_default_region():
+    """A secret with no region set must default to an EU region, not
+    AWS's own us-east-1 default -- that silent US fallback is the exact
+    sovereignty gap this default closes."""
     url = _build_s3_url({}, "mybucket", "file.txt")
-    assert url == "https://s3.amazonaws.com/mybucket/file.txt"
+    assert url == "https://s3.eu-west-3.amazonaws.com/mybucket/file.txt"
 
 
 def test_sync_s3_prefix_no_objects():

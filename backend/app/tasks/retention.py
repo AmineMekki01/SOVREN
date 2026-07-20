@@ -56,6 +56,7 @@ async def _purge():
                 select(Connector).where(Connector.id == upload_settings.s3_connector_id)
             )
             if connector:
+                from app.services.secret_schemas import DEFAULT_S3_REGION
                 from app.services.secrets import get_connector_credentials
 
                 credentials = get_connector_credentials(connector)
@@ -65,7 +66,7 @@ async def _purge():
                 kwargs = {
                     "aws_access_key_id": credentials.get("access_key"),
                     "aws_secret_access_key": credentials.get("secret_key"),
-                    "region_name": credentials.get("region", "us-east-1"),
+                    "region_name": credentials.get("region") or DEFAULT_S3_REGION,
                 }
                 endpoint = credentials.get("endpoint_url")
                 if endpoint:
