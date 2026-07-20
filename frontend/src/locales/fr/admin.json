@@ -376,6 +376,10 @@
     "output": "Sortie",
     "redacted": "Contenu masqué (mode de traçage masqué)",
     "prettyView": "Lisible",
-    "rawView": "Brut"
+    "rawView": "Brut",
+    "start": "Début",
+    "responseSent": "Réponse envoyée",
+    "backgroundSection": "Arrière-plan — après la réponse",
+    "backgroundHint": "Ces étapes se sont déroulées après l'envoi de la réponse de l'assistant — elles n'ont pas influencé ce que l'utilisateur a vu."
   }
 }

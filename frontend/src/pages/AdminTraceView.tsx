@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, Bot, ChevronDown, ChevronUp, Clock, Coins, Loader2, Activity } from "lucide-react";
+import { ArrowLeft, Bot, CheckCircle2, ChevronDown, ChevronUp, Clock, Coins, Loader2, Activity, Flag, MoonStar } from "lucide-react";
 
 import { api, ApiError, type AgentSetting, type TraceDetail, type TraceObservation } from "@/lib/api";
 import AdminPageHeader from "@/components/admin/AdminPageHeader";
@@ -132,6 +132,65 @@ function buildObservationTree(observations: TraceObservation[]): ObservationTree
   };
   sortRec(roots);
   return roots;
+}
+
+const MEMORY_POST_PATTERN = /^memory_post_/;
+
+function findNodeByName(nodes: ObservationTreeNode[], pattern: RegExp): ObservationTreeNode | null {
+  for (const n of nodes) {
+    if (pattern.test(n.obs.name || "")) return n;
+    const found = findNodeByName(n.children, pattern);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** Recursively pull every node (with its whole subtree) whose start_time is
+ * at or after `cutoff` out of wherever it sits in the tree - whether it's a
+ * root or nested several levels deep - collecting them into a flat list. */
+function extractFromCutoff(
+  nodes: ObservationTreeNode[],
+  cutoff: string
+): { kept: ObservationTreeNode[]; extracted: ObservationTreeNode[] } {
+  const kept: ObservationTreeNode[] = [];
+  const extracted: ObservationTreeNode[] = [];
+  for (const node of nodes) {
+    if (node.obs.start_time >= cutoff) {
+      extracted.push(node);
+      continue;
+    }
+    const nested = extractFromCutoff(node.children, cutoff);
+    kept.push({ ...node, children: nested.kept });
+    extracted.push(...nested.extracted);
+  }
+  return { kept, extracted };
+}
+
+/** memory_post_{slug} runs as a detached background task fired after the
+ * graph has already produced its response. It (and its own LLM call, which
+ * lands as a separate root observation rather than a child, since it uses
+ * its own callback handler) can be nested anywhere in the tree depending on
+ * how deep the graph invocation's own chain nesting goes - everything from
+ * its start_time onward belongs to the "after the reply" phase rather than
+ * the main flow, wherever in the tree it happens to sit. */
+function splitFlow(roots: ObservationTreeNode[]): {
+  main: ObservationTreeNode[];
+  background: ObservationTreeNode[];
+} {
+  const postNode = findNodeByName(roots, MEMORY_POST_PATTERN);
+  if (!postNode) return { main: roots, background: [] };
+  const { kept, extracted } = extractFromCutoff(roots, postNode.obs.start_time);
+  extracted.sort((a, b) => a.obs.start_time.localeCompare(b.obs.start_time));
+  return { main: kept, background: extracted };
+}
+
+function FlowMarker({ icon: Icon, label }: { icon: typeof Flag; label: string }) {
+  return (
+    <div className="flex items-center gap-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-tertiary">
+      <Icon className="h-3 w-3" />
+      {label}
+    </div>
+  );
 }
 
 function ObservationNode({ node }: { node: ObservationTreeNode }) {
@@ -338,11 +397,34 @@ export default function AdminTraceView() {
             <div className="mb-1.5 text-xs font-medium text-secondary">
               {t("traceView.steps")} ({trace.observations.length})
             </div>
-            <div className="space-y-2">
-              {buildObservationTree(trace.observations).map((node) => (
-                <ObservationNode key={node.obs.id} node={node} />
-              ))}
-            </div>
+            {(() => {
+              const { main, background } = splitFlow(buildObservationTree(trace.observations));
+              return (
+                <>
+                  <div className="ml-1.5 space-y-2 border-l-2 border-line/40 pl-4">
+                    <FlowMarker icon={Flag} label={t("traceView.start")} />
+                    {main.map((node) => (
+                      <ObservationNode key={node.obs.id} node={node} />
+                    ))}
+                    <FlowMarker icon={CheckCircle2} label={t("traceView.responseSent")} />
+                  </div>
+                  {background.length > 0 && (
+                    <div className="mt-4 rounded-2xl border border-dashed border-warning/40 bg-warning-soft/40 p-3">
+                      <div className="mb-1 flex items-center gap-1.5 text-xs font-medium text-warning">
+                        <MoonStar className="h-3.5 w-3.5" />
+                        {t("traceView.backgroundSection")}
+                      </div>
+                      <p className="mb-2 text-[11px] text-tertiary">{t("traceView.backgroundHint")}</p>
+                      <div className="space-y-2">
+                        {background.map((node) => (
+                          <ObservationNode key={node.obs.id} node={node} />
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
           </div>
         </div>
       ) : null}
