@@ -6,6 +6,19 @@
     "cancel": "Cancel",
     "loading": "Loading…"
   },
+  "accountSettings": {
+    "title": "Account settings",
+    "exportButton": "Export my data",
+    "exporting": "Exporting…",
+    "exportFailed": "Failed to export your data",
+    "clearDataButton": "Clear my data",
+    "clearDataConfirm": "This permanently deletes all your conversations, messages, attachments, and agent memories. This cannot be undone. Continue?",
+    "passwordLabel": "Enter your password to confirm",
+    "confirmClearDataButton": "Permanently delete my data",
+    "clearing": "Deleting…",
+    "clearDataFailed": "Failed to delete your data",
+    "clearDataSuccess": "Your data has been deleted."
+  },
   "app": {
     "loadingWorkspace": "Loading your workspace…"
   },

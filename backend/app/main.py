@@ -31,6 +31,7 @@ from app.api.feedback import router as feedback_router
 from app.api.connector_credentials import router as connector_credentials_router
 from app.api.conversation_folders import router as conversation_folders_router
 from app.api.conversations import router as conversations_router
+from app.api.users_me import router as users_me_router
 from app.api.health import router as health_router
 from app.api.issue_reports import router as issue_reports_router
 from app.api.knowledge_sources import router as knowledge_sources_router
@@ -162,6 +163,7 @@ def create_app() -> FastAPI:
     app.include_router(auth_router, prefix="/api")
     app.include_router(conversations_router, prefix="/api")
     app.include_router(conversation_folders_router, prefix="/api")
+    app.include_router(users_me_router, prefix="/api")
     app.include_router(chat_router, prefix="/api")
     app.include_router(chat_upload_router, prefix="/api")
     app.include_router(chat_ws_router, prefix="/api")

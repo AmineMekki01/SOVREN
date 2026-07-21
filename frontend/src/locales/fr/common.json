@@ -6,6 +6,19 @@
     "cancel": "Annuler",
     "loading": "Chargement…"
   },
+  "accountSettings": {
+    "title": "Paramètres du compte",
+    "exportButton": "Exporter mes données",
+    "exporting": "Exportation…",
+    "exportFailed": "Échec de l'exportation de vos données",
+    "clearDataButton": "Effacer mes données",
+    "clearDataConfirm": "Cette action supprime définitivement toutes vos conversations, messages, pièces jointes et souvenirs des agents. Cette action est irréversible. Continuer ?",
+    "passwordLabel": "Saisissez votre mot de passe pour confirmer",
+    "confirmClearDataButton": "Supprimer définitivement mes données",
+    "clearing": "Suppression…",
+    "clearDataFailed": "Échec de la suppression de vos données",
+    "clearDataSuccess": "Vos données ont été supprimées."
+  },
   "app": {
     "loadingWorkspace": "Chargement de votre espace de travail…"
   },

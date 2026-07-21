@@ -945,6 +945,11 @@ export const api = {
       body: JSON.stringify({ preferred_language }),
     }),
 
+  // Self-serve user data export/erasure
+  exportMyData: () => request<Record<string, unknown>>("/users/me/export-data"),
+  clearMyData: (password: string) =>
+    request<void>("/users/me/data", { method: "DELETE", body: JSON.stringify({ password }) }),
+
   listConversations: (folderId?: string | null, unfiled?: boolean) => {
     const params = new URLSearchParams();
     if (unfiled) params.set("unfiled", "true");

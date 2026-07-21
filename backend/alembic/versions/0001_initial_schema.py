@@ -480,13 +480,14 @@ def upgrade() -> None:
         "feedback_attachments",
         sa.Column("id", sa.Uuid(), primary_key=True, nullable=False),
         sa.Column(
-            "feedback_id",
+            "user_id",
             sa.Uuid(),
-            sa.ForeignKey("message_feedback.id", ondelete="CASCADE"),
+            sa.ForeignKey("users.id", ondelete="CASCADE"),
             nullable=False,
         ),
         sa.Column("filename", sa.String(length=255), nullable=False),
         sa.Column("mime_type", sa.String(length=100), nullable=True),
+        sa.Column("file_size", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("s3_bucket", sa.String(length=255), nullable=False),
         sa.Column("s3_key", sa.Text(), nullable=False),
         sa.Column(
@@ -496,6 +497,7 @@ def upgrade() -> None:
             nullable=False,
         ),
     )
+    op.create_index("ix_feedback_attachments_user_id", "feedback_attachments", ["user_id"])
 
     # agent_eval_test_sets
     op.create_table(

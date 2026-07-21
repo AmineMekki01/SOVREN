@@ -263,6 +263,20 @@ class MessageFeedbackUserOut(BaseModel):
     created_at: datetime
 
 
+class UserDataExport(BaseModel):
+    """The full export bundle for GET /users/me/export-data."""
+    exported_at: datetime
+    conversations: list[ConversationDetail]
+    memories: list[AgentMemoryOut]
+    feedback: list[MessageFeedbackUserOut]
+
+
+class ClearMyDataRequest(BaseModel):
+    """Body for DELETE /users/me/data -- password re-entry is the
+    confirmation step for this irreversible action."""
+    password: str
+
+
 class AgentFeedbackSummary(BaseModel):
     """Summary of feedback for an agent."""
     total: int

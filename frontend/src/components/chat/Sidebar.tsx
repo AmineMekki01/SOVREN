@@ -1,12 +1,13 @@
 import { useState, useRef, useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, ChevronRight, Folder, FolderPlus, LogOut, MessageSquare, MoreHorizontal, Pencil, Plus, Search, Settings, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Folder, FolderPlus, LogOut, MessageSquare, Moon, MoreHorizontal, Pencil, Plus, Search, Settings, Sun, Trash2, X } from "lucide-react";
 import { Link } from "react-router-dom";
 
-import ThemeToggle from "@/components/ThemeToggle";
+import AccountSettingsModal from "@/components/AccountSettingsModal";
 import type { Conversation, ConversationFolder } from "@/lib/api";
 import SovrenMark from "@/components/SovrenMark";
 import { useAuth } from "@/stores/auth";
+import { useTheme } from "@/stores/theme";
 
 const FOLDER_COLORS = [
   "#ef4444",
@@ -49,12 +50,16 @@ export default function Sidebar({
 }: SidebarProps) {
   const { t } = useTranslation();
   const { user, logout, isAdmin } = useAuth();
+  const { theme, toggle: toggleTheme } = useTheme();
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
   const [newFolderColor, setNewFolderColor] = useState<string | null>(FOLDER_COLORS[5]);
   const [menuOpen, setMenuOpen] = useState<string | null>(null);
   const [moveMenuOpen, setMoveMenuOpen] = useState<string | null>(null);
+  const [accountSettingsOpen, setAccountSettingsOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const accountMenuRef = useRef<HTMLDivElement>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<Conversation[] | null>(null);
   const [searching, setSearching] = useState(false);
@@ -68,6 +73,9 @@ export default function Sidebar({
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setMenuOpen(null);
         setMoveMenuOpen(null);
+      }
+      if (accountMenuRef.current && !accountMenuRef.current.contains(e.target as Node)) {
+        setAccountMenuOpen(false);
       }
     }
     document.addEventListener("mousedown", handleClick);
@@ -477,27 +485,71 @@ export default function Sidebar({
             <Settings className="h-4 w-4 text-tertiary" />
             {t("chat.sidebar.adminPanel")}
           </Link>
-          <ThemeToggle />
         </div>
       )}
-      <div className="flex items-center gap-2.5 border-t border-line/60 px-4 py-3">
-        <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500/20 to-violet-500/20 text-xs font-semibold uppercase text-brand ring-1 ring-line/60">
-          {user?.email[0] ?? "?"}
-        </div>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-xs font-medium text-secondary">{user?.email}</p>
-          <p className="text-[10px] uppercase tracking-wide text-tertiary">
-            {user?.role}
-          </p>
-        </div>
+      <div ref={accountMenuRef} className="relative border-t border-line/60">
         <button
-          onClick={logout}
-          className="rounded-lg p-1.5 text-tertiary transition hover:bg-hover hover:text-secondary"
-          aria-label={t("actions.logout")}
+          onClick={() => setAccountMenuOpen((v) => !v)}
+          className="flex w-full items-center gap-2.5 px-4 py-3 text-left transition hover:bg-hover"
         >
-          <LogOut className="h-4 w-4" />
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500/20 to-violet-500/20 text-xs font-semibold uppercase text-brand ring-1 ring-line/60">
+            {user?.email[0] ?? "?"}
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-xs font-medium text-secondary">{user?.email}</p>
+            <p className="text-[10px] uppercase tracking-wide text-tertiary">
+              {user?.role}
+            </p>
+          </div>
         </button>
+        {accountMenuOpen && (
+          <div className="animate-scale-in absolute bottom-full left-2 right-2 z-50 mb-1 overflow-hidden rounded-xl border border-line bg-popover py-1 shadow-2xl backdrop-blur-sm">
+            <button
+              onClick={() => {
+                toggleTheme();
+                setAccountMenuOpen(false);
+              }}
+              className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs text-secondary hover:bg-hover"
+            >
+              {theme === "dark" ? (
+                <Sun className="h-3.5 w-3.5 text-tertiary" />
+              ) : (
+                <Moon className="h-3.5 w-3.5 text-tertiary" />
+              )}
+              {theme === "dark" ? t("theme.lightMode") : t("theme.darkMode")}
+            </button>
+            <button
+              onClick={() => {
+                setAccountSettingsOpen(true);
+                setAccountMenuOpen(false);
+              }}
+              className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs text-secondary hover:bg-hover"
+            >
+              <Settings className="h-3.5 w-3.5 text-tertiary" />
+              {t("accountSettings.title")}
+            </button>
+            <div className="my-1 h-px bg-line" />
+            <button
+              onClick={logout}
+              className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs text-danger hover:bg-danger-soft"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              {t("actions.logout")}
+            </button>
+          </div>
+        )}
       </div>
+      {accountSettingsOpen && (
+        <AccountSettingsModal
+          onClose={() => setAccountSettingsOpen(false)}
+          onDataCleared={() => {
+            // Conversations were just wiped server-side; a full reload is
+            // the simplest way to guarantee every piece of conversation-list
+            // state in this app clears.
+            window.location.reload();
+          }}
+        />
+      )}
     </aside>
   );
 }
