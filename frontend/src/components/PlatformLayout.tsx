@@ -7,14 +7,12 @@ import {
   Flag,
   Inbox,
   LayoutGrid,
-  LogOut,
   MessageSquare,
   Receipt,
   ShieldCheck,
 } from "lucide-react";
 
-import LangSwitch from "@/components/LangSwitch";
-import ThemeToggle from "@/components/ThemeToggle";
+import AccountMenu from "@/components/AccountMenu";
 import { useAuth } from "@/stores/auth";
 
 /**
@@ -138,28 +136,7 @@ export default function PlatformLayout() {
           </Link>
         </div>
 
-        {/* Language + user profile + logout - mirrors AdminLayout, in the console's amber. */}
-        <div className="flex items-center justify-between border-t border-line/60 px-4 py-2">
-          <LangSwitch onChange={(lang) => auth.updatePreferredLanguage(lang)} />
-        </div>
-        <div className="flex items-center gap-2.5 border-t border-line/60 px-4 py-3">
-          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-amber-500/20 to-orange-500/20 text-xs font-semibold uppercase text-amber-500 ring-1 ring-white/5">
-            {auth.user?.email[0] ?? "?"}
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-xs font-medium text-secondary">{auth.user?.email}</p>
-            <p className="text-[10px] uppercase tracking-wide text-tertiary">
-              {auth.user?.role}
-            </p>
-          </div>
-          <button
-            onClick={auth.logout}
-            className="rounded-lg p-1.5 text-tertiary transition hover:bg-hover hover:text-secondary"
-            aria-label={t("actions.logout")}
-          >
-            <LogOut className="h-4 w-4" />
-          </button>
-        </div>
+        <AccountMenu variant="platform" />
       </aside>
 
       <div className="flex flex-1 flex-col overflow-hidden">
@@ -169,7 +146,6 @@ export default function PlatformLayout() {
             <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[10px] uppercase tracking-wide text-amber-500">
               {t("platformNav.staffBadge")}
             </span>
-            <ThemeToggle />
           </div>
         </header>
 

@@ -1,10 +1,9 @@
 import { Link, Navigate, Outlet, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Bot, BookOpen, ChevronRight, Cpu, Flag, HardDrive, History, KeyRound, LogOut, MessageSquare, Plug, ShieldCheck, Store, BarChart3, Activity, Sparkles, Users } from "lucide-react";
+import { Bot, BookOpen, ChevronRight, Cpu, Flag, HardDrive, History, KeyRound, MessageSquare, Plug, ShieldCheck, Store, BarChart3, Activity, Sparkles, Users } from "lucide-react";
+import AccountMenu from "@/components/AccountMenu";
 import { useAuth } from "@/stores/auth";
-import LangSwitch from "@/components/LangSwitch";
 import SovrenMark from "@/components/SovrenMark";
-import ThemeToggle from "@/components/ThemeToggle";
 
 const navGroups = [
   {
@@ -155,31 +154,9 @@ export default function AdminLayout() {
             <MessageSquare className="h-[18px] w-[18px] text-tertiary group-hover:text-secondary transition-colors" />
             <span className="leading-tight">{t("adminNav.backToChat")}</span>
           </Link>
-          <ThemeToggle />
         </div>
 
-        {/* Language + user profile + logout */}
-        <div className="flex items-center justify-between border-t border-line/60 px-4 py-2">
-          <LangSwitch onChange={(lang) => auth.updatePreferredLanguage(lang)} />
-        </div>
-        <div className="flex items-center gap-2.5 border-t border-line/60 px-4 py-3">
-          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500/20 to-violet-500/20 text-xs font-semibold uppercase text-brand ring-1 ring-white/5">
-            {auth.user?.email[0] ?? "?"}
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-xs font-medium text-secondary">{auth.user?.email}</p>
-            <p className="text-[10px] uppercase tracking-wide text-tertiary">
-              {auth.user?.role}
-            </p>
-          </div>
-          <button
-            onClick={auth.logout}
-            className="rounded-lg p-1.5 text-tertiary transition hover:bg-hover hover:text-secondary"
-            aria-label={t("actions.logout")}
-          >
-            <LogOut className="h-4 w-4" />
-          </button>
-        </div>
+        <AccountMenu />
       </aside>
 
       {/* Main content */}

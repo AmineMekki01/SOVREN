@@ -50,7 +50,8 @@
     "panelTitle": "Panneau d'administration",
     "panelSubtitle": "Console de gestion",
     "sovrenConsole": "Console Sovren",
-    "backToChat": "Retour au chat"
+    "backToChat": "Retour au chat",
+    "language": "Langue"
   },
   "platformNav": {
     "rootLabel": "Console",
