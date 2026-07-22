@@ -196,3 +196,46 @@ async def test_me_user_not_found(client, create_test_user, session_factory):
         await session.commit()
     res = await client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
     assert res.status_code == 401
+
+
+async def test_login_resolve_returns_password_for_unknown_email(client):
+    r = await client.post("/api/auth/login/resolve", json={"email": "nobody@example.com"})
+    assert r.status_code == 200
+    assert r.json() == {"method": "password", "sso_login_url": None}
+
+
+async def test_login_resolve_returns_password_when_sso_disabled(
+    client, create_test_user,
+):
+    user = await create_test_user("no-sso@example.com", "pass123")
+    r = await client.post("/api/auth/login/resolve", json={"email": user.email})
+    assert r.status_code == 200
+    assert r.json() == {"method": "password", "sso_login_url": None}
+
+
+async def test_login_resolve_returns_sso_when_enabled(
+    client, create_test_user, session_factory,
+):
+    from sqlalchemy import select
+    from app.models import Tenant, TenantSSOConfig
+
+    user = await create_test_user("sso-user@example.com", "pass123")
+
+    # create_test_user's default tenant_id (DEFAULT_TEST_TENANT in conftest.py)
+    # has no real Tenant row -- nothing in conftest.py ever inserts one.
+    # TenantSSOConfig.tenant_id and the endpoint's own Tenant lookup both
+    # need a real row, so seed one explicitly here (same pattern as
+    # test_platform_tenants.py's `a_tenant` fixture).
+    async with session_factory() as session:
+        session.add(Tenant(id=user.tenant_id, slug="test-tenant", name="Test"))
+        session.add(TenantSSOConfig(
+            tenant_id=user.tenant_id, provider_name="Okta", client_id="abc",
+            issuer_url="https://idp.example.com", enabled=True,
+        ))
+        await session.commit()
+
+    r = await client.post("/api/auth/login/resolve", json={"email": user.email})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["method"] == "sso"
+    assert body["sso_login_url"] == "/api/auth/sso/test-tenant/login"

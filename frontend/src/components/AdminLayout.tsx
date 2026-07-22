@@ -1,6 +1,6 @@
 import { Link, Navigate, Outlet, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Bot, BookOpen, ChevronRight, Cpu, Flag, HardDrive, History, KeyRound, MessageSquare, Plug, ShieldCheck, Store, BarChart3, Activity, Sparkles, Users } from "lucide-react";
+import { Bot, BookOpen, ChevronRight, Cpu, Flag, HardDrive, History, KeyRound, Lock, MessageSquare, Plug, ShieldCheck, Store, BarChart3, Activity, Sparkles, Users } from "lucide-react";
 import AccountMenu from "@/components/AccountMenu";
 import { useAuth } from "@/stores/auth";
 import SovrenMark from "@/components/SovrenMark";
@@ -10,6 +10,7 @@ const navGroups = [
     labelKey: "adminNav.groupTeam",
     items: [
       { to: "/admin/users", labelKey: "adminNav.users", icon: Users },
+      { to: "/admin/sso", labelKey: "adminNav.sso", icon: Lock },
     ],
   },
   {

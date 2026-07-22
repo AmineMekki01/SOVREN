@@ -1,13 +1,20 @@
 import uuid
 from datetime import UTC, datetime
 
+import httpx
 import jwt
+from authlib.common.security import generate_token
+from authlib.integrations.httpx_client import AsyncOAuth2Client
+from authlib.jose import jwt as oidc_jwt
+from authlib.oidc.core import CodeIDToken
 from fastapi import APIRouter, HTTPException, Request, status
+from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 
 from app.api.deps import CurrentUser, DbSession
 from app.core.config import settings as app_settings
 from app.core.rate_limit import limiter
+from app.core.redis_state import pop_sso_state, store_sso_state
 from app.core.security import (
     create_access_token,
     decode_invite_token,
@@ -15,10 +22,14 @@ from app.core.security import (
     verify_password,
 )
 from app.models.tenant import Tenant
+from app.models.tenant_sso_config import TenantSSOConfig
 from app.models.user import User
+from app.services.sso import decrypt_client_secret, fetch_discovery_document
 from app.schemas.auth import (
     AcceptInviteRequest,
     LoginRequest,
+    LoginResolveRequest,
+    LoginResolveResponse,
     TokenResponse,
     UserOut,
     UserPreferencesUpdate,
@@ -41,6 +52,31 @@ async def _user_out(db, user: User) -> UserOut:
             out.tenant_name = tenant.name
             out.tenant_slug = tenant.slug
     return out
+
+
+@router.post("/login/resolve", response_model=LoginResolveResponse)
+@limiter.limit(lambda: app_settings.rate_limit_login)
+async def resolve_login_method(
+    request: Request, body: LoginResolveRequest, db: DbSession,
+) -> LoginResolveResponse:
+    """Whether this email should be redirected to SSO or shown a password
+    field. Never reveals whether the email is registered at all -- an
+    unknown email gets the same "password" response as a real one with SSO
+    disabled, matching how /auth/login itself never distinguishes "wrong
+    password" from "no such user"."""
+    user = await db.scalar(select(User).where(User.email == body.email.lower()))
+    if user is not None and user.tenant_id is not None:
+        sso_config = await db.scalar(
+            select(TenantSSOConfig).where(TenantSSOConfig.tenant_id == user.tenant_id)
+        )
+        if sso_config is not None and sso_config.enabled:
+            tenant = await db.get(Tenant, user.tenant_id)
+            if tenant is not None:
+                return LoginResolveResponse(
+                    method="sso", sso_login_url=f"/api/auth/sso/{tenant.slug}/login",
+                )
+
+    return LoginResolveResponse(method="password")
 
 
 @router.post("/login", response_model=TokenResponse)
@@ -76,6 +112,120 @@ async def login(request: Request, body: LoginRequest, db: DbSession) -> TokenRes
 
     token = create_access_token(user.id, user.role, user.tenant_id)
     return TokenResponse(access_token=token, user=await _user_out(db, user))
+
+
+def _sso_callback_url(tenant_slug: str) -> str:
+    """The fixed redirect_uri registered with the IdP for this tenant.
+    Must exactly match what's configured on the IdP's side."""
+    return f"{app_settings.frontend_base_url.rstrip('/')}/api/auth/sso/{tenant_slug}/callback"
+
+
+@router.get("/sso/{tenant_slug}/login")
+async def sso_login(tenant_slug: str, db: DbSession):
+    tenant = await db.scalar(select(Tenant).where(Tenant.slug == tenant_slug))
+    if tenant is None:
+        raise HTTPException(status_code=404, detail="Unknown tenant")
+
+    sso_config = await db.scalar(
+        select(TenantSSOConfig).where(TenantSSOConfig.tenant_id == tenant.id)
+    )
+    if sso_config is None or not sso_config.enabled:
+        raise HTTPException(status_code=404, detail="SSO not enabled for this tenant")
+
+    discovery = await fetch_discovery_document(sso_config.issuer_url)
+    if discovery is None:
+        raise HTTPException(status_code=503, detail="Identity provider is unreachable")
+
+    client_secret = (
+        decrypt_client_secret(sso_config.client_secret_encrypted)
+        if sso_config.client_secret_encrypted else ""
+    )
+    oauth_client = AsyncOAuth2Client(
+        client_id=sso_config.client_id,
+        client_secret=client_secret,
+        redirect_uri=_sso_callback_url(tenant_slug),
+        code_challenge_method="S256",
+    )
+    nonce = generate_token()
+    code_verifier = generate_token(48)
+    authorization_url, state = oauth_client.create_authorization_url(
+        discovery["authorization_endpoint"],
+        scope="openid email profile",
+        nonce=nonce,
+        code_verifier=code_verifier,
+    )
+
+    await store_sso_state(state, nonce=nonce, code_verifier=code_verifier, tenant_slug=tenant_slug)
+
+    return RedirectResponse(authorization_url)
+
+
+@router.get("/sso/{tenant_slug}/callback")
+async def sso_callback(tenant_slug: str, state: str, code: str, db: DbSession):
+    login_page = f"{app_settings.frontend_base_url.rstrip('/')}/login"
+
+    stored = await pop_sso_state(state)
+    if stored is None or stored["tenant_slug"] != tenant_slug:
+        return RedirectResponse(f"{login_page}?error=sso_session_expired")
+
+    tenant = await db.scalar(select(Tenant).where(Tenant.slug == tenant_slug))
+    sso_config = (
+        await db.scalar(select(TenantSSOConfig).where(TenantSSOConfig.tenant_id == tenant.id))
+        if tenant is not None else None
+    )
+    if tenant is None or sso_config is None or not sso_config.enabled:
+        return RedirectResponse(f"{login_page}?error=sso_not_configured")
+
+    discovery = await fetch_discovery_document(sso_config.issuer_url)
+    if discovery is None:
+        return RedirectResponse(f"{login_page}?error=sso_provider_unreachable")
+
+    client_secret = (
+        decrypt_client_secret(sso_config.client_secret_encrypted)
+        if sso_config.client_secret_encrypted else ""
+    )
+    oauth_client = AsyncOAuth2Client(
+        client_id=sso_config.client_id,
+        client_secret=client_secret,
+        redirect_uri=_sso_callback_url(tenant_slug),
+    )
+
+    try:
+        token = await oauth_client.fetch_token(
+            discovery["token_endpoint"],
+            authorization_response=f"{_sso_callback_url(tenant_slug)}?state={state}&code={code}",
+            code_verifier=stored["code_verifier"],
+        )
+    except Exception:
+        return RedirectResponse(f"{login_page}?error=sso_token_exchange_failed")
+
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as http_client:
+            jwks_resp = await http_client.get(discovery["jwks_uri"])
+            jwks_resp.raise_for_status()
+        claims = oidc_jwt.decode(token["id_token"], jwks_resp.json()["keys"], claims_cls=CodeIDToken)
+        claims.validate(leeway=10)
+        if claims["iss"] != sso_config.issuer_url.rstrip("/") and claims["iss"] != discovery.get("issuer"):
+            raise ValueError("issuer mismatch")
+        if claims["aud"] != sso_config.client_id:
+            raise ValueError("audience mismatch")
+        if claims.get("nonce") != stored["nonce"]:
+            raise ValueError("nonce mismatch")
+    except Exception:
+        return RedirectResponse(f"{login_page}?error=sso_invalid_token")
+
+    email = claims.get("email")
+    if not email:
+        return RedirectResponse(f"{login_page}?error=sso_no_email_claim")
+
+    user = await db.scalar(select(User).where(User.email == email.lower()))
+    if user is None or not user.is_active:
+        return RedirectResponse(f"{login_page}?error=sso_no_account")
+
+    access_token = create_access_token(user.id, user.role, user.tenant_id)
+    return RedirectResponse(
+        f"{app_settings.frontend_base_url.rstrip('/')}/sso-callback?token={access_token}"
+    )
 
 
 @router.post("/accept-invite", response_model=TokenResponse)

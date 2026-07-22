@@ -28,6 +28,14 @@ export interface DbUser {
   created_at: string;
 }
 
+export interface SSOSettingsOut {
+  provider_name: string;
+  client_id: string;
+  client_secret_set: boolean;
+  issuer_url: string;
+  enabled: boolean;
+}
+
 export interface Conversation {
   id: string;
   title: string | null;
@@ -944,6 +952,11 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ preferred_language }),
     }),
+  resolveLoginMethod: (email: string) =>
+    request<{ method: "sso" | "password"; sso_login_url?: string }>("/auth/login/resolve", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }),
 
   // Self-serve user data export/erasure
   exportMyData: () => request<Record<string, unknown>>("/users/me/export-data"),
@@ -998,6 +1011,27 @@ export const api = {
     request<DbUser>(`/admin/users/${encodeURIComponent(id)}/resend-invite`, { method: "POST" }),
   cancelInvite: (id: string) =>
     request<void>(`/admin/users/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  // Admin SSO settings
+  getSsoSettings: () => request<SSOSettingsOut>("/admin/sso-settings"),
+  updateSsoSettings: (body: {
+    provider_name: string;
+    client_id: string;
+    client_secret?: string | null;
+    issuer_url: string;
+    enabled: boolean;
+  }) =>
+    request<SSOSettingsOut>("/admin/sso-settings", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  testSsoConnection: (issuer_url: string) =>
+    request<{
+      ok: boolean;
+      authorization_endpoint?: string;
+      token_endpoint?: string;
+      jwks_uri?: string;
+    }>("/admin/sso-settings/test", { method: "POST", body: JSON.stringify({ issuer_url }) }),
 
   // Admin agent settings
   listModels: () => request<ModelOption[]>("/admin/agents/models"),

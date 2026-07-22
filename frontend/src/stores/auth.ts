@@ -10,6 +10,7 @@ interface AuthState {
   isAdmin: () => boolean;
   login: (email: string, password: string) => Promise<void>;
   acceptInvite: (token: string, password: string) => Promise<void>;
+  loginWithToken: (token: string) => Promise<void>;
   logout: () => void;
   restore: () => Promise<void>;
   updatePreferredLanguage: (lang: "fr" | "en") => Promise<void>;
@@ -35,6 +36,16 @@ export const useAuth = create<AuthState>((set, get) => ({
 
   acceptInvite: async (token, password) => {
     applySession(set, await api.acceptInvite(token, password));
+  },
+
+  loginWithToken: async (token) => {
+    localStorage.setItem("token", token);
+    set({ token });
+    const user = await api.me();
+    set({ user });
+    if (user.preferred_language) {
+      void i18n.changeLanguage(user.preferred_language);
+    }
   },
 
   logout: () => {

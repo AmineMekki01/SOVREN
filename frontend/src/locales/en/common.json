@@ -35,6 +35,7 @@
     "groupIntegrations": "Integrations",
     "groupMonitoring": "Monitoring",
     "users": "Users",
+    "sso": "Single Sign-On",
     "agents": "Agents",
     "agentTemplates": "Templates",
     "skills": "Skills",

@@ -353,6 +353,27 @@
     "cancelInvite": "Annuler l'invitation",
     "cancelInviteConfirm": "Annuler l'invitation envoyée à {{email}} ? Cette action est irréversible, mais vous pourrez le/la réinviter à tout moment."
   },
+  "sso": {
+    "title": "Authentification unique (SSO)",
+    "description": "Permettez à votre équipe de se connecter via le fournisseur d'identité de votre entreprise plutôt qu'un mot de passe",
+    "providerNameLabel": "Nom du fournisseur",
+    "providerNamePlaceholder": "ex. Okta, Azure AD",
+    "clientIdLabel": "Client ID",
+    "clientSecretLabel": "Client secret",
+    "clientSecretPlaceholder": "Laissez vide pour conserver l'actuel",
+    "clientSecretAlreadySet": "Un secret est déjà enregistré",
+    "issuerUrlLabel": "URL de l'émetteur (issuer)",
+    "enabledLabel": "Activé",
+    "testConnection": "Tester la connexion",
+    "testing": "Test en cours…",
+    "testSuccess": "Fournisseur d'identité joint avec succès",
+    "testFailure": "Impossible de joindre le fournisseur d'identité — vérifiez l'URL de l'émetteur",
+    "save": "Enregistrer",
+    "saving": "Enregistrement…",
+    "saveSuccess": "Paramètres SSO enregistrés",
+    "saveFailed": "Échec de l'enregistrement des paramètres SSO",
+    "loadFailed": "Échec du chargement des paramètres SSO"
+  },
   "auditLog": {
     "title": "Journal d'audit",
     "description": "Un historique des actions d'administration sensibles sur cet espace - qui a fait quoi, et quand",

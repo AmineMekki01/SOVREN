@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Loader2, Mail, Lock, AlertCircle } from "lucide-react";
 
 import { MarketingNav } from "@/components/marketing/MarketingChrome";
+import { api } from "@/lib/api";
 import SovrenMark from "@/components/SovrenMark";
 import { useLang } from "@/lib/i18n";
 import { useAuth } from "@/stores/auth";
@@ -13,8 +14,27 @@ export default function LoginPage() {
   const { t } = useLang();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [step, setStep] = useState<"email" | "password">("email");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  async function handleContinue(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      const resolved = await api.resolveLoginMethod(email);
+      if (resolved.method === "sso" && resolved.sso_login_url) {
+        window.location.href = resolved.sso_login_url;
+        return;
+      }
+      setStep("password");
+    } catch (err) {
+      setError((err as Error).message || t({ fr: "Une erreur est survenue", en: "Something went wrong" }));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -56,7 +76,7 @@ export default function LoginPage() {
             </div>
           </div>
 
-          <form onSubmit={handleSubmit} className="sov-card space-y-5 rounded-2xl p-6">
+          <form onSubmit={step === "email" ? handleContinue : handleSubmit} className="sov-card space-y-5 rounded-2xl p-6">
             <div>
               <label htmlFor="email" className="mb-2 block text-xs font-medium text-primary">
                 {t({ fr: "Adresse e-mail", en: "Email" })}
@@ -68,6 +88,7 @@ export default function LoginPage() {
                   type="email"
                   required
                   autoComplete="email"
+                  disabled={step === "password"}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="vous@entreprise.com"
@@ -76,25 +97,28 @@ export default function LoginPage() {
               </div>
             </div>
 
-            <div>
-              <label htmlFor="password" className="mb-2 block text-xs font-medium text-primary">
-                {t({ fr: "Mot de passe", en: "Password" })}
-              </label>
-              <div className="relative">
-                <Lock className="sov-muted absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2" />
-                <input
-                  id="password"
-                  type="password"
-                  required
-                  minLength={8}
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className={field}
-                />
+            {step === "password" && (
+              <div>
+                <label htmlFor="password" className="mb-2 block text-xs font-medium text-primary">
+                  {t({ fr: "Mot de passe", en: "Password" })}
+                </label>
+                <div className="relative">
+                  <Lock className="sov-muted absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2" />
+                  <input
+                    id="password"
+                    type="password"
+                    required
+                    minLength={8}
+                    autoComplete="current-password"
+                    autoFocus
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className={field}
+                  />
+                </div>
               </div>
-            </div>
+            )}
 
             {error && (
               <div
@@ -112,7 +136,9 @@ export default function LoginPage() {
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-3 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50"
             >
               {busy && <Loader2 className="h-4 w-4 animate-spin" />}
-              {t({ fr: "Se connecter", en: "Sign in" })}
+              {step === "email"
+                ? t({ fr: "Continuer", en: "Continue" })
+                : t({ fr: "Se connecter", en: "Sign in" })}
             </button>
           </form>
 

@@ -922,9 +922,36 @@ def upgrade() -> None:
         sa.Column("tracing_mode", sa.String(10), nullable=False, server_default="full"),
     )
 
+    # ===== tenant_sso_config =====
+    op.create_table(
+        "tenant_sso_config",
+        sa.Column("id", sa.Uuid(), primary_key=True, nullable=False),
+        sa.Column(
+            "tenant_id",
+            sa.Uuid(),
+            sa.ForeignKey("tenants.id", ondelete="CASCADE"),
+            unique=True,
+            nullable=False,
+        ),
+        sa.Column("provider_name", sa.String(length=100), nullable=False, server_default=""),
+        sa.Column("client_id", sa.String(length=255), nullable=False, server_default=""),
+        sa.Column("client_secret_encrypted", sa.Text(), nullable=True),
+        sa.Column("issuer_url", sa.String(length=500), nullable=False, server_default=""),
+        sa.Column("enabled", sa.Boolean(), nullable=False, server_default="0"),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False,
+        ),
+        sa.Column(
+            "updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False,
+        ),
+    )
+
 
 
 def downgrade() -> None:
+    # ===== undo tenant_sso_config =====
+    op.drop_table("tenant_sso_config")
+
     # ===== undo tracing_mode =====
     op.drop_column("llm_settings", "tracing_mode")
 

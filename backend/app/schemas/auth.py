@@ -10,7 +10,7 @@ from app.core.security import INVITE_TOKEN_EXPIRE_DAYS
 class LoginRequest(BaseModel):
     """
     Login request schema.
-    
+
     This schema represents the login request data that can be sent
     by clients, including:
     - User email
@@ -18,6 +18,15 @@ class LoginRequest(BaseModel):
     """
     email: EmailStr
     password: str
+
+
+class LoginResolveRequest(BaseModel):
+    email: EmailStr
+
+
+class LoginResolveResponse(BaseModel):
+    method: Literal["sso", "password"]
+    sso_login_url: str | None = None
 
 
 class UserOut(BaseModel):

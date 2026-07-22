@@ -42,6 +42,7 @@ class Settings(BaseSettings):
     default_tenant_id: str = "00000000-0000-0000-0000-000000000001"
     qdrant_url: str = "http://localhost:6333"
     redis_url: str = "redis://localhost:6379/0"
+    sso_state_ttl_seconds: int = 600
 
     openai_api_key: str = ""
     anthropic_api_key: str = ""

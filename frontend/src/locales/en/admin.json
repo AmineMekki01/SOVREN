@@ -353,6 +353,27 @@
     "cancelInvite": "Cancel invite",
     "cancelInviteConfirm": "Cancel the invite to {{email}}? This can't be undone, but you can invite them again anytime."
   },
+  "sso": {
+    "title": "Single Sign-On",
+    "description": "Let your team log in through your company's identity provider instead of a password",
+    "providerNameLabel": "Provider name",
+    "providerNamePlaceholder": "e.g. Okta, Azure AD",
+    "clientIdLabel": "Client ID",
+    "clientSecretLabel": "Client secret",
+    "clientSecretPlaceholder": "Leave blank to keep the current one",
+    "clientSecretAlreadySet": "A secret is already saved",
+    "issuerUrlLabel": "Issuer URL",
+    "enabledLabel": "Enabled",
+    "testConnection": "Test connection",
+    "testing": "Testing…",
+    "testSuccess": "Reached the identity provider successfully",
+    "testFailure": "Could not reach the identity provider — check the issuer URL",
+    "save": "Save",
+    "saving": "Saving…",
+    "saveSuccess": "SSO settings saved",
+    "saveFailed": "Failed to save SSO settings",
+    "loadFailed": "Failed to load SSO settings"
+  },
   "auditLog": {
     "title": "Audit Log",
     "description": "A record of sensitive admin actions on this workspace - who did what, and when",

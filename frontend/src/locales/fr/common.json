@@ -35,6 +35,7 @@
     "groupIntegrations": "Intégrations",
     "groupMonitoring": "Supervision",
     "users": "Utilisateurs",
+    "sso": "Authentification unique",
     "agents": "Agents",
     "agentTemplates": "Modèles",
     "skills": "Compétences",
