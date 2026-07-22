@@ -133,6 +133,63 @@ def test_no_delete_endpoint_exists():
 
 
 @pytest.mark.asyncio
+async def test_purge_rejects_wrong_confirmation_slug(client, staff_headers, a_tenant, monkeypatch):
+    from unittest.mock import MagicMock
+
+    mock_delay = MagicMock()
+    monkeypatch.setattr("app.tasks.retention.purge_tenant.delay", mock_delay)
+
+    r = await client.post(
+        f"/api/platform/tenants/{a_tenant}/purge",
+        headers=staff_headers,
+        json={"confirm_slug": "not-the-right-slug"},
+    )
+    assert r.status_code == 400
+    mock_delay.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_purge_enqueues_task_on_matching_slug(client, staff_headers, a_tenant, monkeypatch):
+    from unittest.mock import MagicMock
+
+    fake_task = MagicMock()
+    fake_task.id = "fake-task-id"
+    mock_delay = MagicMock(return_value=fake_task)
+    monkeypatch.setattr("app.tasks.retention.purge_tenant.delay", mock_delay)
+
+    r = await client.post(
+        f"/api/platform/tenants/{a_tenant}/purge",
+        headers=staff_headers,
+        json={"confirm_slug": "acme-test"},
+    )
+    assert r.status_code == 200
+    assert r.json() == {"task_id": "fake-task-id", "status": "queued"}
+    mock_delay.assert_called_once_with(tenant_id=str(a_tenant))
+
+
+@pytest.mark.asyncio
+async def test_purge_unknown_tenant_is_404(client, staff_headers):
+    import uuid
+
+    r = await client.post(
+        f"/api/platform/tenants/{uuid.uuid4()}/purge",
+        headers=staff_headers,
+        json={"confirm_slug": "whatever"},
+    )
+    assert r.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_customer_admin_cannot_purge_a_tenant(client, admin_headers, a_tenant):
+    r = await client.post(
+        f"/api/platform/tenants/{a_tenant}/purge",
+        headers=admin_headers,
+        json={"confirm_slug": "acme-test"},
+    )
+    assert r.status_code == 403
+
+
+@pytest.mark.asyncio
 async def test_billing_defaults_to_zero(client, staff_headers, a_tenant):
     """A tenant with no negotiated contract bills nothing and reports no
     margin percentage — not 0%, which would read as a failing account."""

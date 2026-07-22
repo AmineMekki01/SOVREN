@@ -52,7 +52,16 @@
     "loadFailed": "Échec du chargement des locataires",
     "updatePricingFailed": "Échec de la mise à jour de la tarification",
     "updateTenantFailed": "Échec de la mise à jour du locataire",
-    "footerNote": "Il s'agit uniquement de comptages agrégés. La console de la plateforme ne peut pas lire le contenu client — messages, documents, mémoires et emails des utilisateurs ne quittent jamais le périmètre d'un locataire."
+    "footerNote": "Il s'agit uniquement de comptages agrégés. La console de la plateforme ne peut pas lire le contenu client — messages, documents, mémoires et emails des utilisateurs ne quittent jamais le périmètre d'un locataire.",
+    "delete": "Supprimer",
+    "deleteModalTitle": "Supprimer définitivement {{name}} ?",
+    "deleteModalDescription": "Cela efface toutes les conversations, messages, documents, secrets et vecteurs appartenant à ce locataire, dans Postgres, Qdrant et Langfuse. Cette action est irréversible.",
+    "deleteModalConfirmLabel": "Tapez {{slug}} pour confirmer",
+    "deleteModalCancel": "Annuler",
+    "deleteModalConfirmButton": "Supprimer définitivement",
+    "deleteModalDeleting": "Démarrage de l'effacement…",
+    "deleteQueued": "Effacement en cours",
+    "deleteFailed": "Échec du démarrage de l'effacement"
   },
   "accessRequests": {
     "title": "Demandes d'accès",

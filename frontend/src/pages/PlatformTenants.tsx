@@ -10,6 +10,7 @@ import {
   Pause,
   Play,
   RefreshCw,
+  Trash2,
   Users,
 } from "lucide-react";
 
@@ -70,6 +71,11 @@ export default function PlatformTenants() {
     plus_allowance_eur_per_seat: 6,
     pro_allowance_eur_per_seat: 3,
   });
+  const [purgeTarget, setPurgeTarget] = useState<TenantOut | null>(null);
+  const [purgeConfirmText, setPurgeConfirmText] = useState("");
+  const [purging, setPurging] = useState(false);
+  const [purgeError, setPurgeError] = useState("");
+  const [queuedPurgeIds, setQueuedPurgeIds] = useState<Set<string>>(new Set());
 
   const totals = rows.reduce(
     (a, tenant) => ({
@@ -106,6 +112,22 @@ export default function PlatformTenants() {
       setError((err as Error).message || t("tenants.updatePricingFailed"));
     } finally {
       setSavingId(null);
+    }
+  }
+
+  async function confirmPurge() {
+    if (!purgeTarget || purgeConfirmText !== purgeTarget.slug) return;
+    setPurging(true);
+    setPurgeError("");
+    try {
+      await api.purgeTenant(purgeTarget.id, purgeConfirmText);
+      setQueuedPurgeIds((ids) => new Set(ids).add(purgeTarget.id));
+      setPurgeTarget(null);
+      setPurgeConfirmText("");
+    } catch (err) {
+      setPurgeError((err as Error).message || t("tenants.deleteFailed"));
+    } finally {
+      setPurging(false);
     }
   }
 
@@ -205,6 +227,11 @@ export default function PlatformTenants() {
                           {t("tenants.suspended")}
                         </span>
                       )}
+                      {queuedPurgeIds.has(tenant.id) && (
+                        <span className="rounded-full border border-danger/30 bg-danger-soft px-2 py-0.5 text-[10px] uppercase tracking-wide text-danger">
+                          {t("tenants.deleteQueued")}
+                        </span>
+                      )}
                       {badge && (
                         <span
                           className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${badge.className}`}
@@ -261,7 +288,7 @@ export default function PlatformTenants() {
                   </button>
                   <button
                     onClick={() => setStatus(tenant.id, suspended ? "active" : "suspended")}
-                    disabled={savingId === tenant.id}
+                    disabled={savingId === tenant.id || queuedPurgeIds.has(tenant.id)}
                     className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs transition disabled:opacity-50 ${
                       suspended
                         ? "border-success/30 text-success hover:bg-success-soft"
@@ -276,6 +303,18 @@ export default function PlatformTenants() {
                       <Pause className="h-3.5 w-3.5" />
                     )}
                     {suspended ? t("tenants.reactivate") : t("tenants.suspend")}
+                  </button>
+                  <button
+                    onClick={() => {
+                      setPurgeTarget(tenant);
+                      setPurgeConfirmText("");
+                      setPurgeError("");
+                    }}
+                    disabled={queuedPurgeIds.has(tenant.id)}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-danger/30 px-2.5 py-1.5 text-xs text-danger transition hover:bg-danger-soft disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    {t("tenants.delete")}
                   </button>
                   </div>
                 </div>
@@ -419,6 +458,63 @@ export default function PlatformTenants() {
       <p className="mt-6 text-[11px] leading-relaxed text-tertiary">
         {t("tenants.footerNote")}
       </p>
+
+      {purgeTarget && (
+        <div className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+          <div className="animate-scale-in w-full max-w-sm space-y-4 rounded-2xl border border-line bg-canvas p-6 shadow-2xl">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-danger-soft">
+                <Trash2 className="h-5 w-5 text-danger" />
+              </div>
+              <h2 className="text-lg font-semibold">
+                {t("tenants.deleteModalTitle", { name: purgeTarget.name })}
+              </h2>
+            </div>
+            <p className="text-sm text-secondary">{t("tenants.deleteModalDescription")}</p>
+
+            {purgeError && (
+              <div className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-xs text-danger">
+                {purgeError}
+              </div>
+            )}
+
+            <label className="block">
+              <span className="text-xs text-secondary">
+                {t("tenants.deleteModalConfirmLabel", { slug: purgeTarget.slug })}
+              </span>
+              <input
+                type="text"
+                value={purgeConfirmText}
+                onChange={(e) => setPurgeConfirmText(e.target.value)}
+                placeholder={purgeTarget.slug}
+                autoFocus
+                className="mt-1 w-full rounded-lg border border-line bg-card px-3 py-2 font-mono text-sm text-primary outline-none focus:border-danger/50"
+              />
+            </label>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                onClick={() => {
+                  setPurgeTarget(null);
+                  setPurgeConfirmText("");
+                  setPurgeError("");
+                }}
+                className="rounded-lg border border-line/60 bg-card px-4 py-2 text-sm transition hover:bg-hover"
+              >
+                {t("tenants.deleteModalCancel")}
+              </button>
+              <button
+                onClick={confirmPurge}
+                disabled={purging || purgeConfirmText !== purgeTarget.slug}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-danger px-4 py-2 text-sm font-medium text-white shadow-lg shadow-danger/15 transition hover:bg-danger-hover disabled:opacity-50"
+              >
+                {purging && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {purging ? t("tenants.deleteModalDeleting") : t("tenants.deleteModalConfirmButton")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

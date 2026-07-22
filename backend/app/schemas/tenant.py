@@ -8,13 +8,7 @@ TenantStatus = Literal["active", "suspended"]
 
 
 class TenantMetrics(BaseModel):
-    """Cross-tenant aggregates for the operator console.
-
-    Counts and sums only, deliberately. The platform plane can see how much a
-    customer uses Sovren; it can never see what they wrote. Adding a field
-    here that carries row content would break the "totals, never content"
-    guarantee, see get_platform_db.
-    """
+    """Tenant metrics: users, conversations, messages, documents, tokens, cost, last activity."""
     users: int = 0
     conversations: int = 0
     messages: int = 0
@@ -25,13 +19,7 @@ class TenantMetrics(BaseModel):
 
 
 class TenantBilling(BaseModel):
-    """What this tenant pays us, against what it costs us to serve them.
-
-    Revenue is EUR (the invoicing currency); provider costs are quoted in USD,
-    so `cogs_30d_eur` is converted at a static configured rate and is an
-    internal estimate, never an invoice figure. `fx_rate` is echoed back so the
-    console can show the assumption rather than hide it.
-    """
+    """Tenant billing: platform fee, seat price, seats, MRR, COGS, margin, FX rate, allowances, min margin."""
 
     platform_fee_eur: float = 0.0
     seat_price_eur: float = 0.0
@@ -69,3 +57,15 @@ class TenantOut(BaseModel):
 
 class TenantStatusUpdate(BaseModel):
     status: TenantStatus
+
+
+class TenantPurgeRequest(BaseModel):
+    """Requires typing the tenant's slug back, so a misclick can't trigger
+    permanent, cross-tenant erasure of a real customer's data."""
+
+    confirm_slug: str
+
+
+class TenantPurgeResponse(BaseModel):
+    task_id: str
+    status: str = "queued"

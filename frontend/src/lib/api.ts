@@ -1140,6 +1140,11 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(body),
     }),
+  purgeTenant: (id: string, confirmSlug: string) =>
+    request<{ task_id: string; status: string }>(`/platform/tenants/${id}/purge`, {
+      method: "POST",
+      body: JSON.stringify({ confirm_slug: confirmSlug }),
+    }),
   listKnowledgeSources: () => request<KnowledgeSource[]>("/admin/knowledge-sources"),
   createKnowledgeSource: (body: KnowledgeSourceCreate) =>
     request<KnowledgeSource>("/admin/knowledge-sources", { method: "POST", body: JSON.stringify(body) }),

@@ -21,6 +21,8 @@ from app.schemas.tenant import (
     TenantBillingUpdate,
     TenantMetrics,
     TenantOut,
+    TenantPurgeRequest,
+    TenantPurgeResponse,
     TenantStatusUpdate,
 )
 
@@ -197,3 +199,37 @@ async def update_tenant_status(
         status=tenant.status,
         created_at=tenant.created_at,
     )
+
+
+@router.post("/{tenant_id}/purge", response_model=TenantPurgeResponse)
+async def purge_tenant(
+    tenant_id: uuid.UUID,
+    body: TenantPurgeRequest,
+    user: PlatformStaff,
+    db: DbSession,
+) -> TenantPurgeResponse:
+    """Permanently erase a tenant: Langfuse traces, Qdrant vectors, S3
+    objects, and every Postgres row. Irreversible -- requires typing the
+    tenant's own slug back as confirmation, the same "type to confirm"
+    pattern this codebase already uses elsewhere for destructive actions.
+
+    Runs as a background Celery task (`app.tasks.retention.purge_tenant`)
+    since walking every RLS-scoped table plus two external systems is too
+    slow for a request/response cycle. The tenant simply disappearing from
+    the roster (`GET /platform/tenants`) is the completion signal -- no
+    separate job-status endpoint exists elsewhere in this app to mirror.
+    """
+    tenant = await db.get(Tenant, tenant_id)
+    if tenant is None:
+        raise HTTPException(status_code=404, detail="Tenant not found")
+
+    if body.confirm_slug != tenant.slug:
+        raise HTTPException(
+            status_code=400,
+            detail="Confirmation text does not match this tenant's slug",
+        )
+
+    from app.tasks.retention import purge_tenant as purge_tenant_task
+
+    task = purge_tenant_task.delay(tenant_id=str(tenant_id))
+    return TenantPurgeResponse(task_id=task.id)

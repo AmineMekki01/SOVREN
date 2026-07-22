@@ -52,7 +52,16 @@
     "loadFailed": "Failed to load tenants",
     "updatePricingFailed": "Failed to update pricing",
     "updateTenantFailed": "Failed to update tenant",
-    "footerNote": "These are aggregate counts only. The platform console cannot read customer content — messages, documents, memories and user emails never leave a tenant's boundary."
+    "footerNote": "These are aggregate counts only. The platform console cannot read customer content — messages, documents, memories and user emails never leave a tenant's boundary.",
+    "delete": "Delete",
+    "deleteModalTitle": "Permanently delete {{name}}?",
+    "deleteModalDescription": "This erases every conversation, message, document, secret, and vector belonging to this tenant across Postgres, Qdrant, and Langfuse. This cannot be undone.",
+    "deleteModalConfirmLabel": "Type {{slug}} to confirm",
+    "deleteModalCancel": "Cancel",
+    "deleteModalConfirmButton": "Permanently delete",
+    "deleteModalDeleting": "Starting erasure…",
+    "deleteQueued": "Erasure queued",
+    "deleteFailed": "Failed to start erasure"
   },
   "accessRequests": {
     "title": "Access requests",
