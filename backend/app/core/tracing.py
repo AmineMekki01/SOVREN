@@ -191,6 +191,33 @@ def new_langfuse_handler(trace_id: str | None = None):
         return None
 
 
+def score_injection_heuristic(trace_id: str | None, *, tool_name: str, matched_pattern: str) -> None:
+    """Attach a Langfuse score flagging that a tool's output tripped the
+    prompt-injection heuristic (see app.agents.tools.detect_prompt_injection),
+    so an admin reviewing the trace sees it rather than debugging a weird
+    answer blind. Best-effort and never raises, tracing being unavailable
+    must never break the actual tool call this is just annotating.
+    """
+    if not trace_id or get_tracing_mode() == "off":
+        return
+    if not settings.langfuse_public_key or not settings.langfuse_secret_key:
+        return
+
+    try:
+        from langfuse import Langfuse
+
+        _init_client()
+        Langfuse().create_score(
+            name="tool_injection_heuristic",
+            value=1,
+            trace_id=trace_id,
+            data_type="BOOLEAN",
+            comment=f"{tool_name} output matched: {matched_pattern!r}",
+        )
+    except Exception:
+        logger.warning("Failed to record injection-heuristic score", exc_info=True)
+
+
 def trace_url_for(handler) -> str | None:
     """Return a browser-viewable link to the trace this handler just recorded,
     or None if tracing is disabled, the handler never recorded a trace, or no

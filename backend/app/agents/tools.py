@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 from typing import Annotated
 
 from langchain_core.tools import InjectedToolArg, tool
@@ -9,6 +10,43 @@ from langchain_core.tools import InjectedToolArg, tool
 from app.services.rag import RetrievedChunk, get_rag_service
 
 logger = logging.getLogger(__name__)
+
+_UNTRUSTED_CONTENT_TEMPLATE = '<retrieved_content source="{source}">\n{content}\n</retrieved_content>'
+
+_INJECTION_PATTERNS = [
+    re.compile(r"ignore\s+(all|any|the)?\s*(previous|prior|above)\s+instructions", re.IGNORECASE),
+    re.compile(r"disregard\s+(all|any|the)?\s*(previous|prior|above)\s+instructions", re.IGNORECASE),
+    re.compile(r"\bsystem\s+prompt\b", re.IGNORECASE),
+    re.compile(r"\bnew\s+instructions?\s*:", re.IGNORECASE),
+    re.compile(r"\byou\s+are\s+now\s+(a|an)\b", re.IGNORECASE),
+    re.compile(r"forget\s+(everything|all)\s+(you\s+(were|have\s+been)\s+told|previous)", re.IGNORECASE),
+]
+
+def _wrap_untrusted(content: str, source: str) -> str:
+    """Delimit tool-retrieved content so the model can tell it apart from its
+    own instructions. This is the structural half of the guard -- see also
+    the system-prompt framing added in graph.py's make_agent_node, and
+    detect_prompt_injection() below for the detection half. Only ever wraps
+    real retrieved content, never our own status strings ("no results
+    found", error messages) -- those aren't untrusted external data."""
+    return _UNTRUSTED_CONTENT_TEMPLATE.format(source=source, content=content)
+
+
+def detect_prompt_injection(text: str) -> str | None:
+    """Heuristic scan for prompt-injection attempts inside untrusted tool
+    output (web search results, retrieved documents).
+
+    Detection only, not prevention: a match gets flagged (a Langfuse score,
+    see graph.py's make_tools_node) for a human to review, never stripped or
+    blocked -- a false positive here must never silently break a legitimate
+    answer. Returns the matched snippet, or None.
+    """
+    for pattern in _INJECTION_PATTERNS:
+        match = pattern.search(text)
+        if match:
+            return match.group(0)
+    return None
+
 
 async def _retrieve_and_format(
     query: str,
@@ -38,7 +76,8 @@ async def _retrieve_and_format(
             f"[{c.rank}] {c.source_title}\nScore: {c.score:.3f}\n{c.text}"
         )
         sources.append({"rank": c.rank, "title": c.source_title, "id": c.source_id, "url": c.source_url})
-    return "\n\n---\n\n".join(lines), sources
+    formatted = "\n\n---\n\n".join(lines)
+    return _wrap_untrusted(formatted, "knowledge_base"), sources
 
 
 @tool
@@ -112,7 +151,8 @@ async def web_search(
             content = getattr(r, "content", "") or ""
             lines.append(f"[{i}] {title}\n{url}\n{content[:600]}")
             sources.append({"rank": i, "title": title, "url": url, "id": url})
-        return json.dumps({"text": "\n\n---\n\n".join(lines), "sources": sources})
+        formatted = "\n\n---\n\n".join(lines)
+        return json.dumps({"text": _wrap_untrusted(formatted, "web_search"), "sources": sources})
     except Exception as exc:
         logger.exception("Linkup search failed")
         return json.dumps({"text": f"Web search error: {exc}", "sources": []})

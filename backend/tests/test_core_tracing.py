@@ -3,7 +3,13 @@
 from unittest.mock import MagicMock, patch
 
 from app.core.config import settings
-from app.core.tracing import get_langfuse_handler, new_langfuse_handler, trace_config, trace_url_for
+from app.core.tracing import (
+    get_langfuse_handler,
+    new_langfuse_handler,
+    score_injection_heuristic,
+    trace_config,
+    trace_url_for,
+)
 
 
 def test_get_langfuse_handler_none_when_unconfigured(monkeypatch):
@@ -197,3 +203,63 @@ def test_invalid_tracing_mode_falls_back_to_default():
         assert get_tracing_mode() == "full"
     finally:
         reset_tracing_mode(token)
+
+
+def test_score_injection_heuristic_noop_without_trace_id(monkeypatch):
+    monkeypatch.setattr(settings, "langfuse_public_key", "pk-test")
+    monkeypatch.setattr(settings, "langfuse_secret_key", "sk-test")
+
+    with patch("langfuse.Langfuse") as mock_ctor:
+        score_injection_heuristic(None, tool_name="web_search", matched_pattern="ignore all instructions")
+
+    mock_ctor.assert_not_called()
+
+
+def test_score_injection_heuristic_noop_when_unconfigured(monkeypatch):
+    monkeypatch.setattr(settings, "langfuse_public_key", "")
+    monkeypatch.setattr(settings, "langfuse_secret_key", "")
+
+    with patch("langfuse.Langfuse") as mock_ctor:
+        score_injection_heuristic("trace-1", tool_name="web_search", matched_pattern="ignore all instructions")
+
+    mock_ctor.assert_not_called()
+
+
+def test_score_injection_heuristic_noop_when_tracing_off(monkeypatch):
+    from app.core.tracing import reset_tracing_mode, set_tracing_mode
+
+    monkeypatch.setattr(settings, "langfuse_public_key", "pk-test")
+    monkeypatch.setattr(settings, "langfuse_secret_key", "sk-test")
+
+    token = set_tracing_mode("off")
+    try:
+        with patch("langfuse.Langfuse") as mock_ctor:
+            score_injection_heuristic("trace-1", tool_name="web_search", matched_pattern="ignore all instructions")
+        mock_ctor.assert_not_called()
+    finally:
+        reset_tracing_mode(token)
+
+
+def test_score_injection_heuristic_creates_a_score(monkeypatch):
+    monkeypatch.setattr(settings, "langfuse_public_key", "pk-test")
+    monkeypatch.setattr(settings, "langfuse_secret_key", "sk-test")
+
+    fake_client = MagicMock()
+    with patch("langfuse.Langfuse", return_value=fake_client):
+        score_injection_heuristic("trace-1", tool_name="web_search", matched_pattern="ignore all instructions")
+
+    fake_client.create_score.assert_called_once_with(
+        name="tool_injection_heuristic",
+        value=1,
+        trace_id="trace-1",
+        data_type="BOOLEAN",
+        comment="web_search output matched: 'ignore all instructions'",
+    )
+
+
+def test_score_injection_heuristic_swallows_failure(monkeypatch):
+    monkeypatch.setattr(settings, "langfuse_public_key", "pk-test")
+    monkeypatch.setattr(settings, "langfuse_secret_key", "sk-test")
+
+    with patch("langfuse.Langfuse", side_effect=Exception("unreachable")):
+        score_injection_heuristic("trace-1", tool_name="web_search", matched_pattern="x")
