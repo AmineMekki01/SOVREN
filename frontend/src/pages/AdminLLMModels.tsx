@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import { Cpu, Save, Loader2, Cloud, ShieldCheck } from "lucide-react";
-import { api, type LLMSettings, type SovereigntyProfile, type TracingMode } from "@/lib/api";
+import { Cpu, Save, Loader2, Cloud, ShieldCheck, FlaskConical } from "lucide-react";
+import { api, type LLMSettings, type ModelOption, type SovereigntyProfile, type TracingMode } from "@/lib/api";
 import AdminPageHeader from "@/components/admin/AdminPageHeader";
 
 
@@ -44,6 +44,7 @@ export default function AdminLLMModels() {
   const SOVEREIGNTY_OPTIONS = getSovereigntyOptions(t);
   const TRACING_OPTIONS = getTracingOptions(t);
   const [settings, setSettings] = useState<LLMSettings | null>(null);
+  const [models, setModels] = useState<ModelOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -51,9 +52,10 @@ export default function AdminLLMModels() {
 
 
   useEffect(() => {
-    api.getLLMSettings()
-      .then((s) => {
+    Promise.all([api.getLLMSettings(), api.listModels()])
+      .then(([s, m]) => {
         setSettings(s);
+        setModels(m);
         setLoading(false);
       })
       .catch(() => {
@@ -85,6 +87,7 @@ export default function AdminLLMModels() {
       const updated = await api.updateLLMSettings({
         tracing_mode: settings.tracing_mode,
         sovereignty_profile: settings.sovereignty_profile,
+        eval_judge_model: settings.eval_judge_model,
       });
       setSettings(updated);
       setSuccess(t("llmModels.saveSuccess"));
@@ -189,6 +192,37 @@ export default function AdminLLMModels() {
               {t("llmModels.embeddingModelHint")}
             </p>
           </div>
+        </div>
+
+        {/* Eval judge model — which model scores Ragas metrics during agent evals */}
+        <div className="rounded-2xl border border-line/60 bg-card p-5 shadow-sm backdrop-blur-sm">
+          <div className="flex items-center gap-3 mb-3">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-violet-500/10">
+              <FlaskConical className="h-4 w-4 text-violet-500" />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-primary">{t("llmModels.evalJudgeModel")}</h2>
+              <p className="text-xs text-tertiary">{t("llmModels.evalJudgeModelHint")}</p>
+            </div>
+          </div>
+
+          <select
+            value={settings.eval_judge_model || ""}
+            onChange={(e) =>
+              setSettings((s) => (s ? { ...s, eval_judge_model: e.target.value || null } : s))
+            }
+            className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm text-primary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
+          >
+            <option value="">{t("llmModels.evalJudgeModelDefault")}</option>
+            {models.map((m) => (
+              <option key={m.name} value={m.name}>
+                {m.label} ({m.jurisdiction})
+              </option>
+            ))}
+          </select>
+          <p className="mt-2 text-[11px] text-tertiary">
+            {t("llmModels.evalJudgeModelFenceNote")}
+          </p>
         </div>
 
         {/* Trace capture (privacy) section */}

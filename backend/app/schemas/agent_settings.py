@@ -151,6 +151,7 @@ class AgentVersionOut(BaseModel):
 class AgentPublishRequest(BaseModel):
     """Request body for publishing an agent draft."""
     notes: str | None = None
+    force_publish_despite_failing_eval: bool = False
 
 
 class AgentDraftSave(BaseModel):

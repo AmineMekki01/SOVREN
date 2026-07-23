@@ -147,10 +147,12 @@ export interface AuditLogEntry {
 
 export class ApiError extends Error {
   status: number;
+  detail: unknown;
 
-  constructor(status: number, detail: string) {
-    super(detail);
+  constructor(status: number, message: string, detail?: unknown) {
+    super(message);
     this.status = status;
+    this.detail = detail !== undefined ? detail : message;
   }
 }
 
@@ -171,14 +173,16 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   });
 
   if (!res.ok) {
-    let detail = res.statusText;
+    let message = res.statusText;
+    let rawDetail: unknown = message;
     try {
       const body = await res.json();
-      detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+      rawDetail = body.detail;
+      message = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
     } catch {
       // keep statusText
     }
-    throw new ApiError(res.status, detail);
+    throw new ApiError(res.status, message, rawDetail);
   }
 
   if (res.status === 204) return undefined as T;
@@ -265,6 +269,16 @@ export interface AgentVersion {
 
 export interface AgentPublishRequest {
   notes?: string | null;
+  force_publish_despite_failing_eval?: boolean;
+}
+
+/** Shape of the 409 `detail` body when publish is blocked by a failing eval
+ * run (see backend/app/api/admin_agents.py's publish_agent). */
+export interface EvalGateFailureDetail {
+  message: string;
+  run_id: string;
+  completed_at: string | null;
+  failing_metrics: Record<string, { score: number | null; metric_passes: Record<string, boolean> | null }> | null;
 }
 
 export interface AgentSettingUpdate {
@@ -603,11 +617,13 @@ export interface LLMSettings {
   id: string;
   tracing_mode: TracingMode;
   sovereignty_profile: SovereigntyProfile;
+  eval_judge_model: string | null;
 }
 
 export interface LLMSettingsUpdate {
   tracing_mode: TracingMode;
   sovereignty_profile: SovereigntyProfile;
+  eval_judge_model?: string | null;
 }
 
 export interface ChatAttachment {

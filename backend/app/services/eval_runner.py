@@ -1,9 +1,12 @@
 """Agent evaluation runner using Ragas metrics."""
 
+import asyncio
 import logging
 import sys
 import time
 import uuid
+from dataclasses import dataclass
+from datetime import datetime
 from types import ModuleType
 from typing import Any
 
@@ -21,9 +24,26 @@ from app.core.tracing import new_langfuse_handler, trace_url_for
 logger = logging.getLogger(__name__)
 
 
-def _get_ragas_llm():
+def resolve_eval_judge_model(configured_model: str | None, profile: str) -> str:
+    """The model to use as the Ragas judge for one eval run."""
+    from app.agents.catalogue import DEFAULT_MODEL, SovereigntyViolation, validate_model_allowed
+
+    if configured_model:
+        try:
+            validate_model_allowed(configured_model, profile)
+            return configured_model
+        except SovereigntyViolation:
+            logger.warning(
+                "Configured eval judge model '%s' is no longer allowed under "
+                "sovereignty profile '%s'; falling back to %s",
+                configured_model, profile, DEFAULT_MODEL,
+            )
+    return DEFAULT_MODEL
+
+
+def _get_ragas_llm(model_id: str):
     from ragas.llms import LangchainLLMWrapper
-    return LangchainLLMWrapper(get_chat_model("gpt-4o-mini", temperature=0.0))
+    return LangchainLLMWrapper(get_chat_model(model_id, temperature=0.0))
 
 
 def _get_ragas_embeddings():
@@ -40,9 +60,14 @@ async def run_single_test(
     agent_slug: str,
     question: str,
     expected_answer: str,
+    judge_model: str | None = None,
 ) -> dict[str, Any]:
     """
     Run a single evaluation test against the provided agent graph.
+
+    judge_model: resolved via resolve_eval_judge_model() by the caller (which
+    has the tenant's LLMSettings in scope); defaults to DEFAULT_MODEL if not
+    given, e.g. for direct/test callers that don't have a tenant in context.
 
     Returns a dict with:
     - actual_answer: str
@@ -109,10 +134,11 @@ async def run_single_test(
         [len(c) for c in retrieved_contexts],
     )
 
+    from app.agents.catalogue import DEFAULT_MODEL
     from ragas.dataset_schema import SingleTurnSample
     from ragas.metrics import AnswerCorrectness, AnswerRelevancy, Faithfulness
 
-    llm = _get_ragas_llm()
+    llm = _get_ragas_llm(judge_model or DEFAULT_MODEL)
     embeddings = _get_ragas_embeddings()
 
     sample = SingleTurnSample(
@@ -122,32 +148,42 @@ async def run_single_test(
         retrieved_contexts=retrieved_contexts,
     )
 
-    metrics: dict[str, float] = {}
-    try:
-        from ragas.metrics._answer_similarity import AnswerSimilarity
-        answer_similarity = AnswerSimilarity(embeddings=embeddings)
-        ac = AnswerCorrectness(llm=llm, answer_similarity=answer_similarity)
-        metrics["answer_correctness"] = float(await ac.single_turn_ascore(sample) or 0.0)
-    except Exception:
-        logger.exception("AnswerCorrectness failed")
-        metrics["answer_correctness"] = 0.0
+    async def _score_answer_correctness() -> float:
+        try:
+            from ragas.metrics._answer_similarity import AnswerSimilarity
+            answer_similarity = AnswerSimilarity(embeddings=embeddings)
+            ac = AnswerCorrectness(llm=llm, answer_similarity=answer_similarity)
+            return float(await ac.single_turn_ascore(sample) or 0.0)
+        except Exception:
+            logger.exception("AnswerCorrectness failed")
+            return 0.0
 
-    try:
-        ar = AnswerRelevancy(llm=llm, embeddings=embeddings)
-        metrics["answer_relevancy"] = float(await ar.single_turn_ascore(sample) or 0.0)
-    except Exception:
-        logger.exception("AnswerRelevancy failed")
-        metrics["answer_relevancy"] = 0.0
+    async def _score_answer_relevancy() -> float:
+        try:
+            ar = AnswerRelevancy(llm=llm, embeddings=embeddings)
+            return float(await ar.single_turn_ascore(sample) or 0.0)
+        except Exception:
+            logger.exception("AnswerRelevancy failed")
+            return 0.0
 
-    if retrieved_contexts:
+    async def _score_faithfulness() -> float:
         try:
             f = Faithfulness(llm=llm)
-            metrics["faithfulness"] = float(await f.single_turn_ascore(sample) or 0.0)
+            return float(await f.single_turn_ascore(sample) or 0.0)
         except Exception:
             logger.exception("Faithfulness failed")
-            metrics["faithfulness"] = 0.0
+            return 0.0
+
+    metric_names = ["answer_correctness", "answer_relevancy"]
+    scorers = [_score_answer_correctness(), _score_answer_relevancy()]
+    if retrieved_contexts:
+        metric_names.append("faithfulness")
+        scorers.append(_score_faithfulness())
     else:
         logger.info("No retrieved contexts, skipping Faithfulness")
+
+    scores = await asyncio.gather(*scorers)
+    metrics: dict[str, float] = dict(zip(metric_names, scores))
 
     score = round(sum(metrics.values()) / len(metrics), 3) if metrics else 0.0
 
@@ -159,3 +195,65 @@ async def run_single_test(
         "duration_ms": duration_ms,
         "trace_url": trace_url_for(handler),
     }
+
+
+@dataclass(frozen=True)
+class EvalStatus:
+    """Whether an agent's most recent eval run, for a given config_source,
+    passed its own thresholds -- used to gate publishing (see admin_agents.py).
+    """
+    has_run: bool
+    passed: bool | None
+    run_id: uuid.UUID | None
+    completed_at: datetime | None
+    failing_metrics: dict[str, Any] | None = None
+
+
+async def get_latest_eval_status(db, agent_id: uuid.UUID, config_source: str) -> EvalStatus:
+    """The most recent completed eval run for this agent + config_source, and
+    whether it passed.
+
+    has_run=False covers both "no completed run exists" and "a completed run
+    exists but tested zero cases" (an empty test set) -- in both cases there
+    is nothing to actually judge a publish against, so both should behave the
+    same way to a caller deciding whether to gate.
+    """
+    from sqlalchemy import select
+
+    from app.models import AgentEvalResult, AgentEvalRun
+
+    run = await db.scalar(
+        select(AgentEvalRun)
+        .where(
+            AgentEvalRun.agent_id == agent_id,
+            AgentEvalRun.config_source == config_source,
+            AgentEvalRun.status == "completed",
+        )
+        .order_by(AgentEvalRun.completed_at.desc())
+        .limit(1)
+    )
+    if run is None:
+        return EvalStatus(has_run=False, passed=None, run_id=None, completed_at=None)
+
+    results = (
+        await db.execute(select(AgentEvalResult).where(AgentEvalResult.run_id == run.id))
+    ).scalars().all()
+    if not results:
+        return EvalStatus(has_run=False, passed=None, run_id=None, completed_at=None)
+
+    passed = all(r.passed for r in results)
+    failing_metrics = None
+    if not passed:
+        failing_metrics = {
+            str(r.test_id): {"score": r.score, "metric_passes": r.metric_passes}
+            for r in results
+            if not r.passed
+        }
+
+    return EvalStatus(
+        has_run=True,
+        passed=passed,
+        run_id=run.id,
+        completed_at=run.completed_at,
+        failing_metrics=failing_metrics,
+    )

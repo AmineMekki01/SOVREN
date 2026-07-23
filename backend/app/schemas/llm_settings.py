@@ -13,8 +13,10 @@ class LLMSettingsOut(BaseModel):
     id: UUID
     tracing_mode: TracingMode = "full"
     sovereignty_profile: str = "eu_sovereign"
+    eval_judge_model: str | None = None
 
 
 class LLMSettingsUpdate(BaseModel):
     tracing_mode: TracingMode = "full"
     sovereignty_profile: SovereigntyProfileLiteral = "eu_sovereign"
+    eval_judge_model: str | None = None

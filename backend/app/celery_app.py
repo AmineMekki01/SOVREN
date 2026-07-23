@@ -29,6 +29,12 @@ celery_app.conf.update(
         "app.services.s3.*": {"queue": "batch"},
         "app.services.gdrive.*": {"queue": "batch"},
     },
+    task_annotations={
+        "app.tasks.eval_tasks.execute_eval_run": {
+            "time_limit": 1800,
+            "soft_time_limit": 1500,
+        },
+    },
     beat_schedule={
         "process-eval-schedules": {
             "task": "app.tasks.eval_tasks.process_eval_schedules",

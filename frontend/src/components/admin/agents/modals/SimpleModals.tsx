@@ -1,5 +1,7 @@
 import { useTranslation } from "react-i18next";
-import { ExternalLink, Loader2, Rocket, Trash2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, Rocket, Trash2 } from "lucide-react";
+
+import type { AgentEvalRun, EvalGateFailureDetail } from "@/lib/api";
 
 interface DeleteConfirmProps {
   slug: string;
@@ -47,10 +49,28 @@ interface PublishModalProps {
   publishing: boolean;
   onCancel: () => void;
   onPublish: () => void;
+  evalRuns: AgentEvalRun[];
+  hasDraft: boolean;
+  evalGateFailure: EvalGateFailureDetail | null;
+  onPublishAnyway: () => void;
 }
 
-export function PublishModal({ isPublished, publishNotes, setPublishNotes, publishing, onCancel, onPublish }: PublishModalProps) {
+function latestRelevantEvalRun(evalRuns: AgentEvalRun[], hasDraft: boolean): AgentEvalRun | null {
+  const configSource = hasDraft ? "draft" : "published";
+  const candidates = evalRuns
+    .filter((r) => r.config_source === configSource && r.status === "completed" && r.total_tests > 0)
+    .sort((a, b) => new Date(b.completed_at || 0).getTime() - new Date(a.completed_at || 0).getTime());
+  return candidates[0] || null;
+}
+
+export function PublishModal({
+  isPublished, publishNotes, setPublishNotes, publishing, onCancel, onPublish,
+  evalRuns, hasDraft, evalGateFailure, onPublishAnyway,
+}: PublishModalProps) {
   const { t } = useTranslation("adminAgents");
+  const latestRun = latestRelevantEvalRun(evalRuns, hasDraft);
+  const latestRunPassed = latestRun ? latestRun.fail_count === 0 : null;
+
   return (
     <div className="animate-fade-in fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4">
       <div className="animate-scale-in bg-canvas border border-line rounded-2xl p-6 w-full max-w-sm space-y-4 shadow-2xl">
@@ -70,6 +90,36 @@ export function PublishModal({ isPublished, publishNotes, setPublishNotes, publi
           </div>
         </div>
 
+        {latestRun && (
+          <div
+            className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-xs ${
+              latestRunPassed
+                ? "border-success/30 bg-success-soft text-success"
+                : "border-warning/30 bg-warning-soft text-warning"
+            }`}
+          >
+            {latestRunPassed ? (
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+            ) : (
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+            )}
+            <span>
+              {latestRunPassed
+                ? t("simpleModals.evalStatusPassed", { count: latestRun.total_tests })
+                : t("simpleModals.evalStatusFailed", {
+                    failed: latestRun.fail_count, total: latestRun.total_tests,
+                  })}
+            </span>
+          </div>
+        )}
+
+        {evalGateFailure && (
+          <div className="space-y-2 rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-xs text-danger">
+            <p className="font-medium">{t("simpleModals.evalGateBlockedTitle")}</p>
+            <p>{t("simpleModals.evalGateBlockedHint")}</p>
+          </div>
+        )}
+
         <label className="block">
           <span className="text-xs font-medium text-secondary">{t("simpleModals.notesOptional")}</span>
           <textarea
@@ -88,14 +138,25 @@ export function PublishModal({ isPublished, publishNotes, setPublishNotes, publi
           >
             {t("simpleModals.cancel")}
           </button>
-          <button
-            onClick={onPublish}
-            disabled={publishing}
-            className="flex items-center gap-1.5 bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 disabled:opacity-50 px-4 py-2 rounded-lg text-sm font-medium text-white transition shadow-lg shadow-brand/15"
-          >
-            {publishing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Rocket className="h-4 w-4" />}
-            {publishing ? t("simpleModals.publishing") : t("simpleModals.publish")}
-          </button>
+          {evalGateFailure ? (
+            <button
+              onClick={onPublishAnyway}
+              disabled={publishing}
+              className="flex items-center gap-1.5 bg-danger hover:bg-danger-hover disabled:opacity-50 px-4 py-2 rounded-lg text-sm font-medium text-white transition shadow-lg shadow-danger/15"
+            >
+              {publishing ? <Loader2 className="h-4 w-4 animate-spin" /> : <AlertTriangle className="h-4 w-4" />}
+              {publishing ? t("simpleModals.publishing") : t("simpleModals.publishAnyway")}
+            </button>
+          ) : (
+            <button
+              onClick={onPublish}
+              disabled={publishing}
+              className="flex items-center gap-1.5 bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 disabled:opacity-50 px-4 py-2 rounded-lg text-sm font-medium text-white transition shadow-lg shadow-brand/15"
+            >
+              {publishing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Rocket className="h-4 w-4" />}
+              {publishing ? t("simpleModals.publishing") : t("simpleModals.publish")}
+            </button>
+          )}
         </div>
       </div>
     </div>

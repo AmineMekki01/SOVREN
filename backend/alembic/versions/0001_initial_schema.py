@@ -946,9 +946,21 @@ def upgrade() -> None:
         ),
     )
 
+    # ===== per-tenant eval judge model =====
+    # Null means "use the default judge model" (resolved at eval-run time,
+    # see app.services.eval_runner) -- not stored here so the fallback can
+    # change without a migration.
+    op.add_column(
+        "llm_settings",
+        sa.Column("eval_judge_model", sa.String(100), nullable=True),
+    )
+
 
 
 def downgrade() -> None:
+    # ===== undo eval judge model =====
+    op.drop_column("llm_settings", "eval_judge_model")
+
     # ===== undo tenant_sso_config =====
     op.drop_table("tenant_sso_config")
 

@@ -4,7 +4,7 @@ import type {
   AgentSetting, AgentSettingCreate, AgentVersion, AgentVersionDetail,
   AgentFeedbackSummary, MessageFeedback, AgentEvalTestSetDetail, AgentEvalRun,
   AgentEvalRunDetail, AgentEvalSchedule, DbUser, KnowledgeSource, UploadSettings,
-  ModelOption, Skill, SkillCreate,
+  ModelOption, Skill, SkillCreate, EvalGateFailureDetail,
 } from "@/lib/api";
 import AgentIcon from "@/components/AgentIcon";
 import { getAllTabs, hasDraftChanges, type TabKey } from "./agentUtils";
@@ -62,6 +62,8 @@ interface Props {
   onOpenPublishModal: () => void;
   onDiscardDraft: () => void;
   onClosePublishModal: () => void;
+  evalGateFailure: EvalGateFailureDetail | null;
+  onPublishAnyway: () => void;
 
   showTestDraft: boolean;
   testDraftMessage: string;
@@ -300,6 +302,10 @@ export default function AgentDetailPanel(props: Props) {
           publishing={props.publishing}
           onCancel={props.onClosePublishModal}
           onPublish={props.onPublish}
+          evalRuns={props.evalRuns}
+          hasDraft={!!(s.draft_config && Object.keys(s.draft_config).length > 0)}
+          evalGateFailure={props.evalGateFailure}
+          onPublishAnyway={props.onPublishAnyway}
         />
       )}
 

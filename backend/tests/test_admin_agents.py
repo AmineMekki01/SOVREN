@@ -273,6 +273,117 @@ async def test_publish_agent_is_audited(client, admin_headers, session_factory, 
         assert entry.target_id == "hr"
 
 
+async def _seed_eval_run(session_factory, agent_id, config_source="published", passed=True):
+    """One completed eval run with a single result, for testing the
+    eval-gated publish check."""
+    from datetime import datetime, timezone
+
+    from app.models import AgentEvalResult, AgentEvalRun, AgentEvalTest, AgentEvalTestSet
+
+    async with session_factory() as session:
+        test_set = AgentEvalTestSet(agent_id=agent_id, name="Regression", created_by="admin@sovren.fr")
+        session.add(test_set)
+        await session.flush()
+        test = AgentEvalTest(test_set_id=test_set.id, question="What is our PTO policy?", expected_answer="25 days")
+        session.add(test)
+        await session.flush()
+
+        run = AgentEvalRun(
+            agent_id=agent_id, name="Nightly run", status="completed",
+            config_source=config_source, created_by="admin@sovren.fr",
+            completed_at=datetime.now(timezone.utc),
+        )
+        session.add(run)
+        await session.flush()
+
+        result = AgentEvalResult(
+            run_id=run.id, test_id=test.id, actual_answer="25 days",
+            score=1.0 if passed else 0.1, passed=passed,
+            metric_passes={"answer_correctness": passed},
+        )
+        session.add(result)
+        await session.commit()
+        await session.refresh(run)
+        return run
+
+
+async def test_publish_succeeds_with_no_eval_history(client, admin_headers, session_factory, monkeypatch):
+    """An agent that was never eval-instrumented must not be punished for it."""
+    await _seed_upload_settings(session_factory, monkeypatch)
+    await _seed_agent(session_factory, slug="hr", name="HR")
+
+    res = await client.post("/api/admin/agents/hr/publish", headers=admin_headers, json={})
+    assert res.status_code == 200
+
+
+async def test_publish_succeeds_with_a_passing_eval(client, admin_headers, session_factory, monkeypatch):
+    await _seed_upload_settings(session_factory, monkeypatch)
+    agent = await _seed_agent(session_factory, slug="hr", name="HR")
+    await _seed_eval_run(session_factory, agent.id, config_source="published", passed=True)
+
+    res = await client.post("/api/admin/agents/hr/publish", headers=admin_headers, json={})
+    assert res.status_code == 200
+
+
+async def test_publish_409s_on_failing_eval_without_override(client, admin_headers, session_factory, monkeypatch):
+    await _seed_upload_settings(session_factory, monkeypatch)
+    agent = await _seed_agent(session_factory, slug="hr", name="HR")
+    run = await _seed_eval_run(session_factory, agent.id, config_source="published", passed=False)
+
+    res = await client.post("/api/admin/agents/hr/publish", headers=admin_headers, json={})
+
+    assert res.status_code == 409
+    detail = res.json()["detail"]
+    assert detail["run_id"] == str(run.id)
+    assert detail["failing_metrics"]
+
+
+async def test_publish_succeeds_with_override_and_is_audited(client, admin_headers, session_factory, monkeypatch):
+    from sqlalchemy import select
+
+    from app.models.audit_log import AuditLog
+
+    await _seed_upload_settings(session_factory, monkeypatch)
+    agent = await _seed_agent(session_factory, slug="hr", name="HR")
+    run = await _seed_eval_run(session_factory, agent.id, config_source="published", passed=False)
+
+    res = await client.post(
+        "/api/admin/agents/hr/publish",
+        headers=admin_headers,
+        json={"force_publish_despite_failing_eval": True},
+    )
+
+    assert res.status_code == 200
+    assert res.json()["is_published"] is True
+
+    async with session_factory() as session:
+        entry = await session.scalar(
+            select(AuditLog).where(AuditLog.action == "agent.publish", AuditLog.target_id == "hr")
+        )
+        assert entry.extra["published_despite_failing_eval"] is True
+        assert entry.extra["eval_run_id"] == str(run.id)
+
+
+async def test_publish_gates_on_draft_config_source_not_published(
+    client, admin_headers, session_factory, monkeypatch,
+):
+    """A failing eval against the currently *published* config must not
+    block publishing a draft that was never itself evaluated -- the gate
+    always checks whatever config is actually about to go live."""
+    await _seed_upload_settings(session_factory, monkeypatch)
+    agent = await _seed_agent(session_factory, slug="hr", name="HR", system_prompt="live")
+    await _seed_eval_run(session_factory, agent.id, config_source="published", passed=False)
+
+    await client.post(
+        "/api/admin/agents/hr/draft",
+        headers=admin_headers,
+        json={"system_prompt": "new draft prompt"},
+    )
+
+    res = await client.post("/api/admin/agents/hr/publish", headers=admin_headers, json={})
+    assert res.status_code == 200
+
+
 async def test_restore_agent_version(client, admin_headers, session_factory):
     agent = await _seed_agent(session_factory, slug="hr", name="HR", system_prompt="current")
     async with session_factory() as session:

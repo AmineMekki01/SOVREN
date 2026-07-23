@@ -7,8 +7,11 @@ from sqlalchemy import select
 
 from app.celery_app import celery_app
 from app.db.celery_session import get_celery_session_factory, run_async, tenant_scoped_session
-from app.models import AgentEvalRun, AgentEvalResult, AgentEvalSchedule, AgentEvalTest, AgentEvalTestSet, AgentSettings
-from app.services.eval_runner import run_single_test
+from app.models import (
+    AgentEvalRun, AgentEvalResult, AgentEvalSchedule, AgentEvalTest, AgentEvalTestSet,
+    AgentSettings, LLMSettings,
+)
+from app.services.eval_runner import resolve_eval_judge_model, run_single_test
 from app.tasks.base import TenantTask
 
 logger = logging.getLogger(__name__)
@@ -49,6 +52,12 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
                 await db.commit()
                 return
 
+            llm_settings = await db.scalar(select(LLMSettings))
+            judge_model = resolve_eval_judge_model(
+                getattr(llm_settings, "eval_judge_model", None),
+                getattr(llm_settings, "sovereignty_profile", None) or "eu_sovereign",
+            )
+
             use_draft = agent.draft_config is not None and len(agent.draft_config) > 0
             logger.info(
                 "Agent %s is_published=%s use_draft=%s before eval run",
@@ -87,7 +96,7 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
             if use_draft:
                 from app.agents.runtime import build_graph_config
                 from app.agents.graph import build_graph
-                async with session_factory() as cfg_session:
+                async with tenant_scoped_session() as cfg_session:
                     registry, settings_map, workflows = await build_graph_config(cfg_session, slug=agent.slug)
                 graph = build_graph(
                     checkpointer=None,
@@ -108,6 +117,7 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
                         agent_slug=agent.slug,
                         question=test.question,
                         expected_answer=test.expected_answer,
+                        judge_model=judge_model,
                     )
                 except Exception:
                     logger.exception("Test %s failed", test.id)

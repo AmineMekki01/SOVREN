@@ -20,6 +20,7 @@ from app.core.config import settings
 from app.core.tracing import new_langfuse_handler, trace_config, trace_url_for
 from app.models import AgentSettings, AgentSkill, AgentVersion, Connector, LLMSettings, Skill, UploadSettings
 from app.services.audit import record_audit
+from app.services.eval_runner import get_latest_eval_status
 from app.schemas.agent_settings import (
     AgentDraftSave,
     AgentPublishRequest,
@@ -461,6 +462,27 @@ async def publish_agent(
     if row is None:
         raise HTTPException(status_code=404, detail="Agent not found")
 
+    eval_config_source = "draft" if row.draft_config else "published"
+    eval_status = await get_latest_eval_status(db, row.id, eval_config_source)
+    force_override = (
+        eval_status.has_run
+        and not eval_status.passed
+        and body.force_publish_despite_failing_eval
+    )
+    if eval_status.has_run and not eval_status.passed and not body.force_publish_despite_failing_eval:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": (
+                    "The latest eval run for this agent failed its thresholds. "
+                    "Resubmit with force_publish_despite_failing_eval=true to publish anyway."
+                ),
+                "run_id": str(eval_status.run_id),
+                "completed_at": eval_status.completed_at.isoformat() if eval_status.completed_at else None,
+                "failing_metrics": eval_status.failing_metrics,
+            },
+        )
+
     live_config = {
         "name": row.name,
         "description": row.description,
@@ -528,6 +550,8 @@ async def publish_agent(
     await record_audit(
         db, actor_email=user.email, actor_user_id=user.id,
         action="agent.publish", target_type="agent", target_id=slug,
+        published_despite_failing_eval=force_override,
+        eval_run_id=str(eval_status.run_id) if eval_status.has_run else None,
     )
     await db.commit()
     await db.refresh(row)

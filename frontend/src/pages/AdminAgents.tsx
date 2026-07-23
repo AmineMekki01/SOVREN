@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Plus, RefreshCw, Bot } from "lucide-react";
-import { api, type AgentSetting, type AgentSettingCreate, type KnowledgeSource, type DbUser, type AgentVersion, type AgentVersionDetail, type MessageFeedback, type AgentFeedbackSummary, type AgentEvalTestSetDetail, type AgentEvalRun, type AgentEvalRunDetail, type AgentEvalSchedule, type UploadSettings, type ModelOption, type Skill, type SkillCreate } from "@/lib/api";
+import { api, ApiError, type AgentSetting, type AgentSettingCreate, type KnowledgeSource, type DbUser, type AgentVersion, type AgentVersionDetail, type MessageFeedback, type AgentFeedbackSummary, type AgentEvalTestSetDetail, type AgentEvalRun, type AgentEvalRunDetail, type AgentEvalSchedule, type UploadSettings, type ModelOption, type Skill, type SkillCreate, type EvalGateFailureDetail } from "@/lib/api";
 import AgentListTable from "@/components/admin/agents/AgentListTable";
 import CreateAgentPanel from "@/components/admin/agents/CreateAgentPanel";
 import AdminPageHeader from "@/components/admin/AdminPageHeader";
@@ -38,6 +38,7 @@ export default function AdminAgents() {
   const [showPublishModal, setShowPublishModal] = useState(false);
   const [publishNotes, setPublishNotes] = useState("");
   const [publishing, setPublishing] = useState(false);
+  const [evalGateFailure, setEvalGateFailure] = useState<EvalGateFailureDetail | null>(null);
   const [restoring, setRestoring] = useState(false);
   const [versionDetail, setVersionDetail] = useState<AgentVersionDetail | null>(null);
   const [showTestDraft, setShowTestDraft] = useState(false);
@@ -243,21 +244,32 @@ export default function AdminAgents() {
     await loadSkills(selected.slug);
   };
 
-  const handlePublish = async () => {
+  const publishAgent = async (force: boolean) => {
     if (!selected) return;
     setPublishing(true);
     setError(null);
     try {
-      await api.publishAgent(selected.slug, { notes: publishNotes.trim() || undefined });
+      await api.publishAgent(selected.slug, {
+        notes: publishNotes.trim() || undefined,
+        force_publish_despite_failing_eval: force || undefined,
+      });
       setShowPublishModal(false);
       setPublishNotes("");
+      setEvalGateFailure(null);
       await refresh();
-    } catch (e: any) {
-      setError(e.message || t("page.publishFailed"));
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        setEvalGateFailure(e.detail as EvalGateFailureDetail);
+      } else {
+        setError((e as Error).message || t("page.publishFailed"));
+      }
     } finally {
       setPublishing(false);
     }
   };
+
+  const handlePublish = () => publishAgent(false);
+  const handlePublishAnyway = () => publishAgent(true);
 
   const handleDiscardDraft = async () => {
     if (!selected) return;
@@ -533,9 +545,18 @@ export default function AdminAgents() {
               setPublishNotes={setPublishNotes}
               publishing={publishing}
               onPublish={handlePublish}
-              onOpenPublishModal={() => setShowPublishModal(true)}
+              onPublishAnyway={handlePublishAnyway}
+              evalGateFailure={evalGateFailure}
+              onOpenPublishModal={() => {
+                setShowPublishModal(true);
+                if (selected) loadEvalData(selected.slug);
+              }}
               onDiscardDraft={handleDiscardDraft}
-              onClosePublishModal={() => { setShowPublishModal(false); setPublishNotes(""); }}
+              onClosePublishModal={() => {
+                setShowPublishModal(false);
+                setPublishNotes("");
+                setEvalGateFailure(null);
+              }}
               showTestDraft={showTestDraft}
               testDraftMessage={testDraftMessage}
               setTestDraftMessage={setTestDraftMessage}

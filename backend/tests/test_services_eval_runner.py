@@ -241,3 +241,169 @@ async def test_run_single_test_content_as_list():
             fake_graph, "hr", "q", "a"
         )
         assert result["actual_answer"] == "List answer"
+
+
+async def _seed_agent(session_factory):
+    from app.models import AgentSettings
+
+    async with session_factory() as session:
+        agent = AgentSettings(slug="hr", name="HR")
+        session.add(agent)
+        await session.commit()
+        await session.refresh(agent)
+        return agent
+
+
+async def _seed_run(session_factory, agent_id, *, config_source, status, results_passed):
+    """results_passed: list of bools, one AgentEvalResult per entry. Empty
+    list means a completed run with zero results (an empty test set)."""
+    from datetime import datetime, timezone
+
+    from app.models import AgentEvalResult, AgentEvalRun, AgentEvalTest, AgentEvalTestSet
+
+    async with session_factory() as session:
+        test_set = AgentEvalTestSet(agent_id=agent_id, name="Set", created_by="a@b.com")
+        session.add(test_set)
+        await session.flush()
+
+        run = AgentEvalRun(
+            agent_id=agent_id, name="run", status=status, config_source=config_source,
+            created_by="a@b.com",
+            completed_at=datetime.now(timezone.utc) if status == "completed" else None,
+        )
+        session.add(run)
+        await session.flush()
+
+        for passed in results_passed:
+            test = AgentEvalTest(test_set_id=test_set.id, question="q", expected_answer="a")
+            session.add(test)
+            await session.flush()
+            session.add(AgentEvalResult(
+                run_id=run.id, test_id=test.id, score=1.0 if passed else 0.0, passed=passed,
+            ))
+        await session.commit()
+        await session.refresh(run)
+        return run
+
+
+async def test_get_latest_eval_status_no_run_at_all(session_factory):
+    from app.services.eval_runner import get_latest_eval_status
+
+    agent = await _seed_agent(session_factory)
+    async with session_factory() as session:
+        status = await get_latest_eval_status(session, agent.id, "published")
+
+    assert status.has_run is False
+    assert status.passed is None
+
+
+async def test_get_latest_eval_status_empty_test_set_counts_as_no_run(session_factory):
+    """A completed run with zero results (an empty test set) has nothing to
+    judge a publish against -- same as no run existing at all."""
+    from app.services.eval_runner import get_latest_eval_status
+
+    agent = await _seed_agent(session_factory)
+    await _seed_run(session_factory, agent.id, config_source="published", status="completed", results_passed=[])
+
+    async with session_factory() as session:
+        status = await get_latest_eval_status(session, agent.id, "published")
+
+    assert status.has_run is False
+
+
+async def test_get_latest_eval_status_all_passed(session_factory):
+    from app.services.eval_runner import get_latest_eval_status
+
+    agent = await _seed_agent(session_factory)
+    await _seed_run(
+        session_factory, agent.id, config_source="published", status="completed",
+        results_passed=[True, True],
+    )
+
+    async with session_factory() as session:
+        status = await get_latest_eval_status(session, agent.id, "published")
+
+    assert status.has_run is True
+    assert status.passed is True
+    assert status.failing_metrics is None
+
+
+async def test_get_latest_eval_status_one_failure_fails_the_run(session_factory):
+    from app.services.eval_runner import get_latest_eval_status
+
+    agent = await _seed_agent(session_factory)
+    await _seed_run(
+        session_factory, agent.id, config_source="published", status="completed",
+        results_passed=[True, False],
+    )
+
+    async with session_factory() as session:
+        status = await get_latest_eval_status(session, agent.id, "published")
+
+    assert status.has_run is True
+    assert status.passed is False
+    assert len(status.failing_metrics) == 1
+
+
+async def test_get_latest_eval_status_ignores_non_completed_runs(session_factory):
+    """A still-running or failed-to-execute eval run isn't a verdict on the
+    agent's quality -- it must not gate a publish either way."""
+    from app.services.eval_runner import get_latest_eval_status
+
+    agent = await _seed_agent(session_factory)
+    await _seed_run(session_factory, agent.id, config_source="published", status="running", results_passed=[])
+
+    async with session_factory() as session:
+        status = await get_latest_eval_status(session, agent.id, "published")
+
+    assert status.has_run is False
+
+
+def test_resolve_eval_judge_model_uses_configured_model_when_allowed():
+    from app.services.eval_runner import resolve_eval_judge_model
+
+    assert resolve_eval_judge_model("glm-5.2", "eu_sovereign") == "glm-5.2"
+
+
+def test_resolve_eval_judge_model_falls_back_when_unconfigured():
+    from app.agents.catalogue import DEFAULT_MODEL
+    from app.services.eval_runner import resolve_eval_judge_model
+
+    assert resolve_eval_judge_model(None, "eu_sovereign") == DEFAULT_MODEL
+
+
+def test_resolve_eval_judge_model_falls_back_when_no_longer_allowed():
+    """A tenant's sovereignty profile changed after eval_judge_model was
+    saved (e.g. eu_sovereign -> ... a Frontier-only model would leak eval
+    data outside the tenant's committed jurisdiction if silently reused."""
+    from app.agents.catalogue import DEFAULT_MODEL
+    from app.services.eval_runner import resolve_eval_judge_model
+
+    assert resolve_eval_judge_model("gpt-5.6-sol", "eu_sovereign") == DEFAULT_MODEL
+
+
+def test_resolve_eval_judge_model_falls_back_for_unknown_model_id():
+    from app.agents.catalogue import DEFAULT_MODEL
+    from app.services.eval_runner import resolve_eval_judge_model
+
+    assert resolve_eval_judge_model("not-a-real-model", "eu_sovereign") == DEFAULT_MODEL
+
+
+async def test_get_latest_eval_status_is_scoped_to_config_source(session_factory):
+    """A failing run recorded against the published config must not surface
+    when checking the draft config_source, and vice versa."""
+    from app.services.eval_runner import get_latest_eval_status
+
+    agent = await _seed_agent(session_factory)
+    await _seed_run(
+        session_factory, agent.id, config_source="published", status="completed",
+        results_passed=[False],
+    )
+
+    async with session_factory() as session:
+        draft_status = await get_latest_eval_status(session, agent.id, "draft")
+        published_status = await get_latest_eval_status(session, agent.id, "published")
+
+    assert draft_status.has_run is False
+    assert published_status.has_run is True
+    assert published_status.passed is False

@@ -61,6 +61,37 @@ async def test_models_endpoint_offers_frontier_after_switching(client, admin_hea
 
 
 @pytest.mark.asyncio
+async def test_eval_judge_model_can_be_set_within_profile(client, admin_headers):
+    r = await client.put(
+        "/api/admin/llm-settings",
+        headers=admin_headers,
+        json={**FULL_BODY, "sovereignty_profile": "eu_sovereign", "eval_judge_model": "glm-5.2"},
+    )
+    assert r.status_code == 200
+    assert r.json()["eval_judge_model"] == "glm-5.2"
+
+
+@pytest.mark.asyncio
+async def test_eval_judge_model_outside_profile_is_rejected(client, admin_headers):
+    """Same guard as agent model selection: the eval judge sends real
+    question/answer/context data to whatever provider it calls, so it must
+    not bypass the tenant's own sovereignty commitment."""
+    r = await client.put(
+        "/api/admin/llm-settings",
+        headers=admin_headers,
+        json={**FULL_BODY, "sovereignty_profile": "eu_sovereign", "eval_judge_model": "gpt-5.6-sol"},
+    )
+    assert r.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_eval_judge_model_defaults_to_unset(client, admin_headers):
+    r = await client.get("/api/admin/llm-settings", headers=admin_headers)
+    assert r.status_code == 200
+    assert r.json()["eval_judge_model"] is None
+
+
+@pytest.mark.asyncio
 async def test_every_option_carries_a_jurisdiction_label(client, admin_headers):
     """The legal position must be visible at the point of choosing a model."""
     r = await client.get("/api/admin/agents/models", headers=admin_headers)

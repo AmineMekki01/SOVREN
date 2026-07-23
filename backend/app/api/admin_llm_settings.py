@@ -1,9 +1,10 @@
 """Admin LLM settings API."""
 
 import httpx
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 
+from app.agents.catalogue import SovereigntyViolation, validate_model_allowed
 from app.api.deps import AdminUser, DbSession
 from app.core.config import settings as app_settings
 from app.models import LLMSettings
@@ -38,9 +39,16 @@ async def update_llm_settings(
     db: DbSession,
     body: LLMSettingsUpdate,
 ) -> LLMSettingsOut:
+    if body.eval_judge_model:
+        try:
+            validate_model_allowed(body.eval_judge_model, body.sovereignty_profile)
+        except SovereigntyViolation as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
     row = await _get_or_create(db)
     row.tracing_mode = body.tracing_mode
     row.sovereignty_profile = body.sovereignty_profile
+    row.eval_judge_model = body.eval_judge_model
     await db.commit()
     await db.refresh(row)
 
