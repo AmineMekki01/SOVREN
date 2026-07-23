@@ -186,7 +186,7 @@
     "noResultsYet": "Aucun résultat pour l'instant.",
     "pass_badge": "RÉUSSI",
     "fail_badge": "ÉCHOUÉ",
-    "viewTraceInLangfuse": "Voir la trace complète dans Langfuse",
+    "viewTrace": "Voir la trace complète",
     "trace": "Trace",
     "actual": "Réponse obtenue",
     "score": "Score",

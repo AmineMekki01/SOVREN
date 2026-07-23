@@ -342,6 +342,7 @@ export default function AgentDetailPanel(props: Props) {
       {props.selectedEvalRun && (
         <RunDetailModal
           run={props.selectedEvalRun}
+          agentSlug={s.slug}
           onClose={props.onCloseRunDetail}
           onContextClick={props.onSelectContext}
         />

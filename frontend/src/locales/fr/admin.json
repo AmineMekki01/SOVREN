@@ -427,6 +427,7 @@
   "traceView": {
     "title": "Trace",
     "backToConversation": "Retour à la conversation",
+    "backToEvalRun": "Retour à l'évaluation",
     "conversationLabel": "Conversation",
     "agentLabel": "Agent",
     "modelLabel": "Modèle",

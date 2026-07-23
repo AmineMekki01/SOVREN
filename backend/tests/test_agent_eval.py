@@ -1,6 +1,7 @@
 """Tests for agent evaluation API."""
 
 import uuid
+from unittest.mock import patch
 
 import pytest
 
@@ -122,3 +123,95 @@ async def test_get_eval_run_detail(client, admin_headers, session_factory, monke
 async def test_get_nonexistent_run(client, admin_headers):
     res = await client.get(f"/api/admin/agents/hr/eval-runs/{uuid.uuid4()}", headers=admin_headers)
     assert res.status_code == 404
+
+
+async def _seed_run_with_result(session_factory, agent, *, trace_url=None):
+    from app.models import AgentEvalResult, AgentEvalTest
+
+    async with session_factory() as session:
+        test_set = AgentEvalTestSet(agent_id=agent.id, name="Set", created_by="admin@example.com")
+        session.add(test_set)
+        await session.flush()
+        test = AgentEvalTest(test_set_id=test_set.id, question="q", expected_answer="a")
+        session.add(test)
+        await session.flush()
+        run = AgentEvalRun(agent_id=agent.id, name="Run 1", status="completed", thresholds={}, created_by="admin@example.com")
+        session.add(run)
+        await session.flush()
+        result = AgentEvalResult(run_id=run.id, test_id=test.id, trace_url=trace_url)
+        session.add(result)
+        await session.commit()
+        await session.refresh(run)
+        await session.refresh(result)
+        return run, result
+
+
+async def test_get_eval_result_trace_admin_only(client, auth_headers):
+    res = await client.get(
+        f"/api/admin/agents/hr/eval-runs/{uuid.uuid4()}/results/{uuid.uuid4()}/trace",
+        headers=auth_headers,
+    )
+    assert res.status_code == 403
+
+
+async def test_get_eval_result_trace_unknown_run(client, admin_headers, session_factory):
+    agent = await _seed_agent(session_factory)
+    _, result = await _seed_run_with_result(session_factory, agent, trace_url="http://localhost:3000/trace/abc123")
+
+    res = await client.get(
+        f"/api/admin/agents/hr/eval-runs/{uuid.uuid4()}/results/{result.id}/trace",
+        headers=admin_headers,
+    )
+    assert res.status_code == 404
+
+
+async def test_get_eval_result_trace_no_trace_url(client, admin_headers, session_factory):
+    agent = await _seed_agent(session_factory)
+    run, result = await _seed_run_with_result(session_factory, agent, trace_url=None)
+
+    res = await client.get(
+        f"/api/admin/agents/hr/eval-runs/{run.id}/results/{result.id}/trace",
+        headers=admin_headers,
+    )
+    assert res.status_code == 404
+
+
+async def test_get_eval_result_trace_result_belongs_to_different_run(
+    client, admin_headers, session_factory,
+):
+    agent = await _seed_agent(session_factory)
+    _, result = await _seed_run_with_result(session_factory, agent, trace_url="http://localhost:3000/trace/abc123")
+    other_run, _ = await _seed_run_with_result(session_factory, agent, trace_url=None)
+
+    res = await client.get(
+        f"/api/admin/agents/hr/eval-runs/{other_run.id}/results/{result.id}/trace",
+        headers=admin_headers,
+    )
+    assert res.status_code == 404
+
+
+async def test_get_eval_result_trace_happy_path(client, admin_headers, session_factory):
+    from datetime import UTC, datetime
+
+    from app.schemas.trace import TraceDetailOut
+
+    agent = await _seed_agent(session_factory)
+    run, result = await _seed_run_with_result(
+        session_factory, agent, trace_url="http://localhost:3000/trace/abc123",
+    )
+
+    fake_detail = TraceDetailOut(
+        id="abc123", name="eval run", timestamp=datetime(2026, 1, 1, tzinfo=UTC),
+        latency=1.0, total_cost=0.01, input=None, output=None, observations=[],
+    )
+    with patch("app.api.agent_eval.get_trace_detail", return_value=fake_detail) as mock_get:
+        res = await client.get(
+            f"/api/admin/agents/hr/eval-runs/{run.id}/results/{result.id}/trace",
+            headers=admin_headers,
+        )
+
+    assert res.status_code == 200
+    body = res.json()
+    assert body["id"] == "abc123"
+    assert body["agent_id"] == "hr"
+    assert mock_get.call_args[0][0] == "abc123"

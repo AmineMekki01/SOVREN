@@ -1218,6 +1218,10 @@ export const api = {
   // Trace viewer (tenant-scoped proxy — admins never get direct Langfuse access)
   getMessageTrace: (messageId: string) =>
     request<TraceDetail>(`/admin/messages/${encodeURIComponent(messageId)}/trace`),
+  getEvalResultTrace: (agentSlug: string, runId: string, resultId: string) =>
+    request<TraceDetail>(
+      `/admin/agents/${encodeURIComponent(agentSlug)}/eval-runs/${runId}/results/${resultId}/trace`,
+    ),
   getAgentSetting: (slug: string) =>
     request<AgentSetting>(`/admin/agents/${encodeURIComponent(slug)}`),
 

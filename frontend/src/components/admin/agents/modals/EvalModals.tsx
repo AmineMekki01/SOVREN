@@ -1,5 +1,6 @@
+import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { X, Rocket, ExternalLink } from "lucide-react";
+import { X, Rocket, Activity } from "lucide-react";
 import type { AgentEvalTestSetDetail, AgentEvalRunDetail } from "@/lib/api";
 
 interface LaunchRunModalProps {
@@ -95,12 +96,14 @@ export function LaunchRunModal({ launchRunForm, setLaunchRunForm, evalTestSets, 
 
 interface RunDetailModalProps {
   run: AgentEvalRunDetail;
+  agentSlug: string;
   onClose: () => void;
   onContextClick: (ctx: string) => void;
 }
 
-export function RunDetailModal({ run, onClose, onContextClick }: RunDetailModalProps) {
+export function RunDetailModal({ run, agentSlug, onClose, onContextClick }: RunDetailModalProps) {
   const { t } = useTranslation("adminAgents");
+  const navigate = useNavigate();
   return (
     <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4" onClick={onClose}>
       <div className="bg-canvas border border-line rounded-2xl w-full max-w-4xl max-h-[90vh] overflow-y-auto shadow-2xl" onClick={(e) => e.stopPropagation()}>
@@ -139,16 +142,14 @@ export function RunDetailModal({ run, onClose, onContextClick }: RunDetailModalP
                     )}
                     <span className="text-xs text-tertiary font-mono">{res.duration_ms}ms</span>
                     {res.trace_url && (
-                      <a
-                        href={res.trace_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                      <button
+                        onClick={() => navigate(`/admin/traces/eval/${agentSlug}/${run.id}/${res.id}`)}
                         className="flex items-center gap-1 text-[10px] text-brand hover:underline"
-                        title={t("evalModals.viewTraceInLangfuse")}
+                        title={t("evalModals.viewTrace")}
                       >
-                        <ExternalLink className="h-3 w-3" />
+                        <Activity className="h-3 w-3" />
                         {t("evalModals.trace")}
-                      </a>
+                      </button>
                     )}
                   </div>
                 </div>

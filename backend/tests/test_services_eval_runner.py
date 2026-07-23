@@ -93,8 +93,57 @@ async def test_run_single_test_includes_trace_url_when_tracing_enabled():
 
         assert result["trace_url"] == "http://localhost:3000/trace/abc123"
 
-        call_args = fake_graph.ainvoke.call_args
-        assert call_args[0][1]["callbacks"] == [fake_handler]
+
+async def test_run_single_test_tags_trace_with_tenant_id():
+    """Ensure the eval trace is tagged with the tenant ID so get_trace_detail() can find it."""
+    import uuid as uuid_module
+
+    from app.core.tenant_context import reset_current_tenant, set_current_tenant
+    from app.services import eval_runner
+
+    tenant_id = uuid_module.uuid4()
+    token = set_current_tenant(tenant_id)
+
+    fake_graph = MagicMock()
+    fake_final_state = {
+        "messages": [
+            HumanMessage(content="What is the policy?"),
+            AIMessage(content="The policy is 30 days."),
+        ],
+        "sources": [],
+    }
+    fake_graph.ainvoke = AsyncMock(return_value=fake_final_state)
+
+    fake_handler = MagicMock()
+    fake_handler.last_trace_id = "abc123"
+
+    try:
+        with patch("app.services.eval_runner._get_ragas_llm"), \
+             patch("app.services.eval_runner._get_ragas_embeddings"), \
+             patch("app.services.eval_runner.new_langfuse_handler", return_value=fake_handler), \
+             patch("ragas.dataset_schema.SingleTurnSample"), \
+             patch("ragas.metrics.AnswerCorrectness") as mock_ac_cls, \
+             patch("ragas.metrics.AnswerRelevancy") as mock_ar_cls, \
+             patch("ragas.metrics.Faithfulness"), \
+             patch("ragas.metrics._answer_similarity.AnswerSimilarity") as mock_as_cls:
+
+            mock_metric = MagicMock()
+            mock_metric.single_turn_ascore = AsyncMock(return_value=0.85)
+            mock_ac_cls.return_value = mock_metric
+            mock_ar_cls.return_value = mock_metric
+            mock_as_cls.return_value = MagicMock()
+
+            await eval_runner.run_single_test(
+                fake_graph, "hr", "What is the policy?", "The policy is 30 days.",
+            )
+    finally:
+        reset_current_tenant(token)
+
+    call_config = fake_graph.ainvoke.call_args[0][1]
+    assert call_config["callbacks"] == [fake_handler]
+    assert f"tenant:{tenant_id}" in call_config["metadata"]["langfuse_tags"]
+    assert "eval" in call_config["metadata"]["langfuse_tags"]
+    assert "hr" in call_config["metadata"]["langfuse_tags"]
 
 
 async def test_run_single_test_with_retrieved_contexts_from_tool():

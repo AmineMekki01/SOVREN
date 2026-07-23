@@ -19,7 +19,7 @@ from langchain_core.messages import HumanMessage
 
 from app.agents.llm import get_chat_model
 from app.core.config import settings
-from app.core.tracing import new_langfuse_handler, trace_url_for
+from app.core.tracing import new_langfuse_handler, trace_config, trace_url_for
 
 logger = logging.getLogger(__name__)
 
@@ -84,8 +84,7 @@ async def run_single_test(
 
     handler = new_langfuse_handler()
     if handler is not None:
-        config["callbacks"] = [handler]
-        config["metadata"] = {"langfuse_tags": ["eval", agent_slug]}
+        config = trace_config(config, agent_slug=agent_slug, tags=["eval"], handler=handler)
 
     initial_state = {"messages": [HumanMessage(content=question)], "forced_agent": agent_slug}
     final_state = await graph.ainvoke(initial_state, config)

@@ -103,6 +103,7 @@ export default function App() {
         <Route path="upload-settings" element={<AdminUploadSettings />} />
         <Route path="usage" element={<AdminUsage />} />
         <Route path="traces/:messageId" element={<AdminTraceView />} />
+        <Route path="traces/eval/:agentSlug/:runId/:resultId" element={<AdminTraceView />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

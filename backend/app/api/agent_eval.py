@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
+from app.api.admin_traces import _extract_trace_id
 from app.api.deps import AdminUser, DbSession
 from app.models import (
     AgentEvalResult,
@@ -15,6 +16,8 @@ from app.models import (
     AgentEvalTestSet,
     AgentSettings,
 )
+from app.schemas.trace import TraceDetailOut
+from app.services.langfuse_admin import get_trace_detail
 from app.schemas.agent_eval import (
     AgentEvalResultOut,
     AgentEvalRunCreate,
@@ -383,6 +386,42 @@ async def get_eval_run_detail(
             "results": results_out,
         }
     )
+
+
+@router.get("/{slug}/eval-runs/{run_id}/results/{result_id}/trace", response_model=TraceDetailOut)
+async def get_eval_result_trace(
+    slug: str,
+    run_id: uuid.UUID,
+    result_id: uuid.UUID,
+    user: AdminUser,
+    db: DbSession,
+) -> TraceDetailOut:
+    """
+    Get the trace detail for a specific evaluation result.
+    
+    This endpoint retrieves the full trace details from Langfuse for a given
+    evaluation result, allowing users to view the complete conversation flow
+    and execution details.
+    """
+    agent = await _get_agent_by_slug(db, slug)
+    run = await db.get(AgentEvalRun, run_id)
+    if run is None or run.agent_id != agent.id:
+        raise HTTPException(status_code=404, detail="Run not found")
+
+    result = await db.get(AgentEvalResult, result_id)
+    if result is None or result.run_id != run.id or not result.trace_url:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No trace available for this result")
+
+    trace_id = _extract_trace_id(result.trace_url)
+    if trace_id is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No trace available for this result")
+
+    detail = get_trace_detail(trace_id, user.tenant_id)
+    if detail is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Trace not found or no longer available")
+
+    detail.agent_id = agent.slug
+    return detail
 
 
 @router.delete("/{slug}/eval-runs/{run_id}", status_code=204)

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, Bot, CheckCircle2, ChevronDown, ChevronUp, Clock, Coins, Loader2, Activity, Flag, MoonStar } from "lucide-react";
+import { ArrowLeft, Bot, CheckCircle2, ChevronDown, ChevronUp, Clock, Loader2, Activity, Flag, MoonStar } from "lucide-react";
 
 import { api, ApiError, type AgentSetting, type TraceDetail, type TraceObservation } from "@/lib/api";
 import AdminPageHeader from "@/components/admin/AdminPageHeader";
@@ -214,7 +214,6 @@ function ObservationNode({ node }: { node: ObservationTreeNode }) {
                 <span>{t("traceView.tokens")}: {obs.prompt_tokens ?? 0}/{obs.completion_tokens ?? 0}/{obs.total_tokens}</span>
               )}
               {obs.latency != null && <span>{obs.latency.toFixed(2)}s</span>}
-              {obs.cost != null && <span>${obs.cost.toFixed(4)}</span>}
             </div>
           </div>
           {expanded ? (
@@ -290,7 +289,10 @@ function AgentCard({ agent }: { agent: AgentSetting }) {
 
 export default function AdminTraceView() {
   const { t } = useTranslation("admin");
-  const { messageId } = useParams<{ messageId: string }>();
+  const { messageId, agentSlug, runId, resultId } = useParams<{
+    messageId?: string; agentSlug?: string; runId?: string; resultId?: string;
+  }>();
+  const isEvalTrace = !!(agentSlug && runId && resultId);
   const navigate = useNavigate();
   const [trace, setTrace] = useState<TraceDetail | null>(null);
   const [agent, setAgent] = useState<AgentSetting | null>(null);
@@ -298,15 +300,18 @@ export default function AdminTraceView() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (!messageId) return;
+    if (!messageId && !isEvalTrace) return;
     let cancelled = false;
     setLoading(true);
     setError("");
     setTrace(null);
     setAgent(null);
 
-    api
-      .getMessageTrace(messageId)
+    const fetchTrace = isEvalTrace
+      ? api.getEvalResultTrace(agentSlug!, runId!, resultId!)
+      : api.getMessageTrace(messageId!);
+
+    fetchTrace
       .then(async (detail) => {
         if (cancelled) return;
         setTrace(detail);
@@ -329,7 +334,7 @@ export default function AdminTraceView() {
     return () => {
       cancelled = true;
     };
-  }, [messageId, t]);
+  }, [messageId, agentSlug, runId, resultId, isEvalTrace, t]);
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -346,6 +351,15 @@ export default function AdminTraceView() {
           >
             <ArrowLeft className="h-4 w-4" />
             {t("traceView.backToConversation")}
+          </button>
+        )}
+        {isEvalTrace && agentSlug && (
+          <button
+            onClick={() => navigate(`/admin/agents/${agentSlug}/evaluation`)}
+            className="flex items-center gap-2 rounded-xl border border-line/60 bg-card px-3 py-2 text-sm text-secondary transition hover:bg-hover hover:text-primary"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            {t("traceView.backToEvalRun")}
           </button>
         )}
       </AdminPageHeader>
@@ -383,12 +397,6 @@ export default function AdminTraceView() {
               </span>
               {trace.latency != null && (
                 <span>{t("traceView.latency")}: {trace.latency.toFixed(2)}s</span>
-              )}
-              {trace.total_cost != null && (
-                <span className="flex items-center gap-1.5">
-                  <Coins className="h-3.5 w-3.5 text-tertiary" />
-                  {t("traceView.cost")}: ${trace.total_cost.toFixed(4)}
-                </span>
               )}
             </div>
           </div>
