@@ -24,7 +24,7 @@ async def _check_db() -> dict:
 
 async def _check_qdrant() -> dict:
     try:
-        from app.services.rag import get_rag_service
+        from app.domains.knowledge.rag import get_rag_service
 
         rag = get_rag_service()
         collections = await rag.qdrant.get_collections()

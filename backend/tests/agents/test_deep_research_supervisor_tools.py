@@ -1,0 +1,114 @@
+"""Regression tests for two ways the deep-research supervisor loop broke
+Mistral's strict tool call/result validation (invalid_request_message_order,
+code 3230):
+
+1. supervisor_tools() grouped all think_tool results before all ConductResearch
+   results instead of preserving the model's original tool_calls order
+   ("Unexpected tool call id ... in tool results").
+2. An EMPTY ToolMessage content from the compression model returning empty
+   output gets silently DROPPED by LiteLLM's Mistral transform
+   (_is_empty_assistant_message runs on every role, and a tool message's only
+   non-assistant field, tool_call_id, is never inspected). The dropped result
+   leaves its tool_call unanswered ("Not the same number of function calls and
+   responses" / "Expected last role User or Tool ... but got assistant").
+"""
+
+import pytest
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+
+from app.domains.agents.deep_research import DeepResearchConfig, compress_research, supervisor_tools
+
+
+@pytest.mark.asyncio
+async def test_supervisor_tools_preserves_original_tool_call_order(monkeypatch):
+    from app.domains.agents import deep_research
+
+    class _FakeSubgraph:
+        async def ainvoke(self, payload, _config=None):
+            return {"compressed_research": f"findings for {payload['research_topic']}", "sources": []}
+
+    class _FakeBuilder:
+        def compile(self):
+            return _FakeSubgraph()
+
+    monkeypatch.setattr(deep_research, "_build_researcher_subgraph", lambda config: _FakeBuilder())
+
+    tool_calls = [
+        {"name": "ConductResearch", "args": {"research_topic": "gpu serving"}, "id": "call_research_1"},
+        {"name": "think_tool", "args": {"reflection": "need more on throughput"}, "id": "call_think_1"},
+        {"name": "ConductResearch", "args": {"research_topic": "1000 concurrent requests"}, "id": "call_research_2"},
+    ]
+    most_recent = AIMessage(content="", tool_calls=tool_calls)
+    state = {
+        "supervisor_messages": [most_recent],
+        "research_iterations": 0,
+        "research_brief": "brief",
+    }
+    dr_config = DeepResearchConfig(max_concurrent_research_units=3)
+
+    result = await supervisor_tools(state, dr_config)
+
+    produced_ids = [m.tool_call_id for m in result.update["supervisor_messages"]]
+    expected_ids = [tc["id"] for tc in tool_calls]
+    assert produced_ids == expected_ids, (
+        f"tool result order must match the model's original tool_calls order "
+        f"(got {produced_ids}, expected {expected_ids}) or providers with strict "
+        f"ordering validation (e.g. Mistral) will reject the next request"
+    )
+
+
+@pytest.mark.asyncio
+async def test_supervisor_tools_never_emits_empty_tool_message_content(monkeypatch):
+    """A researcher subgraph returning compressed_research='' must not produce
+    an empty ToolMessage -- LiteLLM's Mistral transform drops those."""
+    from app.domains.agents import deep_research
+
+    class _FakeSubgraph:
+        async def ainvoke(self, _payload, _config=None):
+            return {"compressed_research": "", "sources": []}
+
+    class _FakeBuilder:
+        def compile(self):
+            return _FakeSubgraph()
+
+    monkeypatch.setattr(deep_research, "_build_researcher_subgraph", lambda config: _FakeBuilder())
+
+    most_recent = AIMessage(content="", tool_calls=[
+        {"name": "ConductResearch", "args": {"research_topic": "gpu serving"}, "id": "call_1"},
+    ])
+    state = {"supervisor_messages": [most_recent], "research_iterations": 0}
+
+    result = await supervisor_tools(state, DeepResearchConfig())
+
+    msgs = result.update["supervisor_messages"]
+    assert len(msgs) == 1
+    assert msgs[0].content.strip(), "empty ToolMessage content gets dropped by LiteLLM's Mistral transform"
+
+
+@pytest.mark.asyncio
+async def test_compress_research_falls_back_to_raw_findings_on_empty_output(monkeypatch):
+    """Compression model returning empty content must fall back to the raw
+    tool findings instead of propagating '' into a supervisor ToolMessage."""
+    from app.domains.agents import deep_research
+
+    class _EmptyModel:
+        async def ainvoke(self, _messages):
+            return AIMessage(content="")
+
+    monkeypatch.setattr(deep_research, "get_chat_model", lambda *a, **k: _EmptyModel())
+
+    state = {
+        "researcher_messages": [
+            HumanMessage(content="topic"),
+            AIMessage(content="", tool_calls=[
+                {"name": "web_search", "args": {"query": "vllm"}, "id": "ws1"},
+            ]),
+            ToolMessage(content="vLLM supports continuous batching", name="web_search", tool_call_id="ws1"),
+        ],
+        "sources": [],
+    }
+
+    result = await compress_research(state, DeepResearchConfig())
+
+    assert result["compressed_research"].strip()
+    assert "continuous batching" in result["compressed_research"]

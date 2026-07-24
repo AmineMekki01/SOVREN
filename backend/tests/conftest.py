@@ -18,8 +18,14 @@ from app.db.session import get_db, get_platform_db
 from app.main import app as fastapi_app
 import app.models  # register models on Base.metadata
 from app.models.user import User, UserRole
+from app.integrations import email as _email_module
 
 DEFAULT_TEST_TENANT = __import__("uuid").UUID("00000000-0000-0000-0000-000000000001")
+
+# Captured at collection time, before _no_real_email ever runs, so `real_send`
+# has the genuine function to restore rather than whatever the autouse fixture
+# most recently swapped in.
+_REAL_EMAIL_SEND = _email_module._send
 
 
 @pytest.fixture(autouse=True)
@@ -43,6 +49,29 @@ def _default_tenant_context():
     token = set_current_tenant(DEFAULT_TEST_TENANT)
     yield
     reset_current_tenant(token)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_email(monkeypatch):
+    """The test container runs with live Scaleway TEM credentials (same .env
+    as dev/prod), so any test that exercises an email-sending code path
+    without its own mock fires a real transactional email. This bit us: a
+    routine `pytest` run sent a dozen real sends to test fixture addresses
+    (marie@acme.com, jane@globex.com, ...) via the live provider. Patching
+    the one low-level network call every send_* helper funnels through
+    makes that impossible regardless of whether an individual test
+    remembers to mock it."""
+    async def _fake_send(**kwargs):
+        return True
+
+    monkeypatch.setattr("app.integrations.email._send", _fake_send)
+
+
+@pytest.fixture
+def real_send(monkeypatch):
+    """Opt out of the _no_real_email safety net for tests that unit-test
+    _send itself against a faked httpx client (no real network involved)."""
+    monkeypatch.setattr(_email_module, "_send", _REAL_EMAIL_SEND)
 
 
 @pytest.fixture

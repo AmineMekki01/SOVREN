@@ -12,7 +12,7 @@ class Secret(Base):
     Reusable, typed credential record referenced by one or more Connectors.
 
     Credentials are stored as Fernet-encrypted JSON. Sensitive fields (per
-    app.services.secret_schemas.SECRET_TYPE_SCHEMAS) are never returned to
+    app.domains.connectors.secret_schemas.SECRET_TYPE_SCHEMAS) are never returned to
     clients once saved - only non-sensitive fields are revealed on read.
     """
     __tablename__ = "secrets"

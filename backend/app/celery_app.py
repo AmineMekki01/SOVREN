@@ -8,7 +8,7 @@ celery_app = Celery(
     "app",
     broker=settings.redis_url,
     backend=settings.redis_url,
-    include=["app.services.notion", "app.services.s3", "app.services.gdrive", "app.tasks.retention", "app.tasks.eval_tasks", "app.tasks.memory_maintenance"],
+    include=["app.domains.knowledge.sync.notion", "app.domains.knowledge.sync.s3", "app.domains.knowledge.sync.gdrive", "app.domains.chat.tasks", "app.domains.platform.tasks", "app.domains.usage.tasks", "app.domains.evals.tasks", "app.domains.agents.tasks"],
 )
 
 celery_app.conf.update(
@@ -22,30 +22,32 @@ celery_app.conf.update(
     worker_prefetch_multiplier=1,
     task_default_queue="interactive",
     task_routes={
-        "app.tasks.eval_tasks.*": {"queue": "batch"},
-        "app.tasks.memory_maintenance.*": {"queue": "batch"},
-        "app.tasks.retention.*": {"queue": "batch"},
-        "app.services.notion.*": {"queue": "batch"},
-        "app.services.s3.*": {"queue": "batch"},
-        "app.services.gdrive.*": {"queue": "batch"},
+        "app.domains.evals.tasks.*": {"queue": "batch"},
+        "app.domains.usage.tasks.*": {"queue": "batch"},
+        "app.domains.platform.tasks.*": {"queue": "batch"},
+        "app.domains.agents.tasks.*": {"queue": "batch"},
+        "app.domains.chat.tasks.*": {"queue": "batch"},
+        "app.domains.knowledge.sync.notion.*": {"queue": "batch"},
+        "app.domains.knowledge.sync.s3.*": {"queue": "batch"},
+        "app.domains.knowledge.sync.gdrive.*": {"queue": "batch"},
     },
     task_annotations={
-        "app.tasks.eval_tasks.execute_eval_run": {
+        "app.domains.evals.tasks.execute_eval_run": {
             "time_limit": 1800,
             "soft_time_limit": 1500,
         },
     },
     beat_schedule={
         "process-eval-schedules": {
-            "task": "app.tasks.eval_tasks.process_eval_schedules",
+            "task": "app.domains.evals.tasks.process_eval_schedules",
             "schedule": 300.0,
         },
         "decay-stale-memories": {
-            "task": "app.tasks.memory_maintenance.decay_stale_memories",
+            "task": "app.domains.agents.tasks.decay_stale_memories",
             "schedule": 604800.0,  # weekly
         },
         "purge-old-traces": {
-            "task": "app.tasks.retention.purge_old_traces",
+            "task": "app.domains.usage.tasks.purge_old_traces",
             "schedule": 86400.0,  # daily
         },
     },
@@ -69,7 +71,7 @@ def shutdown_worker_process(**kwargs):
 
     async def _shutdown():
         await dispose_celery_engine()
-        from app.tasks.eval_tasks import _worker_runtime
+        from app.domains.evals.tasks import _worker_runtime
         if _worker_runtime is not None:
             await _worker_runtime.shutdown()
 

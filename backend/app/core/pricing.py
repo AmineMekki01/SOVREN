@@ -2,7 +2,7 @@
 
 import logging
 
-from app.agents.catalogue import get_entry
+from app.domains.agents.catalogue import get_entry
 
 logger = logging.getLogger(__name__)
 

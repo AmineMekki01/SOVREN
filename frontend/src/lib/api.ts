@@ -119,7 +119,6 @@ export interface Agent {
   agent_type: string;
   is_router: boolean;
   is_orchestrator: boolean;
-  icon_url?: string | null;
   memory_enabled?: boolean;
 }
 
@@ -235,7 +234,6 @@ export interface AgentSetting {
   agent_type: string;
   research_config: ResearchConfig | null;
   memory_enabled: boolean;
-  icon_url?: string | null;
   created_at: string;
   updated_at: string;
   draft_config: Record<string, unknown> | null;
@@ -1058,13 +1056,6 @@ export const api = {
     request<AgentSetting>(`/admin/agents/${encodeURIComponent(slug)}`, { method: "PUT", body: JSON.stringify(body) }),
   deleteAgentSetting: (slug: string) =>
     request<void>(`/admin/agents/${encodeURIComponent(slug)}`, { method: "DELETE" }),
-  uploadAgentIcon: (slug: string, file: File) => {
-    const formData = new FormData();
-    formData.append("file", file);
-    return request<AgentSetting>(`/admin/agents/${encodeURIComponent(slug)}/icon`, { method: "POST", body: formData });
-  },
-  deleteAgentIcon: (slug: string) =>
-    request<AgentSetting>(`/admin/agents/${encodeURIComponent(slug)}/icon`, { method: "DELETE" }),
   publishAgent: (slug: string, body?: AgentPublishRequest) =>
     request<AgentSetting>(`/admin/agents/${encodeURIComponent(slug)}/publish`, { method: "POST", body: JSON.stringify(body || {}) }),
   discardAgentDraft: (slug: string) =>

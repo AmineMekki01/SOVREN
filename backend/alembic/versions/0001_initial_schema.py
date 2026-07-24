@@ -948,7 +948,7 @@ def upgrade() -> None:
 
     # ===== per-tenant eval judge model =====
     # Null means "use the default judge model" (resolved at eval-run time,
-    # see app.services.eval_runner) -- not stored here so the fallback can
+    # see app.domains.evals.runner) -- not stored here so the fallback can
     # change without a migration.
     op.add_column(
         "llm_settings",

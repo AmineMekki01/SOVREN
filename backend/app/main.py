@@ -7,45 +7,13 @@ from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 
-from app.agents.runtime import AgentRuntime
-from app.api.access_requests import router as access_requests_router
-from app.api.admin_agent_templates import router as admin_agent_templates_router
-from app.api.admin_agents import router as admin_agents_router
-from app.api.admin_skills import router as admin_skills_router
-from app.api.admin_llm_settings import router as admin_llm_settings_router
-from app.api.admin_sso import router as admin_sso_router
-from app.api.admin_status import router as admin_status_router
-from app.api.admin_traces import router as admin_traces_router
-from app.api.admin_upload_settings import router as admin_upload_settings_router
-from app.api.admin_usage import router as admin_usage_router
-from app.api.agent_eval import router as agent_eval_router
-from app.api.agent_memory import router as agent_memory_router
-from app.api.agent_workflows import router as agent_workflows_router
-from app.api.admin_users import router as admin_users_router
-from app.api.admin_audit_log import router as admin_audit_log_router
-from app.api.auth import router as auth_router
-from app.api.chat import router as chat_router
-from app.api.chat_upload import router as chat_upload_router
-from app.api.chat_ws import router as chat_ws_router
-from app.api.connector_browse import router as connector_browse_router
-from app.api.feedback import router as feedback_router
-from app.api.connector_credentials import router as connector_credentials_router
-from app.api.conversation_folders import router as conversation_folders_router
-from app.api.conversations import router as conversations_router
-from app.api.users_me import router as users_me_router
-from app.api.health import router as health_router
-from app.api.issue_reports import router as issue_reports_router
-from app.api.knowledge_sources import router as knowledge_sources_router
-from app.api.platform_access_requests import router as platform_access_requests_router
-from app.api.platform_issue_reports import router as platform_issue_reports_router
-from app.api.platform_status import router as platform_status_router
-from app.api.platform_tenants import router as platform_tenants_router
-from app.api.secrets import router as secrets_router
+from app.domains.agents.runtime import AgentRuntime
+from app.api.router import api_router
 from app.core.config import settings
 from app.core.logging import configure_logging, get_logger
 from app.core.rate_limit import limiter
 from app.core.tenant_middleware import TenantMiddleware
-from app.services.rag import get_rag_service
+from app.domains.knowledge.rag import get_rag_service
 
 configure_logging()
 logger = get_logger(__name__)
@@ -58,7 +26,7 @@ def _check_model_credentials() -> None:
     key is missing fails at first use, in front of a customer. The default
     model is fatal-by-log because every agent falls back to it.
     """
-    from app.agents.catalogue import (
+    from app.domains.agents.catalogue import (
         CATALOGUE,
         DEFAULT_MODEL,
         get_entry,
@@ -112,14 +80,14 @@ async def lifespan(app: FastAPI):
     app.state.rag = rag
 
     try:
-        from app.services.memory import ensure_memories_collection
+        from app.domains.agents.services.memory import ensure_memories_collection
         await ensure_memories_collection()
         logger.info("Memories Qdrant collection ready")
     except Exception:
         logger.exception("Memories collection init failed")
 
     try:
-        from app.services.langfuse_admin import sync_model_pricing
+        from app.domains.usage.services.langfuse_admin import sync_model_pricing
         sync_model_pricing()
     except Exception:
         logger.exception("Langfuse model pricing sync failed at startup")
@@ -154,39 +122,7 @@ def create_app() -> FastAPI:
 
     Instrumentator().instrument(app).expose(app, endpoint="/metrics", include_in_schema=False)
 
-    app.include_router(health_router, prefix="/api")
-    app.include_router(access_requests_router, prefix="/api")
-    app.include_router(platform_access_requests_router, prefix="/api")
-    app.include_router(platform_tenants_router, prefix="/api")
-    app.include_router(platform_status_router, prefix="/api")
-    app.include_router(platform_issue_reports_router, prefix="/api")
-    app.include_router(issue_reports_router, prefix="/api")
-    app.include_router(auth_router, prefix="/api")
-    app.include_router(conversations_router, prefix="/api")
-    app.include_router(conversation_folders_router, prefix="/api")
-    app.include_router(users_me_router, prefix="/api")
-    app.include_router(chat_router, prefix="/api")
-    app.include_router(chat_upload_router, prefix="/api")
-    app.include_router(chat_ws_router, prefix="/api")
-    app.include_router(agent_memory_router, prefix="/api")
-    app.include_router(admin_agents_router, prefix="/api")
-    app.include_router(admin_skills_router, prefix="/api")
-    app.include_router(admin_agent_templates_router, prefix="/api")
-    app.include_router(admin_usage_router, prefix="/api")
-    app.include_router(agent_eval_router, prefix="/api")
-    app.include_router(agent_workflows_router, prefix="/api")
-    app.include_router(admin_users_router, prefix="/api")
-    app.include_router(admin_audit_log_router, prefix="/api")
-    app.include_router(admin_status_router, prefix="/api")
-    app.include_router(admin_upload_settings_router, prefix="/api")
-    app.include_router(admin_llm_settings_router, prefix="/api")
-    app.include_router(admin_sso_router, prefix="/api")
-    app.include_router(admin_traces_router, prefix="/api")
-    app.include_router(knowledge_sources_router, prefix="/api")
-    app.include_router(feedback_router, prefix="/api")
-    app.include_router(connector_credentials_router, prefix="/api")
-    app.include_router(secrets_router, prefix="/api")
-    app.include_router(connector_browse_router, prefix="/api")
+    app.include_router(api_router, prefix="/api")
 
     return app
 
