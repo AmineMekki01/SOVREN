@@ -4,7 +4,7 @@ credentials - see app/api/secrets.py."""
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 
-from app.api.deps import AdminUser, DbSession
+from app.api.deps import AIAdminUser, DbSession
 from app.models import Connector, Secret
 from app.domains.connectors.schemas import ConnectorCreate, ConnectorOut, ConnectorUpdate
 from app.domains.usage.services.audit import record_audit
@@ -20,7 +20,7 @@ async def _get_secret_or_404(secret_id, db: DbSession) -> Secret:
 
 
 @router.get("", response_model=list[ConnectorOut])
-async def list_connectors(user: AdminUser, db: DbSession) -> list[ConnectorOut]:
+async def list_connectors(user: AIAdminUser, db: DbSession) -> list[ConnectorOut]:
     """List all connectors."""
     result = await db.scalars(select(Connector).order_by(Connector.created_at.desc()))
     return [ConnectorOut.model_validate(r) for r in result.all()]
@@ -28,7 +28,7 @@ async def list_connectors(user: AdminUser, db: DbSession) -> list[ConnectorOut]:
 
 @router.post("", response_model=ConnectorOut, status_code=201)
 async def create_connector(
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
     body: ConnectorCreate,
 ) -> ConnectorOut:
@@ -71,7 +71,7 @@ async def create_connector(
 @router.patch("/{slug}", response_model=ConnectorOut)
 async def update_connector(
     slug: str,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
     body: ConnectorUpdate,
 ) -> ConnectorOut:
@@ -99,7 +99,7 @@ async def update_connector(
 
 
 @router.delete("/{slug}", status_code=204)
-async def delete_connector(slug: str, user: AdminUser, db: DbSession):
+async def delete_connector(slug: str, user: AIAdminUser, db: DbSession):
     """
     Delete a connector.
 

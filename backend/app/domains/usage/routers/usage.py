@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel
 from sqlalchemy import func, select, text
 
-from app.api.deps import AdminUser, DbSession
+from app.api.deps import AIAdminUser, DbSession
 from app.models import TokenBudget, TokenUsage, User
 
 router = APIRouter(prefix="/admin/usage", tags=["admin"])
@@ -66,7 +66,7 @@ def _month_start() -> datetime:
 
 @router.get("/summary", response_model=UsageSummary)
 async def get_usage_summary(
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
     start_date: str | None = Query(None, description="ISO date string; defaults to start of current month"),
     end_date: str | None = Query(None, description="ISO date string; defaults to now"),
@@ -148,7 +148,7 @@ async def get_usage_summary(
 
 @router.get("/timeseries", response_model=list[TimeseriesPoint])
 async def get_usage_timeseries(
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
     days: int = Query(30, ge=1, le=365),
     agent_slug: str | None = Query(None),
@@ -187,7 +187,7 @@ async def get_usage_timeseries(
 
 @router.get("/recent", response_model=list[RecentUsageItem])
 async def get_recent_usage(
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
     limit: int = Query(50, ge=1, le=500),
     offset: int = Query(0, ge=0),
@@ -219,7 +219,7 @@ async def get_recent_usage(
 
 
 @router.get("/budgets", response_model=list[BudgetOut])
-async def list_budgets(user: AdminUser, db: DbSession) -> list[BudgetOut]:
+async def list_budgets(user: AIAdminUser, db: DbSession) -> list[BudgetOut]:
     """List all token budgets."""
     rows = await db.scalars(select(TokenBudget).order_by(TokenBudget.scope, TokenBudget.scope_id))
     return [
@@ -238,7 +238,7 @@ async def list_budgets(user: AdminUser, db: DbSession) -> list[BudgetOut]:
 @router.put("/budgets", response_model=BudgetOut)
 async def upsert_budget(
     body: BudgetCreate,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
 ) -> BudgetOut:
     """Create or update a token budget."""
@@ -282,7 +282,7 @@ async def upsert_budget(
 @router.delete("/budgets/{budget_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_budget(
     budget_id: str,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
 ) -> None:
     """Delete a token budget."""

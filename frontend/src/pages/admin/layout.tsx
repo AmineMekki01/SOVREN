@@ -79,9 +79,13 @@ export default function AdminLayout() {
   const location = useLocation();
   const { t } = useTranslation();
 
-  if (!auth.isAdmin()) {
+  if (!auth.isAdmin() && !auth.isAIAdmin()) {
     return <Navigate to="/" replace />;
   }
+
+  const visibleNavGroups = auth.isAdmin()
+    ? navGroups
+    : navGroups.filter((g) => g.labelKey !== "adminNav.groupTeam");
 
   return (
     <div className="flex h-screen bg-canvas text-primary">
@@ -98,7 +102,7 @@ export default function AdminLayout() {
 
         {/* Navigation */}
         <nav className="flex-1 px-3 py-4 overflow-y-auto">
-          {navGroups.map((group) => (
+          {visibleNavGroups.map((group) => (
             <div key={group.labelKey} className="mb-5">
               <p className="px-3 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-tertiary">
                 {t(group.labelKey)}

@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Navigate } from "react-router-dom";
 import { ShieldCheck } from "lucide-react";
 
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
 import { api } from "@/lib/api";
+import { useAuth } from "@/stores/auth";
 
 export default function AdminSso() {
   const { t } = useTranslation("admin");
+  const auth = useAuth();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -68,6 +71,10 @@ export default function AdminSso() {
     } finally {
       setTesting(false);
     }
+  }
+
+  if (!auth.isAdmin()) {
+    return <Navigate to="/admin" replace />;
   }
 
   if (loading) {

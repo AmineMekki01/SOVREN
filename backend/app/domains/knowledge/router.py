@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import AdminUser, DbSession
+from app.api.deps import AIAdminUser, DbSession
 from app.models import AgentSettings, Connector, KnowledgeSource
 from app.domains.knowledge.schemas import KnowledgeSourceCreate, KnowledgeSourceOut, KnowledgeSourceUpdate, SyncDocumentStatus, SyncStatusOut
 from app.domains.knowledge.sync.gdrive import sync_gdrive_folder
@@ -19,7 +19,7 @@ router = APIRouter(prefix="/admin/knowledge-sources", tags=["admin"])
 
 
 @router.get("", response_model=list[KnowledgeSourceOut])
-async def list_knowledge_sources(user: AdminUser, db: DbSession) -> list[KnowledgeSourceOut]:
+async def list_knowledge_sources(user: AIAdminUser, db: DbSession) -> list[KnowledgeSourceOut]:
     """
     List all knowledge sources.
     
@@ -40,7 +40,7 @@ async def list_knowledge_sources(user: AdminUser, db: DbSession) -> list[Knowled
 
 @router.post("", response_model=KnowledgeSourceOut, status_code=201)
 async def create_knowledge_source(
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
     body: KnowledgeSourceCreate,
 ) -> KnowledgeSourceOut:
@@ -70,7 +70,7 @@ async def create_knowledge_source(
 
 
 @router.delete("/{slug}", status_code=204)
-async def delete_knowledge_source(slug: str, user: AdminUser, db: DbSession, request: Request):
+async def delete_knowledge_source(slug: str, user: AIAdminUser, db: DbSession, request: Request):
     """
     Delete a knowledge source and clean up its vectors.
 
@@ -111,7 +111,7 @@ async def delete_knowledge_source(slug: str, user: AdminUser, db: DbSession, req
 @router.patch("/{slug}", response_model=KnowledgeSourceOut)
 async def update_knowledge_source(
     slug: str,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
     body: KnowledgeSourceUpdate,
 ) -> KnowledgeSourceOut:
@@ -135,7 +135,7 @@ async def update_knowledge_source(
 
 
 @router.get("/{slug}/sync-status", response_model=SyncStatusOut)
-async def get_sync_status(slug: str, user: AdminUser, db: DbSession) -> SyncStatusOut:
+async def get_sync_status(slug: str, user: AIAdminUser, db: DbSession) -> SyncStatusOut:
     """Get per-document sync status for a knowledge source."""
     slug = slug.strip()
     ks = await db.scalar(select(KnowledgeSource).where(func.trim(KnowledgeSource.slug) == slug))
@@ -168,7 +168,7 @@ async def get_sync_status(slug: str, user: AdminUser, db: DbSession) -> SyncStat
 @router.post("/{slug}/sync", status_code=status.HTTP_202_ACCEPTED)
 async def trigger_knowledge_source_sync(
     slug: str,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
     force_full: bool = False,
 ):

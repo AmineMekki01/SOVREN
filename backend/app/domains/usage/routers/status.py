@@ -11,14 +11,14 @@ from fastapi import APIRouter
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import AdminUser, DbSession
+from app.api.deps import AIAdminUser, DbSession
 from app.models import Connector, KnowledgeSource
 
 router = APIRouter(prefix="/admin/status", tags=["admin"])
 
 
 @router.get("")
-async def get_system_status(user: AdminUser, db: DbSession) -> dict:
+async def get_system_status(user: AIAdminUser, db: DbSession) -> dict:
     """Return real-time status of this tenant's data connectors."""
     ks_result = await db.scalars(
         select(KnowledgeSource)

@@ -92,7 +92,7 @@ export default function AdminAgents() {
       const [agentData, sourceData, userData, modelData, uploadData] = await Promise.all([
         api.listAgentSettings(),
         api.listKnowledgeSources(),
-        api.listUsers(),
+        api.listUsers().catch(() => []),
         api.listModels(),
         api.getUploadSettings().catch(() => null),
       ]);

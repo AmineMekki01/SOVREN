@@ -5,7 +5,7 @@ import uuid
 from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import select
 
-from app.api.deps import AdminUser, DbSession
+from app.api.deps import AIAdminUser, DbSession
 from app.models import AgentSettings, AgentWorkflow
 from app.domains.agents.schemas.workflows import AgentWorkflowCreate, AgentWorkflowOut, AgentWorkflowUpdate
 
@@ -13,7 +13,7 @@ router = APIRouter(prefix="/admin/agents", tags=["admin"])
 
 
 @router.get("/{slug}/workflows", response_model=list[AgentWorkflowOut])
-async def list_agent_workflows(slug: str, user: AdminUser, db: DbSession) -> list[AgentWorkflowOut]:
+async def list_agent_workflows(slug: str, user: AIAdminUser, db: DbSession) -> list[AgentWorkflowOut]:
     """List workflows owned by an agent."""
     result = await db.scalars(
         select(AgentWorkflow)
@@ -26,7 +26,7 @@ async def list_agent_workflows(slug: str, user: AdminUser, db: DbSession) -> lis
 @router.post("/{slug}/workflows", response_model=AgentWorkflowOut, status_code=201)
 async def create_agent_workflow(
     slug: str,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
     request: Request,
     body: AgentWorkflowCreate,
@@ -57,7 +57,7 @@ async def create_agent_workflow(
 async def get_agent_workflow(
     slug: str,
     workflow_id: uuid.UUID,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
 ) -> AgentWorkflowOut:
     """Get a single workflow."""
@@ -76,7 +76,7 @@ async def get_agent_workflow(
 async def update_agent_workflow(
     slug: str,
     workflow_id: uuid.UUID,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
     request: Request,
     body: AgentWorkflowUpdate,
@@ -109,7 +109,7 @@ async def update_agent_workflow(
 async def delete_agent_workflow(
     slug: str,
     workflow_id: uuid.UUID,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
     request: Request,
 ) -> None:

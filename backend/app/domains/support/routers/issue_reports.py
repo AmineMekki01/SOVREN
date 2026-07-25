@@ -10,7 +10,7 @@ import uuid
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 
-from app.api.deps import AdminUser, DbSession, PlatformDb
+from app.api.deps import AIAdminUser, DbSession, PlatformDb
 from app.models import IssueReport
 from app.domains.support.schemas import (
     IssueReportCreate,
@@ -24,7 +24,7 @@ router = APIRouter(prefix="/issue-reports", tags=["admin"])
 
 @router.get("", response_model=list[IssueReportOut])
 async def list_my_issue_reports(
-    user: AdminUser, db: DbSession, status: IssueReportStatus | None = None
+    user: AIAdminUser, db: DbSession, status: IssueReportStatus | None = None
 ) -> list[IssueReport]:
     """This tenant's own reports, newest first (RLS-scoped), optionally
     filtered by status."""
@@ -37,7 +37,7 @@ async def list_my_issue_reports(
 
 @router.get("/known", response_model=list[PublicIssueReportOut])
 async def list_known_issues(
-    user: AdminUser, pdb: PlatformDb, status: IssueReportStatus | None = None
+    user: AIAdminUser, pdb: PlatformDb, status: IssueReportStatus | None = None
 ) -> list[IssueReport]:
     """"Known issues": reports staff have flagged public, across every
     tenant. Deliberately unscoped (PlatformDb) -- these are meant to be
@@ -56,7 +56,7 @@ async def list_known_issues(
 
 @router.post("", response_model=IssueReportOut, status_code=201)
 async def create_issue_report(
-    body: IssueReportCreate, user: AdminUser, db: DbSession
+    body: IssueReportCreate, user: AIAdminUser, db: DbSession
 ) -> IssueReport:
     row = IssueReport(
         reported_by_user_id=user.id,
@@ -70,7 +70,7 @@ async def create_issue_report(
 
 
 @router.get("/{report_id}", response_model=IssueReportOut)
-async def get_issue_report(report_id: uuid.UUID, user: AdminUser, db: DbSession) -> IssueReport:
+async def get_issue_report(report_id: uuid.UUID, user: AIAdminUser, db: DbSession) -> IssueReport:
     row = await db.get(IssueReport, report_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Issue report not found")

@@ -48,7 +48,7 @@ export default function Sidebar({
   onSearch,
 }: SidebarProps) {
   const { t } = useTranslation();
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, isAIAdmin } = useAuth();
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
@@ -507,7 +507,7 @@ export default function Sidebar({
         )}
       </nav>
 
-      {isAdmin() && (
+      {(isAdmin() || isAIAdmin()) && (
         <div className="flex items-center gap-2 px-3 py-2 border-t border-line/60">
           <Link
             to="/admin"

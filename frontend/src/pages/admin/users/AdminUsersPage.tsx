@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Navigate } from "react-router-dom";
 import { Users as UsersIcon, RefreshCw, UserPlus } from "lucide-react";
 import { api, type DbUser } from "@/lib/api";
 import { useAuth } from "@/stores/auth";
@@ -7,13 +8,15 @@ import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
 
 export default function AdminUsers() {
   const { t } = useTranslation("admin");
-  const { user: currentUser } = useAuth();
+  const auth = useAuth();
+  const currentUser = auth.user;
+
   const [users, setUsers] = useState<DbUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteRole, setInviteRole] = useState<"user" | "admin">("user");
+  const [inviteRole, setInviteRole] = useState<"user" | "admin" | "ai_admin">("user");
   const [inviting, setInviting] = useState(false);
   const [inviteError, setInviteError] = useState("");
   const [inviteSuccess, setInviteSuccess] = useState("");
@@ -53,7 +56,7 @@ export default function AdminUsers() {
     }
   }
 
-  async function handleRoleChange(u: DbUser, role: "user" | "admin") {
+  async function handleRoleChange(u: DbUser, role: "user" | "admin" | "ai_admin") {
     try {
       const updated = await api.updateUser(u.id, { role });
       setUsers((rows) => rows.map((r) => (r.id === u.id ? updated : r)));
@@ -88,6 +91,10 @@ export default function AdminUsers() {
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : t("users.updateFailed"));
     }
+  }
+
+  if (!auth.isAdmin()) {
+    return <Navigate to="/admin" replace />;
   }
 
   return (
@@ -142,11 +149,12 @@ export default function AdminUsers() {
             </label>
             <select
               value={inviteRole}
-              onChange={(e) => setInviteRole(e.target.value as "user" | "admin")}
+              onChange={(e) => setInviteRole(e.target.value as "user" | "admin" | "ai_admin")}
               className="rounded-lg border border-line/60 bg-canvas px-3 py-2 text-sm text-secondary focus:outline-none focus:ring-2 focus:ring-brand/30"
             >
               <option value="user">{t("users.roleUser")}</option>
               <option value="admin">{t("users.roleAdmin")}</option>
+              <option value="ai_admin">{t("users.roleAiAdmin")}</option>
             </select>
           </div>
           <button
@@ -207,11 +215,12 @@ export default function AdminUsers() {
                       <select
                         value={u.role}
                         disabled={isSelf}
-                        onChange={(e) => handleRoleChange(u, e.target.value as "user" | "admin")}
+                        onChange={(e) => handleRoleChange(u, e.target.value as "user" | "admin" | "ai_admin")}
                         className="rounded-lg border border-line/60 bg-canvas px-2 py-1 text-xs text-secondary disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-brand/30"
                       >
                         <option value="user">{t("users.roleUser")}</option>
                         <option value="admin">{t("users.roleAdmin")}</option>
+                        <option value="ai_admin">{t("users.roleAiAdmin")}</option>
                       </select>
                     </td>
                     <td className="px-4 py-2.5">

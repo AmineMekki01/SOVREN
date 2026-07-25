@@ -3,7 +3,7 @@
 from fastapi import APIRouter
 from sqlalchemy import select
 
-from app.api.deps import AdminUser, DbSession
+from app.api.deps import AIAdminUser, DbSession
 from app.models import UploadSettings
 from app.domains.settings.schemas import UploadSettingsOut, UploadSettingsUpdate
 
@@ -11,7 +11,7 @@ router = APIRouter(prefix="/admin/upload-settings", tags=["admin"])
 
 
 @router.get("", response_model=UploadSettingsOut)
-async def get_upload_settings(user: AdminUser, db: DbSession) -> UploadSettingsOut:
+async def get_upload_settings(user: AIAdminUser, db: DbSession) -> UploadSettingsOut:
     """Return the singleton upload-settings row (create default if missing)."""
     row = await db.scalar(select(UploadSettings))
     if row is None:
@@ -24,7 +24,7 @@ async def get_upload_settings(user: AdminUser, db: DbSession) -> UploadSettingsO
 
 @router.put("", response_model=UploadSettingsOut)
 async def update_upload_settings(
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
     body: UploadSettingsUpdate,
 ) -> UploadSettingsOut:

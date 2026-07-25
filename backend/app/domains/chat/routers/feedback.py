@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import UploadFile
 
 from app.domains.chat.routers.conversations import get_owned_conversation
-from app.api.deps import AdminUser, CurrentUser, DbSession
+from app.api.deps import AIAdminUser, CurrentUser, DbSession
 from app.domains.connectors.secret_schemas import DEFAULT_S3_REGION
 from app.domains.connectors.service import get_connector_credentials
 from app.models import (
@@ -160,7 +160,7 @@ async def submit_feedback(
 @router.get("/admin/agents/{slug}/feedback/summary", response_model=AgentFeedbackSummary)
 async def get_agent_feedback_summary(
     slug: str,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
 ) -> AgentFeedbackSummary:
     """Get feedback summary for an agent (admin only)."""
@@ -189,7 +189,7 @@ async def get_agent_feedback_summary(
 @router.get("/admin/agents/{slug}/feedback", response_model=list[MessageFeedbackOut])
 async def list_agent_feedback(
     slug: str,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
     thumbs_up: bool | None = Query(None),
     skip: int = Query(0, ge=0),

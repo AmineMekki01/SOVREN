@@ -4,7 +4,7 @@ from wherever a sensitive action happens - never created or edited here."""
 from fastapi import APIRouter, Query
 from sqlalchemy import select
 
-from app.api.deps import AdminUser, DbSession
+from app.api.deps import AIAdminUser, DbSession
 from app.models.audit_log import AuditLog
 from app.domains.usage.schemas import AuditLogOut
 
@@ -13,7 +13,7 @@ router = APIRouter(prefix="/admin/audit-log", tags=["admin"])
 
 @router.get("", response_model=list[AuditLogOut])
 async def list_audit_log(
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
     action: str | None = Query(None),
     actor_email: str | None = Query(None),

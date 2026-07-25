@@ -15,7 +15,7 @@ from app.domains.agents.catalogue import (
     models_for_profile,
     validate_model_allowed,
 )
-from app.api.deps import AdminUser, DbSession
+from app.api.deps import AIAdminUser, DbSession
 from app.core.config import settings
 from app.core.tracing import new_langfuse_handler, trace_config, trace_url_for
 from app.models import AgentSettings, AgentSkill, AgentVersion, Connector, LLMSettings, Skill, UploadSettings
@@ -109,7 +109,7 @@ async def _enforce_sovereignty(
 
 
 @router.get("/models", response_model=list[ModelOption])
-async def list_models(user: AdminUser, db: DbSession) -> list[ModelOption]:
+async def list_models(user: AIAdminUser, db: DbSession) -> list[ModelOption]:
     """Models this tenant may select, fenced by its sovereignty profile.
 
     Fencing here is a UI affordance; `get_chat_model` enforces it for real by
@@ -142,7 +142,7 @@ async def list_models(user: AdminUser, db: DbSession) -> list[ModelOption]:
     return options
 
 @router.get("", response_model=list[AgentSettingOut])
-async def list_agent_settings(user: AdminUser, db: DbSession) -> list[AgentSettingOut]:
+async def list_agent_settings(user: AIAdminUser, db: DbSession) -> list[AgentSettingOut]:
     """
     List all agent settings.
 
@@ -158,7 +158,7 @@ async def list_agent_settings(user: AdminUser, db: DbSession) -> list[AgentSetti
 
 
 @router.get("/{slug}", response_model=AgentSettingOut)
-async def get_agent_setting(slug: str, user: AdminUser, db: DbSession) -> AgentSettingOut:
+async def get_agent_setting(slug: str, user: AIAdminUser, db: DbSession) -> AgentSettingOut:
     """
     Get a single agent setting.
     
@@ -178,7 +178,7 @@ async def get_agent_setting(slug: str, user: AdminUser, db: DbSession) -> AgentS
 
 @router.post("", response_model=AgentSettingOut, status_code=201)
 async def create_agent_setting(
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
     request: Request,
     body: AgentSettingCreate,
@@ -229,7 +229,7 @@ async def create_agent_setting(
 @router.put("/{slug}", response_model=AgentSettingOut)
 async def update_agent_setting(
     slug: str,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
     request: Request,
     body: AgentSettingUpdate,
@@ -303,7 +303,7 @@ async def update_agent_setting(
 @router.delete("/{slug}", status_code=204)
 async def delete_agent_setting(
     slug: str,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
     request: Request,
 ) -> None:
@@ -368,7 +368,7 @@ async def _next_version_number(db: DbSession, agent_id: str) -> int:
 
 @router.get("/{slug}/versions", response_model=list[AgentVersionOut])
 async def list_agent_versions(
-    slug: str, user: AdminUser, db: DbSession
+    slug: str, user: AIAdminUser, db: DbSession
 ) -> list[AgentVersionOut]:
     """List version history for an agent (newest first)."""
     row = await db.scalar(select(AgentSettings).where(AgentSettings.slug == slug))
@@ -399,7 +399,7 @@ async def list_agent_versions(
 @router.post("/{slug}/draft", response_model=AgentSettingOut)
 async def save_agent_draft(
     slug: str,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
     body: AgentDraftSave,
 ) -> AgentSettingOut:
@@ -446,7 +446,7 @@ async def save_agent_draft(
 @router.post("/{slug}/publish", response_model=AgentSettingOut)
 async def publish_agent(
     slug: str,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
     request: Request,
     body: AgentPublishRequest,
@@ -569,7 +569,7 @@ async def publish_agent(
 async def restore_agent_version(
     slug: str,
     version_id: str,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
     request: Request,
 ) -> AgentSettingOut:
@@ -655,7 +655,7 @@ async def restore_agent_version(
 @router.post("/{slug}/discard-draft", response_model=AgentSettingOut)
 async def discard_agent_draft(
     slug: str,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
 ) -> AgentSettingOut:
     """Discard the current draft and revert to the published live config."""
@@ -686,7 +686,7 @@ class _VersionConfigOut(BaseModel):
 async def get_agent_version(
     slug: str,
     version_id: str,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
 ) -> _VersionConfigOut:
     """Get a specific version with full config for diff view."""
@@ -729,7 +729,7 @@ class _TestDraftResponse(BaseModel):
 @router.post("/{slug}/test-draft", response_model=_TestDraftResponse)
 async def test_agent_draft(
     slug: str,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
     body: _TestDraftRequest,
 ) -> _TestDraftResponse:

@@ -99,6 +99,25 @@ async def require_admin(user: CurrentUser) -> User:
 AdminUser = Annotated[User, Depends(require_admin)]
 
 
+async def require_admin_or_ai_admin(user: CurrentUser) -> User:
+    """
+    Ensure the current user has admin or AI-admin privileges.
+
+    AI Admin is a scoped role: full access to everything an Admin can do
+    except user management and SSO configuration (those two router files
+    stay on the stricter `AdminUser`/`require_admin` dependency).
+    """
+    if user.role not in (UserRole.ADMIN, UserRole.AI_ADMIN):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin access required",
+        )
+    return user
+
+
+AIAdminUser = Annotated[User, Depends(require_admin_or_ai_admin)]
+
+
 async def require_platform_staff(user: CurrentUser) -> User:
     """Ensure the caller works for Sovren, not for a customer.
 

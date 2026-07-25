@@ -3,7 +3,7 @@ import { request } from "@/lib/api-client";
 export interface User {
   id: string;
   email: string;
-  role: "user" | "admin";
+  role: "user" | "admin" | "ai_admin";
   is_platform_staff?: boolean;
   is_active?: boolean;
   preferred_language?: "fr" | "en";

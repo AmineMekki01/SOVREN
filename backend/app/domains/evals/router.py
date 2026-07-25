@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from app.domains.usage.routers.traces import _extract_trace_id
-from app.api.deps import AdminUser, DbSession
+from app.api.deps import AIAdminUser, DbSession
 from app.models import (
     AgentEvalResult,
     AgentEvalRun,
@@ -49,7 +49,7 @@ async def _get_agent_by_slug(db: DbSession, slug: str) -> AgentSettings:
 @router.get("/{slug}/eval-test-sets", response_model=list[AgentEvalTestSetDetailOut])
 async def list_eval_test_sets(
     slug: str,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
 ) -> list[AgentEvalTestSetDetailOut]:
     """List all evaluation test sets for an agent with their tests."""
@@ -79,7 +79,7 @@ async def list_eval_test_sets(
 @router.post("/{slug}/eval-test-sets", response_model=AgentEvalTestSetOut, status_code=201)
 async def create_eval_test_set(
     slug: str,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
     body: AgentEvalTestSetCreate,
 ) -> AgentEvalTestSetOut:
@@ -101,7 +101,7 @@ async def create_eval_test_set(
 async def update_eval_test_set(
     slug: str,
     test_set_id: uuid.UUID,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
     body: AgentEvalTestSetUpdate,
 ) -> AgentEvalTestSetOut:
@@ -122,7 +122,7 @@ async def update_eval_test_set(
 async def delete_eval_test_set(
     slug: str,
     test_set_id: uuid.UUID,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
 ):
     """Delete an evaluation test set and all its tests."""
@@ -138,7 +138,7 @@ async def delete_eval_test_set(
 async def create_eval_test(
     slug: str,
     test_set_id: uuid.UUID,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
     body: AgentEvalTestCreate,
 ) -> AgentEvalTestOut:
@@ -163,7 +163,7 @@ async def update_eval_test(
     slug: str,
     test_set_id: uuid.UUID,
     test_id: uuid.UUID,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
     body: AgentEvalTestUpdate,
 ) -> AgentEvalTestOut:
@@ -188,7 +188,7 @@ async def delete_eval_test(
     slug: str,
     test_set_id: uuid.UUID,
     test_id: uuid.UUID,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
 ):
     """Delete a test from a test set."""
@@ -206,7 +206,7 @@ async def delete_eval_test(
 @router.get("/{slug}/eval-runs", response_model=list[AgentEvalRunOut])
 async def list_eval_runs(
     slug: str,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
 ) -> list[AgentEvalRunOut]:
     """List all evaluation runs for an agent with pass/fail summary."""
@@ -258,7 +258,7 @@ async def list_eval_runs(
 @router.post("/{slug}/eval-runs", response_model=AgentEvalRunOut, status_code=201)
 async def create_eval_run(
     slug: str,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
     body: AgentEvalRunCreate,
 ) -> AgentEvalRunOut:
@@ -321,7 +321,7 @@ async def create_eval_run(
 async def get_eval_run_detail(
     slug: str,
     run_id: uuid.UUID,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
 ) -> AgentEvalRunDetailOut:
     """Get detailed results for a single evaluation run."""
@@ -393,7 +393,7 @@ async def get_eval_result_trace(
     slug: str,
     run_id: uuid.UUID,
     result_id: uuid.UUID,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
 ) -> TraceDetailOut:
     """
@@ -428,7 +428,7 @@ async def get_eval_result_trace(
 async def delete_eval_run(
     slug: str,
     run_id: uuid.UUID,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
 ):
     """Delete an evaluation run and its results."""
@@ -443,7 +443,7 @@ async def delete_eval_run(
 @router.get("/{slug}/eval-schedules", response_model=list[AgentEvalScheduleOut])
 async def list_eval_schedules(
     slug: str,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
 ) -> list[AgentEvalScheduleOut]:
     """List all evaluation schedules for an agent."""
@@ -461,7 +461,7 @@ async def list_eval_schedules(
 @router.post("/{slug}/eval-schedules", response_model=AgentEvalScheduleOut, status_code=201)
 async def create_eval_schedule(
     slug: str,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
     body: AgentEvalScheduleCreate,
 ) -> AgentEvalScheduleOut:
@@ -505,7 +505,7 @@ async def create_eval_schedule(
 async def update_eval_schedule(
     slug: str,
     schedule_id: uuid.UUID,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
     body: AgentEvalScheduleUpdate,
 ) -> AgentEvalScheduleOut:
@@ -530,7 +530,7 @@ async def update_eval_schedule(
 async def delete_eval_schedule(
     slug: str,
     schedule_id: uuid.UUID,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
 ):
     """Delete an evaluation schedule."""

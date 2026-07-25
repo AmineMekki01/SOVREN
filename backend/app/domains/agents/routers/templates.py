@@ -5,7 +5,7 @@ import json
 from fastapi import APIRouter, HTTPException, Request, status
 from sqlalchemy import select, text
 
-from app.api.deps import AdminUser, DbSession
+from app.api.deps import AIAdminUser, DbSession
 from app.domains.agents.templates import load_all_templates, load_template
 from app.models import AgentSettings, AgentWorkflow
 from app.domains.agents.schemas.settings import (
@@ -19,7 +19,7 @@ router = APIRouter(prefix="/admin/agent-templates", tags=["admin"])
 
 
 @router.get("", response_model=list[AgentTemplateOut])
-async def list_agent_templates(user: AdminUser) -> list[AgentTemplateOut]:
+async def list_agent_templates(user: AIAdminUser) -> list[AgentTemplateOut]:
     """List all available agent templates (metadata only)."""
     templates = load_all_templates()
     return [
@@ -34,7 +34,7 @@ async def list_agent_templates(user: AdminUser) -> list[AgentTemplateOut]:
 
 
 @router.get("/{template_id}", response_model=AgentTemplateDetailOut)
-async def get_agent_template(template_id: str, user: AdminUser) -> AgentTemplateDetailOut:
+async def get_agent_template(template_id: str, user: AIAdminUser) -> AgentTemplateDetailOut:
     """Get a single template with full config for preview."""
     data = load_template(template_id)
     if data is None:
@@ -52,7 +52,7 @@ async def get_agent_template(template_id: str, user: AdminUser) -> AgentTemplate
 @router.post("/{template_id}/deploy", response_model=AgentSettingOut, status_code=201)
 async def deploy_agent_template(
     template_id: str,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
     request: Request,
     body: AgentTemplateDeployRequest,

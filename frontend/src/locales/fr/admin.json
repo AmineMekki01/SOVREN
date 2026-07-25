@@ -341,6 +341,7 @@
     "roleLabel": "Rôle",
     "roleUser": "Utilisateur",
     "roleAdmin": "Admin",
+    "roleAiAdmin": "Admin IA",
     "invite": "Envoyer l'invitation",
     "inviteSent": "Invitation envoyée à {{email}}",
     "inviteFailed": "Échec de l'envoi de l'invitation",

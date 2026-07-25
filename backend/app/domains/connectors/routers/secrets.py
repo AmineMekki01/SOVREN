@@ -4,7 +4,7 @@ storing their own credentials - see app/services/secrets.py and secret_schemas.p
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import func, select
 
-from app.api.deps import AdminUser, DbSession
+from app.api.deps import AIAdminUser, DbSession
 from app.models import Connector, Secret
 from app.domains.connectors.schemas import SecretCreate, SecretDetailOut, SecretOut, SecretUpdate
 from app.domains.usage.services.audit import record_audit
@@ -24,7 +24,7 @@ async def _connector_counts(db: DbSession) -> dict:
 
 
 @router.get("", response_model=list[SecretOut])
-async def list_secrets(user: AdminUser, db: DbSession) -> list[SecretOut]:
+async def list_secrets(user: AIAdminUser, db: DbSession) -> list[SecretOut]:
     """List all secrets. Never includes credential values."""
     counts = await _connector_counts(db)
     result = await db.scalars(select(Secret).order_by(Secret.created_at.desc()))
@@ -39,7 +39,7 @@ async def list_secrets(user: AdminUser, db: DbSession) -> list[SecretOut]:
 
 
 @router.post("", response_model=SecretOut, status_code=201)
-async def create_secret(user: AdminUser, db: DbSession, body: SecretCreate) -> SecretOut:
+async def create_secret(user: AIAdminUser, db: DbSession, body: SecretCreate) -> SecretOut:
     """Create a new secret. Validates required fields for typed secret_types."""
     existing = await db.scalar(select(Secret).where(Secret.slug == body.slug))
     if existing:
@@ -73,7 +73,7 @@ async def create_secret(user: AdminUser, db: DbSession, body: SecretCreate) -> S
 
 
 @router.get("/{slug}", response_model=SecretDetailOut)
-async def get_secret(slug: str, user: AdminUser, db: DbSession) -> SecretDetailOut:
+async def get_secret(slug: str, user: AIAdminUser, db: DbSession) -> SecretDetailOut:
     """Fetch one secret with non-sensitive credential fields revealed for editing."""
     secret = await db.scalar(select(Secret).where(Secret.slug == slug))
     if secret is None:
@@ -90,7 +90,7 @@ async def get_secret(slug: str, user: AdminUser, db: DbSession) -> SecretDetailO
 
 
 @router.patch("/{slug}", response_model=SecretOut)
-async def update_secret(slug: str, user: AdminUser, db: DbSession, body: SecretUpdate) -> SecretOut:
+async def update_secret(slug: str, user: AIAdminUser, db: DbSession, body: SecretUpdate) -> SecretOut:
     """Rename and/or rotate credentials. `credentials` is merged into the existing
     stored dict - only the fields you send are overwritten."""
     secret = await db.scalar(select(Secret).where(Secret.slug == slug))
@@ -126,7 +126,7 @@ async def update_secret(slug: str, user: AdminUser, db: DbSession, body: SecretU
 
 
 @router.delete("/{slug}", status_code=204)
-async def delete_secret(slug: str, user: AdminUser, db: DbSession):
+async def delete_secret(slug: str, user: AIAdminUser, db: DbSession):
     """Delete a secret. Blocked if any connector still references it."""
     secret = await db.scalar(select(Secret).where(Secret.slug == slug))
     if secret is None:

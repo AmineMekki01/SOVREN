@@ -12,6 +12,7 @@ class UserRole(StrEnum):
     """User role enumeration."""
     USER = "user"
     ADMIN = "admin"
+    AI_ADMIN = "ai_admin"
 
 
 class User(Base):

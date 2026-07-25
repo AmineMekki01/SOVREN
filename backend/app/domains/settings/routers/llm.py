@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 
 from app.domains.agents.catalogue import SovereigntyViolation, validate_model_allowed
-from app.api.deps import AdminUser, DbSession
+from app.api.deps import AIAdminUser, DbSession
 from app.core.config import settings as app_settings
 from app.models import LLMSettings
 from app.domains.settings.schemas import (
@@ -28,14 +28,14 @@ async def _get_or_create(db: DbSession) -> LLMSettings:
 
 
 @router.get("", response_model=LLMSettingsOut)
-async def get_llm_settings(user: AdminUser, db: DbSession) -> LLMSettingsOut:
+async def get_llm_settings(user: AIAdminUser, db: DbSession) -> LLMSettingsOut:
     row = await _get_or_create(db)
     return LLMSettingsOut.model_validate(row)
 
 
 @router.put("", response_model=LLMSettingsOut)
 async def update_llm_settings(
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
     body: LLMSettingsUpdate,
 ) -> LLMSettingsOut:

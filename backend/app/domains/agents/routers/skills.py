@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Request, status
 from sqlalchemy import select
 
-from app.api.deps import AdminUser, DbSession
+from app.api.deps import AIAdminUser, DbSession
 from app.models import AgentSettings, AgentSkill, Skill
 from app.domains.agents.schemas.skills import AgentSkillAssign, AgentSkillBatchUpdate, SkillCreate, SkillOut, SkillUpdate
 
@@ -39,13 +39,13 @@ async def _save_draft_skill_ids(db, slug: str, skill_ids: list[str]) -> None:
 
 
 @router.get("/admin/skills", response_model=list[SkillOut])
-async def list_all_skills(user: AdminUser, db: DbSession):
+async def list_all_skills(user: AIAdminUser, db: DbSession):
     result = await db.execute(select(Skill).order_by(Skill.created_at.desc()))
     return result.scalars().all()
 
 
 @router.post("/admin/skills", response_model=SkillOut, status_code=status.HTTP_201_CREATED)
-async def create_skill(user: AdminUser, db: DbSession, request: Request, body: SkillCreate):
+async def create_skill(user: AIAdminUser, db: DbSession, request: Request, body: SkillCreate):
     skill = Skill(
         name=body.name,
         description=body.description,
@@ -63,7 +63,7 @@ async def create_skill(user: AdminUser, db: DbSession, request: Request, body: S
 
 
 @router.put("/admin/skills/{skill_id}", response_model=SkillOut)
-async def update_skill(user: AdminUser, db: DbSession, request: Request, skill_id: UUID, body: SkillUpdate):
+async def update_skill(user: AIAdminUser, db: DbSession, request: Request, skill_id: UUID, body: SkillUpdate):
     skill = await db.get(Skill, skill_id)
     if not skill:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Skill not found")
@@ -76,7 +76,7 @@ async def update_skill(user: AdminUser, db: DbSession, request: Request, skill_i
 
 
 @router.delete("/admin/skills/{skill_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_skill(user: AdminUser, db: DbSession, request: Request, skill_id: UUID):
+async def delete_skill(user: AIAdminUser, db: DbSession, request: Request, skill_id: UUID):
     skill = await db.get(Skill, skill_id)
     if not skill:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Skill not found")
@@ -86,7 +86,7 @@ async def delete_skill(user: AdminUser, db: DbSession, request: Request, skill_i
 
 
 @router.get("/admin/agents/{slug}/skills", response_model=list[SkillOut])
-async def list_agent_skills(user: AdminUser, db: DbSession, slug: str):
+async def list_agent_skills(user: AIAdminUser, db: DbSession, slug: str):
     per_agent = await db.execute(
         select(Skill).where(Skill.agent_slug == slug, Skill.scope == "agent").order_by(Skill.created_at.desc())
     )
@@ -119,7 +119,7 @@ async def list_agent_skills(user: AdminUser, db: DbSession, slug: str):
 
 
 @router.post("/admin/agents/{slug}/skills", response_model=SkillOut, status_code=status.HTTP_201_CREATED)
-async def create_agent_skill(user: AdminUser, db: DbSession, request: Request, slug: str, body: SkillCreate):
+async def create_agent_skill(user: AIAdminUser, db: DbSession, request: Request, slug: str, body: SkillCreate):
     skill = Skill(
         name=body.name,
         description=body.description,
@@ -137,7 +137,7 @@ async def create_agent_skill(user: AdminUser, db: DbSession, request: Request, s
 
 
 @router.put("/admin/agents/{slug}/skills/{skill_id}", response_model=SkillOut)
-async def update_agent_skill(user: AdminUser, db: DbSession, request: Request, slug: str, skill_id: UUID, body: SkillUpdate):
+async def update_agent_skill(user: AIAdminUser, db: DbSession, request: Request, slug: str, skill_id: UUID, body: SkillUpdate):
     skill = await db.get(Skill, skill_id)
     if not skill or skill.agent_slug != slug:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Skill not found")
@@ -150,7 +150,7 @@ async def update_agent_skill(user: AdminUser, db: DbSession, request: Request, s
 
 
 @router.delete("/admin/agents/{slug}/skills/{skill_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_agent_skill(user: AdminUser, db: DbSession, request: Request, slug: str, skill_id: UUID):
+async def delete_agent_skill(user: AIAdminUser, db: DbSession, request: Request, slug: str, skill_id: UUID):
     skill = await db.get(Skill, skill_id)
     if not skill or skill.agent_slug != slug:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Skill not found")
@@ -160,7 +160,7 @@ async def delete_agent_skill(user: AdminUser, db: DbSession, request: Request, s
 
 
 @router.post("/admin/agents/{slug}/skills/{skill_id}/toggle", response_model=SkillOut)
-async def toggle_agent_skill(user: AdminUser, db: DbSession, request: Request, slug: str, skill_id: UUID):
+async def toggle_agent_skill(user: AIAdminUser, db: DbSession, request: Request, slug: str, skill_id: UUID):
     import logging as _log
     _logger = _log.getLogger("app.domains.agents.routers.skills")
 
@@ -196,7 +196,7 @@ async def toggle_agent_skill(user: AdminUser, db: DbSession, request: Request, s
 
 
 @router.post("/admin/agents/{slug}/skills/assign", response_model=SkillOut)
-async def assign_shared_skill(user: AdminUser, db: DbSession, request: Request, slug: str, body: AgentSkillAssign):
+async def assign_shared_skill(user: AIAdminUser, db: DbSession, request: Request, slug: str, body: AgentSkillAssign):
     skill = await db.get(Skill, body.skill_id)
     if not skill:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Skill not found")
@@ -227,7 +227,7 @@ async def assign_shared_skill(user: AdminUser, db: DbSession, request: Request, 
 
 
 @router.delete("/admin/agents/{slug}/skills/{skill_id}/unassign", status_code=status.HTTP_204_NO_CONTENT)
-async def unassign_shared_skill(user: AdminUser, db: DbSession, request: Request, slug: str, skill_id: UUID):
+async def unassign_shared_skill(user: AIAdminUser, db: DbSession, request: Request, slug: str, skill_id: UUID):
     agent = await db.scalar(select(AgentSettings).where(AgentSettings.slug == slug))
     if agent is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent not found")
@@ -253,7 +253,7 @@ async def unassign_shared_skill(user: AdminUser, db: DbSession, request: Request
 
 @router.post("/admin/agents/{slug}/skills/batch", response_model=list[SkillOut])
 async def batch_update_agent_skills(
-    user: AdminUser, db: DbSession, request: Request, slug: str, body: AgentSkillBatchUpdate
+    user: AIAdminUser, db: DbSession, request: Request, slug: str, body: AgentSkillBatchUpdate
 ):
     """Batch assign and/or unassign shared skills for an agent. Single graph refresh."""
     import logging as _log

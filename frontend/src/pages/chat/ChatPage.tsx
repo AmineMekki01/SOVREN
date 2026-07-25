@@ -34,7 +34,7 @@ export default function ChatPage() {
   const [showMemoryPanel, setShowMemoryPanel] = useState(false);
   const { send, stop, streaming, regenerate, editMessage } = useChatStream();
   const dr = useDeepResearchChat();
-  const { isAdmin } = useAuth();
+  const { isAdmin, isAIAdmin } = useAuth();
   const didAutoOpen = useRef(false);
 
   const loadFolders = useCallback(async () => {
@@ -668,7 +668,7 @@ export default function ChatPage() {
 
               {/* Right: Admin controls + Streaming */}
               <div className="flex items-center gap-3 flex-1 justify-end min-w-0">
-                {isAdmin() && (
+                {(isAdmin() || isAIAdmin()) && (
                   <div className="group relative shrink-0">
                     <button
                       onClick={() => setTestDraft((v) => !v)}
@@ -724,7 +724,7 @@ export default function ChatPage() {
               onRegenerate={handleRegenerate}
               onEditMessage={handleEditMessage}
               canRegenerate={!streaming && !!activeId}
-              isAdmin={isAdmin()}
+              isAdmin={isAdmin() || isAIAdmin()}
               renderAction={(msg) => {
                 if (!activeId || msg.role !== "assistant" || msg.streaming || !msg.agent_id) {
                   return null;

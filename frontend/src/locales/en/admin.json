@@ -341,6 +341,7 @@
     "roleLabel": "Role",
     "roleUser": "User",
     "roleAdmin": "Admin",
+    "roleAiAdmin": "AI Admin",
     "invite": "Send invite",
     "inviteSent": "Invite sent to {{email}}",
     "inviteFailed": "Failed to send invite",

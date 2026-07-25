@@ -8,7 +8,7 @@ from notion_client import Client
 from notion_client.errors import APIResponseError
 from sqlalchemy import select
 
-from app.api.deps import AdminUser, DbSession
+from app.api.deps import AIAdminUser, DbSession
 from app.models import Connector
 from app.domains.connectors.schemas import GDriveResource, NotionResource, S3Bucket
 from app.domains.knowledge.sync.s3 import _get_s3_client
@@ -57,7 +57,7 @@ def _handle_notion_error(exc: APIResponseError) -> None:
 @router.get("/notion/databases", response_model=list[NotionResource])
 async def list_notion_databases(
     slug: str,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
 ) -> list[NotionResource]:
     """
@@ -118,7 +118,7 @@ async def list_notion_databases(
 async def list_notion_database_pages(
     slug: str,
     database_id: str,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
 ) -> list[NotionResource]:
     """
@@ -177,7 +177,7 @@ async def list_notion_database_pages(
 @router.get("/notion/pages", response_model=list[NotionResource])
 async def list_notion_pages(
     slug: str,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
 ) -> list[NotionResource]:
     """
@@ -247,7 +247,7 @@ async def list_notion_pages(
 async def list_notion_page_children(
     slug: str,
     page_id: str,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
 ) -> list[NotionResource]:
     """
@@ -300,7 +300,7 @@ async def list_notion_page_children(
 @router.get("/notion/debug", response_model=dict)
 async def debug_notion_search(
     slug: str,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
 ) -> dict:
     """
@@ -364,7 +364,7 @@ async def debug_notion_search(
 @router.get("/s3/buckets", response_model=list[S3Bucket])
 async def list_s3_buckets(
     slug: str,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
 ) -> list[S3Bucket]:
     """
@@ -427,7 +427,7 @@ async def _get_gdrive_connector_or_404(slug: str, db: DbSession) -> Connector:
 @router.get("/gdrive/folders", response_model=list[GDriveResource])
 async def list_gdrive_root(
     slug: str,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
 ) -> list[GDriveResource]:
     """List root-level and shared folders/files in the Google Drive."""
@@ -471,7 +471,7 @@ async def list_gdrive_root(
 async def list_gdrive_children(
     slug: str,
     folder_id: str,
-    user: AdminUser,
+    user: AIAdminUser,
     db: DbSession,
 ) -> list[GDriveResource]:
     """List children (folders and files) of a specific Google Drive folder."""

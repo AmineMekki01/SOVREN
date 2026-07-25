@@ -22,9 +22,7 @@ from app.integrations import email as _email_module
 
 DEFAULT_TEST_TENANT = __import__("uuid").UUID("00000000-0000-0000-0000-000000000001")
 
-# Captured at collection time, before _no_real_email ever runs, so `real_send`
-# has the genuine function to restore rather than whatever the autouse fixture
-# most recently swapped in.
+
 _REAL_EMAIL_SEND = _email_module._send
 
 
@@ -126,9 +124,6 @@ async def create_test_user(session_factory):
 async def auth_headers(client, create_test_user) -> dict[str, str]:
     user = await create_test_user("tester@example.com", "password123")
     from app.core.security import create_access_token
-    # tenant_id must be on the token itself: TenantMiddleware reads the JWT
-    # claim directly (it never sees the contextvar the fixture above set), and
-    # now fails the request closed if a Bearer token carries no tenant_id.
     token = create_access_token(user.id, user.role, user.tenant_id)
     return {"Authorization": f"Bearer {token}"}
 
@@ -136,6 +131,14 @@ async def auth_headers(client, create_test_user) -> dict[str, str]:
 @pytest.fixture
 async def admin_headers(client, create_test_user) -> dict[str, str]:
     user = await create_test_user("admin@example.com", "password123", role=UserRole.ADMIN)
+    from app.core.security import create_access_token
+    token = create_access_token(user.id, user.role, user.tenant_id)
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+async def ai_admin_headers(client, create_test_user) -> dict[str, str]:
+    user = await create_test_user("ai-admin@example.com", "password123", role=UserRole.AI_ADMIN)
     from app.core.security import create_access_token
     token = create_access_token(user.id, user.role, user.tenant_id)
     return {"Authorization": f"Bearer {token}"}

@@ -8,6 +8,7 @@ interface AuthState {
   token: string | null;
   loading: boolean;
   isAdmin: () => boolean;
+  isAIAdmin: () => boolean;
   login: (email: string, password: string) => Promise<void>;
   acceptInvite: (token: string, password: string) => Promise<void>;
   loginWithToken: (token: string) => Promise<void>;
@@ -29,6 +30,7 @@ export const useAuth = create<AuthState>((set, get) => ({
   token: localStorage.getItem("token"),
   loading: true,
   isAdmin: () => get().user?.role === "admin",
+  isAIAdmin: () => get().user?.role === "ai_admin",
 
   login: async (email, password) => {
     applySession(set, await api.login(email, password));
