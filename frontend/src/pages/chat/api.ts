@@ -1,0 +1,153 @@
+import { request } from "@/lib/api-client";
+import type { MessageFeedback } from "@/pages/admin/agents/api";
+
+export interface Conversation {
+  id: string;
+  title: string | null;
+  folder_id: string | null;
+  entry_agent: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ConversationFolder {
+  id: string;
+  name: string;
+  color: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ConversationFolderCreate {
+  name: string;
+  color?: string | null;
+}
+
+export interface ConversationFolderUpdate {
+  name?: string;
+  color?: string | null;
+}
+
+export interface ChatAttachment {
+  id: string;
+  filename: string;
+  mime_type: string | null;
+  file_size: number;
+  extracted_text: string | null;
+  created_at: string;
+}
+
+export interface Message {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  agent_id: string | null;
+  citations: unknown[] | null;
+  has_trace: boolean;
+  attachments: ChatAttachment[];
+  created_at: string;
+}
+
+export interface ConversationDetail extends Conversation {
+  messages: Message[];
+}
+
+export interface AgentMemoryOut {
+  id: string;
+  category: string;
+  content: string;
+  status: string;
+  importance_score: number;
+  tags: string[] | null;
+  access_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface JiraTicketDraft {
+  summary: string;
+  description: string;
+  project_key: string | null;
+  issue_type: string;
+}
+
+export interface JiraTicket {
+  id: string;
+  key: string;
+  url: string;
+  summary: string;
+}
+
+export interface MessageFeedbackCreate {
+  thumbs_up: boolean;
+  comment?: string | null;
+  screenshot_attachment_id?: string | null;
+}
+
+export const chatApi = {
+  listConversations: (folderId?: string | null, unfiled?: boolean) => {
+    const params = new URLSearchParams();
+    if (unfiled) params.set("unfiled", "true");
+    else if (folderId !== undefined && folderId !== null) params.set("folder_id", folderId);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    return request<Conversation[]>(`/conversations${qs}`);
+  },
+  searchConversations: (q: string) =>
+    request<Conversation[]>(`/conversations/search?q=${encodeURIComponent(q)}`),
+  createConversation: () => request<Conversation>("/conversations", { method: "POST" }),
+  getConversation: (id: string) => request<ConversationDetail>(`/conversations/${id}`),
+  deleteConversation: (id: string) =>
+    request<void>(`/conversations/${id}`, { method: "DELETE" }),
+  moveConversationToFolder: (id: string, folderId: string | null) =>
+    request<Conversation>(`/conversations/${id}/folder`, {
+      method: "PATCH",
+      body: JSON.stringify({ folder_id: folderId }),
+    }),
+  renameConversation: (id: string, title: string) =>
+    request<Conversation>(`/conversations/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ title }),
+    }),
+
+  // Conversation folders
+  listConversationFolders: () => request<ConversationFolder[]>("/conversation-folders"),
+  createConversationFolder: (body: ConversationFolderCreate) =>
+    request<ConversationFolder>("/conversation-folders", { method: "POST", body: JSON.stringify(body) }),
+  updateConversationFolder: (id: string, body: ConversationFolderUpdate) =>
+    request<ConversationFolder>(`/conversation-folders/${id}`, { method: "PUT", body: JSON.stringify(body) }),
+  deleteConversationFolder: (id: string) =>
+    request<void>(`/conversation-folders/${id}`, { method: "DELETE" }),
+
+  getAgentMemories: (slug: string) => request<AgentMemoryOut[]>(`/agents/${encodeURIComponent(slug)}/memory`),
+  deleteAgentMemory: (slug: string, memoryId: string) =>
+    request<void>(`/agents/${encodeURIComponent(slug)}/memory/${memoryId}`, { method: "DELETE" }),
+
+  // Jira
+  generateJiraDraft: (conversationId: string) =>
+    request<JiraTicketDraft>(`/chat/${conversationId}/actions/jira-draft`, { method: "POST" }),
+  createJiraTicket: (conversationId: string, body: Omit<JiraTicketDraft, "project_key"> & { project_key?: string | null }) =>
+    request<JiraTicket>(`/chat/${conversationId}/actions/jira-create`, { method: "POST", body: JSON.stringify(body) }),
+
+  // Chat file upload
+  uploadChatFile: (conversationId: string, file: File, subfolder?: string) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    const qs = subfolder ? `?subfolder=${encodeURIComponent(subfolder)}` : "";
+    return request<ChatAttachment>(`/chat/${conversationId}/upload${qs}`, {
+      method: "POST",
+      body: formData,
+    });
+  },
+
+  // Message feedback
+  submitMessageFeedback: (conversationId: string, messageId: string, body: MessageFeedbackCreate) =>
+    request<MessageFeedback>(`/chat/${conversationId}/messages/${messageId}/feedback`, { method: "POST", body: JSON.stringify(body) }),
+  uploadFeedbackScreenshot: (file: File) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    return request<ChatAttachment>("/feedback/upload-screenshot", {
+      method: "POST",
+      body: formData,
+    });
+  },
+};
