@@ -71,18 +71,16 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
 
       <label className="block">
         <span className="text-xs font-medium text-secondary">{t("overviewTab.owner")}</span>
-        <select
-          value={selected.created_by || ""}
-          onChange={(e) => setSelected({ ...selected, created_by: e.target.value })}
-          className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
-        >
-          <option value="">{t("overviewTab.keepExistingOwner")}</option>
-          {users.map((u) => (
-            <option key={u.id} value={u.email}>
-              {formatUserLabel(u)} — {u.email}
-            </option>
-          ))}
-        </select>
+        <div className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary">
+          {(() => {
+            const owner = users.find((u) => u.email === selected.created_by);
+            if (owner) return `${formatUserLabel(owner)} — ${owner.email}`;
+            return selected.created_by || t("overviewTab.ownerUnknown");
+          })()}
+        </div>
+        <span className="mt-1 block text-[11px] text-tertiary">
+          {t("overviewTab.ownerLocked")}
+        </span>
       </label>
 
       <label className="block">

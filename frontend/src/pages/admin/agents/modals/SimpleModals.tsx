@@ -1,7 +1,8 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, Rocket, Trash2 } from "lucide-react";
 
-import type { AgentEvalRun, EvalGateFailureDetail } from "@/lib/api";
+import type { AgentEvalRun, DbUser, EvalGateFailureDetail } from "@/lib/api";
 
 interface DeleteConfirmProps {
   slug: string;
@@ -233,6 +234,131 @@ export function TestDraftModal({ testDraftMessage, setTestDraftMessage, testDraf
               </div>
             </div>
           )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface DeployModalProps {
+  initialVisibility: string;
+  initialAllowedUsers: string[];
+  initialBetaUsers: string[];
+  users: DbUser[];
+  deploying: boolean;
+  onCancel: () => void;
+  onDeploy: (payload: { visibility: string; allowed_users: string[]; beta_users: string[] }) => void;
+}
+
+export function DeployModal({
+  initialVisibility,
+  initialAllowedUsers,
+  initialBetaUsers,
+  users,
+  deploying,
+  onCancel,
+  onDeploy,
+}: DeployModalProps) {
+  const { t } = useTranslation("adminAgents");
+  const [visibility, setVisibility] = useState(initialVisibility);
+  const [allowedUsers, setAllowedUsers] = useState<string[]>(initialAllowedUsers);
+  const [betaUsers, setBetaUsers] = useState<string[]>(initialBetaUsers);
+
+  const toggleAllowed = (email: string) => {
+    setAllowedUsers((current) =>
+      current.includes(email) ? current.filter((e) => e !== email) : [...current, email],
+    );
+  };
+  const toggleBeta = (email: string) => {
+    setBetaUsers((current) =>
+      current.includes(email) ? current.filter((e) => e !== email) : [...current, email],
+    );
+  };
+
+  return (
+    <div className="animate-fade-in fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+      <div className="animate-scale-in bg-canvas border border-line rounded-2xl p-6 w-full max-w-lg space-y-4 shadow-2xl flex flex-col max-h-[80vh] overflow-y-auto">
+        <h2 className="font-semibold text-lg text-primary">{t("deployModal.title")}</h2>
+        <p className="text-xs text-tertiary">{t("deployModal.hint")}</p>
+
+        <label className="block">
+          <span className="text-xs font-medium text-secondary">{t("deployTab.visibility")}</span>
+          <select
+            value={visibility}
+            onChange={(e) => setVisibility(e.target.value)}
+            className="w-full bg-card border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
+          >
+            <option value="all">{t("deployTab.visibilityAll")}</option>
+            <option value="admin_only">{t("deployTab.visibilityAdminOnly")}</option>
+            <option value="restricted">{t("deployTab.visibilityRestricted")}</option>
+          </select>
+        </label>
+
+        {visibility === "restricted" && (
+          <div className="block">
+            <span className="text-xs font-medium text-secondary">{t("deployTab.allowedUsers")}</span>
+            <div className="mt-1 space-y-1 max-h-48 overflow-y-auto bg-card border border-line rounded-lg px-3 py-2">
+              {users.length === 0 && (
+                <p className="text-xs text-tertiary">{t("deployTab.noUsersFound")}</p>
+              )}
+              {users.map((u) => {
+                const checked = allowedUsers.includes(u.email);
+                const display = [u.first_name, u.last_name].filter(Boolean).join(" ") || u.email;
+                return (
+                  <label key={u.id} className="flex items-center gap-2 text-sm text-secondary cursor-pointer hover:bg-hover rounded-md px-1 py-0.5 transition">
+                    <input type="checkbox" checked={checked} onChange={() => toggleAllowed(u.email)} className="accent-brand" />
+                    <span>{display}</span>
+                    <span className="text-xs text-tertiary">{u.email}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        <div className="block">
+          <div className="flex items-center gap-2 mb-1">
+            <span className="text-xs font-medium text-secondary">{t("deployTab.betaTesters")}</span>
+            {betaUsers.length > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-medium text-warning border border-warning/20">
+                {t("deployTab.staged")}
+              </span>
+            )}
+          </div>
+          <p className="text-[11px] text-tertiary mb-1">{t("deployTab.betaTestersHint")}</p>
+          <div className="mt-1 space-y-1 max-h-48 overflow-y-auto bg-card border border-line rounded-lg px-3 py-2">
+            {users.length === 0 && (
+              <p className="text-xs text-tertiary">{t("deployTab.noUsersFound")}</p>
+            )}
+            {users.map((u) => {
+              const checked = betaUsers.includes(u.email);
+              const display = [u.first_name, u.last_name].filter(Boolean).join(" ") || u.email;
+              return (
+                <label key={u.id} className="flex items-center gap-2 text-sm text-secondary cursor-pointer hover:bg-hover rounded-md px-1 py-0.5 transition">
+                  <input type="checkbox" checked={checked} onChange={() => toggleBeta(u.email)} className="accent-brand" />
+                  <span>{display}</span>
+                  <span className="text-xs text-tertiary">{u.email}</span>
+                </label>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex justify-end gap-2 pt-3 border-t border-line">
+          <button
+            onClick={onCancel}
+            className="px-4 py-2 rounded-lg text-sm bg-card hover:bg-hover border border-line/60 transition"
+          >
+            {t("simpleModals.cancel")}
+          </button>
+          <button
+            onClick={() => onDeploy({ visibility, allowed_users: allowedUsers, beta_users: betaUsers })}
+            disabled={deploying}
+            className="flex items-center gap-1.5 bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 disabled:opacity-50 px-4 py-2 rounded-lg text-sm font-medium text-white transition shadow-lg shadow-brand/15"
+          >
+            {deploying ? <Loader2 className="h-4 w-4 animate-spin" /> : <Rocket className="h-4 w-4" />}
+            {deploying ? t("deployModal.deploying") : t("deployModal.deploy")}
+          </button>
         </div>
       </div>
     </div>

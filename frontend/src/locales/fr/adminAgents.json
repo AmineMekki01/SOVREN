@@ -40,7 +40,16 @@
     "noUsersFound": "Aucun utilisateur trouvé.",
     "betaTesters": "Testeurs bêta",
     "staged": "En test",
-    "betaTestersHint": "Lorsque des testeurs bêta sont sélectionnés, seuls ces utilisateurs (et les administrateurs) peuvent voir l'agent. Videz la liste pour le déployer à tous les utilisateurs autorisés."
+    "betaTestersHint": "Lorsque des testeurs bêta sont sélectionnés, seuls ces utilisateurs (et les administrateurs) peuvent voir l'agent. Videz la liste pour le déployer à tous les utilisateurs autorisés.",
+    "currentAccessTitle": "Accès actuel",
+    "noRestrictedUsers": "Aucun utilisateur n'a encore reçu d'accès individuel.",
+    "betaOverrideNote": "Des testeurs bêta sont définis, ce qui remplace le mode de visibilité ci-dessus — seuls eux (et les administrateurs) peuvent actuellement voir cet agent."
+  },
+  "deployModal": {
+    "title": "Déployer l'agent",
+    "hint": "Choisissez qui peut accéder à cet agent. Ceci prend effet immédiatement et ne change pas la version qu'ils voient — utilisez Publier pour cela.",
+    "deploy": "Déployer",
+    "deploying": "Déploiement…"
   },
   "tabs": {
     "overview": "Aperçu",
@@ -220,6 +229,8 @@
     "description": "Description",
     "owner": "Propriétaire",
     "keepExistingOwner": "Conserver le propriétaire actuel",
+    "ownerUnknown": "Inconnu",
+    "ownerLocked": "Défini à la création de l'agent, ne peut pas être modifié ici.",
     "agentType": "Type d'agent",
     "standardAgent": "Agent standard",
     "deepResearchAgent": "Agent de recherche approfondie",

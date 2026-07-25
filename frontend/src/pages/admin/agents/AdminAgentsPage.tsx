@@ -37,6 +37,8 @@ export default function AdminAgents() {
   const [selectedFeedback, setSelectedFeedback] = useState<MessageFeedback | null>(null);
   const [showPublishModal, setShowPublishModal] = useState(false);
   const [publishNotes, setPublishNotes] = useState("");
+  const [showDeployModal, setShowDeployModal] = useState(false);
+  const [deploying, setDeploying] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [evalGateFailure, setEvalGateFailure] = useState<EvalGateFailureDetail | null>(null);
   const [restoring, setRestoring] = useState(false);
@@ -327,13 +329,31 @@ export default function AdminAgents() {
     setSaving(true);
     setError(null);
     try {
-      const { id, slug, created_at, updated_at, is_published, published_at, draft_config, ...rest } = selected;
+      const {
+        id, slug, created_at, updated_at, is_published, published_at, draft_config,
+        visibility, allowed_users, beta_users, ...rest
+      } = selected;
       await api.updateAgentSetting(selected.slug, rest as any);
       await refresh();
     } catch (e: any) {
       setError(e.message || t("page.saveFailed"));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const deployAgent = async (payload: { visibility: string; allowed_users: string[]; beta_users: string[] }) => {
+    if (!selected) return;
+    setDeploying(true);
+    setError(null);
+    try {
+      await api.updateAgentSetting(selected.slug, payload as any);
+      setShowDeployModal(false);
+      await refresh();
+    } catch (e: any) {
+      setError(e.message || t("page.saveFailed"));
+    } finally {
+      setDeploying(false);
     }
   };
 
@@ -389,18 +409,6 @@ export default function AdminAgents() {
       setSelected({ ...(agent as AgentSetting), routes_to: next });
     } else {
       setNewAgent({ ...agent, routes_to: next });
-    }
-  };
-
-  const toggleAllowedUser = (agent: AgentSetting | AgentSettingCreate, email: string) => {
-    const current = agent.allowed_users || [];
-    const next = current.includes(email)
-      ? current.filter((e) => e !== email)
-      : [...current, email];
-    if ("id" in agent) {
-      setSelected({ ...(agent as AgentSetting), allowed_users: next });
-    } else {
-      setNewAgent({ ...agent, allowed_users: next });
     }
   };
 
@@ -529,7 +537,6 @@ export default function AdminAgents() {
               onSave={save}
               toggleTool={toggleTool}
               toggleRoute={toggleRoute}
-              toggleAllowedUser={toggleAllowedUser}
               versions={versions}
               restoring={restoring}
               onViewVersion={handleViewVersion}
@@ -559,6 +566,11 @@ export default function AdminAgents() {
                 setPublishNotes("");
                 setEvalGateFailure(null);
               }}
+              showDeployModal={showDeployModal}
+              deploying={deploying}
+              onOpenDeployModal={() => setShowDeployModal(true)}
+              onCloseDeployModal={() => setShowDeployModal(false)}
+              onDeploy={deployAgent}
               showTestDraft={showTestDraft}
               testDraftMessage={testDraftMessage}
               setTestDraftMessage={setTestDraftMessage}

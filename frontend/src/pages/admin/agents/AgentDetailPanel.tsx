@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Loader2, Save, ChevronLeft, AlertTriangle, Eye, EyeOff, RotateCcw, Rocket } from "lucide-react";
+import { Loader2, Save, ChevronLeft, AlertTriangle, Eye, EyeOff, RotateCcw, Rocket, Users } from "lucide-react";
 import type {
   AgentSetting, AgentSettingCreate, AgentVersion, AgentVersionDetail,
   AgentFeedbackSummary, MessageFeedback, AgentEvalTestSetDetail, AgentEvalRun,
@@ -19,7 +19,7 @@ import FeedbackTab from "./tabs/FeedbackTab";
 import EvalTab from "./tabs/EvalTab";
 import VersionDiffModal from "./modals/VersionDiffModal";
 import FeedbackDetailModal from "./modals/FeedbackDetailModal";
-import { PublishModal, TestDraftModal } from "./modals/SimpleModals";
+import { DeployModal, PublishModal, TestDraftModal } from "./modals/SimpleModals";
 import { LaunchRunModal, RunDetailModal, ContextModal } from "./modals/EvalModals";
 
 interface Props {
@@ -38,7 +38,6 @@ interface Props {
 
   toggleTool: (agent: AgentSetting | AgentSettingCreate, tool: string) => void;
   toggleRoute: (agent: AgentSetting | AgentSettingCreate, slug: string) => void;
-  toggleAllowedUser: (agent: AgentSetting | AgentSettingCreate, email: string) => void;
 
   versions: AgentVersion[];
   restoring: boolean;
@@ -64,6 +63,12 @@ interface Props {
   onClosePublishModal: () => void;
   evalGateFailure: EvalGateFailureDetail | null;
   onPublishAnyway: () => void;
+
+  showDeployModal: boolean;
+  deploying: boolean;
+  onOpenDeployModal: () => void;
+  onCloseDeployModal: () => void;
+  onDeploy: (payload: { visibility: string; allowed_users: string[]; beta_users: string[] }) => void;
 
   showTestDraft: boolean;
   testDraftMessage: string;
@@ -162,6 +167,13 @@ export default function AgentDetailPanel(props: Props) {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <button
+              onClick={props.onOpenDeployModal}
+              className="flex items-center gap-1.5 text-sm bg-card hover:bg-hover border border-line/60 px-3 py-2 rounded-lg transition"
+            >
+              <Users className="h-3.5 w-3.5" />
+              {t("deployModal.title")}
+            </button>
             {s.is_published && hasDraftChanges(s) && (
               <>
                 <button
@@ -252,7 +264,7 @@ export default function AgentDetailPanel(props: Props) {
               <KnowledgeTab selected={s} setSelected={props.setSelected} sources={props.sources} uploadSettings={props.uploadSettings} />
             )}
             {props.activeTab === "deploy" && (
-              <DeployTab selected={s} setSelected={props.setSelected} users={props.users} toggleAllowedUser={props.toggleAllowedUser} />
+              <DeployTab selected={s} users={props.users} />
             )}
             {props.activeTab === "agent-to-agent" && (
               <AgentToAgentTab selected={s} setSelected={props.setSelected} agents={props.agents} toggleRoute={props.toggleRoute} />
@@ -293,6 +305,18 @@ export default function AgentDetailPanel(props: Props) {
           </button>
         </div>
       </div>
+
+      {props.showDeployModal && (
+        <DeployModal
+          initialVisibility={s.visibility || "all"}
+          initialAllowedUsers={s.allowed_users || []}
+          initialBetaUsers={s.beta_users || []}
+          users={props.users}
+          deploying={props.deploying}
+          onCancel={props.onCloseDeployModal}
+          onDeploy={props.onDeploy}
+        />
+      )}
 
       {props.showPublishModal && (
         <PublishModal

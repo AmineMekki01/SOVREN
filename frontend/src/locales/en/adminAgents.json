@@ -40,7 +40,16 @@
     "noUsersFound": "No users found.",
     "betaTesters": "Beta Testers",
     "staged": "Staged",
-    "betaTestersHint": "When beta testers are selected, only these users (and admins) can see the agent. Clear the list to release to all permitted users."
+    "betaTestersHint": "When beta testers are selected, only these users (and admins) can see the agent. Clear the list to release to all permitted users.",
+    "currentAccessTitle": "Current access",
+    "noRestrictedUsers": "No users have been individually granted access yet.",
+    "betaOverrideNote": "Beta testers are set, which overrides the visibility mode above — only they (and admins) can currently see this agent."
+  },
+  "deployModal": {
+    "title": "Deploy Agent",
+    "hint": "Choose who can access this agent. This takes effect immediately and does not change what version they see — use Publish for that.",
+    "deploy": "Deploy",
+    "deploying": "Deploying…"
   },
   "tabs": {
     "overview": "Overview",
@@ -220,6 +229,8 @@
     "description": "Description",
     "owner": "Owner",
     "keepExistingOwner": "Keep existing owner",
+    "ownerUnknown": "Unknown",
+    "ownerLocked": "Set when the agent is created and can't be changed here.",
     "agentType": "Agent Type",
     "standardAgent": "Standard Agent",
     "deepResearchAgent": "Deep Research Agent",
