@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Loader2, Sparkles, AlertTriangle, Brain } from "lucide-react";
+import { Loader2, Sparkles, AlertTriangle, Brain, FlaskConical } from "lucide-react";
 
 import AgentSwitcher from "@/pages/chat/components/AgentSwitcher";
 import Composer from "@/pages/chat/components/Composer";
@@ -620,7 +620,13 @@ export default function ChatPage() {
           </div>
         ) : (
           <>
-            <header className="flex items-center justify-between border-b border-line/60 bg-canvas px-4 py-2.5 backdrop-blur-sm z-10">
+            <header
+              className={`flex items-center justify-between px-4 py-2.5 backdrop-blur-sm z-10 transition-colors ${
+                testDraft
+                  ? "border-b border-accent-gold/30 bg-accent-gold-soft"
+                  : "border-b border-line/60 bg-canvas"
+              }`}
+            >
               {/* Left: Agent + Mode */}
               <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 <AgentSwitcher
@@ -663,15 +669,22 @@ export default function ChatPage() {
               {/* Right: Admin controls + Streaming */}
               <div className="flex items-center gap-3 flex-1 justify-end min-w-0">
                 {isAdmin() && (
-                  <label className="flex items-center gap-2 text-xs text-secondary cursor-pointer select-none shrink-0 rounded-lg border border-line bg-card px-2.5 py-1.5 transition hover:border-line hover:text-primary">
-                    <input
-                      type="checkbox"
-                      checked={testDraft}
-                      onChange={(e) => setTestDraft(e.target.checked)}
-                      className="accent-brand h-3.5 w-3.5"
-                    />
-                    <span>{t("chat.page.testDraft")}</span>
-                  </label>
+                  <div className="group relative shrink-0">
+                    <button
+                      onClick={() => setTestDraft((v) => !v)}
+                      aria-pressed={testDraft}
+                      className={`flex h-7 w-7 items-center justify-center rounded-lg transition ${
+                        testDraft
+                          ? "bg-accent-gold-soft text-accent-gold"
+                          : "text-tertiary hover:bg-hover hover:text-secondary"
+                      }`}
+                    >
+                      <FlaskConical className="h-3.5 w-3.5" />
+                    </button>
+                    <div className="pointer-events-none absolute right-0 top-full z-20 mt-1.5 whitespace-nowrap rounded-lg border border-line bg-popover px-2 py-1 text-xs text-secondary opacity-0 shadow-lg transition-opacity duration-100 group-hover:opacity-100">
+                      {t("chat.page.testDraft")}
+                    </div>
+                  </div>
                 )}
                 {streaming && (
                   <div className="flex items-center gap-2 rounded-full bg-brand/10 border border-brand/20 px-3 py-1.5 shrink-0">

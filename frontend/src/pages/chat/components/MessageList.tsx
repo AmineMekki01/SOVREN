@@ -357,7 +357,7 @@ export default function MessageList({
 
   return (
     <div className="flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-3xl space-y-6 px-4 py-8">
+      <div className="mx-auto max-w-2xl space-y-6 px-4 py-8">
         {messages.map((m, idx) => {
           const prevAgent = prevAssistantAgents[idx];
           const isHandoff = m.role === "assistant" && !!m.agent_id && prevAgent !== null && prevAgent !== m.agent_id;
@@ -479,7 +479,7 @@ export default function MessageList({
                         </span>
                       )}
                     </div>
-                    <div className="rounded-2xl rounded-tl-md bg-soft/80 border border-line/60 px-4 py-3">
+                    <div className="rounded-2xl rounded-tl-md bg-card border border-line px-4 py-3 shadow-sm">
                       <AssistantMessage
                         m={m}
                         renderAction={renderAction}

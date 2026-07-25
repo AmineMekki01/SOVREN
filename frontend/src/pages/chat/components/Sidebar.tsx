@@ -127,7 +127,39 @@ export default function Sidebar({
 
   const isSearching = searchResults !== null;
   const unfiled = displayedConversations.filter((c) => !c.folder_id);
+  const unfiledGroups = groupConversationsByDate(unfiled);
   const byFolder = (folderId: string) => displayedConversations.filter((c) => c.folder_id === folderId);
+
+  function groupConversationsByDate(items: Conversation[]) {
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const startOfYesterday = new Date(startOfToday);
+    startOfYesterday.setDate(startOfYesterday.getDate() - 1);
+    const startOfLast7Days = new Date(startOfToday);
+    startOfLast7Days.setDate(startOfLast7Days.getDate() - 7);
+
+    const buckets: { label: string; items: Conversation[] }[] = [
+      { label: t("chat.sidebar.today"), items: [] },
+      { label: t("chat.sidebar.yesterday"), items: [] },
+      { label: t("chat.sidebar.last7Days"), items: [] },
+      { label: t("chat.sidebar.older"), items: [] },
+    ];
+
+    for (const c of items) {
+      const updated = new Date(c.updated_at);
+      if (updated >= startOfToday) {
+        buckets[0].items.push(c);
+      } else if (updated >= startOfYesterday) {
+        buckets[1].items.push(c);
+      } else if (updated >= startOfLast7Days) {
+        buckets[2].items.push(c);
+      } else {
+        buckets[3].items.push(c);
+      }
+    }
+
+    return buckets.filter((b) => b.items.length > 0);
+  }
 
   const handleCreateFolder = () => {
     const name = newFolderName.trim();
@@ -441,16 +473,23 @@ export default function Sidebar({
               );
             })}
 
-            {/* Unfiled conversations */}
+            {/* Unfiled conversations, grouped by recency */}
             {unfiled.length > 0 && (
-              <div className="space-y-0.5 pt-1">
+              <div className="space-y-3 pt-1">
                 {folders.length > 0 && (
                   <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-tertiary">
                     {t("chat.sidebar.unfiled")}
                   </div>
                 )}
-                {unfiled.map((c) => (
-                  <ConversationItem key={c.id} c={c} />
+                {unfiledGroups.map((group) => (
+                  <div key={group.label} className="space-y-0.5">
+                    <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-tertiary">
+                      {group.label}
+                    </div>
+                    {group.items.map((c) => (
+                      <ConversationItem key={c.id} c={c} />
+                    ))}
+                  </div>
                 ))}
               </div>
             )}
