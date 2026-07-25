@@ -33,7 +33,7 @@ router = APIRouter(tags=["chat"])
 
 def _agent_visible(row: AgentSettings, user) -> bool:
     """Return True if the agent is visible to the given user."""
-    if user.role == UserRole.ADMIN:
+    if user.role in (UserRole.ADMIN, UserRole.AI_ADMIN):
         return True
     if not row.is_published:
         return False
@@ -504,7 +504,7 @@ async def chat_stream(
     # a temporary graph with draft overrides when admin enables draft mode
     graph = runtime.graph
     draft_registry = runtime.agent_registry
-    if body.draft and user.role == UserRole.ADMIN and agent_row:
+    if body.draft and user.role in (UserRole.ADMIN, UserRole.AI_ADMIN) and agent_row:
         from app.domains.agents.runtime import build_graph_config
         registry, settings_map, workflows = await build_graph_config(db, slug=agent)
         graph = build_graph(checkpointer=None, agent_registry=registry, agent_settings=settings_map, workflows=workflows)

@@ -60,16 +60,6 @@ export interface AgentVersionDetail extends AgentVersion {
   config: Record<string, unknown>;
 }
 
-export interface TestDraftRequest {
-  content: string;
-  mode?: string;
-}
-
-export interface TestDraftResponse {
-  response: string;
-  trace_url: string | null;
-}
-
 export interface AgentPublishRequest {
   notes?: string | null;
   force_publish_despite_failing_eval?: boolean;
@@ -358,8 +348,6 @@ export const agentsApi = {
     request<AgentVersionDetail>(`/admin/agents/${encodeURIComponent(slug)}/versions/${encodeURIComponent(versionId)}`),
   restoreAgentVersion: (slug: string, versionId: string) =>
     request<AgentSetting>(`/admin/agents/${encodeURIComponent(slug)}/restore/${encodeURIComponent(versionId)}`, { method: "POST" }),
-  testAgentDraft: (slug: string, body: TestDraftRequest) =>
-    request<TestDraftResponse>(`/admin/agents/${encodeURIComponent(slug)}/test-draft`, { method: "POST", body: JSON.stringify(body) }),
   getAgentSetting: (slug: string) =>
     request<AgentSetting>(`/admin/agents/${encodeURIComponent(slug)}`),
 

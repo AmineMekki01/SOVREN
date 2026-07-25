@@ -17,7 +17,6 @@ from app.domains.agents.catalogue import (
 )
 from app.api.deps import AIAdminUser, DbSession
 from app.core.config import settings
-from app.core.tracing import new_langfuse_handler, trace_config, trace_url_for
 from app.models import AgentSettings, AgentSkill, AgentVersion, Connector, LLMSettings, Skill, UploadSettings
 from app.domains.usage.services.audit import record_audit
 from app.domains.evals.runner import get_latest_eval_status
@@ -716,56 +715,3 @@ async def get_agent_version(
     )
 
 
-class _TestDraftRequest(BaseModel):
-    content: str
-    mode: str = "auto"
-
-
-class _TestDraftResponse(BaseModel):
-    response: str
-    trace_url: str | None = None
-
-
-@router.post("/{slug}/test-draft", response_model=_TestDraftResponse)
-async def test_agent_draft(
-    slug: str,
-    user: AIAdminUser,
-    db: DbSession,
-    body: _TestDraftRequest,
-) -> _TestDraftResponse:
-    """
-    Test the agent's draft config by running it through the actual agent graph.
-
-    This builds a temporary graph with draft overrides and invokes it, so tools,
-    retrieval, routing, and orchestration are all tested with the draft settings.
-    """
-    from app.domains.agents.graph import build_graph
-    from app.domains.agents.runtime import build_graph_config
-    from langchain_core.messages import HumanMessage
-
-    row = await db.scalar(select(AgentSettings).where(AgentSettings.slug == slug))
-    if row is None:
-        raise HTTPException(status_code=404, detail="Agent not found")
-
-    registry, settings_map, workflows = await build_graph_config(db, slug=slug)
-    graph = build_graph(checkpointer=None, agent_registry=registry, agent_settings=settings_map, workflows=workflows)
-
-    input_state = {
-        "messages": [HumanMessage(content=body.content)],
-        "current_agent": slug,
-        "orchestrator_agent": slug,
-        "forced_agent": None,
-        "mode": body.mode,
-        "step_count": 0,
-        "reflection_done": False,
-        "_needs_rethink": False,
-        "sources": [],
-        "source_offset": 0,
-        "user_allowed_slugs": list(registry.keys()),
-    }
-
-    handler = new_langfuse_handler()
-    config = trace_config({}, user_id=str(user.id), agent_slug=slug, tags=["draft-test"], handler=handler)
-    result = await graph.ainvoke(input_state, config)
-    response_text = result.get("response_text", "") if isinstance(result, dict) else ""
-    return _TestDraftResponse(response=response_text, trace_url=trace_url_for(handler))

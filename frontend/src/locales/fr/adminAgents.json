@@ -169,16 +169,7 @@
     "evalStatusPassed": "Dernière évaluation réussie ({{count}} tests)",
     "evalStatusFailed": "Dernière évaluation échouée ({{failed}} sur {{total}} tests)",
     "evalGateBlockedTitle": "Publication bloquée par une évaluation échouée",
-    "evalGateBlockedHint": "La dernière évaluation pour cette configuration n'a pas atteint ses seuils. Consultez l'onglet Évaluation, ou publiez quand même pour outrepasser.",
-    "testDraftTitle": "Tester le brouillon",
-    "testDraftDescription": "Exécute le graphe complet de l'agent avec votre configuration de brouillon — y compris les outils, la récupération, le routage et l'orchestration.",
-    "yourMessage": "Votre message",
-    "testMessagePlaceholder": "Saisissez un message de test...",
-    "testing": "Test en cours…",
-    "send": "Envoyer",
-    "response": "Réponse",
-    "viewTraceInLangfuse": "Voir la trace complète dans Langfuse",
-    "trace": "Trace"
+    "evalGateBlockedHint": "La dernière évaluation pour cette configuration n'a pas atteint ses seuils. Consultez l'onglet Évaluation, ou publiez quand même pour outrepasser."
   },
   "evalModals": {
     "launchRunTitle": "Lancer une évaluation",
@@ -406,7 +397,6 @@
     "discardFailed": "Échec de l'abandon",
     "restoreFailed": "Échec de la restauration",
     "failedToLoadVersion": "Échec du chargement de la version",
-    "testFailed": "Échec du test",
     "saveFailed": "Échec de l'enregistrement",
     "slugRequired": "Le slug est requis",
     "createFailed": "Échec de la création",

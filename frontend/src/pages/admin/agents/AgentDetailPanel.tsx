@@ -19,7 +19,7 @@ import FeedbackTab from "./tabs/FeedbackTab";
 import EvalTab from "./tabs/EvalTab";
 import VersionDiffModal from "./modals/VersionDiffModal";
 import FeedbackDetailModal from "./modals/FeedbackDetailModal";
-import { DeployModal, PublishModal, TestDraftModal } from "./modals/SimpleModals";
+import { DeployModal, PublishModal } from "./modals/SimpleModals";
 import { LaunchRunModal, RunDetailModal, ContextModal } from "./modals/EvalModals";
 
 interface Props {
@@ -70,15 +70,7 @@ interface Props {
   onCloseDeployModal: () => void;
   onDeploy: (payload: { visibility: string; allowed_users: string[]; beta_users: string[] }) => void;
 
-  showTestDraft: boolean;
-  testDraftMessage: string;
-  setTestDraftMessage: (v: string) => void;
-  testDraftResponse: string;
-  testDraftTraceUrl?: string | null;
-  testingDraft: boolean;
-  onOpenTestDraft: () => void;
   onTestDraft: () => void;
-  onCloseTestDraft: () => void;
 
   evalTestSets: AgentEvalTestSetDetail[];
   evalRuns: AgentEvalRun[];
@@ -177,7 +169,7 @@ export default function AgentDetailPanel(props: Props) {
             {s.is_published && hasDraftChanges(s) && (
               <>
                 <button
-                  onClick={() => { props.setTestDraftMessage(""); props.onOpenTestDraft(); }}
+                  onClick={props.onTestDraft}
                   className="flex items-center gap-1.5 text-sm bg-card hover:bg-hover border border-line/60 px-3 py-2 rounded-lg transition"
                 >
                   <Eye className="h-3.5 w-3.5" />
@@ -339,18 +331,6 @@ export default function AgentDetailPanel(props: Props) {
 
       {props.selectedFeedback && (
         <FeedbackDetailModal feedback={props.selectedFeedback} onClose={props.onCloseFeedback} />
-      )}
-
-      {props.showTestDraft && (
-        <TestDraftModal
-          testDraftMessage={props.testDraftMessage}
-          setTestDraftMessage={props.setTestDraftMessage}
-          testDraftResponse={props.testDraftResponse}
-          testDraftTraceUrl={props.testDraftTraceUrl}
-          testingDraft={props.testingDraft}
-          onCancel={props.onCloseTestDraft}
-          onSend={props.onTestDraft}
-        />
       )}
 
       {props.showLaunchRunModal && (

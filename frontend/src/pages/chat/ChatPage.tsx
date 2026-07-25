@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Loader2, Sparkles, AlertTriangle, Brain, FlaskConical } from "lucide-react";
 
@@ -19,6 +19,11 @@ export default function ChatPage() {
   const { t } = useTranslation();
   const { conversationId: urlConversationId } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const presetRef = useRef(
+    (location.state as { presetAgentSlug?: string; presetTestDraft?: boolean } | null) ?? null
+  );
+  const didInitAgentRef = useRef(false);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [folders, setFolders] = useState<ConversationFolder[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
@@ -60,11 +65,22 @@ export default function ChatPage() {
     api.listAgents()
       .then((loaded) => {
         setAgents(loaded);
-        if (loaded.length && !selectedAgent) {
-          const chat = loaded.find((a) => a.slug === "chat");
-          const router = loaded.find((a) => a.slug.includes("general") || a.name?.toLowerCase().includes("router"));
-          const entry = chat ? chat.slug : (router ? router.slug : loaded[0].slug);
-          setSelectedAgent(entry);
+        if (loaded.length && !didInitAgentRef.current) {
+          didInitAgentRef.current = true;
+          const preset = presetRef.current;
+          presetRef.current = null;
+          const presetAgent = preset?.presetAgentSlug
+            ? loaded.find((a) => a.slug === preset.presetAgentSlug)
+            : undefined;
+          if (presetAgent) {
+            setSelectedAgent(presetAgent.slug);
+            if (preset?.presetTestDraft) setTestDraft(true);
+          } else {
+            const chat = loaded.find((a) => a.slug === "chat");
+            const router = loaded.find((a) => a.slug.includes("general") || a.name?.toLowerCase().includes("router"));
+            const entry = chat ? chat.slug : (router ? router.slug : loaded[0].slug);
+            setSelectedAgent(entry);
+          }
         }
       })
       .catch(() => {})
@@ -73,12 +89,11 @@ export default function ChatPage() {
 
   // Update URL when active conversation changes
   useEffect(() => {
-    if (activeId) {
-      navigate(`/${activeId}`, { replace: true });
-    } else {
-      navigate("/", { replace: true });
+    const target = activeId ? `/${activeId}` : "/";
+    if (location.pathname !== target) {
+      navigate(target, { replace: true });
     }
-  }, [activeId, navigate]);
+  }, [activeId, navigate, location.pathname]);
 
   const openConversation = useCallback(async (id: string) => {
     console.log("[CHAT] openConversation START -> setMessages([]) (WIPE)", { id });

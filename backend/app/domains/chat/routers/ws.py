@@ -53,7 +53,7 @@ async def _authenticate_ws(websocket: WebSocket) -> tuple[User, uuid.UUID | None
 
 def _agent_visible(row: AgentSettings, user: User) -> bool:
     """Check if agent is visible to user (same logic as chat.py)."""
-    if user.role == UserRole.ADMIN:
+    if user.role in (UserRole.ADMIN, UserRole.AI_ADMIN):
         return True
     if not row.is_published:
         return False

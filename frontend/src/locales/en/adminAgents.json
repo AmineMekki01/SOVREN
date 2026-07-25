@@ -169,16 +169,7 @@
     "evalStatusPassed": "Latest eval passed ({{count}} tests)",
     "evalStatusFailed": "Latest eval failed ({{failed}} of {{total}} tests)",
     "evalGateBlockedTitle": "Publish blocked by a failing eval",
-    "evalGateBlockedHint": "The latest eval run for this configuration failed its thresholds. Review the Evaluation tab, or publish anyway to override.",
-    "testDraftTitle": "Test Draft",
-    "testDraftDescription": "Runs the full agent graph with your draft config — including tools, retrieval, routing, and orchestration.",
-    "yourMessage": "Your message",
-    "testMessagePlaceholder": "Type a test message...",
-    "testing": "Testing…",
-    "send": "Send",
-    "response": "Response",
-    "viewTraceInLangfuse": "View full trace in Langfuse",
-    "trace": "Trace"
+    "evalGateBlockedHint": "The latest eval run for this configuration failed its thresholds. Review the Evaluation tab, or publish anyway to override."
   },
   "evalModals": {
     "launchRunTitle": "Launch Evaluation Run",
@@ -406,7 +397,6 @@
     "discardFailed": "Discard failed",
     "restoreFailed": "Restore failed",
     "failedToLoadVersion": "Failed to load version",
-    "testFailed": "Test failed",
     "saveFailed": "Save failed",
     "slugRequired": "Slug is required",
     "createFailed": "Create failed",

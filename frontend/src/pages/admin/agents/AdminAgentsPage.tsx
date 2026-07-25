@@ -43,11 +43,6 @@ export default function AdminAgents() {
   const [evalGateFailure, setEvalGateFailure] = useState<EvalGateFailureDetail | null>(null);
   const [restoring, setRestoring] = useState(false);
   const [versionDetail, setVersionDetail] = useState<AgentVersionDetail | null>(null);
-  const [showTestDraft, setShowTestDraft] = useState(false);
-  const [testDraftMessage, setTestDraftMessage] = useState("");
-  const [testDraftResponse, setTestDraftResponse] = useState("");
-  const [testDraftTraceUrl, setTestDraftTraceUrl] = useState<string | null>(null);
-  const [testingDraft, setTestingDraft] = useState(false);
 
   const [evalTestSets, setEvalTestSets] = useState<AgentEvalTestSetDetail[]>([]);
   const [evalRuns, setEvalRuns] = useState<AgentEvalRun[]>([]);
@@ -308,20 +303,9 @@ export default function AdminAgents() {
     }
   };
 
-  const handleTestDraft = async () => {
-    if (!selected || !testDraftMessage.trim()) return;
-    setTestingDraft(true);
-    setError(null);
-    try {
-      const res = await api.testAgentDraft(selected.slug, { message: testDraftMessage } as any);
-      setTestDraftResponse((res as any).response || (res as any).output || JSON.stringify(res));
-      setTestDraftTraceUrl((res as any).trace_url ?? null);
-    } catch (e: any) {
-      setTestDraftResponse(e.message || t("page.testFailed"));
-      setTestDraftTraceUrl(null);
-    } finally {
-      setTestingDraft(false);
-    }
+  const handleTestDraft = () => {
+    if (!selected) return;
+    navigate("/", { state: { presetAgentSlug: selected.slug, presetTestDraft: true } });
   };
 
   const save = async () => {
@@ -571,15 +555,7 @@ export default function AdminAgents() {
               onOpenDeployModal={() => setShowDeployModal(true)}
               onCloseDeployModal={() => setShowDeployModal(false)}
               onDeploy={deployAgent}
-              showTestDraft={showTestDraft}
-              testDraftMessage={testDraftMessage}
-              setTestDraftMessage={setTestDraftMessage}
-              testDraftResponse={testDraftResponse}
-              testDraftTraceUrl={testDraftTraceUrl}
-              testingDraft={testingDraft}
-              onOpenTestDraft={() => setShowTestDraft(true)}
               onTestDraft={handleTestDraft}
-              onCloseTestDraft={() => { setShowTestDraft(false); setTestDraftMessage(""); setTestDraftResponse(""); setTestDraftTraceUrl(null); }}
               evalTestSets={evalTestSets}
               evalRuns={evalRuns}
               evalLoading={evalLoading}
