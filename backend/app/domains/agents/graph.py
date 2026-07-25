@@ -24,7 +24,12 @@ from app.domains.agents.context import (
 from app.domains.agents.llm import get_chat_model
 from app.domains.agents.registry import AgentSpec
 from app.domains.agents.state import AgentState
-from app.domains.agents.services.sandbox_client import build_dataframe_refs, call_sandbox, resolve_s3_upload_client
+from app.domains.agents.services.sandbox_client import (
+    MAX_EXECUTE_CALLS_PER_TURN,
+    build_dataframe_refs,
+    call_sandbox,
+    resolve_s3_upload_client,
+)
 from app.domains.agents.tools import detect_prompt_injection, read_skill, retrieve, web_search
 from app.domains.agents.tools_analysis import execute_code, run_execute_code
 from app.domains.agents.tools_jira import create_jira_ticket, get_jira_ticket, get_my_jira_tickets
@@ -1517,8 +1522,11 @@ def make_tools_node(agent_settings: dict[str, dict]):
 
             elif name == "execute_code":
                 calls_so_far = state.get("_execute_code_calls") or 0
-                if calls_so_far >= 5:
-                    results.append("Execution limit reached for this turn (5 calls). Summarize what you have so far.")
+                if calls_so_far >= MAX_EXECUTE_CALLS_PER_TURN:
+                    results.append(
+                        f"Execution limit reached for this turn ({MAX_EXECUTE_CALLS_PER_TURN} calls). "
+                        "Summarize what you have so far."
+                    )
                 else:
                     pending_attachments = state.get("pending_attachments") or []
                     try:

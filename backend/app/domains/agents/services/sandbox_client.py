@@ -10,7 +10,7 @@ from sqlalchemy import select
 from app.core.config import settings
 from app.integrations.s3 import derive_parquet_cache_key, get_s3_client
 
-MAX_EXECUTE_CALLS_PER_TURN = 5
+MAX_EXECUTE_CALLS_PER_TURN = 10
 
 
 def build_dataframe_refs(
