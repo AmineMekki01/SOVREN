@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import {
   Building2,
+  ChevronDown,
+  ChevronUp,
   Euro,
   FileText,
   Loader2,
@@ -76,6 +78,16 @@ export default function PlatformTenants() {
   const [purging, setPurging] = useState(false);
   const [purgeError, setPurgeError] = useState("");
   const [queuedPurgeIds, setQueuedPurgeIds] = useState<Set<string>>(new Set());
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+
+  function toggleExpanded(id: string) {
+    setExpandedIds((ids) => {
+      const next = new Set(ids);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
 
   const totals = rows.reduce(
     (a, tenant) => ({
@@ -215,59 +227,39 @@ export default function PlatformTenants() {
                   suspended ? "opacity-60" : ""
                 }`}
               >
-                <div className="flex items-start justify-between gap-4">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="truncate text-sm font-medium text-primary">{tenant.name}</span>
-                      <code className="rounded bg-soft px-1.5 py-0.5 font-mono text-[10px] text-tertiary">
-                        {tenant.slug}
-                      </code>
-                      {suspended && (
-                        <span className="rounded-full border border-line bg-soft px-2 py-0.5 text-[10px] uppercase tracking-wide text-tertiary">
-                          {t("tenants.suspended")}
-                        </span>
-                      )}
-                      {queuedPurgeIds.has(tenant.id) && (
-                        <span className="rounded-full border border-danger/30 bg-danger-soft px-2 py-0.5 text-[10px] uppercase tracking-wide text-danger">
-                          {t("tenants.deleteQueued")}
-                        </span>
-                      )}
-                      {badge && (
-                        <span
-                          className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${badge.className}`}
-                          title={
-                            badge.level === "L3"
-                              ? t("tenants.euSovereignTooltip")
-                              : t("tenants.frontierTooltip")
-                          }
-                        >
-                          {badge.level} · {badge.label}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5">
-                      <Metric icon={Users} value={compact(tenant.metrics.users)} label={t("tenants.usersLabel")} />
-                      <Metric
-                        icon={MessageSquare}
-                        value={compact(tenant.metrics.conversations)}
-                        label={t("tenants.conversationsLabel")}
-                      />
-                      <Metric
-                        icon={FileText}
-                        value={compact(tenant.metrics.documents)}
-                        label={t("tenants.knowledgeSourcesLabel")}
-                      />
-                      <span className="text-xs tabular-nums text-secondary" title={t("tenants.tokensTooltip")}>
-                        {t("tenants.tokensLabel", { value: compact(tenant.metrics.tokens_30d) })}
+                <div className="flex items-center justify-between gap-4">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="truncate text-sm font-medium text-primary">{tenant.name}</span>
+                    <code className="rounded bg-soft px-1.5 py-0.5 font-mono text-[10px] text-tertiary">
+                      {tenant.slug}
+                    </code>
+                    {suspended && (
+                      <span className="rounded-full border border-line bg-soft px-2 py-0.5 text-[10px] uppercase tracking-wide text-tertiary">
+                        {t("tenants.suspended")}
                       </span>
-                      <span className="text-xs tabular-nums text-secondary" title={t("tenants.costTooltip")}>
-                        ${tenant.metrics.cost_30d_usd.toFixed(2)}
+                    )}
+                    {queuedPurgeIds.has(tenant.id) && (
+                      <span className="rounded-full border border-danger/30 bg-danger-soft px-2 py-0.5 text-[10px] uppercase tracking-wide text-danger">
+                        {t("tenants.deleteQueued")}
                       </span>
-                      <span className="text-[11px] text-tertiary">
-                        {t("tenants.activeLabel", { when: relativeDate(t, tenant.metrics.last_activity_at) })}
+                    )}
+                    {badge && (
+                      <span
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${badge.className}`}
+                        title={
+                          badge.level === "L3"
+                            ? t("tenants.euSovereignTooltip")
+                            : t("tenants.frontierTooltip")
+                        }
+                      >
+                        {badge.level} · {badge.label}
                       </span>
-                    </div>
+                    )}
+                    <span className="ml-1 shrink-0 text-xs font-semibold tabular-nums text-primary">
+                      {tenant.billing.mrr_eur > 0
+                        ? `${eur(tenant.billing.mrr_eur)}${t("tenants.perMonth")}`
+                        : t("tenants.noContractShort")}
+                    </span>
                   </div>
 
                   <div className="flex shrink-0 items-center gap-2">
@@ -280,6 +272,7 @@ export default function PlatformTenants() {
                         plus_allowance_eur_per_seat: tenant.billing.plus_allowance_eur_per_seat,
                         pro_allowance_eur_per_seat: tenant.billing.pro_allowance_eur_per_seat,
                       });
+                      setExpandedIds((ids) => new Set(ids).add(tenant.id));
                     }}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-line/60 px-2.5 py-1.5 text-xs text-secondary transition hover:bg-hover hover:text-primary"
                   >
@@ -316,44 +309,80 @@ export default function PlatformTenants() {
                     <Trash2 className="h-3.5 w-3.5" />
                     {t("tenants.delete")}
                   </button>
+                  <button
+                    onClick={() => toggleExpanded(tenant.id)}
+                    aria-label={t("tenants.detailsToggle")}
+                    aria-expanded={expandedIds.has(tenant.id)}
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-tertiary transition hover:bg-hover hover:text-primary"
+                  >
+                    {expandedIds.has(tenant.id) ? (
+                      <ChevronUp className="h-4 w-4" />
+                    ) : (
+                      <ChevronDown className="h-4 w-4" />
+                    )}
+                  </button>
                   </div>
                 </div>
 
-                {/* Revenue line: what they pay, against what they cost. */}
-                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line/40 pt-2 text-xs">
-                  {tenant.billing.mrr_eur > 0 ? (
-                    <>
-                      <span className="font-medium tabular-nums text-primary">
-                        {eur(tenant.billing.mrr_eur)}{t("tenants.perMonth")}
+                {expandedIds.has(tenant.id) && (
+                  <>
+                    <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-line/40 pt-2">
+                      <Metric icon={Users} value={compact(tenant.metrics.users)} label={t("tenants.usersLabel")} />
+                      <Metric
+                        icon={MessageSquare}
+                        value={compact(tenant.metrics.conversations)}
+                        label={t("tenants.conversationsLabel")}
+                      />
+                      <Metric
+                        icon={FileText}
+                        value={compact(tenant.metrics.documents)}
+                        label={t("tenants.knowledgeSourcesLabel")}
+                      />
+                      <span className="text-xs tabular-nums text-secondary" title={t("tenants.tokensTooltip")}>
+                        {t("tenants.tokensLabel", { value: compact(tenant.metrics.tokens_30d) })}
                       </span>
-                      <span className="text-tertiary">
-                        {eur(tenant.billing.platform_fee_eur)} + {tenant.billing.seats} ×{" "}
-                        {eur(tenant.billing.seat_price_eur)}
+                      <span className="text-xs tabular-nums text-secondary" title={t("tenants.costTooltip")}>
+                        ${tenant.metrics.cost_30d_usd.toFixed(2)}
                       </span>
-                      <span className="text-tertiary">{t("tenants.costSuffix", { amount: eur(tenant.billing.cogs_30d_eur) })}</span>
-                      {tenant.billing.min_margin_pct !== null && (
-                        <span
-                          className="text-tertiary"
-                          title={t("tenants.marginFloorTooltip", { amount: eur(tenant.billing.max_cogs_eur) })}
-                        >
-                          {t("tenants.marginFloor", { pct: tenant.billing.min_margin_pct })}
+                      <span className="text-[11px] text-tertiary">
+                        {t("tenants.activeLabel", { when: relativeDate(t, tenant.metrics.last_activity_at) })}
+                      </span>
+                    </div>
+
+                    {/* Revenue line: what they pay, against what they cost. */}
+                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line/40 pt-2 text-xs">
+                      {tenant.billing.mrr_eur > 0 ? (
+                        <>
+                          <span className="text-tertiary">
+                            {eur(tenant.billing.platform_fee_eur)} + {tenant.billing.seats} ×{" "}
+                            {eur(tenant.billing.seat_price_eur)}
+                          </span>
+                          <span className="text-tertiary">{t("tenants.costSuffix", { amount: eur(tenant.billing.cogs_30d_eur) })}</span>
+                          {tenant.billing.min_margin_pct !== null && (
+                            <span
+                              className="text-tertiary"
+                              title={t("tenants.marginFloorTooltip", { amount: eur(tenant.billing.max_cogs_eur) })}
+                            >
+                              {t("tenants.marginFloor", { pct: tenant.billing.min_margin_pct })}
+                            </span>
+                          )}
+                          <span
+                            className={`font-medium tabular-nums ${
+                              tenant.billing.margin_eur >= 0 ? "text-success" : "text-danger"
+                            }`}
+                          >
+                            {eur(tenant.billing.margin_eur)}
+                            {tenant.billing.margin_pct !== null && t("tenants.marginPct", { pct: tenant.billing.margin_pct })}
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-tertiary">
+                          {t("tenants.noContractSet", { amount: eur(tenant.billing.cogs_30d_eur) })}
                         </span>
                       )}
-                      <span
-                        className={`font-medium tabular-nums ${
-                          tenant.billing.margin_eur >= 0 ? "text-success" : "text-danger"
-                        }`}
-                      >
-                        {eur(tenant.billing.margin_eur)}
-                        {tenant.billing.margin_pct !== null && t("tenants.marginPct", { pct: tenant.billing.margin_pct })}
-                      </span>
-                    </>
-                  ) : (
-                    <span className="text-tertiary">
-                      {t("tenants.noContractSet", { amount: eur(tenant.billing.cogs_30d_eur) })}
-                    </span>
-                  )}
-                </div>
+                    </div>
+                  </>
+                )}
 
                 {editing === tenant.id && (
                   <div className="mt-2 flex flex-wrap items-end gap-3 rounded-lg border border-line/60 bg-canvas px-3 py-2.5">

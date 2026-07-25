@@ -39,6 +39,8 @@
     "marginFloorTooltip": "Si chaque siège dépensait la totalité de son allocation Plus + Pro, le coût serait de {{amount}}",
     "marginPct": " ({{pct}} %)",
     "noContractSet": "Aucun contrat défini · coûte {{amount}} à servir",
+    "noContractShort": "Aucun contrat défini",
+    "detailsToggle": "Afficher/masquer les détails",
     "platformFeeLabel": "Frais de plateforme €/mois",
     "perSeatLabel": "Par siège €/mois",
     "plusPerSeatLabel": "Plus €/siège",

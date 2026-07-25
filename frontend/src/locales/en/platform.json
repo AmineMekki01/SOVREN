@@ -39,6 +39,8 @@
     "marginFloorTooltip": "If every seat spent its full Plus + Pro allowance, cost would be {{amount}}",
     "marginPct": " ({{pct}}%)",
     "noContractSet": "No contract set · costs {{amount}} to serve",
+    "noContractShort": "No contract set",
+    "detailsToggle": "Toggle details",
     "platformFeeLabel": "Platform fee €/mo",
     "perSeatLabel": "Per seat €/mo",
     "plusPerSeatLabel": "Plus €/seat",
