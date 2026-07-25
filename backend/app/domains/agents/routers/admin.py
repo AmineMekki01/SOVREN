@@ -279,8 +279,13 @@ async def update_agent_setting(
 
     if row.is_published and draft_data:
         existing_draft = dict(row.draft_config or {})
-        existing_draft.update(draft_data)
-        row.draft_config = existing_draft
+        for key, value in draft_data.items():
+            live_value = getattr(row, key)
+            if live_value == value or (live_value is None and (value is None or value == [])):
+                existing_draft.pop(key, None)
+            else:
+                existing_draft[key] = value
+        row.draft_config = existing_draft or None
     elif not row.is_published:
         for key, value in draft_data.items():
             setattr(row, key, value)

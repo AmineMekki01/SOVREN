@@ -9,7 +9,7 @@ import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
 import AgentDetailPanel from "@/pages/admin/agents/AgentDetailPanel";
 import { DeleteConfirmModal } from "@/pages/admin/agents/modals/SimpleModals";
 import { useAuth } from "@/stores/auth";
-import { mergeAgentDraft, makeDefaultNewAgent, type TabKey } from "@/pages/admin/agents/agentUtils";
+import { mergeAgentDraft, makeDefaultNewAgent, hasUnsavedEdits, type TabKey } from "@/pages/admin/agents/agentUtils";
 
 export default function AdminAgents() {
   const { t } = useTranslation("adminAgents");
@@ -17,6 +17,7 @@ export default function AdminAgents() {
   const { agentSlug: urlAgentSlug, tab: urlTab } = useParams<{ agentSlug?: string; tab?: string }>();
   const navigate = useNavigate();
   const didAutoOpen = useRef(false);
+  const baselineRef = useRef<AgentSetting | null>(null);
   const [agents, setAgents] = useState<AgentSetting[]>([]);
   const [sources, setSources] = useState<KnowledgeSource[]>([]);
   const [users, setUsers] = useState<DbUser[]>([]);
@@ -69,6 +70,7 @@ export default function AdminAgents() {
 
   const closeSelected = () => {
     setSelected(null);
+    baselineRef.current = null;
     setActiveTab("overview");
     navigate("/admin/agents");
   };
@@ -102,6 +104,7 @@ export default function AdminAgents() {
         const target = mergedAgents.find((a) => a.slug === urlAgentSlug) ?? null;
         if (target) {
           setSelected(target);
+          baselineRef.current = target;
           const validTabs: TabKey[] = ["overview","tools","skills","knowledge","agent-to-agent","deploy","versions","feedback","evaluation"];
           const tab = urlTab && validTabs.includes(urlTab as TabKey) ? urlTab as TabKey : "overview";
           setActiveTab(tab);
@@ -109,7 +112,10 @@ export default function AdminAgents() {
         didAutoOpen.current = true;
       } else if (selected) {
         const updated = mergedAgents.find((a) => a.slug === selected.slug);
-        if (updated) setSelected(updated);
+        if (updated) {
+          setSelected(updated);
+          baselineRef.current = updated;
+        }
       }
     } catch (e: any) {
       setError(e.message || t("page.failedToLoadAgents"));
@@ -309,7 +315,7 @@ export default function AdminAgents() {
   };
 
   const save = async () => {
-    if (!selected) return;
+    if (!selected || !hasUnsavedEdits(selected, baselineRef.current)) return;
     setSaving(true);
     setError(null);
     try {
@@ -420,7 +426,10 @@ export default function AdminAgents() {
       try {
         const agents = await api.listAgentSettings();
         const updated = agents.find((a) => a.slug === selected.slug);
-        if (updated) setSelected(updated);
+        if (updated) {
+          setSelected(updated);
+          baselineRef.current = updated;
+        }
       } catch { /* ignore */ }
     } catch {
       alert(t("page.failedToLaunchRun"));
@@ -446,7 +455,10 @@ export default function AdminAgents() {
       try {
         const agents = await api.listAgentSettings();
         const updated = agents.find((a) => a.slug === selected.slug);
-        if (updated) setSelected(updated);
+        if (updated) {
+          setSelected(updated);
+          baselineRef.current = updated;
+        }
       } catch { /* ignore */ }
     } catch {
       alert(t("page.failedToDeleteRun"));
@@ -496,6 +508,7 @@ export default function AdminAgents() {
               const a = agents.find((ag) => ag.slug === slug);
               if (a) {
                 setSelected(a);
+                baselineRef.current = a;
                 setActiveTab("overview");
                 navigate(`/admin/agents/${slug}/overview`);
               }
@@ -518,6 +531,7 @@ export default function AdminAgents() {
               setSelected={setSelected}
               onClose={closeSelected}
               saving={saving}
+              isDirty={hasUnsavedEdits(selected, baselineRef.current)}
               onSave={save}
               toggleTool={toggleTool}
               toggleRoute={toggleRoute}

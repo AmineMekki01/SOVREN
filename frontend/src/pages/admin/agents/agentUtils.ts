@@ -4,9 +4,7 @@ import { Settings, Wrench, BookOpen, Workflow, Globe, History, ThumbsUp, Activit
 
 export type TabKey = "overview" | "tools" | "skills" | "knowledge" | "agent-to-agent" | "deploy" | "versions" | "feedback" | "evaluation";
 
-/** Built from `t` at render time (not a static const) so tab labels follow
- * the active language -- the consuming component already calls
- * useTranslation("adminAgents"), this just keeps the icon/key mapping in one place. */
+
 export function getAllTabs(t: TFunction): { key: TabKey; label: string; icon: typeof Settings }[] {
   return [
     { key: "overview", label: t("tabs.overview"), icon: Settings },
@@ -184,4 +182,17 @@ export function hasDraftChanges(agent: AgentSetting | null): boolean {
   if (!agent) return false;
   if (!agent.is_published) return false;
   return agent.draft_config !== null && Object.keys(agent.draft_config).length > 0;
+}
+
+function editableAgentFields(agent: AgentSetting): Record<string, unknown> {
+  const {
+    id, slug, created_at, updated_at, is_published, published_at, draft_config,
+    visibility, allowed_users, beta_users, ...rest
+  } = agent;
+  return rest;
+}
+
+export function hasUnsavedEdits(current: AgentSetting | null, baseline: AgentSetting | null): boolean {
+  if (!current || !baseline) return false;
+  return JSON.stringify(editableAgentFields(current)) !== JSON.stringify(editableAgentFields(baseline));
 }

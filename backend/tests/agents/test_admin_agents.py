@@ -171,6 +171,40 @@ async def test_update_published_agent_does_not_refresh_runtime(client, admin_hea
     mock_runtime.refresh_graph.assert_not_awaited()
 
 
+async def test_update_published_agent_with_unchanged_values_creates_no_draft(client, admin_headers, session_factory):
+    """Saving without actually editing anything must not flip the agent to
+    'Modified' - the PUT handler has to diff against the live values, not
+    blindly merge whatever the client submitted into draft_config."""
+    await _seed_agent(session_factory, slug="hr-published", name="HR", system_prompt="same", is_published=True)
+    res = await client.put(
+        "/api/admin/agents/hr-published",
+        headers=admin_headers,
+        json={"name": "HR", "system_prompt": "same"},
+    )
+    assert res.status_code == 200
+    assert res.json()["draft_config"] is None
+
+
+async def test_update_published_agent_reverting_field_clears_it_from_draft(client, admin_headers, session_factory):
+    """Editing a field back to its published value should drop it from the
+    draft, not leave a stale no-op override sitting in draft_config."""
+    await _seed_agent(session_factory, slug="hr-published", name="HR", system_prompt="original", is_published=True)
+    res = await client.put(
+        "/api/admin/agents/hr-published",
+        headers=admin_headers,
+        json={"system_prompt": "changed"},
+    )
+    assert res.json()["draft_config"]["system_prompt"] == "changed"
+
+    res = await client.put(
+        "/api/admin/agents/hr-published",
+        headers=admin_headers,
+        json={"system_prompt": "original"},
+    )
+    assert res.status_code == 200
+    assert res.json()["draft_config"] is None
+
+
 async def test_delete_agent_setting(client, admin_headers, session_factory):
     await _seed_agent(session_factory, slug="todelete")
     res = await client.delete("/api/admin/agents/todelete", headers=admin_headers)
