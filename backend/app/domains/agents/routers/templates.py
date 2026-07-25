@@ -114,9 +114,11 @@ async def deploy_agent_template(
     result = await db.execute(
         text("""
         SELECT id, slug, name, description, llm_model, system_prompt, retrieval_top_k,
-               retrieval_enabled, web_search_enabled, connected_sources, tools, is_orchestrator, is_router,
+               retrieval_enabled, web_search_enabled, web_search_max_results, jira_tickets_limit,
+               connected_sources, tools, is_orchestrator, is_router,
                routes_to, mode_profile, visibility, created_by, allow_uploads, allowed_users, beta_users,
-               created_at, updated_at, draft_config, is_published, published_at, published_version_id
+               created_at, updated_at, draft_config, is_published, published_at, published_version_id,
+               agent_type, research_config, memory_enabled
         FROM agent_settings WHERE slug = :slug
         """),
         {"slug": body.slug},

@@ -88,6 +88,8 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
         <div className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary">
           {selected.agent_type === "deep_research"
             ? t("overviewTab.deepResearchAgent")
+            : selected.agent_type === "data_analysis"
+            ? t("overviewTab.dataAnalysisAgent")
             : t("overviewTab.standardAgent")}
         </div>
         <span className="mt-1 block text-[11px] text-tertiary">

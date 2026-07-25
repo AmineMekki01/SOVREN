@@ -43,6 +43,7 @@ export interface Message {
   content: string;
   agent_id: string | null;
   citations: unknown[] | null;
+  chart_data?: Record<string, unknown> | null;
   has_trace: boolean;
   attachments: ChatAttachment[];
   created_at: string;

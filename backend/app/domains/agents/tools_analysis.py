@@ -1,0 +1,60 @@
+"""The execute_code tool: runs agent-authored pandas/plotly code against
+uploaded spreadsheets in the isolated sandbox-runner service.
+
+Chart output is returned as a plain (text, charts) tuple from
+run_execute_code(), which the tools-dispatch node in graph.py calls
+*directly* rather than going through execute_code.ainvoke(). A LangChain
+@tool's return value must be a single string, and an earlier version of
+this tried smuggling the charts dict out via a contextvar set inside the
+tool call -- that does not work: LangChain's tool invocation isolates the
+contextvar mutation from the caller's context (confirmed empirically), so
+it never survived back to the dispatch branch. run_execute_code() is the
+one real implementation; execute_code is a thin @tool wrapper around it
+that exists only so the LLM sees a bound tool schema to call."""
+import logging
+from typing import Annotated
+
+import httpx
+from langchain_core.tools import tool
+
+from app.domains.agents.services.sandbox_client import call_sandbox
+
+logger = logging.getLogger(__name__)
+
+
+async def run_execute_code(code: str, dataframe_refs: list[dict]) -> tuple[str, dict]:
+    """Returns (text_result, charts). text_result is the code's stdout, or
+    a Python traceback/clean error message if it failed."""
+    try:
+        result = await call_sandbox(code=code, dataframe_refs=dataframe_refs)
+    except httpx.HTTPError:
+        logger.exception("sandbox-runner unreachable during execute_code")
+        return "Execution failed: the analysis environment is unavailable right now. Try again shortly.", {}
+
+    charts = result.get("charts") or {}
+    if result.get("truncated") and any(result["truncated"].values()):
+        truncated_names = [n for n, v in result["truncated"].items() if v]
+        logger.info("Dataset truncated at row ceiling for: %s", truncated_names)
+    if result.get("error"):
+        return f"Execution failed:\n{result['error']}", charts
+    return result.get("stdout") or "(no output)", charts
+
+
+@tool
+async def execute_code(
+    code: Annotated[str, "Python code to run against the loaded dataframe(s)"],
+    dataframe_refs: Annotated[list[dict], "Injected by the tools node, not the LLM"] = [],
+) -> str:
+    """
+    Run Python code against the uploaded spreadsheet data in an isolated
+    sandbox. `df` (if exactly one file was uploaded) or `dataframes["name"]`
+    (for multiple files) is already loaded -- do not try to read the file
+    yourself. pandas is available as `pd`. To include a chart in your
+    answer, call `save_chart(fig, id="some_id")` with a Plotly figure, then
+    reference it in your final answer as `![description](chart:some_id)`.
+
+    Returns the code's stdout, or a Python traceback if it raised -- read
+    the traceback and retry with corrected code if it failed.
+    """
+    text, _charts = await run_execute_code(code, dataframe_refs)
+    return text

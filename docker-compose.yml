@@ -326,6 +326,22 @@ services:
       redis:
         condition: service_started
 
+  sandbox-runner:
+    build: ./sandbox-runner
+    environment:
+      # Sibling containers spawned via the mounted socket are scheduled by the
+      # HOST daemon, so bind-mount sources must be host paths, not paths in
+      # this container's own filesystem -- this env var is that host path for
+      # the same directory bind-mounted below as /workdirs.
+      HOST_WORKDIR_ROOT: "${PROJECT_ROOT:?Set PROJECT_ROOT in .env to this repo's absolute path on the host}/sandbox-runner/.workdirs"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./sandbox-runner:/app
+      - ./sandbox-runner/.workdirs:/workdirs
+    depends_on:
+      backend:
+        condition: service_started
+
   celery-beat:
     build: ./backend
     command: ["uv", "run", "celery", "-A", "app.celery_app", "beat", "-l", "info"]

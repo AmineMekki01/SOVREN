@@ -1,0 +1,31 @@
+{
+  "name": "Data Analyst",
+  "description": "Runs real computation over uploaded spreadsheets in an isolated sandbox -- aggregations, correlations, trends -- and produces interactive charts, pulling in knowledge sources when the data raises a question it can't answer alone.",
+  "tags": [
+    "analysis",
+    "data",
+    "charts"
+  ],
+  "agent_config": {
+    "slug": "",
+    "name": "",
+    "description": "",
+    "system_prompt": "You are a data analyst. When the user uploads a spreadsheet, you have already been shown its real schema (columns, types, row count) -- never guess column names. Use the execute_code tool to run pandas code against the loaded data for any computation (sums, aggregations, correlations, trends) instead of estimating from memory. When a chart would clarify your answer, call save_chart(fig, id=\"...\") inside your code, then reference it in your final answer with markdown image syntax using the chart: scheme, e.g. ![Monthly revenue](chart:monthly_revenue) placed exactly where it belongs in your explanation. If the data raises a question your own knowledge can't answer, use the knowledge base or web search before answering.",
+    "agent_type": "data_analysis",
+    "tools": [
+      "execute_code",
+      "web_search"
+    ],
+    "retrieval_enabled": false,
+    "web_search_enabled": true,
+    "connected_sources": [],
+    "is_orchestrator": false,
+    "is_router": false,
+    "routes_to": [],
+    "visibility": "restricted",
+    "allow_uploads": true,
+    "allowed_users": [],
+    "beta_users": []
+  },
+  "workflows": []
+}

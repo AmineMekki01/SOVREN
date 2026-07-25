@@ -1,0 +1,44 @@
+"""Unit tests for the execute_code tool wrapper."""
+from unittest.mock import AsyncMock, patch
+
+import pytest
+
+pytestmark = pytest.mark.asyncio
+
+
+async def test_execute_code_returns_stdout_on_success():
+    from app.domains.agents.tools_analysis import execute_code
+
+    with patch(
+        "app.domains.agents.tools_analysis.call_sandbox",
+        new=AsyncMock(return_value={"stdout": "42\n", "error": None, "charts": {}}),
+    ):
+        result = await execute_code.ainvoke({"code": "print(42)", "dataframe_refs": []})
+        assert "42" in result
+
+
+async def test_execute_code_surfaces_error_for_retry():
+    from app.domains.agents.tools_analysis import execute_code
+
+    with patch(
+        "app.domains.agents.tools_analysis.call_sandbox",
+        new=AsyncMock(return_value={"stdout": "", "error": "NameError: x is not defined", "charts": {}}),
+    ):
+        result = await execute_code.ainvoke({"code": "print(x)", "dataframe_refs": []})
+        assert "NameError" in result
+
+
+async def test_execute_code_returns_clean_message_when_sandbox_unreachable():
+    """sandbox-runner being down must not crash the turn -- the LLM should
+    see a plain error string it can react to (e.g. tell the user), not an
+    unhandled exception."""
+    import httpx
+
+    from app.domains.agents.tools_analysis import execute_code
+
+    with patch(
+        "app.domains.agents.tools_analysis.call_sandbox",
+        new=AsyncMock(side_effect=httpx.ConnectError("connection refused")),
+    ):
+        result = await execute_code.ainvoke({"code": "print(1)", "dataframe_refs": []})
+        assert "unavailable" in result.lower()

@@ -109,3 +109,16 @@ async def test_deploy_template_with_custom_name(client, admin_headers, monkeypat
     )
     assert res.status_code == 201
     assert res.json()["name"] == "Custom Name"
+
+
+async def test_deploy_data_analyst_template(client, admin_headers, mock_runtime):
+    res = await client.post(
+        "/api/admin/agent-templates/data_analyst/deploy",
+        headers=admin_headers,
+        json={"slug": "data-analyst-1"},
+    )
+    assert res.status_code == 201
+    body = res.json()
+    assert body["agent_type"] == "data_analysis"
+    assert "execute_code" in body["tools"]
+    assert body["allow_uploads"] is True

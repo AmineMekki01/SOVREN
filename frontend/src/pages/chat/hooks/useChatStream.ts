@@ -13,6 +13,7 @@ export interface StreamCallbacks {
   onAgent?: (agent: string) => void;
   onToken: (delta: string) => void;
   onSources?: (sources: SourceInfo[]) => void;
+  onChart?: (charts: Record<string, unknown>) => void;
   onStep?: (step: string) => void;
   onTitle?: (title: string) => void;
   onDone?: (payload: { message_id: string; title: string | null; user_message_id?: string; has_trace?: boolean }) => void;
@@ -68,6 +69,7 @@ async function _parseSSEStream(
             callbacks.onToken(payload.delta);
           }
           else if (event === "sources") callbacks.onSources?.(payload.sources);
+          else if (event === "chart") callbacks.onChart?.(payload.charts);
           else if (event === "step") callbacks.onStep?.(payload.step);
           else if (event === "title") callbacks.onTitle?.(payload.title);
           else if (event === "done") {

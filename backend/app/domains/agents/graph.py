@@ -24,11 +24,14 @@ from app.domains.agents.context import (
 from app.domains.agents.llm import get_chat_model
 from app.domains.agents.registry import AgentSpec
 from app.domains.agents.state import AgentState
+from app.domains.agents.services.sandbox_client import build_dataframe_refs, call_sandbox, resolve_s3_upload_client
 from app.domains.agents.tools import detect_prompt_injection, read_skill, retrieve, web_search
+from app.domains.agents.tools_analysis import execute_code, run_execute_code
 from app.domains.agents.tools_jira import create_jira_ticket, get_jira_ticket, get_my_jira_tickets
 from app.core.tracing import score_injection_heuristic
 from app.domains.chat.services.history_summary import maintain_history_summary
 from app.domains.usage.services.token_tracker import record_usage as _record_token_usage
+from app.integrations.s3 import presigned_get_url, presigned_put_url
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +42,7 @@ _TOOL_REGISTRY = {
     "get_my_jira_tickets": get_my_jira_tickets,
     "get_jira_ticket": get_jira_ticket,
     "read_skill": read_skill,
+    "execute_code": execute_code,
 }
 
 _FALLBACK_PROMPT = "You are a helpful assistant for an internal company platform."
@@ -975,6 +979,16 @@ def make_agent_node(
                 f"{skill_lines}\n"
             )
             dynamic_prompt = dynamic_prompt + skills_block
+
+        pending_attachments = state.get("pending_attachments") or []
+        if agent_type == "data_analysis" and pending_attachments:
+            schema_summary = await run_schema_inspect(pending_attachments)
+            dynamic_prompt = dynamic_prompt + (
+                "\n\n## Uploaded Data Schema\n"
+                "The user uploaded spreadsheet(s). Here is their real structure -- "
+                "use these exact column names, never guess:\n\n"
+                f"{schema_summary}\n"
+            )
         user_allowed = state.get("user_allowed_slugs")
         accessible_names = [registry[slug].name for slug in (user_allowed or []) if slug in registry]
         registry_names = [spec.name for spec in registry.values()]
@@ -1338,6 +1352,48 @@ def make_router_node(
     return node
 
 
+def build_inspect_script(names: list[str]) -> str:
+    """Fixed, backend-authored script (never LLM-generated) that summarizes
+    every loaded dataframe -- this is what makes schema-inspect deterministic."""
+    return (
+        "for name, frame in (dataframes.items() if dataframes else {'data': df}.items()):\n"
+        "    print(f'--- {name} ---')\n"
+        "    print(f'rows: {len(frame)}')\n"
+        "    print(frame.dtypes)\n"
+        "    print(frame.describe(include=\"all\"))\n"
+        "    print(frame.head(5))\n"
+        "    print(frame.isnull().sum())\n"
+    )
+
+
+async def run_schema_inspect(attachments: list[dict]) -> str:
+    """Runs the fixed inspect script through the sandbox and returns a
+    grounding-context string. Not a tool call -- this happens automatically,
+    the LLM never chooses to invoke it."""
+    try:
+        s3_client = await resolve_s3_upload_client()
+    except RuntimeError as exc:
+        return f"(Could not inspect uploaded data: {exc})"
+
+    dataframe_refs = build_dataframe_refs(
+        attachments,
+        get_url=lambda b, k: presigned_get_url(s3_client, b, k),
+        put_url=lambda b, k: presigned_put_url(s3_client, b, k),
+    )
+    names = [a["filename"] for a in attachments]
+    result = await call_sandbox(code=build_inspect_script(names), dataframe_refs=dataframe_refs)
+    if result.get("error"):
+        return f"(Could not inspect uploaded data: {result['error']})"
+    summary = result.get("stdout") or "(no schema information returned)"
+    truncated_names = [name for name, was_truncated in (result.get("truncated") or {}).items() if was_truncated]
+    if truncated_names:
+        summary += (
+            f"\n\nNote: {', '.join(truncated_names)} exceeded the row limit and was truncated to the first "
+            f"{result['row_counts'][truncated_names[0]]:,} rows. Mention this to the user if it's relevant to your analysis."
+        )
+    return summary
+
+
 def make_tools_node(agent_settings: dict[str, dict]):
     """Build the shared tools executor node.
 
@@ -1359,6 +1415,10 @@ def make_tools_node(agent_settings: dict[str, dict]):
 
         results: list[str] = []
         new_sources = list(state.get("sources") or [])
+        new_charts = dict(state.get("pending_charts") or {})
+        execute_calls = (state.get("_execute_code_calls") or 0) + (
+            1 if any(tc.get("name") == "execute_code" for tc in tool_calls) else 0
+        )
 
         for tc in tool_calls:
             name = tc.get("name")
@@ -1455,6 +1515,27 @@ def make_tools_node(agent_settings: dict[str, dict]):
                         current_agent, skill_name, available,
                     )
 
+            elif name == "execute_code":
+                calls_so_far = state.get("_execute_code_calls") or 0
+                if calls_so_far >= 5:
+                    results.append("Execution limit reached for this turn (5 calls). Summarize what you have so far.")
+                else:
+                    pending_attachments = state.get("pending_attachments") or []
+                    try:
+                        dataframe_refs = []
+                        if pending_attachments:
+                            s3_client = await resolve_s3_upload_client()
+                            dataframe_refs = build_dataframe_refs(
+                                pending_attachments,
+                                get_url=lambda b, k: presigned_get_url(s3_client, b, k),
+                                put_url=lambda b, k: presigned_put_url(s3_client, b, k),
+                            )
+                        text_result, charts = await run_execute_code(args.get("code", ""), dataframe_refs)
+                        results.append(text_result)
+                        new_charts.update(charts)
+                    except RuntimeError as exc:
+                        results.append(f"Execution failed: {exc}")
+
             else:
                 results.append(f"Error: unknown tool '{name}'")
 
@@ -1474,7 +1555,12 @@ def make_tools_node(agent_settings: dict[str, dict]):
                 seen.add(key)
                 deduped.append(s)
 
-        return {"messages": tool_messages, "sources": deduped}
+        return {
+            "messages": tool_messages,
+            "sources": deduped,
+            "pending_charts": new_charts,
+            "_execute_code_calls": execute_calls,
+        }
 
     node.__name__ = "tools"
     return node

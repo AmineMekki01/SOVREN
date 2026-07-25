@@ -225,6 +225,7 @@
     "agentType": "Agent Type",
     "standardAgent": "Standard Agent",
     "deepResearchAgent": "Deep Research Agent",
+    "dataAnalysisAgent": "Data Analysis Agent",
     "agentTypeLocked": "Set when the agent is created and can't be changed here. Deep Research agents come from the Templates gallery.",
     "enableMemory": "Enable Memory",
     "enableMemoryDescription": "Remembers facts, preferences, and commitments across conversations, stays consistent with what it's been told (self-checks its own drafts against memory before sending), and can recall specific past exchanges.",
