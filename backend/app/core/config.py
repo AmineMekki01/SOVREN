@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     database_url_migrations: str = "postgresql+asyncpg://app:app@localhost:5432/app"
     default_tenant_id: str = "00000000-0000-0000-0000-000000000001"
     qdrant_url: str = "http://localhost:6333"
+    sandbox_runner_url: str = "http://sandbox-runner:8100"
     redis_url: str = "redis://localhost:6379/0"
     sso_state_ttl_seconds: int = 600
 

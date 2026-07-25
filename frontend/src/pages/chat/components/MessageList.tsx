@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
+import Plot from "react-plotly.js";
 import remarkGfm from "remark-gfm";
 import { Bot, ChevronDown, ChevronRight, ExternalLink, FileText, Loader2, Paperclip, Pencil, RotateCcw, ThumbsUp, ThumbsDown, User as UserIcon, ArrowRight, X, SendHorizonal } from "lucide-react";
 
@@ -34,6 +35,7 @@ export interface DisplayMessage {
   draft?: boolean;
   awaitingClarification?: boolean;
   has_trace?: boolean;
+  chart_data?: Record<string, unknown> | null;
 }
 
 interface MessageListProps {
@@ -129,6 +131,7 @@ function AssistantMessage({
     <div className="prose-chat text-sm leading-relaxed text-primary">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
+        urlTransform={(url) => (url.startsWith("chart:") ? url : defaultUrlTransform(url))}
         components={{
           a: ({ href, children }) => {
             const match = typeof href === "string" ? href.match(/^#cite-(\d+)$/) : null;
@@ -146,6 +149,23 @@ function AssistantMessage({
               );
             }
             return <a href={href}>{children}</a>;
+          },
+          img: ({ src, alt }) => {
+            const chartId = typeof src === "string" && src.startsWith("chart:") ? src.slice("chart:".length) : null;
+            if (chartId) {
+              const chart = m.chart_data?.[chartId] as { data: unknown[]; layout: Record<string, unknown> } | undefined;
+              if (!chart) return null;
+              return (
+                <Plot
+                  data={chart.data as any}
+                  layout={{ ...chart.layout, autosize: true }}
+                  useResizeHandler
+                  style={{ width: "100%", height: "400px" }}
+                  config={{ displaylogo: false }}
+                />
+              );
+            }
+            return <img src={src} alt={alt} />;
           },
         }}
       >

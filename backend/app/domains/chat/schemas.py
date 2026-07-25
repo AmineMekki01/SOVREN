@@ -81,6 +81,7 @@ class MessageOut(BaseModel):
     agent_id: str | None
     citations: list[Any] | None
     tool_calls_log: list[dict[str, Any]] | None = None
+    chart_data: dict[str, Any] | None = None
     has_trace: bool = False
     attachments: list[AttachmentOut] = []
     created_at: datetime

@@ -112,6 +112,7 @@ export default function ChatPage() {
             content: m.content,
             agent_id: m.agent_id,
             has_trace: m.has_trace,
+            chart_data: m.chart_data,
             sources: (m.citations as SourceInfo[] | undefined) ?? undefined,
             attachments: m.attachments?.map((att) => ({
               filename: att.filename,
@@ -341,6 +342,12 @@ export default function ChatPage() {
             m.id === placeholderId ? { ...m, sources } : m
           )
         ),
+      onChart: (charts) =>
+        setMessages((ms) =>
+          ms.map((m) =>
+            m.id === placeholderId ? { ...m, chart_data: charts } : m
+          )
+        ),
       onDone: ({ message_id, title, user_message_id, has_trace }) => {
         setMessages((ms) =>
           ms.map((m) => {
@@ -416,6 +423,12 @@ export default function ChatPage() {
             m.id === placeholderId ? { ...m, sources } : m
           )
         ),
+      onChart: (charts) =>
+        setMessages((ms) =>
+          ms.map((m) =>
+            m.id === placeholderId ? { ...m, chart_data: charts } : m
+          )
+        ),
       onDone: ({ message_id, title, has_trace }) => {
         setMessages((ms) =>
           ms.map((m) =>
@@ -489,6 +502,12 @@ export default function ChatPage() {
         setMessages((ms) =>
           ms.map((m) =>
             m.id === placeholderId ? { ...m, sources } : m
+          )
+        ),
+      onChart: (charts) =>
+        setMessages((ms) =>
+          ms.map((m) =>
+            m.id === placeholderId ? { ...m, chart_data: charts } : m
           )
         ),
       onDone: ({ message_id, title, has_trace }) => {

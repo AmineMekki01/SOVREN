@@ -231,7 +231,7 @@ export default function Composer({
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept=".pdf,.docx,.doc,.txt,.md"
+                  accept=".pdf,.docx,.doc,.txt,.md,.csv,.xlsx,.xls"
                   onChange={handleFileChange}
                   className="hidden"
                 />

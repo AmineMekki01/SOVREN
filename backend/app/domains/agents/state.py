@@ -35,3 +35,6 @@ class AgentState(TypedDict):
     memory_pipeline_enabled: bool | None
     _needs_revision: bool | None
     _memory_revised: bool | None
+    pending_attachments: list[dict] | None
+    pending_charts: dict[str, dict] | None
+    _execute_code_calls: int | None

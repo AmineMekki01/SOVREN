@@ -143,6 +143,7 @@ def _make_stream_response(
     title_content: str,
     user_message_id: str | None = None,
     input_messages: list | None = None,
+    pending_attachments: list[dict] | None = None,
 ) -> EventSourceResponse:
     """Build an SSE EventSourceResponse for agent streaming.
 
@@ -196,6 +197,7 @@ def _make_stream_response(
                 "trace_id": trace_id,
                 "plus_exhausted": False,
                 "pro_exhausted": False,
+                "pending_attachments": pending_attachments,
             }
             if force_agent:
                 forced = forced_agent_slug or default_agent
@@ -234,6 +236,7 @@ def _make_stream_response(
             assistant_text = ""
             routed_agent = agent
             sources: list[dict] = []
+            charts: dict = {}
             title: str | None = None
             agent_slugs = set(draft_registry.keys())
             tool_calls_log: list[dict] = []
@@ -293,6 +296,8 @@ def _make_stream_response(
                                     yield {"event": "agent", "data": json.dumps({"agent": routed_agent})}
                         if output.get("sources"):
                             sources = output["sources"]
+                        if output.get("pending_charts"):
+                            charts = output["pending_charts"]
 
                         if name == "tools":
                             node_messages = output.get("messages", [])
@@ -373,6 +378,8 @@ def _make_stream_response(
 
             if sources:
                 yield {"event": "sources", "data": json.dumps({"sources": sources})}
+            if charts:
+                yield {"event": "chart", "data": json.dumps({"charts": charts})}
 
             logger.warning("Streaming done for conv=%s", conversation_id)
             trace_url = trace_url_from_id(trace_id) if langfuse_handler is not None else None
@@ -397,6 +404,7 @@ def _make_stream_response(
                             citations=sources,
                             tool_calls_log=tool_calls_log if tool_calls_log else None,
                             trace_url=trace_url,
+                            chart_data=charts if charts else None,
                         )
                     )
                     if needs_title:
@@ -562,10 +570,23 @@ async def chat_stream(
         })
 
     llm_content = body.content
+    pending_attachments: list[dict] = []
+    is_data_analysis_agent = agent_row is not None and agent_row.agent_type == "data_analysis"
     if body.attachment_ids:
         new_attachments = [att for att in all_attachments if att.id in body.attachment_ids]
+        if is_data_analysis_agent:
+            pending_attachments = [
+                {"id": str(att.id), "filename": att.filename, "s3_bucket": att.s3_bucket, "s3_key": att.s3_key}
+                for att in new_attachments
+                if (att.mime_type or "").lower() in (
+                    "text/csv", "application/vnd.ms-excel",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                ) or att.filename.lower().endswith((".csv", ".xlsx", ".xls"))
+            ]
         file_blocks = []
         for i, att in enumerate(new_attachments, start=1):
+            if is_data_analysis_agent and any(p["id"] == str(att.id) for p in pending_attachments):
+                continue
             header = f"[{i}] {att.filename}"
             if att.extracted_text:
                 file_blocks.append(f"{header}\n{att.extracted_text}")
@@ -607,6 +628,7 @@ async def chat_stream(
         needs_title=needs_title,
         title_content=body.content,
         user_message_id=str(msg.id),
+        pending_attachments=pending_attachments,
     )
 
 

@@ -13,8 +13,8 @@ from app.api.deps import CurrentUser, DbSession
 from app.models import ChatAttachment, Connector, UploadSettings
 from app.domains.chat.schemas import ChatAttachmentOut
 from app.domains.chat.services.parsers import parse_upload
-from app.domains.connectors.secret_schemas import DEFAULT_S3_REGION
 from app.domains.connectors.service import get_connector_credentials
+from app.integrations.s3 import get_s3_client as _get_s3_client
 
 logger = logging.getLogger(__name__)
 
@@ -25,20 +25,6 @@ def _sanitize_filename(name: str) -> str:
     """Remove path traversal and unsafe chars from a filename."""
     name = re.sub(r"[^\w.\-]", "_", name)
     return name.strip("._") or "upload"
-
-
-def _get_s3_client(credentials: dict):
-    import boto3
-
-    kwargs = {
-        "aws_access_key_id": credentials.get("access_key"),
-        "aws_secret_access_key": credentials.get("secret_key"),
-        "region_name": credentials.get("region") or DEFAULT_S3_REGION,
-    }
-    endpoint = credentials.get("endpoint_url")
-    if endpoint:
-        kwargs["endpoint_url"] = endpoint
-    return boto3.client("s3", **kwargs)
 
 
 @router.post("/chat/{conversation_id}/upload", response_model=ChatAttachmentOut)

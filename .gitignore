@@ -5,6 +5,7 @@ __pycache__/
 docs/
 
 backend/scripts/
+sandbox-runner/.workdirs/
 # C extensions
 *.so
 
