@@ -463,26 +463,28 @@ export default function AdminAgents() {
 
   return (
     <div className="flex flex-col h-[calc(100vh-4rem)]">
-      <AdminPageHeader
-        title={t("page.title")}
-        description={t("page.description")}
-        icon={Bot}
-      >
-        <button
-          onClick={() => { setShowCreate(true); setError(null); setNewAgent(makeDefaultNewAgent(currentUser?.email || "")); }}
-          className="flex items-center gap-1.5 text-sm bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 px-3 py-2 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
+      {!selected && (
+        <AdminPageHeader
+          title={t("page.title")}
+          description={t("page.description")}
+          icon={Bot}
         >
-          <Plus className="h-3.5 w-3.5" />
-          {t("page.createAgent")}
-        </button>
-        <button
-          onClick={refresh}
-          className="flex items-center gap-1.5 text-sm bg-card hover:bg-hover border border-line/60 px-3 py-2 rounded-lg transition"
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-          {t("page.refresh")}
-        </button>
-      </AdminPageHeader>
+          <button
+            onClick={() => { setShowCreate(true); setError(null); setNewAgent(makeDefaultNewAgent(currentUser?.email || "")); }}
+            className="flex items-center gap-1.5 text-sm bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 px-3 py-2 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            {t("page.createAgent")}
+          </button>
+          <button
+            onClick={refresh}
+            className="flex items-center gap-1.5 text-sm bg-card hover:bg-hover border border-line/60 px-3 py-2 rounded-lg transition"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            {t("page.refresh")}
+          </button>
+        </AdminPageHeader>
+      )}
 
       {error && (
         <div className="mb-4 bg-danger-soft border border-danger/30 text-danger text-sm px-4 py-3 rounded-xl flex items-center gap-2">
