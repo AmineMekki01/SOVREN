@@ -1,8 +1,7 @@
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Bot, Loader2, Plus } from "lucide-react";
-import type { AgentSetting, AgentSettingCreate, DbUser, UploadSettings, ModelOption } from "@/lib/api";
-import ToolsGrid from "./ToolsGrid";
+import type { AgentSettingCreate, DbUser, ModelOption } from "@/lib/api";
 
 interface CreateAgentPanelProps {
   open: boolean;
@@ -13,29 +12,9 @@ interface CreateAgentPanelProps {
   creating: boolean;
   users: DbUser[];
   models: ModelOption[];
-  agents: AgentSetting[];
   currentUserEmail?: string;
   error: string | null;
   onClearError: () => void;
-  uploadSettings?: UploadSettings | null;
-}
-
-function toggleTool(agent: AgentSettingCreate, tool: string): AgentSettingCreate {
-  const current = agent.tools || [];
-  const next = current.includes(tool) ? current.filter((t) => t !== tool) : [...current, tool];
-  return { ...agent, tools: next };
-}
-
-function toggleRoute(agent: AgentSettingCreate, slug: string): AgentSettingCreate {
-  const current = agent.routes_to || [];
-  const next = current.includes(slug) ? current.filter((s) => s !== slug) : [...current, slug];
-  return { ...agent, routes_to: next };
-}
-
-function toggleAllowedUser(agent: AgentSettingCreate, email: string): AgentSettingCreate {
-  const current = agent.allowed_users || [];
-  const next = current.includes(email) ? current.filter((e) => e !== email) : [...current, email];
-  return { ...agent, allowed_users: next };
 }
 
 export default function CreateAgentPanel({
@@ -47,11 +26,9 @@ export default function CreateAgentPanel({
   creating,
   users,
   models,
-  agents,
   currentUserEmail,
   error,
   onClearError,
-  uploadSettings,
 }: CreateAgentPanelProps) {
   const { t } = useTranslation("adminAgents");
   useEffect(() => {
@@ -67,7 +44,7 @@ export default function CreateAgentPanel({
 
   return (
     <div className="animate-fade-in fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="animate-scale-in bg-card border border-line rounded-2xl p-6 w-full max-w-lg space-y-4 max-h-[90vh] overflow-y-auto shadow-2xl">
+      <div className="animate-scale-in bg-card border border-line rounded-2xl p-6 w-full max-w-2xl space-y-4 max-h-[90vh] overflow-y-auto shadow-2xl">
         <div className="flex items-center gap-2 pb-3 border-b border-line">
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand/10">
             <Bot className="h-4 w-4 text-brand" />
@@ -159,179 +136,15 @@ export default function CreateAgentPanel({
           <textarea
             value={agent.system_prompt}
             onChange={(e) => onChange({ ...agent, system_prompt: e.target.value })}
-            rows={4}
+            rows={6}
             placeholder={t("createAgentPanel.systemPromptPlaceholder")}
             className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary placeholder:text-tertiary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition resize-y"
           />
         </label>
 
-        <div className="block">
-          <span className="text-xs font-medium text-secondary">{t("createAgentPanel.tools")}</span>
-          <div className="mt-2">
-            <ToolsGrid
-              selectedTools={agent.tools || []}
-              values={{ web_search_max_results: agent.web_search_max_results, jira_tickets_limit: agent.jira_tickets_limit }}
-              onToggle={(tool) => onChange(toggleTool(agent, tool))}
-              onValueChange={(key, value) => onChange({ ...agent, [key]: value })}
-            />
-          </div>
-        </div>
-
-        <label
-          className={`flex items-center gap-2 rounded-lg border border-line bg-canvas px-3 py-2.5 ${uploadSettings?.enabled && uploadSettings?.s3_connector_id && uploadSettings?.s3_bucket ? "cursor-pointer" : "cursor-not-allowed opacity-60"}`}
-          title={
-            uploadSettings?.enabled && uploadSettings?.s3_connector_id && uploadSettings?.s3_bucket
-              ? ""
-              : t("knowledgeTab.enableUploadsFirst")
-          }
-        >
-          <input
-            type="checkbox"
-            checked={agent.allow_uploads !== false}
-            onChange={(e) => onChange({ ...agent, allow_uploads: e.target.checked })}
-            disabled={!(uploadSettings?.enabled && uploadSettings?.s3_connector_id && uploadSettings?.s3_bucket)}
-            className="accent-brand"
-          />
-          <span>
-            <span className="block text-sm font-medium text-primary">{t("knowledgeTab.allowUploads")}</span>
-            <span className="block text-xs text-tertiary">
-              {uploadSettings?.enabled && uploadSettings?.s3_connector_id && uploadSettings?.s3_bucket
-                ? t("knowledgeTab.allowUploadsEnabledHint")
-                : t("knowledgeTab.allowUploadsDisabledHint")}
-            </span>
-          </span>
-        </label>
-
-        <label className="block">
-          <span className="text-xs font-medium text-secondary">{t("deployTab.visibility")}</span>
-          <select
-            value={agent.visibility || "all"}
-            onChange={(e) => onChange({ ...agent, visibility: e.target.value })}
-            className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
-          >
-            <option value="all">{t("deployTab.visibilityAll")}</option>
-            <option value="admin_only">{t("deployTab.visibilityAdminOnly")}</option>
-            <option value="restricted">{t("deployTab.visibilityRestricted")}</option>
-          </select>
-        </label>
-
-        {agent.visibility === "restricted" && (
-          <div className="block">
-            <span className="text-xs font-medium text-secondary">{t("deployTab.allowedUsers")}</span>
-            <div className="mt-1 space-y-1 max-h-40 overflow-y-auto bg-canvas border border-line rounded-lg px-3 py-2">
-              {users.length === 0 && (
-                <p className="text-xs text-tertiary">{t("deployTab.noUsersFound")}</p>
-              )}
-              {users.map((u) => {
-                const checked = (agent.allowed_users || []).includes(u.email);
-                const display = [u.first_name, u.last_name].filter(Boolean).join(" ") || u.email;
-                return (
-                  <label key={u.id} className="flex items-center gap-2 text-sm text-secondary cursor-pointer hover:bg-hover rounded-md px-1 py-0.5 transition">
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => onChange(toggleAllowedUser(agent, u.email))}
-                      className="accent-brand"
-                    />
-                    <span>{display}</span>
-                    <span className="text-xs text-tertiary">{u.email}</span>
-                  </label>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* Routing */}
-        <label className="flex items-center gap-2 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={agent.is_router}
-            onChange={(e) => onChange({ ...agent, is_router: e.target.checked, is_orchestrator: false })}
-            className="accent-amber-500"
-          />
-          <span className="text-sm text-secondary">{t("createAgentPanel.enableRoutingInline")}</span>
-        </label>
-
-        {agent.is_router && (
-          <div className="block">
-            <span className="text-xs font-medium text-secondary">{t("createAgentPanel.routesTo")}</span>
-            <div className="mt-1 space-y-1 max-h-32 overflow-y-auto bg-canvas border border-line rounded-lg px-3 py-2">
-              {agents.length === 0 && (
-                <p className="text-xs text-tertiary">{t("agentToAgentTab.noOtherAgents")}</p>
-              )}
-              {agents
-                .filter((a) => a.slug !== agent.slug)
-                .map((a) => {
-                  const checked = (agent.routes_to || []).includes(a.slug);
-                  return (
-                    <label key={a.slug} className="flex items-center gap-2 text-sm text-secondary cursor-pointer hover:bg-hover rounded-md px-1 py-0.5 transition">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => onChange(toggleRoute(agent, a.slug))}
-                        className="accent-warning"
-                      />
-                      <span>{a.name || a.slug}</span>
-                      <span className="text-xs text-tertiary">@{a.slug}</span>
-                    </label>
-                  );
-                })}
-            </div>
-          </div>
-        )}
-
-        {/* Orchestration */}
-        <label className="flex items-center gap-2 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={agent.is_orchestrator}
-            onChange={(e) => onChange({ ...agent, is_orchestrator: e.target.checked, is_router: false })}
-            className="accent-violet-500"
-          />
-          <span className="text-sm text-secondary">{t("createAgentPanel.enableOrchestrationInline")}</span>
-        </label>
-
-        {agent.is_orchestrator && (
-          <div className="block">
-            <span className="text-xs font-medium text-secondary">{t("agentToAgentTab.childAgents")}</span>
-            <div className="mt-1 space-y-1 max-h-32 overflow-y-auto bg-canvas border border-line rounded-lg px-3 py-2">
-              {agents.length === 0 && (
-                <p className="text-xs text-tertiary">{t("agentToAgentTab.noOtherAgents")}</p>
-              )}
-              {agents
-                .filter((a) => a.slug !== agent.slug)
-                .map((a) => {
-                  const checked = (agent.routes_to || []).includes(a.slug);
-                  return (
-                    <label key={a.slug} className="flex items-center gap-2 text-sm text-secondary cursor-pointer hover:bg-hover rounded-md px-1 py-0.5 transition">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => onChange(toggleRoute(agent, a.slug))}
-                        className="accent-violet-500"
-                      />
-                      <span>{a.name || a.slug}</span>
-                      <span className="text-xs text-tertiary">@{a.slug}</span>
-                    </label>
-                  );
-                })}
-            </div>
-          </div>
-        )}
-
-        {/* Memory */}
-        <label className="flex items-center gap-2 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={agent.memory_enabled || false}
-            onChange={(e) => onChange({ ...agent, memory_enabled: e.target.checked })}
-            className="accent-brand"
-          />
-          <span className="text-sm text-secondary">
-            {t("createAgentPanel.enableMemoryInline")}
-          </span>
-        </label>
+        <p className="text-xs text-tertiary">
+          {t("createAgentPanel.postCreateHint")}
+        </p>
 
         <div className="flex justify-end gap-2 pt-3 border-t border-line">
           <button

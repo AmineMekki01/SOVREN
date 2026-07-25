@@ -87,36 +87,14 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
 
       <label className="block">
         <span className="text-xs font-medium text-secondary">{t("overviewTab.agentType")}</span>
-        <select
-          value={selected.agent_type || "standard"}
-          onChange={(e) => {
-            const newType = e.target.value;
-            const updates: Partial<AgentSetting> = { agent_type: newType };
-            if (newType === "deep_research" && !selected.research_config) {
-              updates.research_config = {
-                max_researcher_iterations: 5,
-                max_concurrent_research_units: 3,
-                max_react_tool_calls: 8,
-                clarification_model: researchModels[0]?.name ?? "",
-                research_model: researchModels[0]?.name ?? "",
-                compression_model: researchModels[0]?.name ?? "",
-                final_report_model: researchModels[0]?.name ?? "",
-                search_tools: ["web_search"],
-                connected_sources: [],
-              };
-              updates.tools = ["web_search"];
-              updates.web_search_enabled = true;
-              updates.is_orchestrator = false;
-              updates.is_router = false;
-              updates.routes_to = [];
-            }
-            setSelected({ ...selected, ...updates });
-          }}
-          className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
-        >
-          <option value="standard">{t("overviewTab.standardAgent")}</option>
-          <option value="deep_research">{t("overviewTab.deepResearchAgent")}</option>
-        </select>
+        <div className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary">
+          {selected.agent_type === "deep_research"
+            ? t("overviewTab.deepResearchAgent")
+            : t("overviewTab.standardAgent")}
+        </div>
+        <span className="mt-1 block text-[11px] text-tertiary">
+          {t("overviewTab.agentTypeLocked")}
+        </span>
       </label>
 
       <label className="flex items-center gap-2 cursor-pointer rounded-lg border border-line bg-canvas px-3 py-2.5">

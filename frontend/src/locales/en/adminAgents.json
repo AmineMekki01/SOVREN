@@ -223,6 +223,7 @@
     "agentType": "Agent Type",
     "standardAgent": "Standard Agent",
     "deepResearchAgent": "Deep Research Agent",
+    "agentTypeLocked": "Set when the agent is created and can't be changed here. Deep Research agents come from the Templates gallery.",
     "enableMemory": "Enable Memory",
     "enableMemoryDescription": "Remembers facts, preferences, and commitments across conversations, stays consistent with what it's been told (self-checks its own drafts against memory before sending), and can recall specific past exchanges.",
     "deepResearchConfiguration": "Deep Research Configuration",
@@ -364,6 +365,7 @@
   },
   "createAgentPanel": {
     "title": "Create New Agent",
+    "postCreateHint": "Tools, knowledge sources, routing, and orchestration can be configured after the agent is created, from its detail page.",
     "slug": "Slug *",
     "slugPlaceholder": "e.g. finance",
     "slugHint": "Unique identifier, no spaces.",

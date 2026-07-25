@@ -617,11 +617,9 @@ export default function AdminAgents() {
         creating={creating}
         users={users}
         models={models}
-        agents={agents}
         currentUserEmail={currentUser?.email}
         error={error}
         onClearError={() => setError(null)}
-        uploadSettings={uploadSettings}
       />
 
       {deleteConfirm && (

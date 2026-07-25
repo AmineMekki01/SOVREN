@@ -223,6 +223,7 @@
     "agentType": "Type d'agent",
     "standardAgent": "Agent standard",
     "deepResearchAgent": "Agent de recherche approfondie",
+    "agentTypeLocked": "Défini à la création de l'agent, ne peut pas être modifié ici. Les agents de recherche approfondie proviennent de la galerie de modèles.",
     "enableMemory": "Activer la mémoire",
     "enableMemoryDescription": "Se souvient des faits, préférences et engagements à travers les conversations, reste cohérent avec ce qui lui a été dit (vérifie ses propres brouillons par rapport à sa mémoire avant de les envoyer), et peut se rappeler d'échanges passés précis.",
     "deepResearchConfiguration": "Configuration de la recherche approfondie",
@@ -364,6 +365,7 @@
   },
   "createAgentPanel": {
     "title": "Créer un nouvel agent",
+    "postCreateHint": "Les outils, sources de connaissances, le routage et l'orchestration peuvent être configurés après la création de l'agent, depuis sa page de détail.",
     "slug": "Slug *",
     "slugPlaceholder": "ex. finance",
     "slugHint": "Identifiant unique, sans espaces.",
