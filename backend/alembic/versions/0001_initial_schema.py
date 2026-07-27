@@ -117,6 +117,7 @@ def upgrade() -> None:
         sa.Column("citations", sa.JSON(), nullable=True),
         sa.Column("tool_calls_log", sa.JSON(), nullable=True),
         sa.Column("trace_url", sa.String(length=500), nullable=True),
+        sa.Column("chart_data", sa.JSON(), nullable=True),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
@@ -135,7 +136,7 @@ def upgrade() -> None:
         sa.Column("description", sa.Text(), nullable=True),
         sa.Column("llm_model", sa.String(length=100), nullable=True),
         sa.Column("system_prompt", sa.Text(), nullable=True),
-        sa.Column("retrieval_top_k", sa.Integer(), nullable=False, server_default="5"),
+        sa.Column("retrieval_top_k", sa.Integer(), nullable=False, server_default="10"),
         sa.Column("retrieval_enabled", sa.Boolean(), nullable=False, server_default=sa.true()),
         sa.Column("web_search_enabled", sa.Boolean(), nullable=False, server_default=sa.false()),
         sa.Column("web_search_max_results", sa.Integer(), nullable=False, server_default="5"),
