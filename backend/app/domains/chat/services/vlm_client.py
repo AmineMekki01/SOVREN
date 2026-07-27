@@ -1,0 +1,41 @@
+"""Vision-language model client for describing images embedded in documents.
+Reuses the existing chat-model infrastructure (get_chat_model) rather than a
+separate HTTP client -- mistral-large-2512 is already fully integrated (same
+credential, same LiteLLM routing, EU-sovereign) and supports vision input."""
+import base64
+
+from langchain_core.messages import HumanMessage
+
+from app.domains.agents.llm import get_chat_model
+
+VLM_MODEL = "mistral-large-2512"
+
+_DESCRIBE_IMAGE_PROMPT = (
+    "Describe this image in detail for someone who cannot see it. If it is a "
+    "chart, graph, or diagram, describe what it shows including any visible "
+    "categories, labels, and approximate values. If it contains any text, "
+    "numbers, or tables, transcribe them precisely and completely. "
+    "Exact transcription matters more than a general description for any text or "
+    "numeric content."
+)
+
+
+class VLMError(Exception):
+    """Raised when a VLM image-description call fails for any reason.
+    Callers are expected to catch this and degrade gracefully."""
+
+
+async def describe_image(image_bytes: bytes, mime_type: str = "image/png") -> str:
+    """Sends an image to a vision-capable chat model and returns a detailed
+    text description, including precise transcription of any visible text."""
+    encoded = base64.b64encode(image_bytes).decode("ascii")
+    message = HumanMessage(content=[
+        {"type": "text", "text": _DESCRIBE_IMAGE_PROMPT},
+        {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{encoded}"}},
+    ])
+    try:
+        model = get_chat_model(VLM_MODEL)
+        resp = await model.ainvoke([message])
+        return resp.content
+    except Exception as exc:
+        raise VLMError(f"VLM image description failed: {exc}") from exc

@@ -111,12 +111,10 @@ async def upload_chat_file(
     )
 
     text = ""
-    is_image = (file.content_type or "").startswith("image/")
-    if not is_image:
-        try:
-            text = parse_upload(content, file.content_type, file.filename or "")
-        except Exception:
-            logger.exception("Failed to extract text from uploaded file")
+    try:
+        text = await parse_upload(content, file.content_type, file.filename or "")
+    except Exception:
+        logger.exception("Failed to extract text from uploaded file")
 
     retention_until = None
     if settings.retention_days > 0:

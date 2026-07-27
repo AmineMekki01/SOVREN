@@ -130,11 +130,11 @@ def _download_file_content(service, file_id: str, mime_type: str) -> tuple[bytes
     return content, mime_type
 
 
-def _extract_text(content: bytes, mime_type: str, filename: str) -> str:
+async def _extract_text(content: bytes, mime_type: str, filename: str) -> str:
     """Extract plain text from downloaded content."""
     ext = FILE_EXTENSION_MAP.get(mime_type, "")
     fn = filename if filename.endswith(ext) else filename + ext
-    return parse_upload(content, mime_type, fn)
+    return await parse_upload(content, mime_type, fn)
 
 
 @celery_app.task(bind=True, base=TenantTask, max_retries=3)
@@ -197,7 +197,7 @@ def sync_gdrive_folder(
                         await rag.delete_by_source_id(ks_id, sid_str)
 
                     content, effective_mime = _download_file_content(service, file_id, mime)
-                    text = _extract_text(content, effective_mime, name)
+                    text = await _extract_text(content, effective_mime, name)
                     if not text.strip():
                         logger.info("Empty content for %s, skipping", name)
                         continue

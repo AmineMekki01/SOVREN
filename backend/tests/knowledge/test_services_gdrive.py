@@ -3,6 +3,8 @@
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+
 from app.domains.knowledge.sync.gdrive import (
     EXPORT_MIME_MAP,
     FILE_EXTENSION_MAP,
@@ -95,18 +97,20 @@ def test_download_file_content_google_doc_export():
     assert mime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 
-def test_extract_text_txt():
-    with patch("app.domains.knowledge.sync.gdrive.parse_upload", return_value="extracted text") as mock_parse:
-        result = _extract_text(b"raw", "text/plain", "readme")
+@pytest.mark.asyncio
+async def test_extract_text_txt():
+    with patch("app.domains.knowledge.sync.gdrive.parse_upload", new=AsyncMock(return_value="extracted text")) as mock_parse:
+        result = await _extract_text(b"raw", "text/plain", "readme")
         assert result == "extracted text"
-        mock_parse.assert_called_once_with(b"raw", "text/plain", "readme.txt")
+        mock_parse.assert_awaited_once_with(b"raw", "text/plain", "readme.txt")
 
 
-def test_extract_text_csv():
-    with patch("app.domains.knowledge.sync.gdrive.parse_upload", return_value="csv data") as mock_parse:
-        result = _extract_text(b"raw", "text/csv", "data")
+@pytest.mark.asyncio
+async def test_extract_text_csv():
+    with patch("app.domains.knowledge.sync.gdrive.parse_upload", new=AsyncMock(return_value="csv data")) as mock_parse:
+        result = await _extract_text(b"raw", "text/csv", "data")
         assert result == "csv data"
-        mock_parse.assert_called_once_with(b"raw", "text/csv", "data.csv")
+        mock_parse.assert_awaited_once_with(b"raw", "text/csv", "data.csv")
 
 
 def _run_coro_sync(coro):

@@ -198,7 +198,7 @@ def sync_s3_prefix(
                         await rag.delete_by_source_id(ks_id, sid_str)
 
                     content = _download_object(client, bucket, key)
-                    text = parse_upload(content, None, key)
+                    text = await parse_upload(content, None, key)
                     if not text.strip():
                         logger.info("Empty content for %s, skipping", key)
                         continue
