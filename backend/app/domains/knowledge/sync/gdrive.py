@@ -11,7 +11,7 @@ from app.celery_app import celery_app
 from app.core.encryption import EncryptionService
 from app.db.celery_session import run_async
 from app.core.tenant_task import TenantTask
-from app.domains.chat.services.parsers import _detect_file_type, parse_upload
+from app.domains.chat.services.parsers import _detect_file_type, parse_upload, parse_upload_chunks
 from app.domains.knowledge.rag import get_rag_service
 
 logger = logging.getLogger(__name__)
@@ -137,6 +137,15 @@ async def _extract_text(content: bytes, mime_type: str, filename: str) -> str:
     return await parse_upload(content, mime_type, fn)
 
 
+async def _extract_chunks(content: bytes, mime_type: str, filename: str) -> list[str] | None:
+    """For CSV/XLSX files, returns pre-chunked self-contained batches (see
+    parse_upload_chunks) to bypass the generic RAG re-chunker and guarantee
+    every embedded chunk keeps its header. None for non-tabular files."""
+    ext = FILE_EXTENSION_MAP.get(mime_type, "")
+    fn = filename if filename.endswith(ext) else filename + ext
+    return await parse_upload_chunks(content, mime_type, fn)
+
+
 @celery_app.task(bind=True, base=TenantTask, max_retries=3)
 def sync_gdrive_folder(
     self,
@@ -201,6 +210,7 @@ def sync_gdrive_folder(
                     if not text.strip():
                         logger.info("Empty content for %s, skipping", name)
                         continue
+                    pre_chunked = await _extract_chunks(content, effective_mime, name)
 
                     extra = {
                         "knowledge_source_slug": slug,
@@ -220,6 +230,7 @@ def sync_gdrive_folder(
                         content=text,
                         knowledge_source_id=ks_id,
                         extra_payload=extra,
+                        pre_chunked_texts=pre_chunked,
                     )
                     total += chunks
                 except Exception:

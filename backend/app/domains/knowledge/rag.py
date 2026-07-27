@@ -62,6 +62,47 @@ COLLECTION_NAME = "company_knowledge"
 DENSE_DIM = EMBED_DIM
 TOP_K = 10
 RERANK_TOP_K = 5
+MIN_CHUNK_TOKENS = 800
+MAX_CHUNK_TOKENS = 1100
+
+
+def _merge_small_chunks(
+    texts: list[str],
+    min_length: int,
+    max_length: int,
+    length_function: Any,
+) -> list[str]:
+    """Merge small chunks into the next chunk if possible.
+    
+    This prevents having small, near-context-free orphan fragments as their own
+    independently embedded/retrieved chunk.
+
+    Args:
+        texts: List of text chunks
+        min_length: Minimum length of a chunk
+        max_length: Maximum length of a chunk
+        length_function: Function to calculate the length of a chunk
+        
+    Returns:
+        List of merged text chunks
+    """
+    if not texts:
+        return texts
+    merged = list(texts)
+    i = 0
+    while i < len(merged):
+        length = length_function(merged[i])
+        if length < min_length:
+            if i + 1 < len(merged) and length + length_function(merged[i + 1]) <= max_length:
+                merged[i] = merged[i] + "\n" + merged[i + 1]
+                del merged[i + 1]
+                continue
+            if i > 0 and length_function(merged[i - 1]) + length <= max_length:
+                merged[i - 1] = merged[i - 1] + "\n" + merged[i]
+                del merged[i]
+                continue
+        i += 1
+    return merged
 
 
 def _extract_source_url(payload: dict[str, Any]) -> str | None:
@@ -252,39 +293,58 @@ class RAGService:
         content: str,
         knowledge_source_id: str,
         extra_payload: dict[str, Any] | None = None,
+        pre_chunked_texts: list[str] | None = None,
     ) -> int:
         """
         Chunk text, embed, upsert. Returns number of chunks.
-        
+
         Args:
             source_id: Unique identifier for the source document
             title: Title of the source document
-            content: Text content to ingest
+            content: Text content to ingest (ignored for chunking if
+                pre_chunked_texts is given, kept as a parameter for
+                call-site consistency, but the pre-chunked texts are what
+                actually gets embedded)
             knowledge_source_id: UUID of the KnowledgeSource this document belongs to.
                 Stored in Qdrant payload as "knowledge_source_id" for retrieval filtering.
             extra_payload: Additional metadata to store with each chunk
-            
+            pre_chunked_texts: If given, these are embedded directly as the
+                final chunks instead of re-splitting `content` through
+                RecursiveCharacterTextSplitter. Used for self-contained
+                tabular batches (CSV/XLSX, see parsers.py's
+                parse_upload_chunks) where each batch must survive intact to
+                keep its own "Headers: ..." line, the generic splitter
+                merges/splits across arbitrary boundaries and would
+                otherwise drop the header from most resulting chunks.
+
         Returns:
             Number of chunks ingested
         """
-        splitter = RecursiveCharacterTextSplitter(
-            chunk_size=512,
-            chunk_overlap=64,
-            length_function=self._token_length,
-            separators=["\n\n", "\n", ". ", " ", ""],
-        )
-        docs = splitter.create_documents([content])
-        if not docs:
-            return 0
+        if pre_chunked_texts is not None:
+            texts = pre_chunked_texts
+            if not texts:
+                return 0
+        else:
+            splitter = RecursiveCharacterTextSplitter(
+                chunk_size=MAX_CHUNK_TOKENS,
+                chunk_overlap=64,
+                length_function=self._token_length,
+                separators=["\n\n", "\n", ". ", " ", ""],
+            )
+            docs = splitter.create_documents([content])
+            if not docs:
+                return 0
+            texts = _merge_small_chunks(
+                [d.page_content for d in docs], MIN_CHUNK_TOKENS, MAX_CHUNK_TOKENS, self._token_length
+            )
 
-        texts = [d.page_content for d in docs]
         dense_vectors = await self.embeddings.aembed_documents(texts)
         sparse_vectors = self._embed_sparse(texts)
 
         points = []
-        for i, doc in enumerate(docs):
+        for i, text in enumerate(texts):
             payload: dict[str, Any] = {
-                "text": doc.page_content,
+                "text": text,
                 "source_id": str(source_id),
                 "title": title,
                 "chunk_index": i,

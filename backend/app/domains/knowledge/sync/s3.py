@@ -8,7 +8,7 @@ from app.celery_app import celery_app
 from app.core.encryption import EncryptionService
 from app.db.celery_session import run_async
 from app.core.tenant_task import TenantTask
-from app.domains.chat.services.parsers import _detect_file_type, parse_upload
+from app.domains.chat.services.parsers import _detect_file_type, parse_upload, parse_upload_chunks
 from app.domains.knowledge.rag import get_rag_service
 from app.domains.connectors.secret_schemas import DEFAULT_S3_REGION
 
@@ -202,6 +202,7 @@ def sync_s3_prefix(
                     if not text.strip():
                         logger.info("Empty content for %s, skipping", key)
                         continue
+                    pre_chunked = await parse_upload_chunks(content, None, key)
 
                     source_url = _build_s3_url(creds, bucket, key)
                     extra = {
@@ -222,6 +223,7 @@ def sync_s3_prefix(
                         content=text,
                         knowledge_source_id=ks_id,
                         extra_payload=extra,
+                        pre_chunked_texts=pre_chunked,
                     )
                     total += chunks
                 except Exception:

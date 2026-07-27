@@ -2,14 +2,19 @@
 
 import pytest
 
+import io
+
 from app.domains.chat.services.vlm_client import VLMError
 from app.domains.chat.services.parsers import (
     MAX_VLM_CALLS_PER_DOCUMENT,
     _detect_file_type,
     _format_tabular,
+    _format_tabular_batches,
     _parse_image,
     _parse_pdf,
+    _parse_xlsx,
     parse_upload,
+    parse_upload_chunks,
     parse_upload_with_metadata,
 )
 
@@ -122,6 +127,125 @@ def test_format_tabular_max_columns():
     assert "col50=" not in result
 
 
+def test_format_tabular_keeps_header_in_every_batch_for_wide_rows():
+    headers = [f"col_{i}" for i in range(20)]
+    rows = [[f"{100 + i * 3 + r}" for i in range(20)] for r in range(30)]
+    result = _format_tabular(headers, rows)
+
+    batches = result.split("\n\n")
+    assert len(batches) > 1
+    for batch in batches:
+        assert batch.startswith("Headers:")
+
+
+def test_format_tabular_narrow_table_still_respects_row_cap():
+    headers = ["name", "value"]
+    rows = [[f"item{i}", str(i)] for i in range(60)]
+    result = _format_tabular(headers, rows)
+    batches = result.split("\n\n")
+    for batch in batches:
+        assert batch.count("Row ") <= 50
+
+
+def _xlsx_bytes(build_sheet) -> bytes:
+    import openpyxl
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Sheet1"
+    build_sheet(ws)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def test_parse_xlsx_single_table_unchanged():
+    def build(ws):
+        ws.append(["name", "value"])
+        ws.append(["a", "1"])
+        ws.append(["b", "2"])
+
+    result = _parse_xlsx(_xlsx_bytes(build))
+    assert "Headers: name, value" in result
+    assert "Row 1: name=a, value=1" in result
+    assert "Row 2: name=b, value=2" in result
+    assert result.count("Headers:") == 1
+
+
+def test_parse_xlsx_splits_stacked_tables_on_blank_gap():
+    def build(ws):
+        ws.title = "Report"
+        ws.append(["Region", "Revenue", "Costs"])
+        ws.append(["East", 1000, 400])
+        ws.append(["West", 1500, 600])
+        ws.append([None, None, None])
+        ws.append([None, None, None])
+        ws.append(["Product", "Units Sold", "Price"])
+        ws.append(["Widget A", 200, 9.99])
+        ws.append(["Widget B", 150, 14.99])
+
+    result = _parse_xlsx(_xlsx_bytes(build))
+
+    assert "Headers: Region, Revenue, Costs" in result
+    assert "Headers: Product, Units Sold, Price" in result
+    assert "Region=Product" not in result
+    assert "Region=Widget A" not in result
+    assert "Product=Widget A" in result
+
+
+def test_parse_xlsx_single_blank_row_does_not_split():
+    def build(ws):
+        ws.append(["a", "b"])
+        ws.append(["1", "2"])
+        ws.append([None, None])
+        ws.append(["3", "4"])
+
+    result = _parse_xlsx(_xlsx_bytes(build))
+    assert result.count("Headers:") == 1
+
+
+
+async def test_parse_upload_chunks_returns_none_for_non_tabular():
+    result = await parse_upload_chunks(b"just plain text", "text/plain", "notes.txt")
+    assert result is None
+
+
+async def test_parse_upload_chunks_csv_each_chunk_self_contained():
+    csv_content = b"name,value\nAlice,1\nBob,2"
+    chunks = await parse_upload_chunks(csv_content, "text/csv", "data.csv")
+    assert chunks is not None
+    assert len(chunks) >= 1
+    for chunk in chunks:
+        assert chunk.startswith("Headers:")
+
+
+async def test_parse_upload_chunks_xlsx_splits_stacked_tables_into_separate_chunks():
+    def build(ws):
+        ws.title = "Report"
+        ws.append(["Region", "Revenue"])
+        ws.append(["East", 1000])
+        ws.append([None, None])
+        ws.append([None, None])
+        ws.append(["Product", "Price"])
+        ws.append(["Widget", 9.99])
+
+    xlsx_content = _xlsx_bytes(build)
+    chunks = await parse_upload_chunks(xlsx_content, None, "report.xlsx")
+    assert chunks is not None
+    assert any("Headers: Region, Revenue" in c for c in chunks)
+    assert any("Headers: Product, Price" in c for c in chunks)
+    assert not any("Region=Widget" in c for c in chunks)
+
+
+def test_format_tabular_batches_wide_rows_each_self_contained():
+    headers = [f"col_{i}" for i in range(20)]
+    rows = [[f"{100 + i + r}" for i in range(20)] for r in range(30)]
+    batches = _format_tabular_batches(headers, rows)
+    assert len(batches) > 1
+    for batch in batches:
+        assert batch.startswith("Headers:")
+
+
 async def test_parse_upload_with_metadata_csv():
     text, meta = await parse_upload_with_metadata(b"name,age\nAlice,30", "text/csv", "test.csv")
     assert "Alice" in text
@@ -139,9 +263,6 @@ def test_detect_file_type_image():
     assert _detect_file_type("image/png", "scan.png") == "image"
     assert _detect_file_type("", "scan.webp") == "image"
 
-
-
-# --- _parse_pdf: pymupdf4llm local pass + VLM description for images ---
 
 _FAKE_IMG_TAG_1 = "![](data:image/png;base64,QUJD)"
 _FAKE_IMG_TAG_2 = "![](data:image/jpeg;base64,WFla)"
@@ -255,9 +376,6 @@ async def test_per_call_failure_degrades_gracefully():
         assert "could not be described" in result
         assert "Text one." in result
         assert "Text two with enough length in it here." in result
-
-
-# --- parse_upload dispatcher + image support ---
 
 
 async def test_parse_upload_routes_pdf_through_async_parse_pdf():

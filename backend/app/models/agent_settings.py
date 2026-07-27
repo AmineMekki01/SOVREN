@@ -35,7 +35,7 @@ class AgentSettings(Base):
     description: Mapped[str | None] = mapped_column(Text(), nullable=True)
     llm_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
     system_prompt: Mapped[str | None] = mapped_column(Text(), nullable=True)
-    retrieval_top_k: Mapped[int] = mapped_column(nullable=False, server_default="5")
+    retrieval_top_k: Mapped[int] = mapped_column(nullable=False, server_default="10")
     retrieval_enabled: Mapped[bool] = mapped_column(nullable=False, server_default="1")
     web_search_enabled: Mapped[bool] = mapped_column(nullable=False, server_default="0")
     web_search_max_results: Mapped[int] = mapped_column(nullable=False, server_default="5")

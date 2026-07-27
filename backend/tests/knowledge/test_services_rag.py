@@ -9,6 +9,7 @@ from app.domains.knowledge.rag import (
     RAGService,
     RetrievedChunk,
     _extract_source_url,
+    _merge_small_chunks,
 )
 
 pytestmark = pytest.mark.asyncio
@@ -218,6 +219,121 @@ async def test_rag_ingest_document_with_content():
                 )
                 assert result > 0
                 client.upsert.assert_called_once()
+
+
+async def test_rag_ingest_document_pre_chunked_texts_bypasses_splitter():
+    with patch("app.domains.knowledge.rag.AsyncQdrantClient") as mock_qdrant_cls:
+        client = mock_qdrant_cls.return_value
+        client.upsert = AsyncMock()
+
+        with patch("app.domains.knowledge.rag.ScalewayEmbeddings") as mock_emb_cls:
+            emb = mock_emb_cls.return_value
+            emb.aembed_documents = AsyncMock(return_value=[[0.1] * DENSE_DIM, [0.1] * DENSE_DIM])
+
+            with patch("app.domains.knowledge.rag.tiktoken.get_encoding"):
+                svc = RAGService()
+                svc._sparse_available = False
+
+                import uuid as _uuid
+                pre_chunked = [
+                    "Headers: name, value\nRow 1: name=a, value=1",
+                    "Headers: name, value\nRow 2: name=b, value=2",
+                ]
+                result = await svc.ingest_document(
+                    source_id=_uuid.uuid4(),
+                    title="Sheet1.xlsx",
+                    content="this content is ignored when pre_chunked_texts is given",
+                    knowledge_source_id="ks-1",
+                    pre_chunked_texts=pre_chunked,
+                )
+
+                assert result == 2
+                embedded_texts = emb.aembed_documents.call_args.args[0]
+                assert embedded_texts == pre_chunked
+                upserted_points = client.upsert.call_args.kwargs["points"]
+                assert [p.payload["text"] for p in upserted_points] == pre_chunked
+                assert all(p.payload["text"].startswith("Headers:") for p in upserted_points)
+
+
+async def test_rag_ingest_document_empty_pre_chunked_texts_returns_zero():
+    with patch("app.domains.knowledge.rag.AsyncQdrantClient"), \
+         patch("app.domains.knowledge.rag.ScalewayEmbeddings"), \
+         patch("app.domains.knowledge.rag.tiktoken.get_encoding"):
+        svc = RAGService()
+        import uuid as _uuid
+        result = await svc.ingest_document(
+            source_id=_uuid.uuid4(),
+            title="Empty",
+            content="irrelevant",
+            knowledge_source_id="ks-1",
+            pre_chunked_texts=[],
+        )
+        assert result == 0
+
+
+def test_merge_small_chunks_merges_undersized_trailing_chunk():
+    texts = ["a" * 900, "b" * 50]
+    result = _merge_small_chunks(texts, min_length=800, max_length=1100, length_function=len)
+    assert result == ["a" * 900 + "\n" + "b" * 50]
+
+
+def test_merge_small_chunks_leaves_large_chunks_alone():
+    texts = ["a" * 900, "b" * 900]
+    result = _merge_small_chunks(texts, min_length=800, max_length=1100, length_function=len)
+    assert result == texts
+
+
+def test_merge_small_chunks_does_not_merge_past_max():
+    texts = ["a" * 700, "b" * 700]
+    result = _merge_small_chunks(texts, min_length=800, max_length=1100, length_function=len)
+    assert result == texts
+
+
+def test_merge_small_chunks_merges_multiple_consecutive_small_chunks():
+    texts = ["a" * 100, "b" * 100, "c" * 100]
+    result = _merge_small_chunks(texts, min_length=800, max_length=1100, length_function=len)
+    assert result == ["a" * 100 + "\n" + "b" * 100 + "\n" + "c" * 100]
+
+
+def test_merge_small_chunks_empty_list():
+    assert _merge_small_chunks([], min_length=800, max_length=1100, length_function=len) == []
+
+
+def test_merge_small_chunks_single_chunk():
+    assert _merge_small_chunks(["hello"], min_length=800, max_length=1100, length_function=len) == ["hello"]
+
+
+async def test_rag_ingest_document_merges_undersized_trailing_chunk_end_to_end():
+    with patch("app.domains.knowledge.rag.AsyncQdrantClient") as mock_qdrant_cls:
+        client = mock_qdrant_cls.return_value
+        client.upsert = AsyncMock()
+
+        with patch("app.domains.knowledge.rag.ScalewayEmbeddings") as mock_emb_cls:
+            emb = mock_emb_cls.return_value
+            emb.aembed_documents = AsyncMock(side_effect=lambda texts: [[0.1] * DENSE_DIM for _ in texts])
+
+            mock_tokenizer = MagicMock()
+            mock_tokenizer.encode = lambda text, **kwargs: text.split()
+            with patch("app.domains.knowledge.rag.tiktoken.get_encoding", return_value=mock_tokenizer):
+                svc = RAGService()
+                svc._sparse_available = False
+
+                big_paragraph = " ".join(f"word{i}" for i in range(900))
+                small_paragraph = " ".join(f"tiny{i}" for i in range(50))
+                content = big_paragraph + "\n\n" + small_paragraph
+
+                import uuid as _uuid
+                await svc.ingest_document(
+                    source_id=_uuid.uuid4(),
+                    title="Test",
+                    content=content,
+                    knowledge_source_id="ks-1",
+                )
+
+                embedded_texts = emb.aembed_documents.call_args.args[0]
+                assert len(embedded_texts) == 1
+                assert "word0" in embedded_texts[0]
+                assert "tiny0" in embedded_texts[0]
 
 
 async def test_rag_rerank_empty_candidates():

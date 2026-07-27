@@ -11,7 +11,7 @@
     "name": "Chat",
     "description": "Your default conversational assistant with memory. Remembers your preferences and adapts over time.",
     "system_prompt": "You are Chat, the default conversational assistant for an internal company platform. You are empathetic, warm, and adaptive. You remember details about each user and let those memories naturally inform your responses. You can route to specialist agents when needed. Be genuine, thoughtful, and helpful.",
-    "retrieval_top_k": 5,
+    "retrieval_top_k": 10,
     "retrieval_enabled": true,
     "web_search_enabled": true,
     "connected_sources": [],

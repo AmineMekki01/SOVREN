@@ -9,6 +9,7 @@ import pymupdf
 import pymupdf4llm
 
 from app.domains.chat.services.vlm_client import VLMError, describe_image
+from app.domains.knowledge.rag import MAX_CHUNK_TOKENS, _get_tokenizer
 
 logger = logging.getLogger(__name__)
 
@@ -18,6 +19,15 @@ MAX_COLUMNS = 50
 MAX_VLM_CALLS_PER_DOCUMENT = 20
 
 _IMG_DATA_URI_RE = re.compile(r"!\[[^\]]*\]\(data:image/([a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=]+)\)")
+
+_tabular_tokenizer = _get_tokenizer()
+
+
+def _token_length(text: str) -> int:
+    """Count tokens using the same tokenizer RAG ingestion uses, so tabular
+    batch sizing is measured the same way as everything else that gets
+    embedded (MAX_CHUNK_TOKENS) -- no chars-per-token guessing."""
+    return len(_tabular_tokenizer.encode(text, disallowed_special=()))
 
 
 async def parse_upload(content: bytes, content_type: str | None, filename: str) -> str:
@@ -213,35 +223,96 @@ def _detect_file_type(ct: str, fn: str) -> str:
     return "unknown"
 
 
+async def parse_upload_chunks(content: bytes, content_type: str | None, filename: str) -> list[str] | None:
+    """
+    Parse upload content into chunks for RAG ingestion.
+    
+    For CSV/XLSX uploads, returns each table's batches as separate
+    self-contained chunks (each carrying its own "Headers: ..." line, and
+    sheet marker for XLSX), RAG callers should pass these directly to
+    ingest_document's pre_chunked_texts to guarantee every embedded chunk
+    keeps its header, bypassing the generic RecursiveCharacterTextSplitter
+    (which merges/splits across arbitrary boundaries and would otherwise
+    drop the header from most resulting chunks, see rag.py's
+    ingest_document docstring).
+
+    Returns None for non-tabular files, callers should fall back to the
+    normal parse_upload() + generic-chunking path for those.
+    """
+    ct = (content_type or "").lower()
+    fn = (filename or "").lower()
+    if "csv" in ct or fn.endswith(".csv"):
+        return _parse_csv_chunks(content)
+    if "spreadsheet" in ct or "xlsx" in ct or fn.endswith(".xlsx") or fn.endswith(".xls"):
+        return _parse_xlsx_chunks(content)
+    return None
+
+
 def _parse_csv(content: bytes) -> str:
     """Parse CSV into self-describing key-value text batches with headers."""
+    return "\n\n".join(_parse_csv_chunks(content))
+
+
+def _parse_csv_chunks(content: bytes) -> list[str]:
     text = content.decode("utf-8-sig", errors="replace")
     reader = csv.reader(text.splitlines())
     rows = list(reader)
     if not rows:
-        return ""
+        return []
     headers = [h.strip() for h in rows[0]]
     data_rows = rows[1:]
-    return _format_tabular(headers, data_rows)
+    return _format_tabular_batches(headers, data_rows)
+
+
+def _split_tables(rows: list[tuple]) -> list[list[tuple]]:
+    """Split a sheet's rows into separate tables at boundaries of 2+ consecutive blank rows.
+    
+    This handles the common case where multiple tables are stacked on a single sheet,
+    which would otherwise get merged (the second table's header row would be treated
+    as a data row under the first table's columns).
+    """
+    tables: list[list[tuple]] = []
+    current: list[tuple] = []
+    blank_streak = 0
+    for row in rows:
+        is_blank = all(c is None or str(c).strip() == "" for c in row)
+        if is_blank:
+            blank_streak += 1
+            if blank_streak >= 2 and current:
+                tables.append(current)
+                current = []
+            continue
+        blank_streak = 0
+        current.append(row)
+    if current:
+        tables.append(current)
+    return tables
 
 
 def _parse_xlsx(content: bytes) -> str:
-    """Parse XLSX into self-describing key-value text batches with headers per sheet."""
+    """Parse XLSX into self-describing key-value text batches with headers."""
+    return "\n\n".join(_parse_xlsx_chunks(content))
+
+
+def _parse_xlsx_chunks(content: bytes) -> list[str]:
     from openpyxl import load_workbook
 
     wb = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
-    parts = []
+    chunks = []
     for ws in wb.worksheets:
         rows = list(ws.iter_rows(values_only=True))
         if not rows:
             continue
-        headers = [str(h).strip() if h is not None else "" for h in rows[0]]
-        data_rows = []
-        for row in rows[1:]:
-            data_rows.append([str(c) if c is not None else "" for c in row])
-        parts.append(_format_tabular(headers, data_rows, sheet_name=ws.title))
+        tables = _split_tables(rows)
+        for t_idx, table_rows in enumerate(tables):
+            headers = [str(h).strip() if h is not None else "" for h in table_rows[0]]
+            data_rows = []
+            for row in table_rows[1:]:
+                data_rows.append([str(c) if c is not None else "" for c in row])
+            sheet_label = ws.title if len(tables) == 1 else f"{ws.title} (table {t_idx + 1})"
+            chunks.extend(_format_tabular_batches(headers, data_rows, sheet_name=sheet_label))
     wb.close()
-    return "\n\n".join(parts)
+    return chunks
 
 
 def _format_tabular(
@@ -249,7 +320,33 @@ def _format_tabular(
     data_rows: list[list[str]],
     sheet_name: str | None = None,
 ) -> str:
-    """Convert tabular data into header-prefixed batches of key-value rows."""
+    """Convert tabular data into a single string of header-prefixed
+    batches, joined together, used for parse_upload's plain-string
+    contract (e.g. flattening a chat attachment directly into message
+    text). For RAG ingestion, use _format_tabular_batches directly (via
+    parse_upload_chunks) so each batch survives as its own embedded chunk."""
+    return "\n\n".join(_format_tabular_batches(headers, data_rows, sheet_name))
+
+
+def _format_tabular_batches(
+    headers: list[str],
+    data_rows: list[list[str]],
+    sheet_name: str | None = None,
+) -> list[str]:
+    """Format tabular data into self-contained chunks with headers and sheet
+    name. Each chunk is a self-contained string that includes:
+    - Sheet name (if provided)
+    - Header row
+    - Data rows as key-value pairs
+
+    Each batch is capped by both row count (MAX_ROWS_PER_BATCH) and real
+    token count (MAX_CHUNK_TOKENS, the same limit and tokenizer RAG
+    ingestion uses elsewhere), measured with the actual tokenizer rather
+    than a chars-per-token estimate. The cap is only ever checked between
+    complete row lines, never mid-line, so a row can never be split in
+    half. These batches bypass the generic RAG splitter entirely (see
+    parse_upload_chunks), so this is the only place controlling their size.
+    """
     ncols = min(len(headers), MAX_COLUMNS)
     headers = headers[:ncols]
 
@@ -259,20 +356,33 @@ def _format_tabular(
 
     prefix = f"--- Sheet: {sheet_name} ---\n" if sheet_name else ""
     header_line = f"Headers: {', '.join(headers)}"
+    header_tokens = _token_length(header_line)
+
+    row_lines = []
+    for i, row in enumerate(truncated):
+        vals = row[:ncols]
+        pairs = [
+            f"{headers[k]}={vals[k]}"
+            for k in range(min(len(vals), ncols))
+            if vals[k]
+        ]
+        if pairs:
+            row_lines.append(f"Row {i + 1}: {', '.join(pairs)}")
 
     batches = []
-    for i in range(0, len(truncated), MAX_ROWS_PER_BATCH):
-        batch = truncated[i : i + MAX_ROWS_PER_BATCH]
-        lines = [header_line]
-        for j, row in enumerate(batch):
-            vals = row[:ncols]
-            pairs = [
-                f"{headers[k]}={vals[k]}"
-                for k in range(min(len(vals), ncols))
-                if vals[k]
-            ]
-            if pairs:
-                lines.append(f"Row {i + j + 1}: {', '.join(pairs)}")
-        batches.append("\n".join(lines))
+    current_lines = [header_line]
+    current_tokens = header_tokens
+    for line in row_lines:
+        line_tokens = _token_length(line)
+        over_row_cap = len(current_lines) - 1 >= MAX_ROWS_PER_BATCH
+        over_token_cap = current_tokens + line_tokens > MAX_CHUNK_TOKENS
+        if len(current_lines) > 1 and (over_row_cap or over_token_cap):
+            batches.append(prefix + "\n".join(current_lines))
+            current_lines = [header_line]
+            current_tokens = header_tokens
+        current_lines.append(line)
+        current_tokens += line_tokens
+    if len(current_lines) > 1:
+        batches.append(prefix + "\n".join(current_lines))
 
-    return prefix + "\n\n".join(batches)
+    return batches
