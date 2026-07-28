@@ -12,6 +12,7 @@
     "createOne": "Create one",
     "selectASecret": "Select a secret…",
     "jiraProjectKeyPlaceholder": "Default Project Key (e.g. IT) — optional",
+    "slackTeamIdPlaceholder": "Slack Workspace (Team) ID, e.g. T0123ABCD",
     "saveConnector": "Save Connector",
     "loadingConnectors": "Loading connectors…",
     "secretLabel": "secret",

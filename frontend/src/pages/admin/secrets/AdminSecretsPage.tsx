@@ -12,6 +12,7 @@ function SecretTypeBadge({ type }: { type: string }) {
     jira: "bg-sky-500/10 text-sky-400 border-sky-500/20",
     s3: "bg-warning-soft text-warning border-warning/20",
     gdrive: "bg-green-500/10 text-green-400 border-green-500/20",
+    slack: "bg-fuchsia-500/10 text-fuchsia-400 border-fuchsia-500/20",
     custom: "bg-hover text-secondary border-line",
   };
   return (

@@ -30,6 +30,10 @@ SECRET_TYPE_SCHEMAS: dict[str, list[SecretField]] = {
         SecretField("service_account_json", "Service Account JSON", sensitive=True),
         SecretField("delegated_user", "Delegated User", sensitive=False, required=False),
     ],
+    "slack": [
+        SecretField("bot_token", "Bot Token", sensitive=True),
+        SecretField("signing_secret", "Signing Secret", sensitive=True),
+    ],
 }
 
 DEFAULT_S3_REGION = "eu-west-3"

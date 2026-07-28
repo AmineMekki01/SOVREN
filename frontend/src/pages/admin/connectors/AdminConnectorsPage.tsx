@@ -12,6 +12,7 @@ function ConnectorBadge({ type }: { type: string }) {
     jira: "bg-sky-500/10 text-sky-400 border-sky-500/20",
     s3: "bg-warning-soft text-warning border-warning/20",
     gdrive: "bg-green-500/10 text-green-400 border-green-500/20",
+    slack: "bg-fuchsia-500/10 text-fuchsia-400 border-fuchsia-500/20",
   };
   return (
     <span
@@ -43,6 +44,7 @@ export default function AdminConnectors() {
     secret_id: "",
   });
   const [projectKey, setProjectKey] = useState("");
+  const [slackTeamId, setSlackTeamId] = useState("");
 
   const refresh = async () => {
     setLoading(true);
@@ -70,10 +72,14 @@ export default function AdminConnectors() {
       if (form.connector_type === "jira" && projectKey.trim()) {
         body.config = { project_key: projectKey.trim() };
       }
+      if (form.connector_type === "slack" && slackTeamId.trim()) {
+        body.config = { team_id: slackTeamId.trim() };
+      }
       await api.createConnector(body);
       setShowForm(false);
       setForm({ slug: "", name: "", connector_type: "notion", secret_id: "" });
       setProjectKey("");
+      setSlackTeamId("");
       await refresh();
     } catch (e: any) {
       setError(e.message || t("connectors.createFailed"));
@@ -148,6 +154,7 @@ export default function AdminConnectors() {
             <option value="jira">Jira</option>
             <option value="s3">S3</option>
             <option value="gdrive">Google Drive</option>
+            <option value="slack">Slack</option>
           </select>
 
           {matchingSecrets.length === 0 ? (
@@ -181,9 +188,18 @@ export default function AdminConnectors() {
             />
           )}
 
+          {form.connector_type === "slack" && (
+            <input
+              value={slackTeamId}
+              onChange={(e) => setSlackTeamId(e.target.value)}
+              placeholder={t("connectors.slackTeamIdPlaceholder")}
+              className={inputClass}
+            />
+          )}
+
           <button
             onClick={create}
-            disabled={saving || !form.secret_id}
+            disabled={saving || !form.secret_id || (form.connector_type === "slack" && !slackTeamId.trim())}
             className="flex items-center gap-1.5 bg-success hover:bg-success-hover disabled:opacity-50 px-4 py-2 rounded-lg text-sm font-medium text-white transition shadow-lg shadow-success/15"
           >
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}

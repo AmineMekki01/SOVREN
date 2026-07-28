@@ -34,6 +34,7 @@ from app.domains.chat.routers.feedback import router as feedback_router
 from app.domains.connectors.routers.credentials import router as connector_credentials_router
 from app.domains.connectors.routers.secrets import router as secrets_router
 from app.domains.connectors.routers.browse import router as connector_browse_router
+from app.domains.integrations.routers.slack import router as slack_integration_router
 
 api_router = APIRouter()
 for _r in (
@@ -48,5 +49,6 @@ for _r in (
     admin_upload_settings_router, admin_llm_settings_router, admin_sso_router,
     admin_traces_router, knowledge_sources_router, feedback_router,
     connector_credentials_router, secrets_router, connector_browse_router,
+    slack_integration_router,
 ):
     api_router.include_router(_r)

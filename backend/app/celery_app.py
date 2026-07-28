@@ -8,7 +8,7 @@ celery_app = Celery(
     "app",
     broker=settings.redis_url,
     backend=settings.redis_url,
-    include=["app.domains.knowledge.sync.notion", "app.domains.knowledge.sync.s3", "app.domains.knowledge.sync.gdrive", "app.domains.chat.tasks", "app.domains.platform.tasks", "app.domains.usage.tasks", "app.domains.evals.tasks", "app.domains.agents.tasks"],
+    include=["app.domains.knowledge.sync.notion", "app.domains.knowledge.sync.s3", "app.domains.knowledge.sync.gdrive", "app.domains.chat.tasks", "app.domains.platform.tasks", "app.domains.usage.tasks", "app.domains.evals.tasks", "app.domains.agents.tasks", "app.domains.integrations.tasks.slack"],
 )
 
 celery_app.conf.update(

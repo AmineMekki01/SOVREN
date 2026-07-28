@@ -22,6 +22,7 @@ from app.models.message import Message
 from app.models.message_feedback import MessageFeedback
 from app.models.secret import Secret
 from app.models.skill import Skill
+from app.models.slack_conversation import SlackConversation
 from app.models.tenant import Tenant
 from app.models.tenant_sso_config import TenantSSOConfig
 from app.models.token_budget import TokenBudget
@@ -54,6 +55,7 @@ __all__ = [
     "MessageFeedback",
     "Secret",
     "Skill",
+    "SlackConversation",
     "Tenant",
     "TenantSSOConfig",
     "TokenBudget",

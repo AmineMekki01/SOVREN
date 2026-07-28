@@ -231,7 +231,7 @@ def upgrade() -> None:
         sa.Column("id", sa.Uuid(), primary_key=True, nullable=False),
         sa.Column("slug", sa.String(length=50), nullable=False, unique=True),
         sa.Column("name", sa.String(length=200), nullable=False),
-        sa.Column("secret_type", sa.Enum("s3", "gdrive", "notion", "jira", "custom", name="secret_type"), nullable=False),
+        sa.Column("secret_type", sa.Enum("s3", "gdrive", "notion", "jira", "custom", "slack", name="secret_type"), nullable=False),
         sa.Column("credentials_encrypted", sa.Text(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
@@ -243,7 +243,7 @@ def upgrade() -> None:
         sa.Column("id", sa.Uuid(), primary_key=True, nullable=False),
         sa.Column("slug", sa.String(length=50), nullable=False, unique=True),
         sa.Column("name", sa.String(length=200), nullable=False),
-        sa.Column("connector_type", sa.Enum("notion", "s3", "jira", "gdrive", name="connector_type"), nullable=False),
+        sa.Column("connector_type", sa.Enum("notion", "s3", "jira", "gdrive", "slack", name="connector_type"), nullable=False),
         sa.Column("secret_id", sa.Uuid(), nullable=True),
         sa.Column("config", sa.JSON(), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
@@ -254,6 +254,16 @@ def upgrade() -> None:
         "secrets",
         ["secret_id"],
         ["id"],
+    )
+    # Lets the Slack webhook resolve team_id -> tenant_id before any tenant
+    # context exists, so it must be readable independent of RLS -- it's on
+    # connectors.config (plain JSON), not the encrypted secret.
+    op.create_index(
+        "ix_connectors_slack_team_id",
+        "connectors",
+        [sa.text("(config->>'team_id')")],
+        unique=True,
+        postgresql_where=sa.text("connector_type = 'slack'"),
     )
 
     # knowledge_sources
@@ -914,6 +924,36 @@ def upgrade() -> None:
     op.create_index("ix_audit_logs_tenant_id", "audit_logs", ["tenant_id"])
     op.create_index("ix_audit_logs_created_at", "audit_logs", ["created_at"])
 
+    # ===== slack_conversations (Slack integration thread continuity) =====
+    op.create_table(
+        "slack_conversations",
+        sa.Column("id", sa.Uuid(), primary_key=True, nullable=False),
+        sa.Column(
+            "tenant_id",
+            sa.Uuid(),
+            sa.ForeignKey("tenants.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        sa.Column("channel_id", sa.String(length=50), nullable=False),
+        sa.Column("thread_ts", sa.String(length=50), nullable=False),
+        sa.Column(
+            "conversation_id",
+            sa.Uuid(),
+            sa.ForeignKey("conversations.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.UniqueConstraint(
+            "tenant_id", "channel_id", "thread_ts", name="uq_slack_conversations_thread"
+        ),
+    )
+    op.create_index("ix_slack_conversations_tenant_id", "slack_conversations", ["tenant_id"])
+
     # ===== Row-Level Security =====
     apply_rls(op.execute)
 
@@ -970,6 +1010,10 @@ def downgrade() -> None:
 
     # ===== undo Row-Level Security =====
     remove_rls(op.execute)
+
+    # ===== undo slack_conversations =====
+    op.drop_index("ix_slack_conversations_tenant_id", table_name="slack_conversations")
+    op.drop_table("slack_conversations")
 
     # ===== undo audit log =====
     op.drop_index("ix_audit_logs_created_at", table_name="audit_logs")
@@ -1055,6 +1099,7 @@ def downgrade() -> None:
     op.drop_table("knowledge_sources")
     op.execute("DROP TYPE IF EXISTS knowledge_source_status")
     op.execute("DROP TYPE IF EXISTS knowledge_source_type")
+    op.drop_index("ix_connectors_slack_team_id", table_name="connectors")
     op.drop_table("connectors")
     op.execute("DROP TYPE IF EXISTS connector_type")
     op.drop_table("secrets")
