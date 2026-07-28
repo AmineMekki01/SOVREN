@@ -1,22 +1,12 @@
 import { useEffect, useState, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { BarChart3, Coins, Cpu, Trash2, Plus, RefreshCw, AlertTriangle } from "lucide-react";
+import { BarChart3, Cpu, Trash2, Plus, RefreshCw, AlertTriangle, ChevronLeft, ChevronRight } from "lucide-react";
 import { api, type Agent, type UsageSummary, type UsageTimeseriesPoint, type RecentUsageItem, type TokenBudgetOut, type TokenBudgetCreate } from "@/lib/api";
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
 
 type BreakdownTab = "agent" | "user" | "model";
 
-function formatTokens(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
-  return String(n);
-}
-
-function formatCost(n: number): string {
-  if (n >= 1) return `$${n.toFixed(2)}`;
-  if (n >= 0.01) return `$${n.toFixed(4)}`;
-  return `$${n.toFixed(6)}`;
-}
+const RECENT_PAGE_SIZE = 15;
 
 function formatDate(s: string): string {
   const d = new Date(s);
@@ -37,16 +27,10 @@ function SummaryCard({ icon: Icon, label, value, sub }: { icon: typeof BarChart3
   );
 }
 
-function MiniBarChart({ data, metric }: { data: UsageTimeseriesPoint[]; metric: "tokens" | "cost" }) {
-  const values = data.map((d) =>
-    metric === "tokens" ? Number(d.total_tokens) : Number(d.total_cost_usd)
-  );
+function MiniBarChart({ data }: { data: UsageTimeseriesPoint[] }) {
+  const values = data.map((d) => Number(d.request_count));
   const maxVal = values.length > 0 ? Math.max(...values) : 1;
   const gridCount = 5;
-
-  function fmtVal(v: number): string {
-    return metric === "tokens" ? formatTokens(v) : formatCost(v);
-  }
 
   function fmtDate(s: string): string {
     const d = new Date(s);
@@ -62,7 +46,7 @@ function MiniBarChart({ data, metric }: { data: UsageTimeseriesPoint[]; metric: 
           const val = maxVal * (1 - i / gridCount);
           return (
             <span key={i} className="text-[10px] text-tertiary leading-none">
-              {fmtVal(val)}
+              {Math.round(val)}
             </span>
           );
         })}
@@ -84,7 +68,7 @@ function MiniBarChart({ data, metric }: { data: UsageTimeseriesPoint[]; metric: 
           {/* Bars */}
           <div className="absolute inset-0 flex items-end justify-around gap-1 px-2">
             {data.map((d, i) => {
-              const val = metric === "tokens" ? Number(d.total_tokens) : Number(d.total_cost_usd);
+              const val = Number(d.request_count);
               const pct = maxVal > 0 ? (val / maxVal) * 100 : 0;
               const dateLabel = fmtDate(d.date);
               return (
@@ -94,7 +78,7 @@ function MiniBarChart({ data, metric }: { data: UsageTimeseriesPoint[]; metric: 
                     style={{ height: `${Math.max(pct, 3)}%` }}
                   >
                     <div className="absolute -top-8 left-1/2 -translate-x-1/2 hidden group-hover:block bg-hover text-xs text-primary px-2 py-1 rounded whitespace-nowrap z-10 border border-line">
-                      {dateLabel}: {fmtVal(val)}
+                      {dateLabel}: {val}
                     </div>
                   </div>
                 </div>
@@ -120,10 +104,10 @@ function BreakdownTable({ tab, summary }: { tab: BreakdownTab; summary: UsageSum
   const { t } = useTranslation("admin");
   const rows =
     tab === "agent"
-      ? summary.by_agent.map((r) => ({ id: r.agent_slug, label: r.agent_slug, tokens: r.tokens, cost: r.cost, requests: r.requests }))
+      ? summary.by_agent.map((r) => ({ id: r.agent_slug, label: r.agent_slug, requests: r.requests }))
       : tab === "user"
-      ? summary.by_user.map((r) => ({ id: r.user_id, label: r.user_email || r.user_id.slice(0, 8), tokens: r.tokens, cost: r.cost, requests: r.requests }))
-      : summary.by_model.map((r) => ({ id: r.model, label: r.model, tokens: r.tokens, cost: r.cost, requests: r.requests }));
+      ? summary.by_user.map((r) => ({ id: r.user_id, label: r.user_email || r.user_id.slice(0, 8), requests: r.requests }))
+      : summary.by_model.map((r) => ({ id: r.model, label: r.model, requests: r.requests }));
 
   if (rows.length === 0) {
     return <p className="text-sm text-tertiary py-8 text-center">{t("usage.noDataForPeriod")}</p>;
@@ -135,20 +119,14 @@ function BreakdownTable({ tab, summary }: { tab: BreakdownTab; summary: UsageSum
         <thead>
           <tr className="text-left text-xs text-tertiary border-b border-line/60">
             <th className="pb-2 pr-4 font-medium">{tab === "agent" ? t("usage.colAgent") : tab === "user" ? t("usage.colUser") : t("usage.colModel")}</th>
-            <th className="pb-2 pr-4 font-medium text-right">{t("usage.colTokens")}</th>
-            <th className="pb-2 pr-4 font-medium text-right">{t("usage.colCost")}</th>
-            <th className="pb-2 pr-4 font-medium text-right">{t("usage.colRequests")}</th>
-            <th className="pb-2 font-medium text-right">{t("usage.colAvgTokensPerReq")}</th>
+            <th className="pb-2 font-medium text-right">{t("usage.colRequests")}</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.id} className="border-b border-line/60 hover:bg-hover">
               <td className="py-2 pr-4 text-primary font-medium">{r.label}</td>
-              <td className="py-2 pr-4 text-right text-secondary">{formatTokens(r.tokens)}</td>
-              <td className="py-2 pr-4 text-right text-secondary">{formatCost(r.cost)}</td>
-              <td className="py-2 pr-4 text-right text-secondary">{r.requests}</td>
-              <td className="py-2 text-right text-secondary">{r.requests > 0 ? formatTokens(Math.round(r.tokens / r.requests)) : "—"}</td>
+              <td className="py-2 text-right text-secondary">{r.requests}</td>
             </tr>
           ))}
         </tbody>
@@ -165,12 +143,12 @@ export default function AdminUsage() {
   const [budgets, setBudgets] = useState<TokenBudgetOut[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [chartMetric, setChartMetric] = useState<"tokens" | "cost">("tokens");
   const [breakdownTab, setBreakdownTab] = useState<BreakdownTab>("agent");
   const [chartDays, setChartDays] = useState(30);
   const [showBudgetForm, setShowBudgetForm] = useState(false);
   const [newBudget, setNewBudget] = useState<TokenBudgetCreate>({ scope: "user", scope_id: "*", monthly_cost_limit_usd: 50.0 });
   const [availableAgents, setAvailableAgents] = useState<Agent[]>([]);
+  const [recentPage, setRecentPage] = useState(0);
 
   const fetchAll = useCallback(async () => {
     setLoading(true);
@@ -179,7 +157,7 @@ export default function AdminUsage() {
       const [s, ts, r, b, agentsList] = await Promise.all([
         api.getUsageSummary(),
         api.getUsageTimeseries({ days: chartDays }),
-        api.getRecentUsage({ limit: 50 }),
+        api.getRecentUsage({ limit: RECENT_PAGE_SIZE, offset: recentPage * RECENT_PAGE_SIZE }),
         api.getBudgets(),
         api.listAgents(),
       ]);
@@ -193,7 +171,7 @@ export default function AdminUsage() {
     } finally {
       setLoading(false);
     }
-  }, [chartDays]);
+  }, [chartDays, recentPage]);
 
   useEffect(() => {
     fetchAll();
@@ -252,9 +230,7 @@ export default function AdminUsage() {
 
       {/* Summary cards */}
       {summary && (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <SummaryCard icon={BarChart3} label={t("usage.totalTokens")} value={formatTokens(summary.total_tokens)} sub={t("usage.inOut", { in: formatTokens(summary.input_tokens), out: formatTokens(summary.output_tokens) })} />
-          <SummaryCard icon={Coins} label={t("usage.estCost")} value={formatCost(summary.total_cost_usd)} sub={t("usage.thisMonth")} />
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <SummaryCard icon={Cpu} label={t("usage.requests")} value={String(summary.total_requests)} sub={t("usage.llmCalls")} />
           <SummaryCard icon={BarChart3} label={t("usage.activeAgents")} value={String(summary.by_agent.length)} sub={t("usage.usersCount", { count: summary.by_user.length })} />
         </div>
@@ -264,35 +240,19 @@ export default function AdminUsage() {
       <div className="rounded-xl border border-line/60 bg-card p-5">
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-sm font-semibold text-primary">{t("usage.dailyUsage")}</h3>
-          <div className="flex items-center gap-2">
-            <select
-              value={chartDays}
-              onChange={(e) => setChartDays(Number(e.target.value))}
-              className="rounded-lg border border-line bg-card px-2 py-1 text-xs text-secondary"
-            >
-              <option value={7}>{t("usage.days7")}</option>
-              <option value={14}>{t("usage.days14")}</option>
-              <option value={30}>{t("usage.days30")}</option>
-              <option value={90}>{t("usage.days90")}</option>
-            </select>
-            <div className="flex rounded-lg border border-line overflow-hidden">
-              <button
-                onClick={() => setChartMetric("tokens")}
-                className={`px-3 py-1 text-xs transition ${chartMetric === "tokens" ? "bg-brand text-white" : "bg-hover text-secondary hover:text-primary"}`}
-              >
-                {t("usage.tokens")}
-              </button>
-              <button
-                onClick={() => setChartMetric("cost")}
-                className={`px-3 py-1 text-xs transition ${chartMetric === "cost" ? "bg-brand text-white" : "bg-hover text-secondary hover:text-primary"}`}
-              >
-                {t("usage.cost")}
-              </button>
-            </div>
-          </div>
+          <select
+            value={chartDays}
+            onChange={(e) => setChartDays(Number(e.target.value))}
+            className="rounded-lg border border-line bg-card px-2 py-1 text-xs text-secondary"
+          >
+            <option value={7}>{t("usage.days7")}</option>
+            <option value={14}>{t("usage.days14")}</option>
+            <option value={30}>{t("usage.days30")}</option>
+            <option value={90}>{t("usage.days90")}</option>
+          </select>
         </div>
         {timeseries.length > 0 ? (
-          <MiniBarChart data={timeseries} metric={chartMetric} />
+          <MiniBarChart data={timeseries} />
         ) : (
           <p className="text-sm text-tertiary py-10 text-center">{t("usage.noUsageDataForPeriod")}</p>
         )}
@@ -432,11 +392,7 @@ export default function AdminUsage() {
                   <th className="pb-2 pr-4 font-medium">{t("usage.colTime")}</th>
                   <th className="pb-2 pr-4 font-medium">{t("usage.colUser")}</th>
                   <th className="pb-2 pr-4 font-medium">{t("usage.colAgent")}</th>
-                  <th className="pb-2 pr-4 font-medium">{t("usage.colModel")}</th>
-                  <th className="pb-2 pr-4 font-medium text-right">{t("usage.colIn")}</th>
-                  <th className="pb-2 pr-4 font-medium text-right">{t("usage.colOut")}</th>
-                  <th className="pb-2 pr-4 font-medium text-right">{t("usage.colTotal")}</th>
-                  <th className="pb-2 font-medium text-right">{t("usage.colCost")}</th>
+                  <th className="pb-2 font-medium">{t("usage.colModel")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -445,15 +401,34 @@ export default function AdminUsage() {
                     <td className="py-2 pr-4 text-secondary text-xs">{formatDate(r.created_at)}</td>
                     <td className="py-2 pr-4 text-secondary text-xs">{r.user_email || "—"}</td>
                     <td className="py-2 pr-4 text-secondary">{r.agent_slug}</td>
-                    <td className="py-2 pr-4 text-secondary text-xs font-mono">{r.model}</td>
-                    <td className="py-2 pr-4 text-right text-secondary">{formatTokens(r.input_tokens)}</td>
-                    <td className="py-2 pr-4 text-right text-secondary">{formatTokens(r.output_tokens)}</td>
-                    <td className="py-2 pr-4 text-right text-primary font-medium">{formatTokens(r.total_tokens)}</td>
-                    <td className="py-2 text-right text-secondary">{formatCost(r.estimated_cost_usd)}</td>
+                    <td className="py-2 text-secondary text-xs font-mono">{r.model}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+        {(recentPage > 0 || recent.length === RECENT_PAGE_SIZE) && (
+          <div className="flex items-center justify-between pt-4 mt-2 border-t border-line/60">
+            <span className="text-xs text-tertiary">{t("usage.pageLabel", { page: recentPage + 1 })}</span>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setRecentPage((p) => Math.max(0, p - 1))}
+                disabled={recentPage === 0}
+                className="flex items-center gap-1 rounded-lg border border-line px-2.5 py-1.5 text-xs text-secondary hover:bg-hover/70 transition disabled:opacity-40 disabled:hover:bg-transparent disabled:cursor-not-allowed"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+                {t("usage.prevPage")}
+              </button>
+              <button
+                onClick={() => setRecentPage((p) => p + 1)}
+                disabled={recent.length < RECENT_PAGE_SIZE}
+                className="flex items-center gap-1 rounded-lg border border-line px-2.5 py-1.5 text-xs text-secondary hover:bg-hover/70 transition disabled:opacity-40 disabled:hover:bg-transparent disabled:cursor-not-allowed"
+              >
+                {t("usage.nextPage")}
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
         )}
       </div>

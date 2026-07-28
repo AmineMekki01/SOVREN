@@ -15,11 +15,13 @@ router = APIRouter(prefix="/admin/usage", tags=["admin"])
 
 
 class UsageSummary(BaseModel):
-    total_tokens: int
-    total_cost_usd: float
+    """Tenant-facing usage shape. Deliberately excludes token counts and
+    cost -- tenants are billed a flat platform+seat price, not per-token, so
+    surfacing our internal token/cost figures would expose margin and invite
+    scrutiny of a number that isn't actually their bill. See PlatformStaff's
+    own cross-tenant COGS view (app/domains/platform/routers/tenants.py) for
+    where that data legitimately belongs."""
     total_requests: int
-    input_tokens: int
-    output_tokens: int
     by_agent: list[dict[str, Any]]
     by_user: list[dict[str, Any]]
     by_model: list[dict[str, Any]]
@@ -27,8 +29,6 @@ class UsageSummary(BaseModel):
 
 class TimeseriesPoint(BaseModel):
     date: str
-    total_tokens: int
-    total_cost_usd: float
     request_count: int
 
 
@@ -37,10 +37,6 @@ class RecentUsageItem(BaseModel):
     user_email: str | None
     agent_slug: str
     model: str
-    input_tokens: int
-    output_tokens: int
-    total_tokens: int
-    estimated_cost_usd: float
     created_at: str
 
 
@@ -77,32 +73,18 @@ async def get_usage_summary(
 
     base_filter = TokenUsage.created_at >= start, TokenUsage.created_at < end
 
-    total = await db.scalar(
-        select(func.coalesce(func.sum(TokenUsage.total_tokens), 0)).where(*base_filter)
-    )
-    cost = await db.scalar(
-        select(func.coalesce(func.sum(TokenUsage.estimated_cost_usd), 0.0)).where(*base_filter)
-    )
     requests = await db.scalar(
         select(func.count(TokenUsage.id)).where(*base_filter)
-    )
-    input_total = await db.scalar(
-        select(func.coalesce(func.sum(TokenUsage.input_tokens), 0)).where(*base_filter)
-    )
-    output_total = await db.scalar(
-        select(func.coalesce(func.sum(TokenUsage.output_tokens), 0)).where(*base_filter)
     )
 
     by_agent_rows = await db.execute(
         select(
             TokenUsage.agent_slug,
-            func.coalesce(func.sum(TokenUsage.total_tokens), 0).label("tokens"),
-            func.coalesce(func.sum(TokenUsage.estimated_cost_usd), 0.0).label("cost"),
             func.count(TokenUsage.id).label("requests"),
         )
         .where(*base_filter)
         .group_by(TokenUsage.agent_slug)
-        .order_by(text("tokens DESC"))
+        .order_by(text("requests DESC"))
     )
     by_agent = [dict(r._mapping) for r in by_agent_rows]
 
@@ -110,39 +92,31 @@ async def get_usage_summary(
         select(
             TokenUsage.user_id,
             User.email.label("user_email"),
-            func.coalesce(func.sum(TokenUsage.total_tokens), 0).label("tokens"),
-            func.coalesce(func.sum(TokenUsage.estimated_cost_usd), 0.0).label("cost"),
             func.count(TokenUsage.id).label("requests"),
         )
         .outerjoin(User, TokenUsage.user_id == User.id)
         .where(*base_filter)
         .group_by(TokenUsage.user_id, User.email)
-        .order_by(text("tokens DESC"))
+        .order_by(text("requests DESC"))
     )
     by_user = [dict(r._mapping) for r in by_user_rows]
 
     by_model_rows = await db.execute(
         select(
             TokenUsage.model,
-            func.coalesce(func.sum(TokenUsage.total_tokens), 0).label("tokens"),
-            func.coalesce(func.sum(TokenUsage.estimated_cost_usd), 0.0).label("cost"),
             func.count(TokenUsage.id).label("requests"),
         )
         .where(*base_filter)
         .group_by(TokenUsage.model)
-        .order_by(text("tokens DESC"))
+        .order_by(text("requests DESC"))
     )
     by_model = [dict(r._mapping) for r in by_model_rows]
 
     return UsageSummary(
-        total_tokens=int(total or 0),
-        total_cost_usd=round(float(cost or 0.0), 6),
         total_requests=int(requests or 0),
-        input_tokens=int(input_total or 0),
-        output_tokens=int(output_total or 0),
-        by_agent=[{**a, "tokens": int(a["tokens"]), "cost": round(float(a["cost"]), 6), "requests": int(a["requests"])} for a in by_agent],
-        by_user=[{**u, "tokens": int(u["tokens"]), "cost": round(float(u["cost"]), 6), "requests": int(u["requests"])} for u in by_user],
-        by_model=[{**m, "tokens": int(m["tokens"]), "cost": round(float(m["cost"]), 6), "requests": int(m["requests"])} for m in by_model],
+        by_agent=[{**a, "requests": int(a["requests"])} for a in by_agent],
+        by_user=[{**u, "requests": int(u["requests"])} for u in by_user],
+        by_model=[{**m, "requests": int(m["requests"])} for m in by_model],
     )
 
 
@@ -165,8 +139,6 @@ async def get_usage_timeseries(
     rows = await db.execute(
         select(
             func.date(TokenUsage.created_at).label("date"),
-            func.coalesce(func.sum(TokenUsage.total_tokens), 0).label("total_tokens"),
-            func.coalesce(func.sum(TokenUsage.estimated_cost_usd), 0.0).label("total_cost_usd"),
             func.count(TokenUsage.id).label("request_count"),
         )
         .where(*filters)
@@ -177,8 +149,6 @@ async def get_usage_timeseries(
     return [
         TimeseriesPoint(
             date=str(r.date),
-            total_tokens=int(r.total_tokens),
-            total_cost_usd=round(float(r.total_cost_usd), 6),
             request_count=int(r.request_count),
         )
         for r in rows
@@ -208,10 +178,6 @@ async def get_recent_usage(
             user_email=r.user_email,
             agent_slug=r.TokenUsage.agent_slug,
             model=r.TokenUsage.model,
-            input_tokens=r.TokenUsage.input_tokens,
-            output_tokens=r.TokenUsage.output_tokens,
-            total_tokens=r.TokenUsage.total_tokens,
-            estimated_cost_usd=r.TokenUsage.estimated_cost_usd,
             created_at=r.TokenUsage.created_at.isoformat() if r.TokenUsage.created_at else "",
         )
         for r in rows

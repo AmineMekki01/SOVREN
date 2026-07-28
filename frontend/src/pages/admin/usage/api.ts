@@ -1,20 +1,14 @@
 import { request } from "@/lib/api-client";
 
 export interface UsageSummary {
-  total_tokens: number;
-  total_cost_usd: number;
   total_requests: number;
-  input_tokens: number;
-  output_tokens: number;
-  by_agent: { agent_slug: string; tokens: number; cost: number; requests: number }[];
-  by_user: { user_id: string; user_email: string | null; tokens: number; cost: number; requests: number }[];
-  by_model: { model: string; tokens: number; cost: number; requests: number }[];
+  by_agent: { agent_slug: string; requests: number }[];
+  by_user: { user_id: string; user_email: string | null; requests: number }[];
+  by_model: { model: string; requests: number }[];
 }
 
 export interface UsageTimeseriesPoint {
   date: string;
-  total_tokens: number;
-  total_cost_usd: number;
   request_count: number;
 }
 
@@ -23,10 +17,6 @@ export interface RecentUsageItem {
   user_email: string | null;
   agent_slug: string;
   model: string;
-  input_tokens: number;
-  output_tokens: number;
-  total_tokens: number;
-  estimated_cost_usd: number;
   created_at: string;
 }
 

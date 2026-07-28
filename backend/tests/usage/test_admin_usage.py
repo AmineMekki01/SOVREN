@@ -21,9 +21,11 @@ async def test_usage_summary_empty(client, admin_headers):
     res = await client.get("/api/admin/usage/summary", headers=admin_headers)
     assert res.status_code == 200
     data = res.json()
-    assert data["total_tokens"] == 0
-    assert data["total_cost_usd"] == 0.0
     assert data["total_requests"] == 0
+    # Tenant-facing summary deliberately omits tokens/cost -- tenants are
+    # billed a flat platform+seat price, not per-token; see usage.py.
+    assert "total_tokens" not in data
+    assert "total_cost_usd" not in data
 
 
 async def test_usage_summary_with_data(client, admin_headers, session_factory):
@@ -43,10 +45,8 @@ async def test_usage_summary_with_data(client, admin_headers, session_factory):
     res = await client.get("/api/admin/usage/summary", headers=admin_headers)
     assert res.status_code == 200
     data = res.json()
-    assert data["total_tokens"] == 450
     assert data["total_requests"] == 3
-    assert data["input_tokens"] == 300
-    assert data["output_tokens"] == 150
+    assert data["by_agent"] == [{"agent_slug": "hr", "requests": 3}]
 
 
 async def test_usage_summary_date_filter(client, admin_headers, session_factory):
