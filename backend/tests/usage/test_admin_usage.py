@@ -1,12 +1,9 @@
-"""Tests for admin usage & budget API."""
-
-import uuid
-from datetime import UTC, datetime
+"""Tests for admin usage API."""
 
 import pytest
 from sqlalchemy import select
 
-from app.models import TokenBudget, TokenUsage
+from app.models import TokenUsage
 from app.models.user import User
 
 pytestmark = pytest.mark.asyncio
@@ -117,74 +114,3 @@ async def test_recent_usage_pagination(client, admin_headers, session_factory):
     res = await client.get("/api/admin/usage/recent?limit=2&offset=0", headers=admin_headers)
     assert res.status_code == 200
     assert len(res.json()) == 2
-
-
-async def test_list_budgets(client, admin_headers):
-    res = await client.get("/api/admin/usage/budgets", headers=admin_headers)
-    assert res.status_code == 200
-    assert isinstance(res.json(), list)
-
-
-async def test_upsert_budget_create(client, admin_headers):
-    res = await client.put(
-        "/api/admin/usage/budgets",
-        headers=admin_headers,
-        json={"scope": "user", "scope_id": "test-user-id", "monthly_cost_limit_usd": 10.0},
-    )
-    assert res.status_code == 200
-    assert res.json()["scope"] == "user"
-    assert res.json()["monthly_cost_limit_usd"] == 10.0
-
-
-async def test_upsert_budget_update(client, admin_headers):
-    await client.put(
-        "/api/admin/usage/budgets",
-        headers=admin_headers,
-        json={"scope": "user", "scope_id": "update-id", "monthly_cost_limit_usd": 5.0},
-    )
-    res = await client.put(
-        "/api/admin/usage/budgets",
-        headers=admin_headers,
-        json={"scope": "user", "scope_id": "update-id", "monthly_cost_limit_usd": 15.0},
-    )
-    assert res.status_code == 200
-    assert res.json()["monthly_cost_limit_usd"] == 15.0
-
-
-async def test_upsert_budget_invalid_scope(client, admin_headers):
-    res = await client.put(
-        "/api/admin/usage/budgets",
-        headers=admin_headers,
-        json={"scope": "invalid", "scope_id": "x", "monthly_cost_limit_usd": 10.0},
-    )
-    assert res.status_code == 400
-
-
-async def test_upsert_budget_negative_limit(client, admin_headers):
-    res = await client.put(
-        "/api/admin/usage/budgets",
-        headers=admin_headers,
-        json={"scope": "user", "scope_id": "x", "monthly_cost_limit_usd": -5.0},
-    )
-    assert res.status_code == 400
-
-
-async def test_delete_budget(client, admin_headers):
-    created = await client.put(
-        "/api/admin/usage/budgets",
-        headers=admin_headers,
-        json={"scope": "user", "scope_id": "delete-id", "monthly_cost_limit_usd": 10.0},
-    )
-    budget_id = created.json()["id"]
-    res = await client.delete(f"/api/admin/usage/budgets/{budget_id}", headers=admin_headers)
-    assert res.status_code == 204
-
-
-async def test_delete_nonexistent_budget(client, admin_headers):
-    res = await client.delete(f"/api/admin/usage/budgets/{uuid.uuid4()}", headers=admin_headers)
-    assert res.status_code == 404
-
-
-async def test_delete_invalid_budget_id(client, admin_headers):
-    res = await client.delete("/api/admin/usage/budgets/not-a-uuid", headers=admin_headers)
-    assert res.status_code == 400

@@ -1,15 +1,14 @@
-"""Admin token usage analytics and budget management API."""
+"""Admin token usage analytics API."""
 
-import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Query
 from pydantic import BaseModel
 from sqlalchemy import func, select, text
 
 from app.api.deps import AIAdminUser, DbSession
-from app.models import TokenBudget, TokenUsage, User
+from app.models import TokenUsage, User
 
 router = APIRouter(prefix="/admin/usage", tags=["admin"])
 
@@ -38,21 +37,6 @@ class RecentUsageItem(BaseModel):
     agent_slug: str
     model: str
     created_at: str
-
-
-class BudgetOut(BaseModel):
-    id: str
-    scope: str
-    scope_id: str
-    monthly_cost_limit_usd: float
-    created_at: str
-    updated_at: str
-
-
-class BudgetCreate(BaseModel):
-    scope: str
-    scope_id: str
-    monthly_cost_limit_usd: float
 
 
 def _month_start() -> datetime:
@@ -182,84 +166,3 @@ async def get_recent_usage(
         )
         for r in rows
     ]
-
-
-@router.get("/budgets", response_model=list[BudgetOut])
-async def list_budgets(user: AIAdminUser, db: DbSession) -> list[BudgetOut]:
-    """List all token budgets."""
-    rows = await db.scalars(select(TokenBudget).order_by(TokenBudget.scope, TokenBudget.scope_id))
-    return [
-        BudgetOut(
-            id=str(b.id),
-            scope=b.scope,
-            scope_id=b.scope_id,
-            monthly_cost_limit_usd=b.monthly_cost_limit_usd,
-            created_at=b.created_at.isoformat() if b.created_at else "",
-            updated_at=b.updated_at.isoformat() if b.updated_at else "",
-        )
-        for b in rows
-    ]
-
-
-@router.put("/budgets", response_model=BudgetOut)
-async def upsert_budget(
-    body: BudgetCreate,
-    user: AIAdminUser,
-    db: DbSession,
-) -> BudgetOut:
-    """Create or update a token budget."""
-    if body.scope not in ("user", "agent"):
-        raise HTTPException(status_code=400, detail="scope must be 'user' or 'agent'")
-    if body.monthly_cost_limit_usd <= 0:
-        raise HTTPException(status_code=400, detail="monthly_cost_limit_usd must be positive")
-
-    existing = await db.scalar(
-        select(TokenBudget).where(
-            TokenBudget.scope == body.scope,
-            TokenBudget.scope_id == body.scope_id,
-        )
-    )
-
-    if existing:
-        existing.monthly_cost_limit_usd = body.monthly_cost_limit_usd
-        await db.commit()
-        await db.refresh(existing)
-        budget = existing
-    else:
-        budget = TokenBudget(
-            scope=body.scope,
-            scope_id=body.scope_id,
-            monthly_cost_limit_usd=body.monthly_cost_limit_usd,
-        )
-        db.add(budget)
-        await db.commit()
-        await db.refresh(budget)
-
-    return BudgetOut(
-        id=str(budget.id),
-        scope=budget.scope,
-        scope_id=budget.scope_id,
-        monthly_cost_limit_usd=budget.monthly_cost_limit_usd,
-        created_at=budget.created_at.isoformat() if budget.created_at else "",
-        updated_at=budget.updated_at.isoformat() if budget.updated_at else "",
-    )
-
-
-@router.delete("/budgets/{budget_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_budget(
-    budget_id: str,
-    user: AIAdminUser,
-    db: DbSession,
-) -> None:
-    """Delete a token budget."""
-    try:
-        bid = uuid.UUID(budget_id)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid budget ID")
-
-    budget = await db.get(TokenBudget, bid)
-    if budget is None:
-        raise HTTPException(status_code=404, detail="Budget not found")
-
-    await db.delete(budget)
-    await db.commit()

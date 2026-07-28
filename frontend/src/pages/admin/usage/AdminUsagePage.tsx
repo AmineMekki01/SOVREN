@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { BarChart3, Cpu, Trash2, Plus, RefreshCw, AlertTriangle, ChevronLeft, ChevronRight } from "lucide-react";
-import { api, type Agent, type UsageSummary, type UsageTimeseriesPoint, type RecentUsageItem, type TokenBudgetOut, type TokenBudgetCreate } from "@/lib/api";
+import { BarChart3, Cpu, RefreshCw, AlertTriangle, ChevronLeft, ChevronRight } from "lucide-react";
+import { api, type UsageSummary, type UsageTimeseriesPoint, type RecentUsageItem } from "@/lib/api";
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
 
 type BreakdownTab = "agent" | "user" | "model";
@@ -140,32 +140,24 @@ export default function AdminUsage() {
   const [summary, setSummary] = useState<UsageSummary | null>(null);
   const [timeseries, setTimeseries] = useState<UsageTimeseriesPoint[]>([]);
   const [recent, setRecent] = useState<RecentUsageItem[]>([]);
-  const [budgets, setBudgets] = useState<TokenBudgetOut[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [breakdownTab, setBreakdownTab] = useState<BreakdownTab>("agent");
   const [chartDays, setChartDays] = useState(30);
-  const [showBudgetForm, setShowBudgetForm] = useState(false);
-  const [newBudget, setNewBudget] = useState<TokenBudgetCreate>({ scope: "user", scope_id: "*", monthly_cost_limit_usd: 50.0 });
-  const [availableAgents, setAvailableAgents] = useState<Agent[]>([]);
   const [recentPage, setRecentPage] = useState(0);
 
   const fetchAll = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [s, ts, r, b, agentsList] = await Promise.all([
+      const [s, ts, r] = await Promise.all([
         api.getUsageSummary(),
         api.getUsageTimeseries({ days: chartDays }),
         api.getRecentUsage({ limit: RECENT_PAGE_SIZE, offset: recentPage * RECENT_PAGE_SIZE }),
-        api.getBudgets(),
-        api.listAgents(),
       ]);
       setSummary(s);
       setTimeseries(ts);
       setRecent(r);
-      setBudgets(b);
-      setAvailableAgents(agentsList);
     } catch (e: any) {
       setError(e.message || t("usage.loadFailed"));
     } finally {
@@ -176,27 +168,6 @@ export default function AdminUsage() {
   useEffect(() => {
     fetchAll();
   }, [fetchAll]);
-
-  const handleSaveBudget = async () => {
-    try {
-      await api.upsertBudget(newBudget);
-      setShowBudgetForm(false);
-      setNewBudget({ scope: "user", scope_id: "*", monthly_cost_limit_usd: 50.0 });
-      const b = await api.getBudgets();
-      setBudgets(b);
-    } catch (e: any) {
-      setError(e.message || t("usage.saveBudgetFailed"));
-    }
-  };
-
-  const handleDeleteBudget = async (id: string) => {
-    try {
-      await api.deleteBudget(id);
-      setBudgets(budgets.filter((b) => b.id !== id));
-    } catch (e: any) {
-      setError(e.message || t("usage.deleteBudgetFailed"));
-    }
-  };
 
   if (loading && !summary) {
     return (
@@ -275,109 +246,6 @@ export default function AdminUsage() {
           <BreakdownTable tab={breakdownTab} summary={summary} />
         </div>
       )}
-
-      {/* Budgets */}
-      <div className="rounded-xl border border-line/60 bg-card p-5">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-sm font-semibold text-primary">{t("usage.budgets")}</h3>
-          <button
-            onClick={() => setShowBudgetForm(!showBudgetForm)}
-            className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs text-white hover:bg-brand-hover transition"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            {t("usage.addBudget")}
-          </button>
-        </div>
-
-        {showBudgetForm && (
-          <div className="mb-4 flex flex-wrap items-end gap-3 rounded-lg border border-line/60 bg-canvas p-4">
-            <div>
-              <label className="block text-xs text-tertiary mb-1">{t("usage.scope")}</label>
-              <select
-                value={newBudget.scope}
-                onChange={(e) => {
-                  const scope = e.target.value;
-                  setNewBudget({ scope, scope_id: scope === "user" ? "*" : (availableAgents[0]?.slug || ""), monthly_cost_limit_usd: 50.0 });
-                }}
-                className="rounded-lg border border-line bg-card px-3 py-1.5 text-sm text-primary"
-              >
-                <option value="user">{t("usage.allUsers")}</option>
-                <option value="agent">{t("usage.agent")}</option>
-              </select>
-            </div>
-            {newBudget.scope === "user" ? (
-              <div className="flex items-center text-sm text-secondary py-1.5">
-                {t("usage.globalLimitHint")}
-              </div>
-            ) : (
-              <div className="flex-1 min-w-[200px]">
-                <label className="block text-xs text-tertiary mb-1">{t("usage.agent")}</label>
-                <select
-                  value={newBudget.scope_id}
-                  onChange={(e) => setNewBudget({ ...newBudget, scope_id: e.target.value })}
-                  className="w-full rounded-lg border border-line bg-card px-3 py-1.5 text-sm text-primary"
-                >
-                  {availableAgents.map((a) => (
-                    <option key={a.slug} value={a.slug}>{a.name}</option>
-                  ))}
-                </select>
-              </div>
-            )}
-            <div>
-              <label className="block text-xs text-tertiary mb-1">{t("usage.monthlyCostLimitUsd")}</label>
-              <input
-                type="number"
-                step="0.01"
-                value={newBudget.monthly_cost_limit_usd}
-                onChange={(e) => setNewBudget({ ...newBudget, monthly_cost_limit_usd: Number(e.target.value) })}
-                className="w-40 rounded-lg border border-line bg-card px-3 py-1.5 text-sm text-primary"
-              />
-            </div>
-            <button
-              onClick={handleSaveBudget}
-              className="rounded-lg bg-success px-4 py-1.5 text-sm text-white hover:bg-success-hover transition"
-            >
-              {t("usage.save")}
-            </button>
-          </div>
-        )}
-
-        {budgets.length === 0 ? (
-          <p className="text-sm text-tertiary py-4 text-center">{t("usage.noBudgetsConfigured")}</p>
-        ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-left text-xs text-tertiary border-b border-line/60">
-                <th className="pb-2 pr-4 font-medium">{t("usage.colScope")}</th>
-                <th className="pb-2 pr-4 font-medium">{t("usage.colId")}</th>
-                <th className="pb-2 pr-4 font-medium text-right">{t("usage.colMonthlyLimit")}</th>
-                <th className="pb-2"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {budgets.map((b) => (
-                <tr key={b.id} className="border-b border-line/60 hover:bg-hover">
-                  <td className="py-2 pr-4">
-                    <span className={`rounded px-2 py-0.5 text-xs ${b.scope === "user" ? "bg-brand/10 text-brand border border-brand/20" : "bg-violet-500/10 text-violet-400 border border-violet-500/20"}`}>
-                      {b.scope}
-                    </span>
-                  </td>
-                  <td className="py-2 pr-4 text-secondary text-xs">{b.scope === "user" ? t("usage.allUsersShort") : b.scope_id}</td>
-                  <td className="py-2 pr-4 text-right text-secondary">${b.monthly_cost_limit_usd.toFixed(2)}</td>
-                  <td className="py-2 text-right">
-                    <button
-                      onClick={() => handleDeleteBudget(b.id)}
-                      className="text-tertiary hover:text-danger transition"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
 
       {/* Recent requests */}
       <div className="rounded-xl border border-line/60 bg-card p-5">
