@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { History, RefreshCw } from "lucide-react";
+import { History, RefreshCw, ChevronLeft, ChevronRight } from "lucide-react";
 import { api, type AuditLogEntry, type DbUser } from "@/lib/api";
 import { formatUserLabel } from "@/pages/admin/agents/agentUtils";
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
@@ -14,7 +14,7 @@ const KNOWN_ACTIONS = [
   "agent.publish",
 ];
 
-const PAGE_SIZE = 50;
+const PAGE_SIZE = 20;
 
 function timeAgo(nowLabel: string, iso: string): string {
   const diff = Date.now() - new Date(iso).getTime();
@@ -31,59 +31,48 @@ export default function AdminAuditLog() {
   const { t } = useTranslation("admin");
   const [entries, setEntries] = useState<AuditLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
+  const [pageLoading, setPageLoading] = useState(false);
   const [hasMore, setHasMore] = useState(false);
+  const [page, setPage] = useState(0);
   const [error, setError] = useState("");
   const [actionFilter, setActionFilter] = useState<string>("");
   const [actorFilter, setActorFilter] = useState<string>("");
   const [users, setUsers] = useState<DbUser[]>([]);
 
-  const refresh = useCallback(async (action: string, actorEmail: string) => {
-    setLoading(true);
+  const refresh = useCallback(async (action: string, actorEmail: string, pageNum: number) => {
+    setPageLoading(true);
     try {
       const params: { action?: string; actor_email?: string; skip: number; limit: number } = {
-        skip: 0, limit: PAGE_SIZE,
+        skip: pageNum * PAGE_SIZE, limit: PAGE_SIZE,
       };
       if (action) params.action = action;
       if (actorEmail) params.actor_email = actorEmail;
-      const page = await api.getAuditLog(params);
-      setEntries(page);
-      setHasMore(page.length === PAGE_SIZE);
+      const result = await api.getAuditLog(params);
+      setEntries(result);
+      setHasMore(result.length === PAGE_SIZE);
       setError("");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : t("auditLog.loadFailed"));
     } finally {
       setLoading(false);
+      setPageLoading(false);
     }
   }, [t]);
 
-  const loadMore = useCallback(async () => {
-    setLoadingMore(true);
-    try {
-      const params: { action?: string; actor_email?: string; skip: number; limit: number } = {
-        skip: entries.length, limit: PAGE_SIZE,
-      };
-      if (actionFilter) params.action = actionFilter;
-      if (actorFilter) params.actor_email = actorFilter;
-      const page = await api.getAuditLog(params);
-      setEntries((prev) => [...prev, ...page]);
-      setHasMore(page.length === PAGE_SIZE);
-      setError("");
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : t("auditLog.loadFailed"));
-    } finally {
-      setLoadingMore(false);
-    }
-  }, [entries.length, actionFilter, actorFilter, t]);
+  const setFilters = (action: string, actorEmail: string) => {
+    setActionFilter(action);
+    setActorFilter(actorEmail);
+    setPage(0);
+  };
 
   useEffect(() => {
     api.listUsers().then(setUsers).catch(() => {});
   }, []);
 
   useEffect(() => {
-    refresh(actionFilter, actorFilter);
+    refresh(actionFilter, actorFilter, page);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [actionFilter, actorFilter]);
+  }, [actionFilter, actorFilter, page]);
 
   return (
     <div>
@@ -95,7 +84,7 @@ export default function AdminAuditLog() {
         iconBg="bg-brand/10"
       >
         <button
-          onClick={() => refresh(actionFilter, actorFilter)}
+          onClick={() => refresh(actionFilter, actorFilter, page)}
           className="flex items-center gap-2 rounded-xl border border-line/60 bg-card px-3 py-2 text-sm text-secondary transition hover:bg-hover hover:text-primary"
         >
           <RefreshCw className="h-4 w-4" />
@@ -106,7 +95,7 @@ export default function AdminAuditLog() {
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <select
           value={actorFilter}
-          onChange={(e) => setActorFilter(e.target.value)}
+          onChange={(e) => setFilters(actionFilter, e.target.value)}
           className="rounded-lg border border-line/60 bg-card px-3 py-1.5 text-xs text-secondary focus:outline-none focus:ring-2 focus:ring-brand/30"
         >
           <option value="">{t("auditLog.allActors")}</option>
@@ -119,7 +108,7 @@ export default function AdminAuditLog() {
 
         <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={() => setActionFilter("")}
+            onClick={() => setFilters("", actorFilter)}
             className={`rounded-full border px-3 py-1 text-xs transition-colors ${
               actionFilter === ""
                 ? "border-brand-border bg-brand-soft text-brand"
@@ -131,7 +120,7 @@ export default function AdminAuditLog() {
           {KNOWN_ACTIONS.map((action) => (
             <button
               key={action}
-              onClick={() => setActionFilter(action)}
+              onClick={() => setFilters(action, actorFilter)}
               className={`rounded-full border px-3 py-1 text-xs font-mono transition-colors ${
                 actionFilter === action
                   ? "border-brand-border bg-brand-soft text-brand"
@@ -185,16 +174,27 @@ export default function AdminAuditLog() {
         </div>
       ) : null}
 
-      {!loading && entries.length > 0 && hasMore && (
-        <div className="mt-3 flex justify-center">
-          <button
-            onClick={loadMore}
-            disabled={loadingMore}
-            className="flex items-center gap-2 rounded-xl border border-line/60 bg-card px-4 py-2 text-sm text-secondary transition hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {loadingMore && <RefreshCw className="h-3.5 w-3.5 animate-spin" />}
-            {t("auditLog.loadMore")}
-          </button>
+      {!loading && (entries.length > 0 || page > 0) && (
+        <div className="mt-3 flex items-center justify-between">
+          <span className="text-xs text-tertiary">{t("auditLog.pageLabel", { page: page + 1 })}</span>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              disabled={page === 0 || pageLoading}
+              className="flex items-center gap-1 rounded-lg border border-line px-2.5 py-1.5 text-xs text-secondary hover:bg-hover/70 transition disabled:opacity-40 disabled:hover:bg-transparent disabled:cursor-not-allowed"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+              {t("auditLog.prevPage")}
+            </button>
+            <button
+              onClick={() => setPage((p) => p + 1)}
+              disabled={!hasMore || pageLoading}
+              className="flex items-center gap-1 rounded-lg border border-line px-2.5 py-1.5 text-xs text-secondary hover:bg-hover/70 transition disabled:opacity-40 disabled:hover:bg-transparent disabled:cursor-not-allowed"
+            >
+              {t("auditLog.nextPage")}
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       )}
 
