@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import { Flag, Loader2, RefreshCw } from "lucide-react";
+import { Eye, Flag, Loader2, RefreshCw } from "lucide-react";
 import {
   api,
   type IssueReportOut,
@@ -251,13 +251,26 @@ export default function AdminSupport() {
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm font-medium text-primary">{issue.subject}</p>
-                <span
-                  className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${ISSUE_STATUS_BADGE[issue.status]}`}
-                >
-                  {statusLabel(t, issue.status)}
-                </span>
+                <div className="flex items-center gap-2">
+                  {issue.is_public && (
+                    <span
+                      title={t("support.knownIssueHint")}
+                      className="flex items-center gap-1 rounded-md border border-brand-border bg-brand-soft px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-brand"
+                    >
+                      <Eye className="h-3 w-3" />
+                      {t("support.knownIssueBadge")}
+                    </span>
+                  )}
+                  <span
+                    className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${ISSUE_STATUS_BADGE[issue.status]}`}
+                  >
+                    {statusLabel(t, issue.status)}
+                  </span>
+                </div>
               </div>
-              <p className="mt-1 text-xs text-tertiary">{timeAgo(t, issue.created_at)}</p>
+              <p className="mt-1 text-xs text-tertiary">
+                {t("support.reportedByAgo", { email: issue.reported_by_email, time: timeAgo(t, issue.created_at) })}
+              </p>
               <p className="mt-2 text-sm text-secondary">{issue.description}</p>
             </div>
           ))}

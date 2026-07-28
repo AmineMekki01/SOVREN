@@ -11,7 +11,8 @@ from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 
 from app.api.deps import AIAdminUser, DbSession, PlatformDb
-from app.models import IssueReport
+from app.core.tenant_context import get_current_tenant
+from app.models import IssueReport, User
 from app.domains.support.schemas import (
     IssueReportCreate,
     IssueReportOut,
@@ -22,17 +23,36 @@ from app.domains.support.schemas import (
 router = APIRouter(prefix="/issue-reports", tags=["admin"])
 
 
+def _to_out(report: IssueReport, reported_by_email: str) -> IssueReportOut:
+    return IssueReportOut(
+        id=report.id,
+        subject=report.subject,
+        description=report.description,
+        status=report.status,
+        reported_by_email=reported_by_email,
+        is_public=report.is_public,
+        created_at=report.created_at,
+        updated_at=report.updated_at,
+    )
+
+
 @router.get("", response_model=list[IssueReportOut])
 async def list_my_issue_reports(
     user: AIAdminUser, db: DbSession, status: IssueReportStatus | None = None
-) -> list[IssueReport]:
-    """This tenant's own reports, newest first (RLS-scoped), optionally
-    filtered by status."""
-    stmt = select(IssueReport).order_by(IssueReport.created_at.desc())
+) -> list[IssueReportOut]:
+    """This tenant's own reports, newest first (RLS-scoped -- the explicit
+    tenant_id filter below is defense-in-depth, not the primary guard),
+    optionally filtered by status."""
+    stmt = (
+        select(IssueReport, User.email)
+        .join(User, User.id == IssueReport.reported_by_user_id)
+        .where(IssueReport.tenant_id == get_current_tenant())
+        .order_by(IssueReport.created_at.desc())
+    )
     if status is not None:
         stmt = stmt.where(IssueReport.status == status)
-    rows = await db.scalars(stmt)
-    return list(rows.all())
+    rows = (await db.execute(stmt)).all()
+    return [_to_out(report, email) for report, email in rows]
 
 
 @router.get("/known", response_model=list[PublicIssueReportOut])
@@ -57,7 +77,7 @@ async def list_known_issues(
 @router.post("", response_model=IssueReportOut, status_code=201)
 async def create_issue_report(
     body: IssueReportCreate, user: AIAdminUser, db: DbSession
-) -> IssueReport:
+) -> IssueReportOut:
     row = IssueReport(
         reported_by_user_id=user.id,
         subject=body.subject.strip(),
@@ -66,12 +86,18 @@ async def create_issue_report(
     db.add(row)
     await db.commit()
     await db.refresh(row)
-    return row
+    return _to_out(row, user.email)
 
 
 @router.get("/{report_id}", response_model=IssueReportOut)
-async def get_issue_report(report_id: uuid.UUID, user: AIAdminUser, db: DbSession) -> IssueReport:
-    row = await db.get(IssueReport, report_id)
+async def get_issue_report(report_id: uuid.UUID, user: AIAdminUser, db: DbSession) -> IssueReportOut:
+    stmt = (
+        select(IssueReport, User.email)
+        .join(User, User.id == IssueReport.reported_by_user_id)
+        .where(IssueReport.id == report_id, IssueReport.tenant_id == get_current_tenant())
+    )
+    row = (await db.execute(stmt)).first()
     if row is None:
         raise HTTPException(status_code=404, detail="Issue report not found")
-    return row
+    report, email = row
+    return _to_out(report, email)

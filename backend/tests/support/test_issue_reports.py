@@ -96,6 +96,26 @@ async def test_issue_report_is_stamped_with_the_reporting_tenant(
 
 
 @pytest.mark.asyncio
+async def test_issue_report_out_includes_reporter_email_and_public_flag(client, admin_headers):
+    """Regression test: the reporting tenant's own admins previously had no
+    way to see who (within their own tenant) filed a report, or whether
+    staff had promoted it to a "known issue"."""
+    created = (await client.post(
+        "/api/issue-reports", headers=admin_headers,
+        json={"subject": "x", "description": "y"},
+    )).json()
+    assert created["reported_by_email"] == "admin@example.com"
+    assert created["is_public"] is False
+
+    r = await client.get("/api/issue-reports", headers=admin_headers)
+    assert r.json()[0]["reported_by_email"] == "admin@example.com"
+    assert r.json()[0]["is_public"] is False
+
+    r = await client.get(f"/api/issue-reports/{created['id']}", headers=admin_headers)
+    assert r.json()["reported_by_email"] == "admin@example.com"
+
+
+@pytest.mark.asyncio
 async def test_regular_user_cannot_file_an_issue_report(client, auth_headers):
     r = await client.post(
         "/api/issue-reports",
@@ -103,6 +123,26 @@ async def test_regular_user_cannot_file_an_issue_report(client, auth_headers):
         json={"subject": "x", "description": "y"},
     )
     assert r.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_tenant_admin_cannot_list_or_get_another_tenants_report(
+    client, admin_headers, other_tenant_admin_headers
+):
+    """Belt-and-suspenders check for the explicit tenant_id filter added
+    alongside the RLS policy: unlike test_issue_report_is_stamped_with_the_
+    reporting_tenant above, this is enforceable even in the RLS-less SQLite
+    test harness, since the isolation here no longer depends on RLS alone."""
+    created = (await client.post(
+        "/api/issue-reports", headers=other_tenant_admin_headers,
+        json={"subject": "Other tenant's private report", "description": "..."},
+    )).json()
+
+    r = await client.get("/api/issue-reports", headers=admin_headers)
+    assert r.json() == []
+
+    r = await client.get(f"/api/issue-reports/{created['id']}", headers=admin_headers)
+    assert r.status_code == 404
 
 
 @pytest.fixture

@@ -13,7 +13,10 @@ class IssueReportCreate(BaseModel):
 
 
 class IssueReportOut(BaseModel):
-    """Returned to the reporting tenant's own admins."""
+    """Returned to the reporting tenant's own admins. reported_by_email is
+    safe here (unlike PublicIssueReportOut) since every reader is already an
+    admin within the same tenant that filed the report -- no cross-tenant
+    identity is being exposed."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -21,17 +24,17 @@ class IssueReportOut(BaseModel):
     subject: str
     description: str
     status: IssueReportStatus
+    reported_by_email: str
+    is_public: bool
     created_at: datetime
     updated_at: datetime
 
 
 class PlatformIssueReportOut(IssueReportOut):
-    """Adds who/where and the public flag -- only ever returned to Sovren staff."""
+    """Adds which tenant filed it -- only ever returned to Sovren staff."""
 
     tenant_id: UUID
     tenant_name: str
-    reported_by_email: str
-    is_public: bool
 
 
 class PublicIssueReportOut(BaseModel):

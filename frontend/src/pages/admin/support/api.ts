@@ -12,6 +12,8 @@ export interface IssueReportOut {
   subject: string;
   description: string;
   status: IssueReportStatus;
+  reported_by_email: string;
+  is_public: boolean;
   created_at: string;
   updated_at: string;
 }
