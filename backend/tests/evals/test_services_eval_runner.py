@@ -438,6 +438,22 @@ def test_resolve_eval_judge_model_falls_back_for_unknown_model_id():
     assert resolve_eval_judge_model("not-a-real-model", "eu_sovereign") == DEFAULT_MODEL
 
 
+def test_resolve_eval_judge_model_accepts_sovereign_model_when_opted_in():
+    from app.domains.agents.catalogue import FRONTIER
+    from app.domains.evals.runner import resolve_eval_judge_model
+
+    result = resolve_eval_judge_model("glm-5.2", FRONTIER, include_sovereign=True)
+    assert result == "glm-5.2"
+
+
+def test_resolve_eval_judge_model_falls_back_when_sovereign_not_opted_in():
+    from app.domains.agents.catalogue import DEFAULT_MODEL, FRONTIER
+    from app.domains.evals.runner import resolve_eval_judge_model
+
+    result = resolve_eval_judge_model("glm-5.2", FRONTIER, include_sovereign=False)
+    assert result == DEFAULT_MODEL
+
+
 async def test_get_latest_eval_status_is_scoped_to_config_source(session_factory):
     """A failing run recorded against the published config must not surface
     when checking the draft config_source, and vice versa."""

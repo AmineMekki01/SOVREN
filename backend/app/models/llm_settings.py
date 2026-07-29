@@ -26,6 +26,10 @@ class LLMSettings(Base):
         String(30), nullable=False, server_default="eu_sovereign"
     )
 
+    include_sovereign_models: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="0"
+    )
+
     tracing_mode: Mapped[str] = mapped_column(
         String(10), nullable=False, server_default="full"
     )

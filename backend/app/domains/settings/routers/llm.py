@@ -41,13 +41,16 @@ async def update_llm_settings(
 ) -> LLMSettingsOut:
     if body.eval_judge_model:
         try:
-            validate_model_allowed(body.eval_judge_model, body.sovereignty_profile)
+            validate_model_allowed(
+                body.eval_judge_model, body.sovereignty_profile, body.include_sovereign_models,
+            )
         except SovereigntyViolation as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     row = await _get_or_create(db)
     row.tracing_mode = body.tracing_mode
     row.sovereignty_profile = body.sovereignty_profile
+    row.include_sovereign_models = body.include_sovereign_models
     row.eval_judge_model = body.eval_judge_model
     await db.commit()
     await db.refresh(row)

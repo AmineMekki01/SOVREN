@@ -8,12 +8,14 @@ export interface LLMSettings {
   id: string;
   tracing_mode: TracingMode;
   sovereignty_profile: SovereigntyProfile;
+  include_sovereign_models: boolean;
   eval_judge_model: string | null;
 }
 
 export interface LLMSettingsUpdate {
   tracing_mode: TracingMode;
   sovereignty_profile: SovereigntyProfile;
+  include_sovereign_models: boolean;
   eval_judge_model?: string | null;
 }
 

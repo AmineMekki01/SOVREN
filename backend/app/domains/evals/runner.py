@@ -24,13 +24,15 @@ from app.core.tracing import new_langfuse_handler, trace_config, trace_url_for
 logger = logging.getLogger(__name__)
 
 
-def resolve_eval_judge_model(configured_model: str | None, profile: str) -> str:
+def resolve_eval_judge_model(
+    configured_model: str | None, profile: str, include_sovereign: bool = False,
+) -> str:
     """The model to use as the Ragas judge for one eval run."""
     from app.domains.agents.catalogue import DEFAULT_MODEL, SovereigntyViolation, validate_model_allowed
 
     if configured_model:
         try:
-            validate_model_allowed(configured_model, profile)
+            validate_model_allowed(configured_model, profile, include_sovereign)
             return configured_model
         except SovereigntyViolation:
             logger.warning(

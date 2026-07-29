@@ -101,7 +101,7 @@ class SovereigntyViolation(Exception):
     """Raised when a model id is not permitted under a sovereignty profile."""
 
 
-def validate_model_allowed(model_id: str, profile: str) -> None:
+def validate_model_allowed(model_id: str, profile: str, include_sovereign: bool = False) -> None:
     """Raise SovereigntyViolation unless `model_id` belongs to `profile`.
 
     Unlike the models-list endpoint (a UI affordance that only ever *offers*
@@ -109,21 +109,34 @@ def validate_model_allowed(model_id: str, profile: str) -> None:
     gets persisted into an agent's config, so a stale profile change or an
     API caller bypassing the UI can't put a non-compliant model into a live
     config. An unknown id fails closed rather than silently passing.
+
+    `include_sovereign` widens a frontier tenant's allowed set to also cover
+    EU_SOVEREIGN models when they've opted in; it has no effect for the
+    eu_sovereign profile itself, which never gains frontier access.
     """
-    allowed = {e.id for e in models_for_profile(profile)}
+    allowed = {e.id for e in models_for_profile(profile, include_sovereign=include_sovereign)}
     if model_id not in allowed:
         raise SovereigntyViolation(
             f"model '{model_id}' is not permitted under sovereignty profile '{profile}'"
         )
- 
 
-def models_for_profile(profile: str, only_available: bool = False) -> tuple[ModelEntry, ...]:
+
+def models_for_profile(
+    profile: str, only_available: bool = False, include_sovereign: bool = False,
+) -> tuple[ModelEntry, ...]:
     """Models belonging to a sovereignty profile.
 
     `only_available` drops models whose API key is not configured, so an admin
     is never shown a choice that would 500 on first use.
+
+    `include_sovereign` unions in EU_SOVEREIGN entries, but only when `profile`
+    is FRONTIER -- a tenant who has already accepted US jurisdiction exposure
+    gains nothing but options by also seeing sovereign models. It is a no-op
+    for the EU_SOVEREIGN profile: that tenant's guarantee never widens to
+    include frontier models, so this parameter is deliberately ignored there.
     """
-    entries = tuple(e for e in CATALOGUE if e.profile == profile)
+    profiles = (FRONTIER, EU_SOVEREIGN) if profile == FRONTIER and include_sovereign else (profile,)
+    entries = tuple(e for e in CATALOGUE if e.profile in profiles)
     if only_available:
         entries = tuple(e for e in entries if is_available(e))
     return entries
@@ -209,8 +222,9 @@ def is_allowed_for_deep_research(model_id: str) -> bool:
     return get_entry(model_id) is not None and model_tier(model_id) == "included"
 
 
-def models_for_deep_research(profile: str) -> tuple[ModelEntry, ...]:
+def models_for_deep_research(profile: str, include_sovereign: bool = False) -> tuple[ModelEntry, ...]:
     """Research-eligible models within a sovereignty profile."""
     return tuple(
-        e for e in models_for_profile(profile) if is_allowed_for_deep_research(e.id)
+        e for e in models_for_profile(profile, include_sovereign=include_sovereign)
+        if is_allowed_for_deep_research(e.id)
     )

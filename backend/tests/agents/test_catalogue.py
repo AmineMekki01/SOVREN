@@ -161,7 +161,7 @@ def test_agent_templates_do_not_pin_model_ids():
 
     assert not offenders, (
         "templates pin model ids: " + ", ".join(offenders) +
-        " — omit them so app/agents/catalogue.py stays the single source"
+        " - omit them so app/agents/catalogue.py stays the single source"
     )
 
 
@@ -192,3 +192,51 @@ def test_cheapest_model_id_falls_back_to_default_when_profile_is_unusable(monkey
 
     monkeypatch.setattr(catalogue_module, "is_available", lambda entry: False)
     assert cheapest_model_id("eu_sovereign") == catalogue_module.DEFAULT_MODEL
+
+
+def test_models_for_profile_frontier_excludes_sovereign_by_default():
+    ids = {e.id for e in models_for_profile("frontier_eu_resident")}
+    assert "glm-5.2" not in ids
+
+
+def test_models_for_profile_frontier_includes_sovereign_when_opted_in():
+    ids = {e.id for e in models_for_profile("frontier_eu_resident", include_sovereign=True)}
+    assert "glm-5.2" in ids
+    assert "gpt-5.6-sol" in ids, "opting in must not remove the tenant's own frontier models"
+
+
+def test_models_for_profile_sovereign_ignores_the_flag():
+    """The whole point of the asymmetry: this flag must never let a sovereign
+    tenant see a frontier model, regardless of its value."""
+    ids = {e.id for e in models_for_profile("eu_sovereign", include_sovereign=True)}
+    assert "gpt-5.6-sol" not in ids
+    assert ids == {e.id for e in models_for_profile("eu_sovereign", include_sovereign=False)}
+
+
+def test_validate_model_allowed_accepts_sovereign_model_for_opted_in_frontier_tenant():
+    from app.domains.agents.catalogue import FRONTIER, validate_model_allowed
+
+    validate_model_allowed("glm-5.2", FRONTIER, include_sovereign=True)  # must not raise
+
+
+def test_validate_model_allowed_rejects_sovereign_model_for_frontier_tenant_by_default():
+    from app.domains.agents.catalogue import FRONTIER, SovereigntyViolation, validate_model_allowed
+
+    with pytest.raises(SovereigntyViolation):
+        validate_model_allowed("glm-5.2", FRONTIER)
+
+
+def test_validate_model_allowed_ignores_flag_for_sovereign_profile():
+    from app.domains.agents.catalogue import EU_SOVEREIGN, SovereigntyViolation, validate_model_allowed
+
+    with pytest.raises(SovereigntyViolation):
+        validate_model_allowed("gpt-5.6-sol", EU_SOVEREIGN, include_sovereign=True)
+
+
+def test_models_for_deep_research_includes_sovereign_when_opted_in():
+    from app.domains.agents.catalogue import models_for_deep_research
+
+    ids_default = {e.id for e in models_for_deep_research("frontier_eu_resident")}
+    ids_opted_in = {e.id for e in models_for_deep_research("frontier_eu_resident", include_sovereign=True)}
+    assert ids_default <= ids_opted_in
+    assert ids_default != ids_opted_in, "opting in must actually widen the research-eligible set"

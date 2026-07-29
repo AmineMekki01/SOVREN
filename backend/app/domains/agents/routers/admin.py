@@ -100,9 +100,10 @@ async def _enforce_sovereignty(
 
     llm_settings = await _get_llm_settings(db)
     profile = getattr(llm_settings, "sovereignty_profile", None) or "eu_sovereign"
+    include_sovereign = getattr(llm_settings, "include_sovereign_models", False)
     for candidate in candidates:
         try:
-            validate_model_allowed(candidate, profile)
+            validate_model_allowed(candidate, profile, include_sovereign)
         except SovereigntyViolation as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -121,8 +122,9 @@ async def list_models(user: AIAdminUser, db: DbSession) -> list[ModelOption]:
     """
     llm_settings = await _get_llm_settings(db)
     profile = getattr(llm_settings, "sovereignty_profile", None) or "eu_sovereign"
+    include_sovereign = getattr(llm_settings, "include_sovereign_models", False)
 
-    entries = models_for_profile(profile, only_available=True)
+    entries = models_for_profile(profile, only_available=True, include_sovereign=include_sovereign)
 
     entries = sorted(entries, key=lambda e: (e.id != DEFAULT_MODEL, e.label))
 

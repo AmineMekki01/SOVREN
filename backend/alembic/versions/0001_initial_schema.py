@@ -1,4 +1,4 @@
-"""initial schema — multi-tenant foundation (tables, default tenant, RLS)
+"""initial schema, multi-tenant foundation (tables, default tenant, RLS)
 
 Consolidated single migration for the pre-deployment dev database. Creates every
 table, seeds the default tenant, applies composite per-tenant uniqueness and
@@ -669,6 +669,12 @@ def upgrade() -> None:
             sa.String(length=30),
             nullable=False,
             server_default="eu_sovereign",
+        ),
+        sa.Column(
+            "include_sovereign_models",
+            sa.Boolean(),
+            nullable=False,
+            server_default="0",
         ),
         sa.Column(
             "updated_at",

@@ -87,6 +87,7 @@ export default function AdminLLMModels() {
       const updated = await api.updateLLMSettings({
         tracing_mode: settings.tracing_mode,
         sovereignty_profile: settings.sovereignty_profile,
+        include_sovereign_models: settings.include_sovereign_models,
         eval_judge_model: settings.eval_judge_model,
       });
       setSettings(updated);
@@ -123,7 +124,7 @@ export default function AdminLLMModels() {
       )}
 
       <form onSubmit={handleSave} className="space-y-6">
-        {/* Sovereignty profile — which jurisdiction inference runs under */}
+        {/* Sovereignty profile - which jurisdiction inference runs under */}
         <div className="rounded-2xl border border-line/60 bg-card p-5 shadow-sm backdrop-blur-sm">
           <div className="flex items-center gap-3 mb-3">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand/10">
@@ -180,6 +181,26 @@ export default function AdminLLMModels() {
             })}
           </div>
 
+          {settings.sovereignty_profile === "frontier_eu_resident" && (
+            <label className="mt-3 flex cursor-pointer items-start gap-3 rounded-xl border border-line/60 bg-canvas p-3 hover:border-line transition">
+              <input
+                type="checkbox"
+                checked={settings.include_sovereign_models}
+                onChange={(e) =>
+                  setSettings((s) => (s ? { ...s, include_sovereign_models: e.target.checked } : s))
+                }
+                className="mt-0.5 accent-brand"
+              />
+              <div className="min-w-0">
+                <span className="text-xs font-medium text-primary">
+                  {t("llmModels.includeSovereignModels")}
+                </span>
+                <p className="mt-0.5 text-[11px] text-tertiary">
+                  {t("llmModels.includeSovereignModelsHint")}
+                </p>
+              </div>
+            </label>
+          )}
 
           <div className="mt-4 rounded-xl border border-line/60 bg-canvas px-4 py-3">
             <p className="text-[11px] font-medium uppercase tracking-wide text-tertiary">
@@ -194,7 +215,7 @@ export default function AdminLLMModels() {
           </div>
         </div>
 
-        {/* Eval judge model — which model scores Ragas metrics during agent evals */}
+        {/* Eval judge model - which model scores Ragas metrics during agent evals */}
         <div className="rounded-2xl border border-line/60 bg-card p-5 shadow-sm backdrop-blur-sm">
           <div className="flex items-center gap-3 mb-3">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-violet-500/10">

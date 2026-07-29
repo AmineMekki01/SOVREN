@@ -56,6 +56,7 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
             judge_model = resolve_eval_judge_model(
                 getattr(llm_settings, "eval_judge_model", None),
                 getattr(llm_settings, "sovereignty_profile", None) or "eu_sovereign",
+                getattr(llm_settings, "include_sovereign_models", False),
             )
 
             use_draft = agent.draft_config is not None and len(agent.draft_config) > 0

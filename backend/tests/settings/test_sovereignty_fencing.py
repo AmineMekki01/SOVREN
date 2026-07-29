@@ -192,6 +192,80 @@ async def test_publish_rejects_config_drift_after_a_profile_change(
 
 
 @pytest.mark.asyncio
+async def test_include_sovereign_models_defaults_to_false(client, admin_headers):
+    r = await client.get("/api/admin/llm-settings", headers=admin_headers)
+    assert r.status_code == 200
+    assert r.json()["include_sovereign_models"] is False
+
+
+@pytest.mark.asyncio
+async def test_frontier_tenant_can_opt_in_to_sovereign_models(client, admin_headers):
+    r = await client.put(
+        "/api/admin/llm-settings",
+        headers=admin_headers,
+        json={
+            **FULL_BODY,
+            "sovereignty_profile": "frontier_eu_resident",
+            "include_sovereign_models": True,
+        },
+    )
+    assert r.status_code == 200
+    assert r.json()["include_sovereign_models"] is True
+
+    r = await client.get("/api/admin/agents/models", headers=admin_headers)
+    ids = {m["name"] for m in r.json()}
+    assert "glm-5.2" in ids, "opted-in frontier tenant should see sovereign models"
+    assert "gpt-5.6-sol" in ids, "opting in must not remove frontier models"
+
+
+@pytest.mark.asyncio
+async def test_sovereign_tenant_is_unaffected_by_the_flag(client, admin_headers):
+    """The core asymmetry: even if a sovereign tenant somehow has the flag
+    set true, they must never see a frontier model."""
+    r = await client.put(
+        "/api/admin/llm-settings",
+        headers=admin_headers,
+        json={
+            **FULL_BODY,
+            "sovereignty_profile": "eu_sovereign",
+            "include_sovereign_models": True,
+        },
+    )
+    assert r.status_code == 200
+
+    r = await client.get("/api/admin/agents/models", headers=admin_headers)
+    ids = {m["name"] for m in r.json()}
+    assert "gpt-5.6-sol" not in ids
+    assert "claude-opus-4-8" not in ids
+
+
+@pytest.mark.asyncio
+async def test_opted_in_frontier_tenant_may_create_an_agent_on_a_sovereign_model(
+    client, admin_headers,
+):
+    await client.put(
+        "/api/admin/llm-settings",
+        headers=admin_headers,
+        json={
+            **FULL_BODY,
+            "sovereignty_profile": "frontier_eu_resident",
+            "include_sovereign_models": True,
+        },
+    )
+    r = await client.post(
+        "/api/admin/agents",
+        headers=admin_headers,
+        json={
+            "slug": "opted-in-sovereign-agent",
+            "name": "Opted In",
+            "llm_model": "glm-5.2",
+            "allow_uploads": False,
+        },
+    )
+    assert r.status_code in (200, 201)
+
+
+@pytest.mark.asyncio
 async def test_restore_version_rejects_a_model_outside_the_tenant_profile(
     client, admin_headers, session_factory
 ):
