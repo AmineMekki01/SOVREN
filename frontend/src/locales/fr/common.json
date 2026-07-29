@@ -59,6 +59,7 @@
     "groupOperations": "Opérations",
     "accessRequests": "Demandes d'accès",
     "tenants": "Clients",
+    "usage": "Utilisation",
     "billing": "Utilisation et facturation",
     "health": "État de l'infrastructure",
     "issueReports": "Signalements",

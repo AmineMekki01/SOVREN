@@ -1,0 +1,134 @@
+"""Platform-plane usage analytics: overall and per-tenant token consumption,
+so Sovren staff can see COGS exposure across the whole customer base.
+"""
+
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from fastapi import APIRouter, Query
+from pydantic import BaseModel
+from sqlalchemy import func, select, text
+
+from app.api.deps import PlatformDb, PlatformStaff
+from app.models import Tenant, TokenUsage
+
+router = APIRouter(prefix="/platform/usage", tags=["platform"])
+
+
+class PlatformUsageSummary(BaseModel):
+    total_tokens: int
+    total_cost_usd: float
+    total_requests: int
+    input_tokens: int
+    output_tokens: int
+    by_tenant: list[dict[str, Any]]
+
+
+class PlatformUsageTimeseriesPoint(BaseModel):
+    date: str
+    total_tokens: int
+    total_cost_usd: float
+    request_count: int
+
+
+def _month_start() -> datetime:
+    now = datetime.now(UTC)
+    return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+
+@router.get("/summary", response_model=PlatformUsageSummary)
+async def get_platform_usage_summary(
+    user: PlatformStaff,
+    pdb: PlatformDb,
+    start_date: str | None = Query(None, description="ISO date string; defaults to start of current month"),
+    end_date: str | None = Query(None, description="ISO date string; defaults to now"),
+    tenant_id: uuid.UUID | None = Query(None, description="Restrict everything to a single tenant"),
+) -> PlatformUsageSummary:
+    """Overall token/cost/request totals across every tenant, plus a
+    per-tenant breakdown ordered by cost (biggest consumers first)."""
+    start = datetime.fromisoformat(start_date) if start_date else _month_start()
+    end = datetime.fromisoformat(end_date) if end_date else datetime.now(UTC)
+
+    filters = [TokenUsage.created_at >= start, TokenUsage.created_at < end]
+    if tenant_id is not None:
+        filters.append(TokenUsage.tenant_id == tenant_id)
+
+    total = await pdb.scalar(select(func.coalesce(func.sum(TokenUsage.total_tokens), 0)).where(*filters))
+    cost = await pdb.scalar(select(func.coalesce(func.sum(TokenUsage.estimated_cost_usd), 0.0)).where(*filters))
+    requests = await pdb.scalar(select(func.count(TokenUsage.id)).where(*filters))
+    input_total = await pdb.scalar(select(func.coalesce(func.sum(TokenUsage.input_tokens), 0)).where(*filters))
+    output_total = await pdb.scalar(select(func.coalesce(func.sum(TokenUsage.output_tokens), 0)).where(*filters))
+
+    by_tenant_rows = await pdb.execute(
+        select(
+            TokenUsage.tenant_id,
+            Tenant.slug.label("tenant_slug"),
+            Tenant.name.label("tenant_name"),
+            func.coalesce(func.sum(TokenUsage.total_tokens), 0).label("tokens"),
+            func.coalesce(func.sum(TokenUsage.estimated_cost_usd), 0.0).label("cost"),
+            func.count(TokenUsage.id).label("requests"),
+        )
+        .join(Tenant, Tenant.id == TokenUsage.tenant_id)
+        .where(*filters)
+        .group_by(TokenUsage.tenant_id, Tenant.slug, Tenant.name)
+        .order_by(text("cost DESC"))
+    )
+    by_tenant = [
+        {
+            "tenant_id": str(tid),
+            "tenant_slug": slug,
+            "tenant_name": name,
+            "tokens": int(tokens),
+            "cost": round(float(cost_), 6),
+            "requests": int(reqs),
+        }
+        for tid, slug, name, tokens, cost_, reqs in by_tenant_rows.all()
+    ]
+
+    return PlatformUsageSummary(
+        total_tokens=int(total or 0),
+        total_cost_usd=round(float(cost or 0.0), 6),
+        total_requests=int(requests or 0),
+        input_tokens=int(input_total or 0),
+        output_tokens=int(output_total or 0),
+        by_tenant=by_tenant,
+    )
+
+
+@router.get("/timeseries", response_model=list[PlatformUsageTimeseriesPoint])
+async def get_platform_usage_timeseries(
+    user: PlatformStaff,
+    pdb: PlatformDb,
+    days: int = Query(30, ge=1, le=365),
+    tenant_id: uuid.UUID | None = Query(None, description="Restrict to a single tenant's trend"),
+) -> list[PlatformUsageTimeseriesPoint]:
+    """Daily token/cost/request totals across every tenant (or just one, if
+    tenant_id is given), for charting."""
+    start = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=days)
+
+    filters = [TokenUsage.created_at >= start]
+    if tenant_id is not None:
+        filters.append(TokenUsage.tenant_id == tenant_id)
+
+    rows = await pdb.execute(
+        select(
+            func.date(TokenUsage.created_at).label("date"),
+            func.coalesce(func.sum(TokenUsage.total_tokens), 0).label("total_tokens"),
+            func.coalesce(func.sum(TokenUsage.estimated_cost_usd), 0.0).label("total_cost_usd"),
+            func.count(TokenUsage.id).label("request_count"),
+        )
+        .where(*filters)
+        .group_by(text("date"))
+        .order_by(text("date"))
+    )
+
+    return [
+        PlatformUsageTimeseriesPoint(
+            date=str(r.date),
+            total_tokens=int(r.total_tokens),
+            total_cost_usd=round(float(r.total_cost_usd), 6),
+            request_count=int(r.request_count),
+        )
+        for r in rows
+    ]

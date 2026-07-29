@@ -2,6 +2,7 @@ import { Link, Navigate, Outlet, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
   Activity,
+  BarChart3,
   Building2,
   ChevronRight,
   Flag,
@@ -21,6 +22,7 @@ import { useAuth } from "@/stores/auth";
 const navItems = [
   { to: "/platform/access-requests", labelKey: "platformNav.accessRequests", icon: Inbox, ready: true },
   { to: "/platform/tenants", labelKey: "platformNav.tenants", icon: Building2, ready: true },
+  { to: "/platform/usage", labelKey: "platformNav.usage", icon: BarChart3, ready: true },
   { to: "/platform/billing", labelKey: "platformNav.billing", icon: Receipt, ready: false },
   { to: "/platform/health", labelKey: "platformNav.health", icon: Activity, ready: true },
   { to: "/platform/issue-reports", labelKey: "platformNav.issueReports", icon: Flag, ready: true },

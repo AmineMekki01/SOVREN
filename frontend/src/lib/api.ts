@@ -22,6 +22,7 @@ import { platformAccessRequestsApi } from "@/pages/platform/access-requests/api"
 import { platformHealthApi } from "@/pages/platform/health/api";
 import { platformIssueReportsApi } from "@/pages/platform/issue-reports/api";
 import { platformTenantsApi } from "@/pages/platform/tenants/api";
+import { platformUsageApi } from "@/pages/platform/usage/api";
 import { publicApi } from "@/pages/public/api";
 
 export const api = {
@@ -46,6 +47,7 @@ export const api = {
   ...platformHealthApi,
   ...platformIssueReportsApi,
   ...platformTenantsApi,
+  ...platformUsageApi,
   ...publicApi,
 };
 
@@ -74,4 +76,5 @@ export * from "@/pages/platform/access-requests/api";
 export * from "@/pages/platform/health/api";
 export * from "@/pages/platform/issue-reports/api";
 export * from "@/pages/platform/tenants/api";
+export * from "@/pages/platform/usage/api";
 export * from "@/pages/public/api";

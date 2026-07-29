@@ -11,6 +11,7 @@ import PlatformTenants from "@/pages/platform/tenants/PlatformTenantsPage";
 import PlatformAccessRequests from "@/pages/platform/access-requests/PlatformAccessRequestsPage";
 import PlatformHealth from "@/pages/platform/health/PlatformHealthPage";
 import PlatformIssueReports from "@/pages/platform/issue-reports/PlatformIssueReportsPage";
+import PlatformUsage from "@/pages/platform/usage/PlatformUsagePage";
 import AdminAgents from "@/pages/admin/agents/AdminAgentsPage";
 import AdminSkills from "@/pages/admin/skills/AdminSkillsPage";
 import AdminConnectors from "@/pages/admin/connectors/AdminConnectorsPage";
@@ -81,6 +82,7 @@ export default function App() {
         <Route index element={<Navigate to="/platform/access-requests" replace />} />
         <Route path="access-requests" element={<PlatformAccessRequests />} />
         <Route path="tenants" element={<PlatformTenants />} />
+        <Route path="usage" element={<PlatformUsage />} />
         <Route path="health" element={<PlatformHealth />} />
         <Route path="issue-reports" element={<PlatformIssueReports />} />
       </Route>
