@@ -13,7 +13,8 @@ import ToolsTab from "./tabs/ToolsTab";
 import SkillsTab from "./tabs/SkillsTab";
 import KnowledgeTab from "./tabs/KnowledgeTab";
 import DeployTab from "./tabs/DeployTab";
-import AgentToAgentTab from "./tabs/AgentToAgentTab";
+import RoutingTab from "./tabs/RoutingTab";
+import WorkflowTab from "./tabs/WorkflowTab";
 import VersionsTab from "./tabs/VersionsTab";
 import FeedbackTab from "./tabs/FeedbackTab";
 import EvalTab from "./tabs/EvalTab";
@@ -259,8 +260,11 @@ export default function AgentDetailPanel(props: Props) {
             {props.activeTab === "deploy" && (
               <DeployTab selected={s} users={props.users} />
             )}
-            {props.activeTab === "agent-to-agent" && (
-              <AgentToAgentTab selected={s} setSelected={props.setSelected} agents={props.agents} toggleRoute={props.toggleRoute} />
+            {props.activeTab === "routing" && (
+              <RoutingTab selected={s} setSelected={props.setSelected} agents={props.agents} toggleRoute={props.toggleRoute} />
+            )}
+            {props.activeTab === "workflow" && (
+              <WorkflowTab selected={s} agents={props.agents} />
             )}
             {props.activeTab === "versions" && (
               <VersionsTab versions={props.versions} restoring={props.restoring} onViewVersion={props.onViewVersion} onRestoreVersion={props.onRestoreVersion} />

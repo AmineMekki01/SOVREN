@@ -6,9 +6,13 @@ import {
   applyEdgeChanges,
   applyNodeChanges,
   Background,
+  BaseEdge,
   Controls,
   Edge,
   EdgeChange,
+  EdgeLabelRenderer,
+  type EdgeProps,
+  getSmoothStepPath,
   Handle,
   MarkerType,
   MiniMap,
@@ -30,11 +34,12 @@ import {
   Plus,
   Trash2,
   WandSparkles,
+  X,
 } from "lucide-react";
 import {
   type AgentSetting,
   type AgentWorkflow,
-  type AgentWorkflowCreate,
+  type AgentWorkflowUpsert,
   type WorkflowDefinition,
   type WorkflowEdge,
   type WorkflowInput,
@@ -44,7 +49,10 @@ import {
 } from "@/lib/api";
 import "@xyflow/react/dist/style.css";
 
-export type WorkflowDraft = AgentWorkflow | AgentWorkflowCreate;
+export type WorkflowDraft = AgentWorkflow | AgentWorkflowUpsert;
+
+// Must match backend/app/domains/agents/workflow_validation.py's MAX_WORKFLOW_NODES.
+const MAX_WORKFLOW_NODES = 15;
 
 interface Props {
   workflowKey: string;
@@ -136,6 +144,39 @@ const serializeEdge = (edge: Edge): WorkflowEdge => ({
   source: edge.source,
   target: edge.target,
 });
+
+function computeTopologicalLevels(
+  nodes: { id: string }[],
+  edges: { source: string; target: string }[],
+): string[][] {
+  const adj = new Map<string, string[]>();
+  const inDegree = new Map<string, number>();
+  for (const n of nodes) {
+    adj.set(n.id, []);
+    inDegree.set(n.id, 0);
+  }
+  for (const e of edges) {
+    if (adj.has(e.source) && inDegree.has(e.target)) {
+      adj.get(e.source)!.push(e.target);
+      inDegree.set(e.target, (inDegree.get(e.target) ?? 0) + 1);
+    }
+  }
+
+  const levels: string[][] = [];
+  const remaining = new Set(nodes.map((n) => n.id));
+  while (remaining.size > 0) {
+    const level = [...remaining].filter((id) => (inDegree.get(id) ?? 0) === 0);
+    if (level.length === 0) break; // cycle -- editor stays permissive, save-time validation catches it
+    levels.push(level);
+    for (const id of level) {
+      remaining.delete(id);
+      for (const next of adj.get(id) ?? []) {
+        inDegree.set(next, (inDegree.get(next) ?? 0) - 1);
+      }
+    }
+  }
+  return levels;
+}
 
 function WorkflowCanvasNode(props: any) {
   const { data, selected } = props as { data: CanvasNodeData; selected?: boolean };
@@ -240,6 +281,49 @@ function WorkflowCanvasNode(props: any) {
   );
 }
 
+function WorkflowCanvasEdge(props: EdgeProps) {
+  const { id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, markerEnd, style, data } = props;
+  const [hovered, setHovered] = useState(false);
+  const [edgePath, labelX, labelY] = getSmoothStepPath({
+    sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition,
+  });
+  const onDelete = data?.onDelete as ((edgeId: string) => void) | undefined;
+
+  return (
+    <>
+      <path
+        d={edgePath}
+        fill="none"
+        strokeOpacity={0}
+        strokeWidth={20}
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
+        className="react-flow__edge-interaction"
+      />
+      <BaseEdge id={id} path={edgePath} markerEnd={markerEnd} style={style} />
+      {hovered && (
+        <EdgeLabelRenderer>
+          <button
+            onMouseEnter={() => setHovered(true)}
+            onMouseLeave={() => setHovered(false)}
+            onClick={(e) => {
+              e.stopPropagation();
+              onDelete?.(id);
+            }}
+            style={{
+              position: "absolute",
+              transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
+            }}
+            className="nodrag nopan flex h-5 w-5 items-center justify-center rounded-full border border-danger/50 bg-danger-soft text-danger shadow-md transition hover:bg-danger hover:text-white"
+          >
+            <X className="h-3 w-3" />
+          </button>
+        </EdgeLabelRenderer>
+      )}
+    </>
+  );
+}
+
 export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, workflow, onChange }: Props) {
   const { t } = useTranslation("adminAgents");
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
@@ -247,6 +331,10 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
   const [canvasEdges, setCanvasEdges] = useState<Edge[]>([]);
   const [fullscreen, setFullscreen] = useState(false);
   const workflowRef = useRef(workflow);
+
+  const removeEdge = useCallback((edgeId: string) => {
+    setCanvasEdges((current) => current.filter((e) => e.id !== edgeId));
+  }, []);
 
   useEffect(() => {
     workflowRef.current = workflow;
@@ -259,19 +347,39 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
     [canvasNodes, selectedNodeId]
   );
 
-  const availableVariables = useMemo(() => {
+  const availableVariablesForActiveNode = useMemo(() => {
     const refs: Array<{ label: string; value: string }> = [
       { label: t("workflowEditor.userInputLabel"), value: "input.query" },
     ];
-    if (!workflow) return refs;
-    workflow.definition.nodes.forEach((node) => {
-      refs.push({
-        label: node.label || node.id,
-        value: `${node.id}.${node.output_var || "output"}`,
-      });
+    if (!activeNode) return refs;
+
+    const levels = computeTopologicalLevels(
+      canvasNodes.map((n) => ({ id: n.id })),
+      canvasEdges.map((e) => ({ source: e.source, target: e.target })),
+    );
+    const levelIndex = new Map<string, number>();
+    levels.forEach((level, i) => level.forEach((id) => levelIndex.set(id, i)));
+    const activeLevel = levelIndex.get(activeNode.id) ?? Infinity;
+
+    canvasNodes.forEach((node) => {
+      const nodeLevel = levelIndex.get(node.id) ?? Infinity;
+      if (nodeLevel < activeLevel) {
+        refs.push({
+          label: node.data.label || node.id,
+          value: `${node.id}.${node.data.outputVar || "output"}`,
+        });
+      }
     });
     return refs;
-  }, [workflow, t]);
+  }, [canvasNodes, canvasEdges, activeNode, t]);
+
+  const isSourceValid = useCallback(
+    (source: string | null | undefined) => {
+      if (!source) return true; // unset is not "broken", just incomplete
+      return availableVariablesForActiveNode.some((v) => v.value === source);
+    },
+    [availableVariablesForActiveNode],
+  );
 
   const syncToDraft = useCallback(
     (nextNodes: Node<CanvasNodeData>[], nextEdges: Edge[]) => {
@@ -319,15 +427,16 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
       id: edge.id,
       source: edge.source,
       target: edge.target,
-      type: "smoothstep",
+      type: "workflowEdge",
       animated: true,
       markerEnd: { type: MarkerType.ArrowClosed },
+      data: { onDelete: removeEdge },
     }));
 
     setCanvasNodes(nodes);
     setCanvasEdges(edges);
     setSelectedNodeId(nodes[0]?.id ?? null);
-  }, [workflowKey, availableAgents]);
+  }, [workflowKey, availableAgents, removeEdge]);
 
   useEffect(() => {
     syncToDraft(canvasNodes, canvasEdges);
@@ -375,9 +484,10 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
         id: `e_${prev.id}_${newNode.id}`,
         source: prev.id,
         target: newNode.id,
-        type: "smoothstep",
+        type: "workflowEdge",
         animated: true,
         markerEnd: { type: MarkerType.ArrowClosed },
+        data: { onDelete: removeEdge },
       });
     }
 
@@ -429,9 +539,10 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
         id: `e_${activeNode.id}_${newNode.id}`,
         source: activeNode.id,
         target: newNode.id,
-        type: "smoothstep",
+        type: "workflowEdge",
         animated: true,
         markerEnd: { type: MarkerType.ArrowClosed },
+        data: { onDelete: removeEdge },
       },
     ];
 
@@ -455,7 +566,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
         ...node.inputs,
         {
           name: `input_${node.inputs.length + 1}`,
-          source: node.inputs.length === 0 ? "input.query" : availableVariables[0]?.value || "input.query",
+          source: node.inputs.length === 0 ? "input.query" : availableVariablesForActiveNode[0]?.value || "input.query",
           description: "",
         },
       ],
@@ -539,9 +650,10 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
       addEdge(
         {
           ...connection,
-          type: "smoothstep",
+          type: "workflowEdge",
           animated: true,
           markerEnd: { type: MarkerType.ArrowClosed },
+          data: { onDelete: removeEdge },
         },
         current
       )
@@ -549,6 +661,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
   }, []);
 
   const nodeTypes = useMemo(() => ({ workflowAgent: WorkflowCanvasNode as any }), []);
+  const edgeTypes = useMemo(() => ({ workflowEdge: WorkflowCanvasEdge }), []);
 
   if (!workflow) {
     return (
@@ -590,14 +703,17 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
           <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-line bg-canvas/95 px-2 py-2 shadow-lg backdrop-blur">
             <button
               onClick={addStep}
-              className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-2 text-xs font-medium text-white transition hover:bg-brand-hover"
+              disabled={canvasNodes.length >= MAX_WORKFLOW_NODES}
+              title={canvasNodes.length >= MAX_WORKFLOW_NODES ? t("workflowEditor.nodeCapReached", { max: MAX_WORKFLOW_NODES }) : undefined}
+              className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-2 text-xs font-medium text-white transition hover:bg-brand-hover disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <Plus className="h-3.5 w-3.5" />
               {t("workflowEditor.addNode")}
             </button>
             <button
               onClick={addBranch}
-              disabled={!activeNode}
+              disabled={!activeNode || canvasNodes.length >= MAX_WORKFLOW_NODES}
+              title={canvasNodes.length >= MAX_WORKFLOW_NODES ? t("workflowEditor.nodeCapReached", { max: MAX_WORKFLOW_NODES }) : undefined}
               className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-3 py-2 text-xs font-medium text-secondary transition hover:bg-hover disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <Plus className="h-3.5 w-3.5" />
@@ -633,6 +749,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
           nodes={canvasNodes}
           edges={canvasEdges}
           nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
           className="h-full w-full"
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
@@ -643,7 +760,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
           fitViewOptions={{ padding: 0.2 }}
           proOptions={{ hideAttribution: true }}
           defaultEdgeOptions={{
-            type: "smoothstep",
+            type: "workflowEdge",
             animated: true,
             markerEnd: { type: MarkerType.ArrowClosed },
           }}
@@ -768,14 +885,22 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                         <select
                           value={input.source || ""}
                           onChange={(e) => updateInput(activeNode.id, index, { source: e.target.value })}
-                          className="rounded-md border border-line bg-card px-2 py-1 text-xs text-primary outline-none"
+                          className={
+                            "rounded-md border px-2 py-1 text-xs text-primary outline-none " +
+                            (isSourceValid(input.source)
+                              ? "border-line bg-card"
+                              : "border-danger/50 bg-danger-soft")
+                          }
                         >
                           <option value="">{t("workflowEditor.chooseSourcePlaceholder")}</option>
-                          {availableVariables.map((variable) => (
+                          {availableVariablesForActiveNode.map((variable) => (
                             <option key={variable.value} value={variable.value}>
                               {variable.label} — {variable.value}
                             </option>
                           ))}
+                          {input.source && !isSourceValid(input.source) && (
+                            <option value={input.source}>{input.source} ({t("workflowEditor.invalidSourceOption")})</option>
+                          )}
                         </select>
                         <input
                           className="col-span-2 rounded-md border border-line bg-card px-2 py-1 text-xs text-primary outline-none"
@@ -783,6 +908,11 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                           onChange={(e) => updateInput(activeNode.id, index, { description: e.target.value })}
                           placeholder={t("workflowEditor.descriptionFieldPlaceholder")}
                         />
+                        {input.source && !isSourceValid(input.source) && (
+                          <p className="col-span-2 text-[11px] text-danger">
+                            {t("workflowEditor.invalidSourceHint", { source: input.source })}
+                          </p>
+                        )}
                       </div>
                       <button
                         onClick={() => removeInput(activeNode.id, index)}

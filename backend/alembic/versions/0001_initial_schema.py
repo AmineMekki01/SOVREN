@@ -853,6 +853,9 @@ def upgrade() -> None:
         "fk_agent_workflows_agent", "agent_workflows", "agent_settings",
         ["tenant_id", "owner_agent_slug"], ["tenant_id", "slug"], ondelete="CASCADE",
     )
+    op.create_unique_constraint(
+        "uq_agent_workflows_tenant_owner", "agent_workflows", ["tenant_id", "owner_agent_slug"],
+    )
 
     # ===== access requests (platform plane) =====
     op.create_table(
@@ -1035,6 +1038,7 @@ def downgrade() -> None:
     op.drop_table("access_requests")
 
     # ===== undo constraints =====
+    op.drop_constraint("uq_agent_workflows_tenant_owner", "agent_workflows", type_="unique")
     op.drop_constraint("fk_agent_workflows_agent", "agent_workflows", type_="foreignkey")
     op.drop_constraint("fk_skills_agent", "skills", type_="foreignkey")
     op.drop_constraint("fk_agent_skills_agent", "agent_skills", type_="foreignkey")

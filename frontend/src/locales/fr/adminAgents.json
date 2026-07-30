@@ -56,7 +56,8 @@
     "tools": "Outils",
     "skills": "Compétences",
     "knowledge": "Connaissances",
-    "agentToAgent": "Agent à agent",
+    "routing": "Agent à agent",
+    "workflow": "Workflow",
     "deploy": "Déploiement",
     "versions": "Versions",
     "feedback": "Retours",
@@ -134,9 +135,11 @@
     "enableOrchestration": "Activer l'orchestration",
     "orchestrationDescription": "Cet agent agit comme superviseur. Il peut appeler plusieurs agents enfants et synthétiser leurs réponses en une réponse finale.",
     "childAgents": "Agents enfants",
-    "noOtherAgents": "Aucun autre agent disponible.",
-    "workflows": "Workflows",
-    "workflowsDescription": "Définissez des pipelines DAG étape par étape pour cet agent. Cliquez sur un workflow ou créez-en un nouveau pour ouvrir l'éditeur de diagramme."
+    "noOtherAgents": "Aucun autre agent disponible."
+  },
+  "workflowTab": {
+    "title": "Workflow",
+    "description": "Enchaîne le tour de cet agent à travers une séquence fixe d'étapes, chacune invoquant un autre agent avec un accès complet à ses propres outils et sources de connaissances."
   },
   "listTable": {
     "title": "Agents",
@@ -415,8 +418,9 @@
     "queryInputDescription": "La demande originale de l'utilisateur.",
     "contextInputDescription": "Le résultat de l'étape précédente.",
     "resultOutputDescription": "Résultat principal produit par cet agent.",
-    "workflowsTitle": "Workflows",
-    "noWorkflowsYet": "Aucun workflow pour l'instant. Créez-en un pour définir un pipeline d'agent à agent.",
+    "buildAWorkflow": "Créer un workflow",
+    "noWorkflowYet": "Cet agent n'a pas encore de workflow.",
+    "nodeCapReached": "Maximum {{max}} étapes par workflow",
     "noDescription": "Aucune description",
     "active": "Actif",
     "inactive": "Inactif",
@@ -479,6 +483,8 @@
     "fieldNamePlaceholder": "nom",
     "descriptionFieldPlaceholder": "Description",
     "chooseSourcePlaceholder": "Choisir une source…",
+    "invalidSourceOption": "non disponible",
+    "invalidSourceHint": "Cette étape n'aura pas encore été exécutée à ce stade du workflow — reconnectez-la ou choisissez une autre source.",
     "primaryOutputVariableLabel": "Variable de sortie principale",
     "primaryOutputVariablePlaceholder": "result",
     "promptingTipTitle": "Astuce de prompt",

@@ -56,7 +56,8 @@
     "tools": "Tools",
     "skills": "Skills",
     "knowledge": "Knowledge",
-    "agentToAgent": "Agent-to-Agent",
+    "routing": "Agent to Agent",
+    "workflow": "Workflow",
     "deploy": "Deploy",
     "versions": "Versions",
     "feedback": "Feedback",
@@ -134,9 +135,11 @@
     "enableOrchestration": "Enable Orchestration",
     "orchestrationDescription": "This agent acts as a supervisor. It can call multiple child agents and synthesize their outputs into a final answer.",
     "childAgents": "Child Agents",
-    "noOtherAgents": "No other agents available.",
-    "workflows": "Workflows",
-    "workflowsDescription": "Define step-by-step DAG pipelines for this agent. Click a workflow or create a new one to open the diagram builder."
+    "noOtherAgents": "No other agents available."
+  },
+  "workflowTab": {
+    "title": "Workflow",
+    "description": "Chain this agent's own turn through a fixed sequence of steps, each invoking another agent with full access to its own tools and knowledge sources."
   },
   "listTable": {
     "title": "Agents",
@@ -415,8 +418,9 @@
     "queryInputDescription": "The user's original request.",
     "contextInputDescription": "The previous step result.",
     "resultOutputDescription": "Primary result produced by this agent.",
-    "workflowsTitle": "Workflows",
-    "noWorkflowsYet": "No workflows yet. Create one to define an agent-to-agent pipeline.",
+    "buildAWorkflow": "Build a workflow",
+    "noWorkflowYet": "This agent doesn't have a workflow yet.",
+    "nodeCapReached": "Maximum {{max}} steps per workflow",
     "noDescription": "No description",
     "active": "Active",
     "inactive": "Inactive",
@@ -479,6 +483,8 @@
     "fieldNamePlaceholder": "name",
     "descriptionFieldPlaceholder": "Description",
     "chooseSourcePlaceholder": "Choose source…",
+    "invalidSourceOption": "not available",
+    "invalidSourceHint": "This step won't have run yet at this point in the workflow — reconnect it or choose a different source.",
     "primaryOutputVariableLabel": "Primary output variable",
     "primaryOutputVariablePlaceholder": "result",
     "promptingTipTitle": "Prompting tip",

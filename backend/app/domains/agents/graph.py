@@ -221,61 +221,21 @@ def _build_step_prompt(node_def: dict, variables: dict, step_id: str) -> str:
     return "\n\n".join(lines)
 
 
-async def _invoke_agent_direct(
-    spec: AgentSpec,
-    source_ids: list[str] | None,
-    model: str | None,
-    system_prompt: str | None,
-    user_prompt: str,
-    registry: dict[str, AgentSpec] | None,
-) -> str:
-    """Directly invoke an agent LLM (no tool loop) and return its text output."""
-    llm = get_chat_model(model or spec.default_model)
-    prompt = system_prompt or spec.system_prompt or _FALLBACK_PROMPT
-    model_name = model or spec.default_model
-    context_window = resolve_context_window(model_name)
-
-    dynamic_prompt = prompt
-
-    system_msg = SystemMessage(content=dynamic_prompt)
-    system_tokens = llm.get_num_tokens(system_msg.content or "")
-
-    profile = get_mode_profile("auto")
-    history_budget = profile.history_budget_after(context_window, system_tokens, 0)
-
-    messages = [system_msg, HumanMessage(content=user_prompt)]
-    trimmed = trim_history(messages, history_budget, llm)
-    final_messages = [system_msg] + list(trimmed)[1:] if len(trimmed) > 1 else messages
-
-    logger.info("Workflow direct invoke agent=%s model=%s", spec.slug, model_name)
-    response = await llm.ainvoke(final_messages)
-    try:
-        usage = getattr(response, "usage_metadata", None)
-        if usage:
-            import asyncio
-            loop = asyncio.get_event_loop()
-            loop.create_task(_record_token_usage(
-                user_id=None,
-                agent_slug=spec.slug,
-                model=model_name,
-                input_tokens=usage.get("input_tokens", 0),
-                output_tokens=usage.get("output_tokens", 0),
-                conversation_id=None,
-            ))
-    except Exception:
-        logger.debug("Could not record workflow token usage", exc_info=True)
-    raw_text = as_text(getattr(response, "content", response))
-    return _clean_citations(raw_text)
-
-
 async def _execute_single_step(
     node_def: dict,
     variables: dict,
     step_id: str,
-    registry: dict[str, AgentSpec],
-    settings_map: dict[str, dict],
+    step_graph,
 ) -> tuple[str, dict]:
-    """Execute a single workflow node and return (step_id, step_values)."""
+    """Execute a single workflow node through the real per-agent execution
+    path (tools, retrieval, skills) and return (step_id, step_values).
+
+    step_graph is a compiled, checkpointer=None LangGraph built once per
+    workflow run (see _execute_workflow) -- reusing the exact same
+    router/agent/tools wiring a normal chat turn uses, entered via the
+    `forced_agent` state field so the router short-circuits straight to
+    this node's agent without re-running LLM-based routing.
+    """
     agent_slug = node_def["agent_slug"]
     inputs = node_def.get("inputs") or []
     outputs = node_def.get("outputs") or []
@@ -284,19 +244,16 @@ async def _execute_single_step(
     rendered = _build_step_prompt(node_def, variables, step_id)
     logger.info("Workflow step=%s agent=%s prompt_len=%d", step_id, agent_slug, len(rendered))
 
-    sub_spec = registry.get(agent_slug)
-    if sub_spec is None:
-        result_text = f"[Error: agent '{agent_slug}' not found]"
-    else:
-        cfg = settings_map.get(agent_slug, {})
-        result_text = await _invoke_agent_direct(
-            spec=sub_spec,
-            source_ids=cfg.get("connected_sources") or [],
-            model=cfg.get("model"),
-            system_prompt=cfg.get("system_prompt"),
-            user_prompt=rendered,
-            registry=registry,
-        )
+    result_state = await step_graph.ainvoke(
+        {
+            "messages": [HumanMessage(content=rendered)],
+            "forced_agent": agent_slug,
+            "mode": "auto",
+            "step_count": 0,
+        },
+        config={"configurable": {"thread_id": str(uuid.uuid4())}},
+    )
+    result_text = result_state.get("response_text") or "[Error: step produced no response]"
 
     step_values: dict = {output_var: result_text}
     resolved_inputs: dict[str, str] = {}
@@ -313,8 +270,6 @@ async def _execute_single_step(
         resolved_outputs[name] = result_text
     step_values["outputs"] = resolved_outputs
 
-    logger.warning("Workflow step=%s INPUTS: %r", step_id, resolved_inputs)
-    logger.warning("Workflow step=%s OUTPUTS: %r", step_id, list(resolved_outputs.keys()))
     logger.info("Workflow step=%s output_len=%d", step_id, len(result_text))
     return step_id, step_values
 
@@ -325,30 +280,20 @@ async def _execute_workflow(
     registry: dict[str, AgentSpec],
     settings_map: dict[str, dict],
 ) -> str:
-    """Execute a workflow DAG, running independent nodes in parallel."""
+    """Execute a workflow DAG, running independent nodes in parallel.
+
+    Builds one ephemeral (checkpointer=None) graph for the whole run, with
+    workflows={} so an invoked sub-agent's own workflow (if it has one) is
+    never triggered -- this bounds execution to exactly this DAG's node
+    count, preventing unbounded recursive workflow chains.
+    """
+    from app.domains.agents.workflow_validation import topological_levels
+
     nodes = {n["id"]: n for n in workflow_def.get("nodes", [])}
     edges = workflow_def.get("edges", [])
     input_schema = workflow_def.get("input_schema", [])
 
-    adj: dict[str, list[str]] = {n_id: [] for n_id in nodes}
-    in_degree: dict[str, int] = {n_id: 0 for n_id in nodes}
-    for e in edges:
-        src, tgt = e.get("source"), e.get("target")
-        if src in adj and tgt in in_degree:
-            adj[src].append(tgt)
-            in_degree[tgt] += 1
-
-    levels: list[list[str]] = []
-    remaining = set(nodes.keys())
-    while remaining:
-        level = [n_id for n_id in remaining if in_degree[n_id] == 0]
-        if not level:
-            raise ValueError("Workflow contains a cycle")
-        levels.append(level)
-        for n_id in level:
-            remaining.discard(n_id)
-            for nxt in adj.get(n_id, []):
-                in_degree[nxt] -= 1
+    levels = topological_levels(nodes, edges)
 
     variables: dict = {"input": {}}
     if user_message:
@@ -358,9 +303,11 @@ async def _execute_workflow(
         for name in input_schema[1:]:
             variables["input"].setdefault(name, "")
 
+    step_graph = build_graph(checkpointer=None, agent_registry=registry, agent_settings=settings_map, workflows={})
+
     for level in levels:
         tasks = [
-            _execute_single_step(nodes[sid], variables, sid, registry, settings_map)
+            _execute_single_step(nodes[sid], variables, sid, step_graph)
             for sid in level
         ]
         results = await asyncio.gather(*tasks)
@@ -374,51 +321,13 @@ async def _execute_workflow(
             last_step = nodes[last_level[0]]
             final_template = f"{{{{{last_level[0]}.{last_step.get('output_var', 'output')}}}}}"
         else:
-            parts = []
-            for sid in last_level:
-                out_var = nodes[sid].get("output_var", "output")
-                parts.append(f"{{{{{sid}.{out_var}}}}}")
+            parts = [
+                f"{{{{{sid}.{nodes[sid].get('output_var', 'output')}}}}}"
+                for sid in last_level
+            ]
             final_template = "\n\n".join(parts)
-    
-    logger.warning("Workflow execution template: %r", final_template)
-    logger.warning("Workflow execution variables keys: %r", list(variables.keys()))
-    for k, v in variables.items():
-        if k != "input":
-            logger.warning("Workflow execution variable %s content: %r", k, list(v.keys()) if isinstance(v, dict) else type(v).__name__)
 
-    rendered = _render_template(final_template, variables)
-    
-    if not rendered.strip() and levels:
-        last_level = levels[-1]
-        logger.warning("Rendered output was empty. Falling back to last topological level nodes: %s", last_level)
-        if len(last_level) == 1:
-            last_step = nodes[last_level[0]]
-            out_var = last_step.get("output_var") or "output"
-
-            step_vars = variables.get(last_level[0], {})
-            if out_var not in step_vars:
-                keys = [k for k in step_vars.keys() if k not in ("inputs", "outputs")]
-                if keys:
-                    out_var = keys[0]
-            fallback_template = f"{{{{{last_level[0]}.{out_var}}}}}"
-            logger.warning("Using fallback template: %r", fallback_template)
-            rendered = _render_template(fallback_template, variables)
-        else:
-            parts = []
-            for sid in last_level:
-                out_var = nodes[sid].get("output_var") or "output"
-                step_vars = variables.get(sid, {})
-                if out_var not in step_vars:
-                    keys = [k for k in step_vars.keys() if k not in ("inputs", "outputs")]
-                    if keys:
-                        out_var = keys[0]
-                val = _render_template(f"{{{{{sid}.{out_var}}}}}", variables)
-                if val:
-                    parts.append(val)
-            rendered = "\n\n".join(parts)
-
-    logger.warning("Workflow execution rendered output_len: %d", len(rendered))
-    return rendered
+    return _render_template(final_template, variables)
 
 
 def _spawn_background(coro) -> None:
@@ -941,7 +850,6 @@ def make_agent_node(
                     registry=registry or {},
                     settings_map=settings_map or {},
                 )
-                logger.warning("Workflow agent=%s response_text_len=%d preview=%s", spec.slug, len(result_text), result_text[:1000])
                 return {
                     "messages": [AIMessage(content=result_text)],
                     "response_text": result_text,
@@ -952,7 +860,6 @@ def make_agent_node(
             except Exception:
                 logger.exception("Workflow execution failed for agent=%s", spec.slug)
                 err_text = "Workflow execution failed. Please check the workflow configuration."
-                logger.warning("Workflow agent=%s error_text=%s", spec.slug, err_text)
                 return {
                     "messages": [AIMessage(content=err_text)],
                     "response_text": err_text,

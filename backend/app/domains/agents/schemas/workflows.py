@@ -69,17 +69,10 @@ class AgentWorkflowOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-class AgentWorkflowCreate(BaseModel):
-    """Agent workflow creation schema."""
+class AgentWorkflowUpsert(BaseModel):
+    """Agent workflow create-or-update schema. An agent has at most one
+    workflow, so there's no partial-update case to support."""
     name: str
     description: str | None = None
     enabled: bool = False
     definition: WorkflowDefinition
-
-
-class AgentWorkflowUpdate(BaseModel):
-    """Agent workflow update schema."""
-    name: str | None = None
-    description: str | None = None
-    enabled: bool | None = None
-    definition: WorkflowDefinition | None = None

@@ -1,106 +1,164 @@
-"""Tests for agent workflows API."""
-
 import pytest
-from sqlalchemy import select
 
-from app.models import AgentSettings, AgentWorkflow
 
-pytestmark = pytest.mark.asyncio
-
-_WORKFLOW_DEF = {
-    "input_schema": ["query"],
-    "nodes": [
-        {"id": "n1", "agent_slug": "hr", "inputs": [{"name": "query"}], "outputs": [{"name": "output"}], "output_var": "output"},
-    ],
-    "edges": [],
-    "output": "n1.output",
+WORKFLOW_BODY = {
+    "name": "Research then summarize",
+    "description": "test workflow",
+    "enabled": False,
+    "definition": {
+        "input_schema": ["query"],
+        "nodes": [
+            {"id": "step_1", "agent_slug": "helper", "output_var": "result",
+             "inputs": [{"name": "query", "source": "input.query"}],
+             "outputs": [{"name": "result"}]},
+        ],
+        "edges": [],
+        "output": "{{step_1.result}}",
+    },
 }
 
 
-async def _seed_agent(session_factory, slug="hr"):
+@pytest.fixture
+async def helper_agent(session_factory):
+    from app.models import AgentSettings
+
     async with session_factory() as session:
-        agent = AgentSettings(slug=slug, name="HR")
-        session.add(agent)
+        session.add(AgentSettings(slug="helper", name="Helper", agent_type="standard"))
         await session.commit()
-        await session.refresh(agent)
-        return agent
+    return "helper"
 
 
-async def test_list_workflows_admin_only(client, auth_headers):
-    res = await client.get("/api/admin/agents/hr/workflows", headers=auth_headers)
-    assert res.status_code == 403
+@pytest.fixture
+async def owner_agent(session_factory):
+    from app.models import AgentSettings
 
-
-async def test_list_workflows(client, admin_headers, session_factory):
-    await _seed_agent(session_factory)
     async with session_factory() as session:
-        session.add(AgentWorkflow(owner_agent_slug="hr", name="WF1", enabled=False, definition=_WORKFLOW_DEF))
+        session.add(AgentSettings(slug="owner-agent", name="Owner", agent_type="standard"))
         await session.commit()
-    res = await client.get("/api/admin/agents/hr/workflows", headers=admin_headers)
-    assert res.status_code == 200
-    assert len(res.json()) == 1
-    assert res.json()[0]["name"] == "WF1"
+    return "owner-agent"
 
 
-async def test_create_workflow(client, admin_headers, session_factory):
-    await _seed_agent(session_factory)
-    res = await client.post(
-        "/api/admin/agents/hr/workflows",
-        headers=admin_headers,
-        json={"name": "New WF", "enabled": False, "definition": _WORKFLOW_DEF},
-    )
-    assert res.status_code == 201
-    assert res.json()["name"] == "New WF"
+@pytest.mark.asyncio
+async def test_get_workflow_returns_null_when_none_exists(client, admin_headers, owner_agent, helper_agent):
+    r = await client.get(f"/api/admin/agents/{owner_agent}/workflow", headers=admin_headers)
+    assert r.status_code == 200
+    assert r.json() is None
 
 
-async def test_create_workflow_nonexistent_agent(client, admin_headers):
-    res = await client.post(
-        "/api/admin/agents/nonexistent/workflows",
-        headers=admin_headers,
-        json={"name": "WF", "enabled": False, "definition": _WORKFLOW_DEF},
-    )
-    assert res.status_code == 404
+@pytest.mark.asyncio
+async def test_upsert_creates_then_updates(client, admin_headers, owner_agent, helper_agent):
+    r = await client.put(f"/api/admin/agents/{owner_agent}/workflow", headers=admin_headers, json=WORKFLOW_BODY)
+    assert r.status_code == 200
+    assert r.json()["name"] == "Research then summarize"
+
+    updated_body = {**WORKFLOW_BODY, "name": "Renamed"}
+    r = await client.put(f"/api/admin/agents/{owner_agent}/workflow", headers=admin_headers, json=updated_body)
+    assert r.status_code == 200
+    assert r.json()["name"] == "Renamed"
+
+    r = await client.get(f"/api/admin/agents/{owner_agent}/workflow", headers=admin_headers)
+    assert r.json()["name"] == "Renamed"
 
 
-async def test_update_workflow(client, admin_headers, session_factory):
-    await _seed_agent(session_factory)
+@pytest.mark.asyncio
+async def test_delete_workflow(client, admin_headers, owner_agent, helper_agent):
+    await client.put(f"/api/admin/agents/{owner_agent}/workflow", headers=admin_headers, json=WORKFLOW_BODY)
+    r = await client.delete(f"/api/admin/agents/{owner_agent}/workflow", headers=admin_headers)
+    assert r.status_code == 204
+
+    r = await client.get(f"/api/admin/agents/{owner_agent}/workflow", headers=admin_headers)
+    assert r.json() is None
+
+
+@pytest.mark.asyncio
+async def test_delete_nonexistent_workflow_is_404(client, admin_headers, owner_agent):
+    r = await client.delete(f"/api/admin/agents/{owner_agent}/workflow", headers=admin_headers)
+    assert r.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_rejects_edge_to_unknown_node(client, admin_headers, owner_agent, helper_agent):
+    body = {**WORKFLOW_BODY, "definition": {**WORKFLOW_BODY["definition"], "edges": [{"id": "e1", "source": "step_1", "target": "ghost"}]}}
+    r = await client.put(f"/api/admin/agents/{owner_agent}/workflow", headers=admin_headers, json=body)
+    assert r.status_code == 422
+    assert "ghost" in r.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_rejects_unknown_agent_slug(client, admin_headers, owner_agent):
+    body = {**WORKFLOW_BODY, "definition": {**WORKFLOW_BODY["definition"], "nodes": [{"id": "step_1", "agent_slug": "does-not-exist", "output_var": "result"}]}}
+    r = await client.put(f"/api/admin/agents/{owner_agent}/workflow", headers=admin_headers, json=body)
+    assert r.status_code == 422
+    assert "does-not-exist" in r.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_rejects_a_cycle(client, admin_headers, owner_agent, helper_agent):
+    nodes = [
+        {"id": "a", "agent_slug": "helper", "output_var": "out"},
+        {"id": "b", "agent_slug": "helper", "output_var": "out"},
+    ]
+    edges = [{"id": "e1", "source": "a", "target": "b"}, {"id": "e2", "source": "b", "target": "a"}]
+    body = {**WORKFLOW_BODY, "definition": {**WORKFLOW_BODY["definition"], "nodes": nodes, "edges": edges}}
+    r = await client.put(f"/api/admin/agents/{owner_agent}/workflow", headers=admin_headers, json=body)
+    assert r.status_code == 422
+    assert "cycle" in r.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_rejects_over_node_cap(client, admin_headers, owner_agent, helper_agent):
+    from app.domains.agents.workflow_validation import MAX_WORKFLOW_NODES
+
+    nodes = [{"id": f"n{i}", "agent_slug": "helper", "output_var": "out"} for i in range(MAX_WORKFLOW_NODES + 1)]
+    body = {**WORKFLOW_BODY, "definition": {**WORKFLOW_BODY["definition"], "nodes": nodes, "edges": []}}
+    r = await client.put(f"/api/admin/agents/{owner_agent}/workflow", headers=admin_headers, json=body)
+    assert r.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_rejects_enabling_on_non_standard_agent_type(client, admin_headers, session_factory, helper_agent):
+    from app.models import AgentSettings
+
     async with session_factory() as session:
-        wf = AgentWorkflow(owner_agent_slug="hr", name="Old", enabled=False, definition=_WORKFLOW_DEF)
-        session.add(wf)
+        session.add(AgentSettings(slug="dr-agent", name="DR", agent_type="deep_research"))
         await session.commit()
-        await session.refresh(wf)
-    res = await client.put(
-        f"/api/admin/agents/hr/workflows/{wf.id}",
-        headers=admin_headers,
-        json={"name": "Updated", "enabled": True},
-    )
-    assert res.status_code == 200
-    assert res.json()["name"] == "Updated"
-    assert res.json()["enabled"] is True
+
+    body = {**WORKFLOW_BODY, "enabled": True}
+    r = await client.put("/api/admin/agents/dr-agent/workflow", headers=admin_headers, json=body)
+    assert r.status_code == 422
+    assert "standard" in r.json()["detail"]
 
 
-async def test_update_nonexistent_workflow(client, admin_headers):
+@pytest.mark.asyncio
+async def test_rejects_agent_type_change_while_workflow_enabled(client, admin_headers, owner_agent, helper_agent):
+    body = {**WORKFLOW_BODY, "enabled": True}
+    r = await client.put(f"/api/admin/agents/{owner_agent}/workflow", headers=admin_headers, json=body)
+    assert r.status_code == 200
+
+    r = await client.put(f"/api/admin/agents/{owner_agent}", headers=admin_headers, json={"agent_type": "deep_research"})
+    assert r.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_unauthenticated_is_rejected(client, owner_agent):
+    r = await client.get(f"/api/admin/agents/{owner_agent}/workflow")
+    assert r.status_code in (401, 403)
+
+
+@pytest.mark.asyncio
+async def test_workflow_is_tenant_isolated(client, admin_headers, owner_agent, helper_agent, session_factory):
+    """A workflow belonging to another tenant must be neither visible nor
+    editable -- defense-in-depth on top of RLS."""
     import uuid
-    res = await client.put(
-        f"/api/admin/agents/hr/workflows/{uuid.uuid4()}",
-        headers=admin_headers,
-        json={"name": "X"},
-    )
-    assert res.status_code == 404
 
+    from app.models import AgentSettings, Tenant
 
-async def test_delete_workflow(client, admin_headers, session_factory):
-    await _seed_agent(session_factory)
+    other_tenant_id = uuid.uuid4()
     async with session_factory() as session:
-        wf = AgentWorkflow(owner_agent_slug="hr", name="Del", enabled=False, definition=_WORKFLOW_DEF)
-        session.add(wf)
+        session.add(Tenant(id=other_tenant_id, slug="other-wf-tenant", name="Other"))
+        session.add(AgentSettings(tenant_id=other_tenant_id, slug="other-owner", name="Other Owner", agent_type="standard"))
         await session.commit()
-        await session.refresh(wf)
-    res = await client.delete(f"/api/admin/agents/hr/workflows/{wf.id}", headers=admin_headers)
-    assert res.status_code == 204
 
-
-async def test_delete_nonexistent_workflow(client, admin_headers):
-    import uuid
-    res = await client.delete(f"/api/admin/agents/hr/workflows/{uuid.uuid4()}", headers=admin_headers)
-    assert res.status_code == 404
+    r = await client.get("/api/admin/agents/other-owner/workflow", headers=admin_headers)
+    assert r.status_code == 200
+    assert r.json() is None

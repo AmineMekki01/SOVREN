@@ -1,6 +1,5 @@
 import { useTranslation } from "react-i18next";
 import type { AgentSetting, AgentSettingCreate } from "@/lib/api";
-import AgentWorkflowEditor from "@/pages/admin/agents/AgentWorkflowEditor";
 
 interface Props {
   selected: AgentSetting;
@@ -9,7 +8,7 @@ interface Props {
   toggleRoute: (agent: AgentSetting | AgentSettingCreate, slug: string) => void;
 }
 
-export default function AgentToAgentTab({ selected, setSelected, agents, toggleRoute }: Props) {
+export default function RoutingTab({ selected, setSelected, agents, toggleRoute }: Props) {
   const { t } = useTranslation("adminAgents");
   return (
     <div className="space-y-6">
@@ -98,14 +97,6 @@ export default function AgentToAgentTab({ selected, setSelected, agents, toggleR
           </div>
         </div>
       )}
-
-      <div className="border-t border-line pt-4">
-        <h3 className="text-sm font-medium text-secondary mb-1">{t("agentToAgentTab.workflows")}</h3>
-        <p className="text-xs text-tertiary mb-3">
-          {t("agentToAgentTab.workflowsDescription")}
-        </p>
-        <AgentWorkflowEditor agentSlug={selected.slug} agents={agents} />
-      </div>
     </div>
   );
 }

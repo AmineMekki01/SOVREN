@@ -179,18 +179,11 @@ export interface AgentWorkflow {
   updated_at: string;
 }
 
-export interface AgentWorkflowCreate {
+export interface AgentWorkflowUpsert {
   name: string;
-  description?: string;
-  enabled?: boolean;
+  description?: string | null;
+  enabled: boolean;
   definition: WorkflowDefinition;
-}
-
-export interface AgentWorkflowUpdate {
-  name?: string;
-  description?: string;
-  enabled?: boolean;
-  definition?: WorkflowDefinition;
 }
 
 // Agent Evaluation
@@ -351,15 +344,13 @@ export const agentsApi = {
   getAgentSetting: (slug: string) =>
     request<AgentSetting>(`/admin/agents/${encodeURIComponent(slug)}`),
 
-  // Agent workflows
-  listAgentWorkflows: (slug: string) =>
-    request<AgentWorkflow[]>(`/admin/agents/${encodeURIComponent(slug)}/workflows`),
-  createAgentWorkflow: (slug: string, body: AgentWorkflowCreate) =>
-    request<AgentWorkflow>(`/admin/agents/${encodeURIComponent(slug)}/workflows`, { method: "POST", body: JSON.stringify(body) }),
-  updateAgentWorkflow: (slug: string, workflowId: string, body: AgentWorkflowUpdate) =>
-    request<AgentWorkflow>(`/admin/agents/${encodeURIComponent(slug)}/workflows/${encodeURIComponent(workflowId)}`, { method: "PUT", body: JSON.stringify(body) }),
-  deleteAgentWorkflow: (slug: string, workflowId: string) =>
-    request<void>(`/admin/agents/${encodeURIComponent(slug)}/workflows/${encodeURIComponent(workflowId)}`, { method: "DELETE" }),
+  // Agent workflow (one per agent)
+  getAgentWorkflow: (slug: string) =>
+    request<AgentWorkflow | null>(`/admin/agents/${encodeURIComponent(slug)}/workflow`),
+  upsertAgentWorkflow: (slug: string, body: AgentWorkflowUpsert) =>
+    request<AgentWorkflow>(`/admin/agents/${encodeURIComponent(slug)}/workflow`, { method: "PUT", body: JSON.stringify(body) }),
+  deleteAgentWorkflow: (slug: string) =>
+    request<void>(`/admin/agents/${encodeURIComponent(slug)}/workflow`, { method: "DELETE" }),
 
   // Message feedback (admin view)
   getAgentFeedbackSummary: (slug: string) =>

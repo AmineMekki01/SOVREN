@@ -17,7 +17,7 @@ from app.domains.agents.catalogue import (
 )
 from app.api.deps import AIAdminUser, DbSession
 from app.core.config import settings
-from app.models import AgentSettings, AgentSkill, AgentVersion, Connector, LLMSettings, Skill, UploadSettings
+from app.models import AgentSettings, AgentSkill, AgentVersion, AgentWorkflow, Connector, LLMSettings, Skill, UploadSettings
 from app.domains.usage.services.audit import record_audit
 from app.domains.evals.runner import get_latest_eval_status
 from app.domains.agents.schemas.settings import (
@@ -258,6 +258,22 @@ async def update_agent_setting(
     if "allow_uploads" in data:
         await _validate_upload_settings(db, data["allow_uploads"])
     await _enforce_sovereignty(db, data.get("llm_model"), data.get("research_config"))
+
+    if data.get("agent_type") and data["agent_type"] != "standard":
+        existing_workflow = await db.scalar(
+            select(AgentWorkflow).where(
+                AgentWorkflow.owner_agent_slug == slug,
+                AgentWorkflow.enabled == True,  # noqa: E712
+            )
+        )
+        if existing_workflow:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "Cannot change agent_type while an enabled workflow exists -- "
+                    "disable or delete the workflow first."
+                ),
+            )
 
     if "connected_sources" in data:
         data["retrieval_enabled"] = bool(data["connected_sources"])

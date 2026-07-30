@@ -1,8 +1,8 @@
 import type { TFunction } from "i18next";
 import type { AgentSetting, AgentSettingCreate, DbUser, KnowledgeSource } from "@/lib/api";
-import { Settings, Wrench, BookOpen, Workflow, Globe, History, ThumbsUp, Activity, Sparkles, TicketPlus, ListChecks, FileSearch2 } from "lucide-react";
+import { Settings, Wrench, BookOpen, Workflow, WandSparkles, Globe, History, ThumbsUp, Activity, Sparkles, TicketPlus, ListChecks, FileSearch2 } from "lucide-react";
 
-export type TabKey = "overview" | "tools" | "skills" | "knowledge" | "agent-to-agent" | "deploy" | "versions" | "feedback" | "evaluation";
+export type TabKey = "overview" | "tools" | "skills" | "knowledge" | "routing" | "workflow" | "deploy" | "versions" | "feedback" | "evaluation";
 
 
 export function getAllTabs(t: TFunction): { key: TabKey; label: string; icon: typeof Settings }[] {
@@ -11,7 +11,8 @@ export function getAllTabs(t: TFunction): { key: TabKey; label: string; icon: ty
     { key: "tools", label: t("tabs.tools"), icon: Wrench },
     { key: "skills", label: t("tabs.skills"), icon: Sparkles },
     { key: "knowledge", label: t("tabs.knowledge"), icon: BookOpen },
-    { key: "agent-to-agent", label: t("tabs.agentToAgent"), icon: Workflow },
+    { key: "routing", label: t("tabs.routing"), icon: Workflow },
+    { key: "workflow", label: t("tabs.workflow"), icon: WandSparkles },
     { key: "deploy", label: t("tabs.deploy"), icon: Globe },
     { key: "versions", label: t("tabs.versions"), icon: History },
     { key: "feedback", label: t("tabs.feedback"), icon: ThumbsUp },

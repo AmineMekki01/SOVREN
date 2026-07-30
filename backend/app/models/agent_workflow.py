@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import ForeignKey, ForeignKeyConstraint, JSON, DateTime, String, Text, func
+from sqlalchemy import ForeignKey, ForeignKeyConstraint, JSON, DateTime, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -23,6 +23,7 @@ class AgentWorkflow(Base):
             ["agent_settings.tenant_id", "agent_settings.slug"],
             ondelete="CASCADE",
         ),
+        UniqueConstraint("tenant_id", "owner_agent_slug", name="uq_agent_workflows_tenant_owner"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)

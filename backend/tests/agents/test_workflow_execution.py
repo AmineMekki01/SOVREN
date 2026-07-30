@@ -1,0 +1,122 @@
+"""Execution-level tests for _execute_workflow -- the actual DAG engine,
+as opposed to the CRUD router tested in test_agent_workflows.py."""
+
+import pytest
+from unittest.mock import AsyncMock, patch
+
+from app.domains.agents.catalogue import DEFAULT_MODEL
+
+
+def _spec(slug: str, tools=None):
+    from app.domains.agents.graph import AgentSpec
+
+    return AgentSpec(
+        slug=slug, name=slug, description=f"{slug} test agent", system_prompt=f"You are {slug}.",
+        default_model=DEFAULT_MODEL, tools=tools or [], is_orchestrator=False,
+        is_router=False, routes_to=[], agent_type="standard", research_config=None,
+    )
+
+
+@pytest.mark.asyncio
+async def test_execute_workflow_runs_a_two_step_chain_and_renders_output():
+    from app.domains.agents.graph import _execute_workflow
+
+    workflow_def = {
+        "enabled": True,
+        "input_schema": ["query"],
+        "nodes": [
+            {"id": "step_1", "agent_slug": "a", "output_var": "out1",
+             "inputs": [{"name": "query", "source": "input.query"}]},
+            {"id": "step_2", "agent_slug": "b", "output_var": "out2",
+             "inputs": [{"name": "context", "source": "step_1.out1"}]},
+        ],
+        "edges": [{"id": "e1", "source": "step_1", "target": "step_2"}],
+        "output": "{{step_2.out2}}",
+    }
+    registry = {"a": _spec("a"), "b": _spec("b")}
+    settings_map = {"a": {}, "b": {}}
+
+    fake_final_state = {"response_text": "final answer"}
+    with patch("app.domains.agents.graph.build_graph") as mock_build:
+        mock_graph = AsyncMock()
+        mock_graph.ainvoke.return_value = fake_final_state
+        mock_build.return_value = mock_graph
+
+        result = await _execute_workflow(workflow_def, "hello", registry, settings_map)
+
+    assert result == "final answer"
+    assert mock_graph.ainvoke.call_count == 2
+    first_call_state = mock_graph.ainvoke.call_args_list[0].args[0]
+    assert first_call_state["forced_agent"] == "a"
+
+
+@pytest.mark.asyncio
+async def test_execute_workflow_runs_independent_nodes_in_parallel():
+    from app.domains.agents.graph import _execute_workflow
+
+    workflow_def = {
+        "enabled": True, "input_schema": ["query"],
+        "nodes": [
+            {"id": "a", "agent_slug": "a", "output_var": "out"},
+            {"id": "b", "agent_slug": "b", "output_var": "out"},
+            {"id": "c", "agent_slug": "c", "output_var": "out",
+             "inputs": [{"name": "x", "source": "a.out"}, {"name": "y", "source": "b.out"}]},
+        ],
+        "edges": [{"id": "e1", "source": "a", "target": "c"}, {"id": "e2", "source": "b", "target": "c"}],
+        "output": "{{c.out}}",
+    }
+    registry = {"a": _spec("a"), "b": _spec("b"), "c": _spec("c")}
+    settings_map = {"a": {}, "b": {}, "c": {}}
+
+    with patch("app.domains.agents.graph.build_graph") as mock_build:
+        mock_graph = AsyncMock()
+        mock_graph.ainvoke.return_value = {"response_text": "done"}
+        mock_build.return_value = mock_graph
+
+        result = await _execute_workflow(workflow_def, "hi", registry, settings_map)
+
+    assert result == "done"
+    assert mock_graph.ainvoke.call_count == 3
+
+
+@pytest.mark.asyncio
+async def test_execute_workflow_raises_on_cycle():
+    from app.domains.agents.graph import _execute_workflow
+
+    workflow_def = {
+        "enabled": True, "input_schema": ["query"],
+        "nodes": [{"id": "a", "agent_slug": "a", "output_var": "out"}, {"id": "b", "agent_slug": "b", "output_var": "out"}],
+        "edges": [{"id": "e1", "source": "a", "target": "b"}, {"id": "e2", "source": "b", "target": "a"}],
+        "output": "",
+    }
+    registry = {"a": _spec("a"), "b": _spec("b")}
+    with pytest.raises(ValueError, match="cycle"):
+        await _execute_workflow(workflow_def, "hi", registry, {"a": {}, "b": {}})
+
+
+@pytest.mark.asyncio
+async def test_workflow_step_invokes_sub_agent_with_forced_agent_and_no_persisted_checkpointer():
+    """The core behavioral fix: a step must be invoked through a graph built
+    with checkpointer=None (ephemeral, no cross-turn memory bleed) and
+    workflows={} (no recursive workflow triggering), using forced_agent to
+    reach the target agent's real node directly."""
+    from app.domains.agents.graph import _execute_workflow
+
+    workflow_def = {
+        "enabled": True, "input_schema": ["query"],
+        "nodes": [{"id": "step_1", "agent_slug": "a", "output_var": "out"}],
+        "edges": [], "output": "{{step_1.out}}",
+    }
+    registry = {"a": _spec("a")}
+
+    with patch("app.domains.agents.graph.build_graph") as mock_build:
+        mock_graph = AsyncMock()
+        mock_graph.ainvoke.return_value = {"response_text": "ok"}
+        mock_build.return_value = mock_graph
+
+        await _execute_workflow(workflow_def, "hi", registry, {"a": {}})
+
+    mock_build.assert_called_once()
+    _, kwargs = mock_build.call_args
+    assert kwargs["checkpointer"] is None
+    assert kwargs["workflows"] == {}

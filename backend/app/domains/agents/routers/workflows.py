@@ -1,48 +1,76 @@
-"""Agent workflow API."""
-
-import uuid
+"""Agent workflow API. One workflow per agent -- get, upsert, delete."""
 
 from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import select
 
 from app.api.deps import AIAdminUser, DbSession
+from app.core.tenant_context import get_current_tenant
 from app.models import AgentSettings, AgentWorkflow
-from app.domains.agents.schemas.workflows import AgentWorkflowCreate, AgentWorkflowOut, AgentWorkflowUpdate
+from app.domains.agents.schemas.workflows import AgentWorkflowOut, AgentWorkflowUpsert
+from app.domains.agents.workflow_validation import validate_workflow_definition
 
 router = APIRouter(prefix="/admin/agents", tags=["admin"])
 
 
-@router.get("/{slug}/workflows", response_model=list[AgentWorkflowOut])
-async def list_agent_workflows(slug: str, user: AIAdminUser, db: DbSession) -> list[AgentWorkflowOut]:
-    """List workflows owned by an agent."""
-    result = await db.scalars(
-        select(AgentWorkflow)
-        .where(AgentWorkflow.owner_agent_slug == slug)
-        .order_by(AgentWorkflow.created_at)
+async def _get_row(db, slug: str) -> AgentWorkflow | None:
+    tenant_id = get_current_tenant()
+    return await db.scalar(
+        select(AgentWorkflow).where(
+            AgentWorkflow.owner_agent_slug == slug,
+            AgentWorkflow.tenant_id == tenant_id,
+        )
     )
-    return [AgentWorkflowOut.model_validate(w) for w in result.all()]
 
 
-@router.post("/{slug}/workflows", response_model=AgentWorkflowOut, status_code=201)
-async def create_agent_workflow(
+async def _accessible_agent_slugs(db) -> set[str]:
+    tenant_id = get_current_tenant()
+    result = await db.scalars(select(AgentSettings.slug).where(AgentSettings.tenant_id == tenant_id))
+    return set(result.all())
+
+
+@router.get("/{slug}/workflow", response_model=AgentWorkflowOut | None)
+async def get_agent_workflow(slug: str, user: AIAdminUser, db: DbSession) -> AgentWorkflowOut | None:
+    """Get the agent's workflow, or null if it doesn't have one."""
+    row = await _get_row(db, slug)
+    return AgentWorkflowOut.model_validate(row) if row else None
+
+
+@router.put("/{slug}/workflow", response_model=AgentWorkflowOut)
+async def upsert_agent_workflow(
     slug: str,
     user: AIAdminUser,
     db: DbSession,
     request: Request,
-    body: AgentWorkflowCreate,
+    body: AgentWorkflowUpsert,
 ) -> AgentWorkflowOut:
-    """Create a workflow for an agent."""
+    """Create or replace the agent's workflow."""
     agent = await db.scalar(select(AgentSettings).where(AgentSettings.slug == slug))
     if agent is None:
         raise HTTPException(status_code=404, detail="Agent not found")
-    row = AgentWorkflow(
-        owner_agent_slug=slug,
-        name=body.name,
-        description=body.description,
-        enabled=body.enabled,
-        definition=body.definition.model_dump(),
-    )
-    db.add(row)
+
+    if body.enabled and (agent.agent_type or "standard") != "standard":
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Cannot enable a workflow on an agent with agent_type "
+                f"'{agent.agent_type}' -- workflows require agent_type 'standard'."
+            ),
+        )
+
+    accessible = await _accessible_agent_slugs(db)
+    try:
+        validate_workflow_definition(body.definition, accessible_agent_slugs=accessible)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    row = await _get_row(db, slug)
+    if row is None:
+        row = AgentWorkflow(owner_agent_slug=slug, tenant_id=get_current_tenant())
+        db.add(row)
+    row.name = body.name
+    row.description = body.description
+    row.enabled = body.enabled
+    row.definition = body.definition.model_dump()
     await db.commit()
     await db.refresh(row)
 
@@ -53,73 +81,10 @@ async def create_agent_workflow(
     return AgentWorkflowOut.model_validate(row)
 
 
-@router.get("/{slug}/workflows/{workflow_id}", response_model=AgentWorkflowOut)
-async def get_agent_workflow(
-    slug: str,
-    workflow_id: uuid.UUID,
-    user: AIAdminUser,
-    db: DbSession,
-) -> AgentWorkflowOut:
-    """Get a single workflow."""
-    row = await db.scalar(
-        select(AgentWorkflow).where(
-            AgentWorkflow.id == workflow_id,
-            AgentWorkflow.owner_agent_slug == slug,
-        )
-    )
-    if row is None:
-        raise HTTPException(status_code=404, detail="Workflow not found")
-    return AgentWorkflowOut.model_validate(row)
-
-
-@router.put("/{slug}/workflows/{workflow_id}", response_model=AgentWorkflowOut)
-async def update_agent_workflow(
-    slug: str,
-    workflow_id: uuid.UUID,
-    user: AIAdminUser,
-    db: DbSession,
-    request: Request,
-    body: AgentWorkflowUpdate,
-) -> AgentWorkflowOut:
-    """Update a workflow."""
-    row = await db.scalar(
-        select(AgentWorkflow).where(
-            AgentWorkflow.id == workflow_id,
-            AgentWorkflow.owner_agent_slug == slug,
-        )
-    )
-    if row is None:
-        raise HTTPException(status_code=404, detail="Workflow not found")
-    data = body.model_dump(exclude_unset=True)
-    if "definition" in data:
-        data["definition"] = data["definition"].model_dump()
-    for key, value in data.items():
-        setattr(row, key, value)
-    await db.commit()
-    await db.refresh(row)
-
-    runtime = getattr(request.app.state, "runtime", None)
-    if runtime:
-        await runtime.refresh_graph()
-
-    return AgentWorkflowOut.model_validate(row)
-
-
-@router.delete("/{slug}/workflows/{workflow_id}", status_code=204)
-async def delete_agent_workflow(
-    slug: str,
-    workflow_id: uuid.UUID,
-    user: AIAdminUser,
-    db: DbSession,
-    request: Request,
-) -> None:
-    """Delete a workflow."""
-    row = await db.scalar(
-        select(AgentWorkflow).where(
-            AgentWorkflow.id == workflow_id,
-            AgentWorkflow.owner_agent_slug == slug,
-        )
-    )
+@router.delete("/{slug}/workflow", status_code=204)
+async def delete_agent_workflow(slug: str, user: AIAdminUser, db: DbSession, request: Request) -> None:
+    """Delete the agent's workflow, if it has one."""
+    row = await _get_row(db, slug)
     if row is None:
         raise HTTPException(status_code=404, detail="Workflow not found")
     await db.delete(row)

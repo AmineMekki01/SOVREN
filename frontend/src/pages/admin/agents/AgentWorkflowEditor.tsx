@@ -5,8 +5,7 @@ import {
   api,
   type AgentSetting,
   type AgentWorkflow,
-  type AgentWorkflowCreate,
-  type AgentWorkflowUpdate,
+  type AgentWorkflowUpsert,
   type WorkflowNode,
 } from "@/lib/api";
 import {
@@ -28,7 +27,7 @@ interface Props {
   agents: AgentSetting[];
 }
 
-const makeEmptyWorkflow = (t: TFunction): AgentWorkflowCreate => ({
+const makeEmptyWorkflow = (t: TFunction): AgentWorkflowUpsert => ({
   name: t("workflowEditor.newWorkflow"),
   description: "",
   enabled: false,
@@ -77,58 +76,48 @@ const makeStep = (t: TFunction, index: number, prevOutputVar?: string): Workflow
 
 export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
   const { t } = useTranslation("adminAgents");
-  const [workflows, setWorkflows] = useState<AgentWorkflow[]>([]);
-  const [, setLoading] = useState(false);
+  const [workflow, setWorkflow] = useState<AgentWorkflow | null>(null);
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [selectedWorkflowId, setSelectedWorkflowId] = useState<string | null>(null);
-  const [editing, setEditing] = useState<AgentWorkflow | AgentWorkflowCreate | null>(null);
-  const [showCreate, setShowCreate] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
+  const [editing, setEditing] = useState<AgentWorkflow | AgentWorkflowUpsert | null>(null);
 
-  const refresh = async () => {
+  const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const data = await api.listAgentWorkflows(agentSlug);
-      setWorkflows(data);
-      if (selectedWorkflowId) {
-        const stillExists = data.find((w) => w.id === selectedWorkflowId);
-        if (!stillExists) {
-          setSelectedWorkflowId(null);
-          setEditing(null);
-        }
-      }
+      const data = await api.getAgentWorkflow(agentSlug);
+      setWorkflow(data);
     } catch (e: unknown) {
       setError((e as Error).message);
     } finally {
       setLoading(false);
     }
-  };
+  }, [agentSlug]);
 
   useEffect(() => {
     refresh();
-  }, [agentSlug]);
+  }, [refresh]);
 
   const startCreate = () => {
-    setShowCreate(true);
     setEditing(makeEmptyWorkflow(t));
-    setSelectedWorkflowId(null);
+    setIsEditing(true);
   };
 
-  const startEdit = (wf: AgentWorkflow) => {
-    setShowCreate(false);
-    setSelectedWorkflowId(wf.id);
-    setEditing({ ...wf, definition: { ...wf.definition, nodes: [...wf.definition.nodes], edges: [...wf.definition.edges] } });
+  const startEdit = () => {
+    if (!workflow) return;
+    setEditing({ ...workflow, definition: { ...workflow.definition, nodes: [...workflow.definition.nodes], edges: [...workflow.definition.edges] } });
+    setIsEditing(true);
   };
 
-  const handleWorkflowChange = useCallback((next: AgentWorkflow | AgentWorkflowCreate) => {
+  const handleWorkflowChange = useCallback((next: AgentWorkflow | AgentWorkflowUpsert) => {
     setEditing(next);
   }, []);
 
   const closeEditor = () => {
-    setShowCreate(false);
+    setIsEditing(false);
     setEditing(null);
-    setSelectedWorkflowId(null);
     setError(null);
   };
 
@@ -137,16 +126,8 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
     setSaving(true);
     setError(null);
     try {
-      if (showCreate) {
-        const created = await api.createAgentWorkflow(agentSlug, editing as AgentWorkflowCreate);
-        setShowCreate(false);
-        setSelectedWorkflowId(created.id);
-        setEditing(created);
-      } else if (selectedWorkflowId && "id" in editing) {
-        const updated = await api.updateAgentWorkflow(agentSlug, selectedWorkflowId, editing as AgentWorkflowUpdate);
-        setEditing(updated);
-      }
-      await refresh();
+      const saved = await api.upsertAgentWorkflow(agentSlug, editing as AgentWorkflowUpsert);
+      setWorkflow(saved);
       closeEditor();
     } catch (e: unknown) {
       setError((e as Error).message);
@@ -155,24 +136,12 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
     }
   };
 
-  const remove = async (id: string) => {
+  const remove = async () => {
     setError(null);
     try {
-      await api.deleteAgentWorkflow(agentSlug, id);
-      if (selectedWorkflowId === id) {
-        closeEditor();
-      }
-      await refresh();
-    } catch (e: unknown) {
-      setError((e as Error).message);
-    }
-  };
-
-  const toggleEnabled = async (wf: AgentWorkflow) => {
-    setError(null);
-    try {
-      await api.updateAgentWorkflow(agentSlug, wf.id, { enabled: !wf.enabled });
-      await refresh();
+      await api.deleteAgentWorkflow(agentSlug);
+      setWorkflow(null);
+      closeEditor();
     } catch (e: unknown) {
       setError((e as Error).message);
     }
@@ -183,20 +152,19 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
   };
 
   const toggleWorkflowEnabled = () => {
-    setEditing((prev) => {
-      if (!prev) return prev;
-      if ("enabled" in prev) {
-        return { ...prev, enabled: !prev.enabled };
-      }
-      return prev;
-    });
+    setEditing((prev) => (prev ? { ...prev, enabled: !prev.enabled } : prev));
   };
 
-  const isEditing = editing !== null;
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-10 text-tertiary">
+        <Loader2 className="h-4 w-4 animate-spin" />
+      </div>
+    );
+  }
 
   return (
     <>
-      {/* Workflow list — stays in the agent page */}
       <div className="space-y-4">
         {error && !isEditing && (
           <div className="bg-danger-soft border border-danger/30 text-danger text-sm px-4 py-3 rounded-xl flex items-center gap-2">
@@ -205,77 +173,59 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
           </div>
         )}
 
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-primary">{t("workflowEditor.workflowsTitle")}</h3>
-          <button
-            onClick={startCreate}
-            className="flex items-center gap-1.5 text-xs bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 px-2.5 py-1.5 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
-          >
-            <Plus className="h-3 w-3" />
-            {t("workflowEditor.newWorkflow")}
-          </button>
-        </div>
-
-        {workflows.length === 0 && !showCreate && (
+        {!workflow && (
           <div className="rounded-2xl border border-line/60 bg-card p-6 text-center shadow-sm backdrop-blur-sm">
             <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-hover ring-1 ring-line/60">
               <Bot className="h-6 w-6 text-tertiary" />
             </div>
-            <p className="text-sm text-tertiary">{t("workflowEditor.noWorkflowsYet")}</p>
+            <p className="mb-3 text-sm text-tertiary">{t("workflowEditor.noWorkflowYet")}</p>
+            <button
+              onClick={startCreate}
+              className="inline-flex items-center gap-1.5 text-xs bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 px-2.5 py-1.5 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
+            >
+              <Plus className="h-3 w-3" />
+              {t("workflowEditor.buildAWorkflow")}
+            </button>
           </div>
         )}
 
-        <div className="space-y-2">
-          {workflows.map((wf) => (
-            <div
-              key={wf.id}
-              onClick={() => startEdit(wf)}
-              className="group flex items-center justify-between rounded-xl border border-line/60 bg-card px-3 py-3 cursor-pointer transition-all duration-200 hover:border-line/60 hover:bg-hover"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    toggleEnabled(wf);
-                  }}
-                  className="shrink-0"
-                  title={wf.enabled ? t("workflowEditor.enabled") : t("workflowEditor.disabled")}
-                >
-                  {wf.enabled ? (
-                    <ToggleRight className="h-5 w-5 text-success" />
-                  ) : (
-                    <ToggleLeft className="h-5 w-5 text-tertiary" />
-                  )}
-                </button>
-                <div className="min-w-0">
-                  <div className="text-sm font-medium text-primary truncate">{wf.name}</div>
-                  <div className="text-xs text-tertiary truncate">{wf.description || t("workflowEditor.noDescription")}</div>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="text-[10px] font-medium uppercase tracking-wide text-tertiary group-hover:text-tertiary transition">
-                  {wf.enabled ? t("workflowEditor.active") : t("workflowEditor.inactive")}
-                </span>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    remove(wf.id);
-                  }}
-                  className="rounded-lg p-1.5 text-tertiary hover:text-danger hover:bg-danger-soft transition"
-                  title={t("workflowEditor.deleteWorkflowTooltip")}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+        {workflow && (
+          <div
+            onClick={startEdit}
+            className="group flex items-center justify-between rounded-xl border border-line/60 bg-card px-3 py-3 cursor-pointer transition-all duration-200 hover:bg-hover"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              {workflow.enabled ? (
+                <ToggleRight className="h-5 w-5 text-success shrink-0" />
+              ) : (
+                <ToggleLeft className="h-5 w-5 text-tertiary shrink-0" />
+              )}
+              <div className="min-w-0">
+                <div className="text-sm font-medium text-primary truncate">{workflow.name}</div>
+                <div className="text-xs text-tertiary truncate">{workflow.description || t("workflowEditor.noDescription")}</div>
               </div>
             </div>
-          ))}
-        </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="text-[10px] font-medium uppercase tracking-wide text-tertiary">
+                {workflow.enabled ? t("workflowEditor.active") : t("workflowEditor.inactive")}
+              </span>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  remove();
+                }}
+                className="rounded-lg p-1.5 text-tertiary hover:text-danger hover:bg-danger-soft transition"
+                title={t("workflowEditor.deleteWorkflowTooltip")}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* Full-screen workflow configuration overlay */}
-      {isEditing && (
+      {isEditing && editing && (
         <div className="fixed inset-0 z-[90] flex flex-col bg-canvas animate-fade-in">
-          {/* Header bar */}
           <div className="flex items-center gap-4 border-b border-line/60 px-6 py-4 bg-canvas backdrop-blur-sm">
             <button
               onClick={closeEditor}
@@ -303,13 +253,13 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
                 className="flex items-center gap-2 rounded-xl border border-line/60 bg-card px-3 py-2 text-sm transition hover:bg-hover"
                 title={t("workflowEditor.toggleEnabledTooltip")}
               >
-                {"enabled" in editing && editing.enabled ? (
+                {editing.enabled ? (
                   <ToggleRight className="h-5 w-5 text-success" />
                 ) : (
                   <ToggleLeft className="h-5 w-5 text-tertiary" />
                 )}
                 <span className="text-xs font-medium text-secondary">
-                  {"enabled" in editing && editing.enabled ? t("workflowEditor.enabled") : t("workflowEditor.disabled")}
+                  {editing.enabled ? t("workflowEditor.enabled") : t("workflowEditor.disabled")}
                 </span>
               </button>
             </div>
@@ -332,7 +282,6 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
             </button>
           </div>
 
-          {/* Description bar */}
           <div className="flex items-center gap-3 border-b border-line/60 px-6 py-3 bg-canvas">
             <span className="text-xs font-medium text-tertiary shrink-0">{t("workflowEditor.descriptionLabel")}</span>
             <input
@@ -343,7 +292,6 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
             />
           </div>
 
-          {/* Error */}
           {error && (
             <div className="mx-6 mt-3 bg-danger-soft border border-danger/30 text-danger text-sm px-4 py-3 rounded-xl flex items-center gap-2">
               <span className="h-1.5 w-1.5 rounded-full bg-danger shrink-0" />
@@ -351,10 +299,9 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
             </div>
           )}
 
-          {/* Diagram editor — fills remaining space */}
           <div className="flex-1 min-h-0 p-4">
             <WorkflowDiagramEditor
-              workflowKey={selectedWorkflowId ?? (showCreate ? "new-workflow" : "workflow")}
+              workflowKey={agentSlug}
               agentSlug={agentSlug}
               agents={agents}
               workflow={editing}
