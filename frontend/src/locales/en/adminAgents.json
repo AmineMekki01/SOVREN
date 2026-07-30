@@ -58,6 +58,7 @@
     "knowledge": "Knowledge",
     "routing": "Agent to Agent",
     "workflow": "Workflow",
+    "prompts": "Suggested Prompts",
     "deploy": "Deploy",
     "versions": "Versions",
     "feedback": "Feedback",
@@ -140,6 +141,15 @@
   "workflowTab": {
     "title": "Workflow",
     "description": "Chain this agent's own turn through a fixed sequence of steps, each invoking another agent with full access to its own tools and knowledge sources."
+  },
+  "promptsTab": {
+    "description": "Configure up to 6 starter prompts users can click to begin a conversation with this agent.",
+    "inputPlaceholder": "e.g. What is our PTO policy?",
+    "addButton": "Add",
+    "removeButton": "Remove",
+    "emptyState": "No suggested prompts yet. Add one above.",
+    "capReachedHint": "Maximum of 6 suggested prompts reached.",
+    "charCountHint": "{{count}}/300"
   },
   "listTable": {
     "title": "Agents",

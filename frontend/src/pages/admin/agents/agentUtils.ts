@@ -1,8 +1,8 @@
 import type { TFunction } from "i18next";
 import type { AgentSetting, AgentSettingCreate, DbUser, KnowledgeSource } from "@/lib/api";
-import { Settings, Wrench, BookOpen, Workflow, WandSparkles, Globe, History, ThumbsUp, Activity, Sparkles, TicketPlus, ListChecks, FileSearch2 } from "lucide-react";
+import { Settings, Wrench, BookOpen, Workflow, WandSparkles, Globe, History, ThumbsUp, Activity, Sparkles, TicketPlus, ListChecks, FileSearch2, MessageSquarePlus } from "lucide-react";
 
-export type TabKey = "overview" | "tools" | "skills" | "knowledge" | "routing" | "workflow" | "deploy" | "versions" | "feedback" | "evaluation";
+export type TabKey = "overview" | "tools" | "skills" | "knowledge" | "routing" | "workflow" | "prompts" | "deploy" | "versions" | "feedback" | "evaluation";
 
 
 export function getAllTabs(t: TFunction): { key: TabKey; label: string; icon: typeof Settings }[] {
@@ -13,6 +13,7 @@ export function getAllTabs(t: TFunction): { key: TabKey; label: string; icon: ty
     { key: "knowledge", label: t("tabs.knowledge"), icon: BookOpen },
     { key: "routing", label: t("tabs.routing"), icon: Workflow },
     { key: "workflow", label: t("tabs.workflow"), icon: WandSparkles },
+    { key: "prompts", label: t("tabs.prompts"), icon: MessageSquarePlus },
     { key: "deploy", label: t("tabs.deploy"), icon: Globe },
     { key: "versions", label: t("tabs.versions"), icon: History },
     { key: "feedback", label: t("tabs.feedback"), icon: ThumbsUp },
@@ -90,6 +91,7 @@ export const DEFAULT_NEW_AGENT: AgentSettingCreate = {
   is_orchestrator: false,
   is_router: false,
   routes_to: [],
+  suggested_prompts: [],
   visibility: "all",
   created_by: "",
   allow_uploads: true,
@@ -162,6 +164,7 @@ export function mergeAgentDraft(agent: AgentSetting): AgentSetting {
   if ("jira_tickets_limit" in draft) merged.jira_tickets_limit = draft.jira_tickets_limit as number;
   if ("is_orchestrator" in draft) merged.is_orchestrator = draft.is_orchestrator as boolean;
   if ("routes_to" in draft) merged.routes_to = draft.routes_to as string[] | null;
+  if ("suggested_prompts" in draft) merged.suggested_prompts = draft.suggested_prompts as string[] | null;
   if ("visibility" in draft) merged.visibility = draft.visibility as string;
   if ("created_by" in draft) merged.created_by = draft.created_by as string | null;
   if ("allow_uploads" in draft) merged.allow_uploads = draft.allow_uploads as boolean;

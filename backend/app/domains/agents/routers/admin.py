@@ -35,7 +35,7 @@ router = APIRouter(prefix="/admin/agents", tags=["admin"])
 _AGENT_SETTING_COLUMNS = """
 SELECT id, slug, name, description, llm_model, system_prompt, retrieval_top_k,
        retrieval_enabled, web_search_enabled, web_search_max_results, jira_tickets_limit,
-       connected_sources, tools, is_orchestrator, is_router,
+       connected_sources, tools, suggested_prompts, is_orchestrator, is_router,
        routes_to, mode_profile, visibility, created_by, allow_uploads, allowed_users, beta_users,
        agent_type, research_config, memory_enabled,
        created_at, updated_at, draft_config, is_published, published_at, published_version_id
@@ -44,9 +44,34 @@ FROM agent_settings
 
 
 _JSON_COLUMNS = frozenset({
-    "connected_sources", "tools", "routes_to", "mode_profile",
+    "connected_sources", "tools", "suggested_prompts", "routes_to", "mode_profile",
     "allowed_users", "beta_users", "research_config", "draft_config",
 })
+
+MAX_SUGGESTED_PROMPTS = 6
+MAX_SUGGESTED_PROMPT_LENGTH = 300
+
+
+def _normalize_suggested_prompts(prompts: list[str] | None) -> list[str] | None:
+    """Trim whitespace and drop empty entries; reject anything over the cap
+    or per-prompt length limit. Defense-in-depth behind the admin UI's own
+    6-prompt cap and 300-char input limit -- a caller bypassing the UI
+    (or a stale client) must not be able to write an unbounded list."""
+    if prompts is None:
+        return None
+    cleaned = [p.strip() for p in prompts if p and p.strip()]
+    if len(cleaned) > MAX_SUGGESTED_PROMPTS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"At most {MAX_SUGGESTED_PROMPTS} suggested prompts are allowed.",
+        )
+    for p in cleaned:
+        if len(p) > MAX_SUGGESTED_PROMPT_LENGTH:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Suggested prompts must be at most {MAX_SUGGESTED_PROMPT_LENGTH} characters.",
+            )
+    return cleaned
 
 
 async def _fetch_agent_settings(db: DbSession, slug: str | None = None) -> list[dict]:
@@ -203,6 +228,8 @@ async def create_agent_setting(
     if existing:
         raise HTTPException(status_code=409, detail="Agent slug already exists")
     data = body.model_dump(exclude_unset=True)
+    if "suggested_prompts" in data:
+        data["suggested_prompts"] = _normalize_suggested_prompts(data["suggested_prompts"])
     await _validate_upload_settings(db, data.get("allow_uploads", True))
     await _enforce_sovereignty(db, data.get("llm_model"), data.get("research_config"))
     data["retrieval_enabled"] = bool(data.get("connected_sources"))
@@ -255,6 +282,8 @@ async def update_agent_setting(
     if row is None:
         raise HTTPException(status_code=404, detail="Agent not found")
     data = body.model_dump(exclude_unset=True)
+    if "suggested_prompts" in data:
+        data["suggested_prompts"] = _normalize_suggested_prompts(data["suggested_prompts"])
     if "allow_uploads" in data:
         await _validate_upload_settings(db, data["allow_uploads"])
     await _enforce_sovereignty(db, data.get("llm_model"), data.get("research_config"))
@@ -431,6 +460,8 @@ async def save_agent_draft(
         raise HTTPException(status_code=404, detail="Agent not found")
 
     data = body.model_dump(exclude_unset=True)
+    if "suggested_prompts" in data:
+        data["suggested_prompts"] = _normalize_suggested_prompts(data["suggested_prompts"])
     if "allow_uploads" in data:
         await _validate_upload_settings(db, data["allow_uploads"])
     await _enforce_sovereignty(db, data.get("llm_model"), data.get("research_config"))
@@ -517,6 +548,7 @@ async def publish_agent(
         "jira_tickets_limit": row.jira_tickets_limit,
         "connected_sources": row.connected_sources,
         "tools": row.tools,
+        "suggested_prompts": row.suggested_prompts,
         "is_orchestrator": row.is_orchestrator,
         "routes_to": row.routes_to,
         "mode_profile": row.mode_profile,
@@ -628,6 +660,7 @@ async def restore_agent_version(
         "jira_tickets_limit": row.jira_tickets_limit,
         "connected_sources": row.connected_sources,
         "tools": row.tools,
+        "suggested_prompts": row.suggested_prompts,
         "is_orchestrator": row.is_orchestrator,
         "routes_to": row.routes_to,
         "mode_profile": row.mode_profile,

@@ -72,6 +72,7 @@ async def list_agents(user: CurrentUser, db: DbSession) -> list[AgentOut]:
             name=r.name,
             description=r.description,
             tools=r.tools or [],
+            suggested_prompts=r.suggested_prompts or [],
             allow_uploads=r.allow_uploads,
             agent_type=r.agent_type if r.agent_type else "standard",
             is_router=bool(r.is_router),

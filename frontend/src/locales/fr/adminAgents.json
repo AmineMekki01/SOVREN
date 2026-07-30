@@ -58,6 +58,7 @@
     "knowledge": "Connaissances",
     "routing": "Agent à agent",
     "workflow": "Workflow",
+    "prompts": "Suggestions de prompts",
     "deploy": "Déploiement",
     "versions": "Versions",
     "feedback": "Retours",
@@ -140,6 +141,15 @@
   "workflowTab": {
     "title": "Workflow",
     "description": "Enchaîne le tour de cet agent à travers une séquence fixe d'étapes, chacune invoquant un autre agent avec un accès complet à ses propres outils et sources de connaissances."
+  },
+  "promptsTab": {
+    "description": "Configurez jusqu'à 6 prompts de démarrage sur lesquels les utilisateurs peuvent cliquer pour commencer une conversation avec cet agent.",
+    "inputPlaceholder": "ex. Quelle est notre politique de congés ?",
+    "addButton": "Ajouter",
+    "removeButton": "Supprimer",
+    "emptyState": "Aucun prompt suggéré pour l'instant. Ajoutez-en un ci-dessus.",
+    "capReachedHint": "Maximum de 6 prompts suggérés atteint.",
+    "charCountHint": "{{count}}/300"
   },
   "listTable": {
     "title": "Agents",

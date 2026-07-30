@@ -42,6 +42,7 @@ class AgentSettings(Base):
     jira_tickets_limit: Mapped[int] = mapped_column(nullable=False, server_default="20")
     connected_sources: Mapped[list[Any] | None] = mapped_column(JSON(), nullable=True, server_default="[]")
     tools: Mapped[list[str] | None] = mapped_column(JSON(), nullable=True, server_default="[]")
+    suggested_prompts: Mapped[list[str] | None] = mapped_column(JSON(), nullable=True, server_default="[]")
     is_orchestrator: Mapped[bool] = mapped_column(nullable=False, server_default="0")
     is_router: Mapped[bool] = mapped_column(nullable=False, server_default="0")
     routes_to: Mapped[list[str] | None] = mapped_column(JSON(), nullable=True)

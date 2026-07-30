@@ -14,6 +14,7 @@ import SkillsTab from "./tabs/SkillsTab";
 import KnowledgeTab from "./tabs/KnowledgeTab";
 import DeployTab from "./tabs/DeployTab";
 import RoutingTab from "./tabs/RoutingTab";
+import PromptsTab from "./tabs/PromptsTab";
 import WorkflowTab from "./tabs/WorkflowTab";
 import VersionsTab from "./tabs/VersionsTab";
 import FeedbackTab from "./tabs/FeedbackTab";
@@ -265,6 +266,9 @@ export default function AgentDetailPanel(props: Props) {
             )}
             {props.activeTab === "workflow" && (
               <WorkflowTab selected={s} agents={props.agents} />
+            )}
+            {props.activeTab === "prompts" && (
+              <PromptsTab selected={s} setSelected={props.setSelected} />
             )}
             {props.activeTab === "versions" && (
               <VersionsTab versions={props.versions} restoring={props.restoring} onViewVersion={props.onViewVersion} onRestoreVersion={props.onRestoreVersion} />

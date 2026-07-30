@@ -215,11 +215,7 @@
       "dismiss": "Dismiss",
       "emptyStateTitle": "How can I help you today?",
       "askAnythingPrefix": "Ask anything, or use",
-      "askAnythingSuffix": "to call a specific agent directly.",
-      "suggestion1": "What is our expense policy?",
-      "suggestion2": "Create a Jira ticket for...",
-      "suggestion3": "Summarize last quarter",
-      "suggestion4": "@finance check budget"
+      "askAnythingSuffix": "to call a specific agent directly."
     }
   }
 }

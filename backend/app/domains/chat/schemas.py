@@ -107,6 +107,7 @@ class AgentOut(BaseModel):
     name: str | None = None
     description: str | None = None
     tools: list[str] | None = None
+    suggested_prompts: list[str] = []
     allow_uploads: bool = True
     agent_type: str = "standard"
     is_router: bool = False

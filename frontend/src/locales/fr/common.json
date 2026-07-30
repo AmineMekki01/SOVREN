@@ -215,11 +215,7 @@
       "dismiss": "Ignorer",
       "emptyStateTitle": "Comment puis-je vous aider aujourd'hui ?",
       "askAnythingPrefix": "Posez n'importe quelle question, ou utilisez",
-      "askAnythingSuffix": "pour interpeller un agent précis.",
-      "suggestion1": "Quelle est notre politique de notes de frais ?",
-      "suggestion2": "Créer un ticket Jira pour...",
-      "suggestion3": "Résumer le dernier trimestre",
-      "suggestion4": "@finance check budget"
+      "askAnythingSuffix": "pour interpeller un agent précis."
     }
   }
 }

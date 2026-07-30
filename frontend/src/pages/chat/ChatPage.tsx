@@ -13,6 +13,7 @@ import Sidebar from "@/pages/chat/components/Sidebar";
 import { useChatStream, type SourceInfo } from "@/pages/chat/hooks/useChatStream";
 import { useDeepResearchChat } from "@/pages/chat/hooks/useDeepResearchChat";
 import { api, type Agent, type Conversation, type ConversationFolder } from "@/lib/api";
+import { mergeAgentDraft } from "@/pages/admin/agents/agentUtils";
 import { useAuth } from "@/stores/auth";
 
 export default function ChatPage() {
@@ -34,6 +35,7 @@ export default function ChatPage() {
   const [focusKey, setFocusKey] = useState(0);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [testDraft, setTestDraft] = useState(false);
+  const [draftSuggestedPrompts, setDraftSuggestedPrompts] = useState<string[] | null>(null);
   const [feedbackMap, setFeedbackMap] = useState<Record<string, { thumbs_up: boolean }>>({});
   const [budgetWarning, setBudgetWarning] = useState<string | null>(null);
   const [showMemoryPanel, setShowMemoryPanel] = useState(false);
@@ -86,6 +88,31 @@ export default function ChatPage() {
       .catch(() => {})
       .finally(() => setHasLoaded(true));
   }, [loadConversations, loadFolders]);
+
+  // Test Draft previews the agent's unpublished draft_config server-side for
+  // the actual LLM response, but GET /agents (the `agents` state above) only
+  // ever returns live column values -- client-rendered UI driven by that
+  // list (like these suggestion chips) would otherwise never reflect a draft
+  // until Publish. Fetch and merge the draft here, scoped to the one
+  // selected agent, only while Test Draft is on.
+  useEffect(() => {
+    if (!testDraft || !selectedAgent || !(isAdmin() || isAIAdmin())) {
+      setDraftSuggestedPrompts(null);
+      return;
+    }
+    let cancelled = false;
+    api.getAgentSetting(selectedAgent)
+      .then((raw) => {
+        if (cancelled) return;
+        setDraftSuggestedPrompts(mergeAgentDraft(raw).suggested_prompts ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) setDraftSuggestedPrompts(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [testDraft, selectedAgent, isAdmin, isAIAdmin]);
 
   // Update URL when active conversation changes
   useEffect(() => {
@@ -782,25 +809,25 @@ export default function ChatPage() {
                     {t("chat.page.askAnythingPrefix")} <span className="font-mono text-brand bg-brand/10 px-1 py-0.5 rounded">@agent-name</span> {t("chat.page.askAnythingSuffix")}
                   </p>
 
-                  {/* Quick suggestion chips */}
-                  <div className="mt-8 flex flex-wrap justify-center gap-2 max-w-md">
-                    {[t("chat.page.suggestion1"), t("chat.page.suggestion2"), t("chat.page.suggestion3"), t("chat.page.suggestion4")].map((s) => (
-                      <button
-                        key={s}
-                        onClick={() => {
-                          const composer = document.querySelector("textarea[placeholder]") as HTMLTextAreaElement | null;
-                          if (composer) {
-                            composer.value = s;
-                            composer.dispatchEvent(new Event("input", { bubbles: true }));
-                            composer.focus();
-                          }
-                        }}
-                        className="rounded-full border border-line bg-card px-3.5 py-1.5 text-xs text-secondary transition hover:border-line hover:text-primary hover:bg-hover"
-                      >
-                        {s}
-                      </button>
-                    ))}
-                  </div>
+                  {/* Agent-scoped suggested prompt chips -- draft-aware while Test Draft is on */}
+                  {(() => {
+                    const livePrompts = agents.find((a) => a.slug === selectedAgent)?.suggested_prompts ?? [];
+                    const visiblePrompts = testDraft && draftSuggestedPrompts !== null ? draftSuggestedPrompts : livePrompts;
+                    if (visiblePrompts.length === 0) return null;
+                    return (
+                      <div className="mt-8 flex flex-wrap justify-center gap-2 max-w-md">
+                        {visiblePrompts.map((s) => (
+                          <button
+                            key={s}
+                            onClick={() => handleSend(s, null)}
+                            className="rounded-full border border-line bg-card px-3.5 py-1.5 text-xs text-secondary transition hover:border-line hover:text-primary hover:bg-hover"
+                          >
+                            {s}
+                          </button>
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </div>
               }
             />

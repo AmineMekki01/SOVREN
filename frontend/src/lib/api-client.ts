@@ -59,6 +59,7 @@ export interface Agent {
   is_router: boolean;
   is_orchestrator: boolean;
   memory_enabled?: boolean;
+  suggested_prompts: string[];
 }
 
 export const coreApi = {

@@ -105,7 +105,7 @@ export default function AdminAgents() {
         if (target) {
           setSelected(target);
           baselineRef.current = target;
-          const validTabs: TabKey[] = ["overview","tools","skills","knowledge","routing","workflow","deploy","versions","feedback","evaluation"];
+          const validTabs: TabKey[] = ["overview","tools","skills","knowledge","routing","workflow","prompts","deploy","versions","feedback","evaluation"];
           const tab = urlTab && validTabs.includes(urlTab as TabKey) ? urlTab as TabKey : "overview";
           setActiveTab(tab);
         }

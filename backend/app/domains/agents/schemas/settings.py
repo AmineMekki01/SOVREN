@@ -42,6 +42,7 @@ class AgentSettingOut(BaseModel):
     is_orchestrator: bool
     is_router: bool
     routes_to: list[str] | None
+    suggested_prompts: list[str] | None
     mode_profile: dict[str, Any] | None
     visibility: str
     created_by: str | None
@@ -86,6 +87,7 @@ class AgentSettingUpdate(BaseModel):
     is_orchestrator: bool = False
     is_router: bool = False
     routes_to: list[str] | None = None
+    suggested_prompts: list[str] | None = None
     mode_profile: dict[str, Any] | None = None
     visibility: str | None = "all"
     created_by: str | None = None
@@ -121,6 +123,7 @@ class AgentSettingCreate(BaseModel):
     is_orchestrator: bool = False
     is_router: bool = False
     routes_to: list[str] | None = None
+    suggested_prompts: list[str] | None = None
     mode_profile: dict[str, Any] | None = None
     visibility: str | None = "all"
     created_by: str | None = None
@@ -174,6 +177,7 @@ class AgentDraftSave(BaseModel):
     is_orchestrator: bool = False
     is_router: bool = False
     routes_to: list[str] | None = None
+    suggested_prompts: list[str] | None = None
     mode_profile: dict[str, Any] | None = None
     visibility: str | None = "all"
     created_by: str | None = None

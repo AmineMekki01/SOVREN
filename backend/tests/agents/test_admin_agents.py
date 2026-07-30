@@ -95,6 +95,30 @@ async def test_create_agent_setting(client, admin_headers, session_factory, monk
     assert res.json()["slug"] == "new-agent"
 
 
+async def test_create_agent_setting_with_suggested_prompts(client, admin_headers, session_factory, monkeypatch):
+    await _seed_upload_settings(session_factory, monkeypatch)
+    res = await client.post(
+        "/api/admin/agents",
+        headers=admin_headers,
+        json={"slug": "new-agent", "name": "New Agent", "suggested_prompts": ["What can you help with?"]},
+    )
+    assert res.status_code == 201
+    assert res.json()["suggested_prompts"] == ["What can you help with?"]
+
+
+async def test_publish_agent_carries_suggested_prompts_into_version(client, admin_headers, session_factory, monkeypatch):
+    await _seed_upload_settings(session_factory, monkeypatch)
+    await _seed_agent(session_factory, slug="hr", name="HR", suggested_prompts=["Ask about PTO"])
+    res = await client.post(
+        "/api/admin/agents/hr/publish",
+        headers=admin_headers,
+        json={"notes": "Initial publish"},
+    )
+    assert res.status_code == 200
+    versions_res = await client.get("/api/admin/agents/hr/versions/" + res.json()["published_version_id"], headers=admin_headers)
+    assert versions_res.json()["config"]["suggested_prompts"] == ["Ask about PTO"]
+
+
 async def test_create_duplicate_slug(client, admin_headers, session_factory):
     await _seed_agent(session_factory, slug="dup")
     res = await client.post(
@@ -132,6 +156,37 @@ async def test_update_agent_setting(client, admin_headers, session_factory):
     )
     assert res.status_code == 200
     assert res.json()["system_prompt"] == "Updated prompt"
+
+
+async def test_update_agent_setting_rejects_too_many_suggested_prompts(client, admin_headers, session_factory):
+    await _seed_agent(session_factory, slug="hr", name="HR")
+    res = await client.put(
+        "/api/admin/agents/hr",
+        headers=admin_headers,
+        json={"suggested_prompts": [f"prompt {i}" for i in range(7)]},
+    )
+    assert res.status_code == 422
+
+
+async def test_update_agent_setting_rejects_prompt_over_length_cap(client, admin_headers, session_factory):
+    await _seed_agent(session_factory, slug="hr", name="HR")
+    res = await client.put(
+        "/api/admin/agents/hr",
+        headers=admin_headers,
+        json={"suggested_prompts": ["x" * 301]},
+    )
+    assert res.status_code == 422
+
+
+async def test_update_agent_setting_trims_and_drops_empty_prompts(client, admin_headers, session_factory):
+    await _seed_agent(session_factory, slug="hr", name="HR")
+    res = await client.put(
+        "/api/admin/agents/hr",
+        headers=admin_headers,
+        json={"suggested_prompts": ["  Ask about PTO  ", "", "   ", "Ask about payroll"]},
+    )
+    assert res.status_code == 200
+    assert res.json()["suggested_prompts"] == ["Ask about PTO", "Ask about payroll"]
 
 
 async def test_update_nonexistent_agent(client, admin_headers):

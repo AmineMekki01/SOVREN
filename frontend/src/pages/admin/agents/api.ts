@@ -30,6 +30,7 @@ export interface AgentSetting {
   is_orchestrator: boolean;
   is_router: boolean;
   routes_to: string[] | null;
+  suggested_prompts: string[] | null;
   mode_profile: Record<string, unknown> | null;
   visibility: string;
   created_by: string | null;
@@ -89,6 +90,7 @@ export interface AgentSettingUpdate {
   is_orchestrator?: boolean;
   is_router?: boolean;
   routes_to?: string[];
+  suggested_prompts?: string[];
   mode_profile?: Record<string, unknown>;
   visibility?: string;
   created_by?: string;
@@ -116,6 +118,7 @@ export interface AgentSettingCreate {
   is_orchestrator?: boolean;
   is_router?: boolean;
   routes_to?: string[];
+  suggested_prompts?: string[];
   mode_profile?: Record<string, unknown>;
   visibility?: string;
   created_by?: string;

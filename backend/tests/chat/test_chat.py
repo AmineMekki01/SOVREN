@@ -213,6 +213,22 @@ async def test_list_agents(client, auth_headers):
     assert isinstance(agents, list)
 
 
+async def test_list_agents_includes_suggested_prompts(client, auth_headers, session_factory):
+    from app.models import AgentSettings
+
+    async with session_factory() as session:
+        session.add(AgentSettings(
+            slug="hr", name="HR", is_published=True, visibility="all",
+            suggested_prompts=["What is our PTO policy?"],
+        ))
+        await session.commit()
+
+    res = await client.get("/api/agents", headers=auth_headers)
+    assert res.status_code == 200
+    hr = next(a for a in res.json() if a["slug"] == "hr")
+    assert hr["suggested_prompts"] == ["What is our PTO policy?"]
+
+
 async def test_chat_stream_persists_messages_and_title(client, auth_headers, chat_env):
     convo = (await client.post("/api/conversations", headers=auth_headers)).json()
     print(f"convo : {convo}")
