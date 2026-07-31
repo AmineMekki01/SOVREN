@@ -145,7 +145,7 @@ const serializeEdge = (edge: Edge): WorkflowEdge => ({
   target: edge.target,
 });
 
-function computeTopologicalLevels(
+export function computeTopologicalLevels(
   nodes: { id: string }[],
   edges: { source: string; target: string }[],
 ): string[][] {
