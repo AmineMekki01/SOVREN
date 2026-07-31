@@ -13,7 +13,7 @@ import Sidebar from "@/pages/chat/components/Sidebar";
 import { useChatStream, type SourceInfo } from "@/pages/chat/hooks/useChatStream";
 import { useDeepResearchChat } from "@/pages/chat/hooks/useDeepResearchChat";
 import { api, type Agent, type Conversation, type ConversationFolder } from "@/lib/api";
-import { mergeAgentDraft } from "@/pages/admin/agents/agentUtils";
+import { useDraftSuggestedPrompts } from "@/pages/chat/hooks/useDraftSuggestedPrompts";
 import { useAuth } from "@/stores/auth";
 
 export default function ChatPage() {
@@ -35,13 +35,13 @@ export default function ChatPage() {
   const [focusKey, setFocusKey] = useState(0);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [testDraft, setTestDraft] = useState(false);
-  const [draftSuggestedPrompts, setDraftSuggestedPrompts] = useState<string[] | null>(null);
   const [feedbackMap, setFeedbackMap] = useState<Record<string, { thumbs_up: boolean }>>({});
   const [budgetWarning, setBudgetWarning] = useState<string | null>(null);
   const [showMemoryPanel, setShowMemoryPanel] = useState(false);
   const { send, stop, streaming, regenerate, editMessage } = useChatStream();
   const dr = useDeepResearchChat();
   const { isAdmin, isAIAdmin } = useAuth();
+  const draftSuggestedPrompts = useDraftSuggestedPrompts(testDraft, selectedAgent, isAdmin() || isAIAdmin());
   const didAutoOpen = useRef(false);
 
   const loadFolders = useCallback(async () => {
@@ -88,31 +88,6 @@ export default function ChatPage() {
       .catch(() => {})
       .finally(() => setHasLoaded(true));
   }, [loadConversations, loadFolders]);
-
-  // Test Draft previews the agent's unpublished draft_config server-side for
-  // the actual LLM response, but GET /agents (the `agents` state above) only
-  // ever returns live column values -- client-rendered UI driven by that
-  // list (like these suggestion chips) would otherwise never reflect a draft
-  // until Publish. Fetch and merge the draft here, scoped to the one
-  // selected agent, only while Test Draft is on.
-  useEffect(() => {
-    if (!testDraft || !selectedAgent || !(isAdmin() || isAIAdmin())) {
-      setDraftSuggestedPrompts(null);
-      return;
-    }
-    let cancelled = false;
-    api.getAgentSetting(selectedAgent)
-      .then((raw) => {
-        if (cancelled) return;
-        setDraftSuggestedPrompts(mergeAgentDraft(raw).suggested_prompts ?? []);
-      })
-      .catch(() => {
-        if (!cancelled) setDraftSuggestedPrompts(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [testDraft, selectedAgent, isAdmin, isAIAdmin]);
 
   // Update URL when active conversation changes
   useEffect(() => {

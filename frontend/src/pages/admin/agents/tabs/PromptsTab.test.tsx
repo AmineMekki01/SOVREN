@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import PromptsTab from "./PromptsTab";
 import type { AgentSetting } from "@/lib/api";
@@ -82,5 +82,19 @@ describe("PromptsTab", () => {
 
     expect(screen.getByRole("button", { name: "promptsTab.addButton" })).toBeDisabled();
     expect(screen.getByPlaceholderText("promptsTab.inputPlaceholder")).toBeDisabled();
+  });
+
+  it("truncates typed input to 300 characters", () => {
+    const selected = makeAgent({ suggested_prompts: [] });
+    render(<PromptsTab selected={selected} setSelected={vi.fn()} />);
+
+    // fireEvent.change (rather than user.type's per-keystroke simulation) --
+    // the truncation logic lives entirely in the onChange handler, so one
+    // bulk change event exercises it identically without 320 sequential
+    // keystrokes.
+    const input = screen.getByPlaceholderText("promptsTab.inputPlaceholder") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "a".repeat(320) } });
+
+    expect(input.value).toHaveLength(300);
   });
 });
