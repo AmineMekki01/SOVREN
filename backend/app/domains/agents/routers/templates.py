@@ -115,7 +115,7 @@ async def deploy_agent_template(
         text("""
         SELECT id, slug, name, description, llm_model, system_prompt, retrieval_top_k,
                retrieval_enabled, web_search_enabled, web_search_max_results, jira_tickets_limit,
-               connected_sources, tools, is_orchestrator, is_router,
+               connected_sources, tools, suggested_prompts, is_orchestrator, is_router,
                routes_to, mode_profile, visibility, created_by, allow_uploads, allowed_users, beta_users,
                created_at, updated_at, draft_config, is_published, published_at, published_version_id,
                agent_type, research_config, memory_enabled
@@ -127,7 +127,7 @@ async def deploy_agent_template(
     if not row:
         raise HTTPException(status_code=500, detail="Failed to load created agent")
     r = dict(row)
-    for col in ("connected_sources", "tools", "routes_to", "mode_profile", "allowed_users", "beta_users", "draft_config"):
+    for col in ("connected_sources", "tools", "suggested_prompts", "routes_to", "mode_profile", "allowed_users", "beta_users", "draft_config"):
         val = r.get(col)
         if isinstance(val, str):
             try:

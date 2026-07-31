@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { History, RefreshCw, ChevronLeft, ChevronRight } from "lucide-react";
 import { api, type AuditLogEntry, type DbUser } from "@/lib/api";
-import { formatUserLabel } from "@/pages/admin/agents/agentUtils";
+import { formatUserLabel, formatDateTime } from "@/pages/admin/agents/agentUtils";
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
 
 const KNOWN_ACTIONS = [
@@ -15,17 +15,6 @@ const KNOWN_ACTIONS = [
 ];
 
 const PAGE_SIZE = 20;
-
-function timeAgo(nowLabel: string, iso: string): string {
-  const diff = Date.now() - new Date(iso).getTime();
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return nowLabel;
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  return `${days}d ago`;
-}
 
 export default function AdminAuditLog() {
   const { t } = useTranslation("admin");
@@ -159,7 +148,7 @@ export default function AdminAuditLog() {
               {entries.map((entry) => (
                 <tr key={entry.id} className="border-b border-line/40 last:border-0">
                   <td className="whitespace-nowrap px-4 py-2.5 text-xs text-tertiary" title={entry.created_at}>
-                    {timeAgo(t("support.justNow"), entry.created_at)}
+                    {formatDateTime(entry.created_at)}
                   </td>
                   <td className="px-4 py-2.5 text-secondary">{entry.actor_email}</td>
                   <td className="px-4 py-2.5 font-mono text-xs text-primary">{entry.action}</td>
