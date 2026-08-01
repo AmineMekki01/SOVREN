@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 
 import AccountMenu from "@/components/AccountMenu";
+import ErrorBoundary from "@/components/ErrorBoundary";
 import { useAuth } from "@/stores/auth";
 
 /**
@@ -152,7 +153,9 @@ export default function PlatformLayout() {
         </header>
 
         <main className="flex-1 overflow-y-auto px-6 py-8">
-          <Outlet />
+          <ErrorBoundary resetKey={location.pathname}>
+            <Outlet />
+          </ErrorBoundary>
         </main>
       </div>
     </div>

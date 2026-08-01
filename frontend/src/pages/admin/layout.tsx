@@ -2,6 +2,7 @@ import { Link, Navigate, Outlet, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Bot, BookOpen, ChevronRight, Cpu, Flag, HardDrive, History, KeyRound, Lock, MessageSquare, Plug, ShieldCheck, Store, BarChart3, Activity, Sparkles, Users } from "lucide-react";
 import AccountMenu from "@/components/AccountMenu";
+import ErrorBoundary from "@/components/ErrorBoundary";
 import { useAuth } from "@/stores/auth";
 import SovrenMark from "@/components/SovrenMark";
 
@@ -168,7 +169,9 @@ export default function AdminLayout() {
       <main className="flex-1 overflow-auto bg-gradient-to-b from-canvas to-canvas/95">
         <div className="mx-auto w-full p-8">
           <Breadcrumbs />
-          <Outlet />
+          <ErrorBoundary resetKey={location.pathname}>
+            <Outlet />
+          </ErrorBoundary>
         </div>
       </main>
     </div>

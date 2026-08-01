@@ -6,6 +6,14 @@
     "cancel": "Cancel",
     "loading": "Loading…"
   },
+  "errorBoundary": {
+    "title": "Something went wrong",
+    "reload": "Reload",
+    "reportIssue": "Report this issue",
+    "reporting": "Reporting…",
+    "reported": "Reported",
+    "reportFailed": "Failed to send report."
+  },
   "accountSettings": {
     "title": "Account settings",
     "exportButton": "Export my data",

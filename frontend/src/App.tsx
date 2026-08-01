@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 
 
@@ -34,6 +34,7 @@ import AcceptInvitePage from "@/pages/public/AcceptInvitePage";
 import SSOCallbackPage from "@/pages/public/SSOCallbackPage";
 import RequestAccessPage from "@/pages/public/RequestAccessPage";
 import { useAuth } from "@/stores/auth";
+import ErrorBoundary from "@/components/ErrorBoundary";
 
 function FullScreenSpinner() {
   const { t } = useTranslation();
@@ -52,6 +53,7 @@ function FullScreenSpinner() {
 
 export default function App() {
   const { user, loading, restore } = useAuth();
+  const location = useLocation();
 
   useEffect(() => {
     restore();
@@ -60,12 +62,13 @@ export default function App() {
   if (loading) return <FullScreenSpinner />;
 
   return (
+    <ErrorBoundary resetKey={location.pathname}>
     <Routes>
       <Route
         path="/login"
         element={user ? <Navigate to="/" replace /> : <LoginPage />}
       />
-      <Route path="/" element={user ? <ChatPage /> : <HomePage />} />
+      <Route path="/" element={user ? <ErrorBoundary resetKey={location.pathname}><ChatPage /></ErrorBoundary> : <HomePage />} />
       <Route path="/about" element={<AboutPage />} />
       <Route path="/request-access" element={<RequestAccessPage />} />
       <Route
@@ -75,7 +78,7 @@ export default function App() {
       <Route path="/sso-callback" element={<SSOCallbackPage />} />
       <Route
         path="/:conversationId"
-        element={user ? <ChatPage /> : <Navigate to="/login" replace />}
+        element={user ? <ErrorBoundary resetKey={location.pathname}><ChatPage /></ErrorBoundary> : <Navigate to="/login" replace />}
       />
       {/* Platform plane — Sovren staff only. */}
       <Route path="/platform" element={<PlatformLayout />}>
@@ -109,5 +112,6 @@ export default function App() {
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </ErrorBoundary>
   );
 }

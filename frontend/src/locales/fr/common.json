@@ -6,6 +6,14 @@
     "cancel": "Annuler",
     "loading": "Chargement…"
   },
+  "errorBoundary": {
+    "title": "Une erreur est survenue",
+    "reload": "Recharger",
+    "reportIssue": "Signaler ce problème",
+    "reporting": "Envoi en cours…",
+    "reported": "Signalé",
+    "reportFailed": "Échec de l'envoi du signalement."
+  },
   "accountSettings": {
     "title": "Paramètres du compte",
     "exportButton": "Exporter mes données",
