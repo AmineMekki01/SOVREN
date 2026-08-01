@@ -309,3 +309,165 @@ async def test_sync_gdrive_no_folder(client, admin_headers, session_factory, mon
 
     res = await client.post("/api/admin/knowledge-sources/gdrive-nofolder/sync", headers=admin_headers)
     assert res.status_code == 400
+
+
+async def test_sync_s3_missing_connector(client, admin_headers, session_factory):
+    async with session_factory() as session:
+        ks = KnowledgeSource(
+            slug="s3-no-conn",
+            name="S3 No Connector",
+            source_type="s3",
+            config={"bucket": "b"},
+        )
+        session.add(ks)
+        await session.commit()
+    res = await client.post("/api/admin/knowledge-sources/s3-no-conn/sync", headers=admin_headers)
+    assert res.status_code == 400
+    assert "connector" in res.json()["detail"].lower()
+
+
+async def test_sync_gdrive_missing_connector(client, admin_headers, session_factory):
+    async with session_factory() as session:
+        ks = KnowledgeSource(
+            slug="gdrive-no-conn",
+            name="GDrive No Connector",
+            source_type="gdrive",
+            config={"folder_id": "f1"},
+        )
+        session.add(ks)
+        await session.commit()
+    res = await client.post("/api/admin/knowledge-sources/gdrive-no-conn/sync", headers=admin_headers)
+    assert res.status_code == 400
+    assert "connector" in res.json()["detail"].lower()
+
+
+# Note: trigger_knowledge_source_sync's final `raise HTTPException(400, "Sync
+# not supported for this source type")` branch is unreachable through the
+# real API -- KnowledgeSource.source_type is a DB enum restricted to
+# notion/s3/gdrive, so no legitimately-created row can hit it.
+
+
+# ---------------------------------------------------------------------------
+# list
+# ---------------------------------------------------------------------------
+
+
+async def test_list_knowledge_sources_returns_data(client, admin_headers, session_factory):
+    async with session_factory() as session:
+        session.add(KnowledgeSource(slug="listed-src", name="Listed", source_type="s3", config={}))
+        await session.commit()
+
+    res = await client.get("/api/admin/knowledge-sources", headers=admin_headers)
+    assert res.status_code == 200
+    slugs = {ks["slug"] for ks in res.json()}
+    assert "listed-src" in slugs
+
+
+# ---------------------------------------------------------------------------
+# update (PATCH)
+# ---------------------------------------------------------------------------
+
+
+async def test_update_knowledge_source_not_found(client, admin_headers):
+    res = await client.patch(
+        "/api/admin/knowledge-sources/nonexistent", headers=admin_headers, json={"name": "New Name"}
+    )
+    assert res.status_code == 404
+
+
+async def test_update_knowledge_source(client, admin_headers, session_factory):
+    async with session_factory() as session:
+        session.add(KnowledgeSource(slug="update-src", name="Original", source_type="s3", config={"bucket": "b"}))
+        await session.commit()
+
+    res = await client.patch(
+        "/api/admin/knowledge-sources/update-src",
+        headers=admin_headers,
+        json={"name": "Renamed", "config": {"bucket": "b2"}},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["name"] == "Renamed"
+    assert body["config"]["bucket"] == "b2"
+
+
+# ---------------------------------------------------------------------------
+# sync-status
+# ---------------------------------------------------------------------------
+
+
+async def test_get_sync_status_not_found(client, admin_headers):
+    res = await client.get("/api/admin/knowledge-sources/nonexistent/sync-status", headers=admin_headers)
+    assert res.status_code == 404
+
+
+async def test_get_sync_status(client, admin_headers, session_factory, monkeypatch):
+    async with session_factory() as session:
+        ks = KnowledgeSource(
+            slug="status-src",
+            name="Status Source",
+            source_type="s3",
+            config={},
+            status="ready",
+            chunk_count=42,
+        )
+        session.add(ks)
+        await session.commit()
+
+    class FakeRAGService:
+        async def get_source_metadata(self, knowledge_source_id: str):
+            return {
+                "doc-b": {"title": "B Doc", "chunk_count": 3, "source_modified_at": None},
+                "doc-a": {"title": "A Doc", "chunk_count": 5, "source_modified_at": None},
+            }
+
+    monkeypatch.setattr("app.domains.knowledge.router.get_rag_service", lambda: FakeRAGService())
+
+    res = await client.get("/api/admin/knowledge-sources/status-src/sync-status", headers=admin_headers)
+    assert res.status_code == 200
+    body = res.json()
+    assert body["slug"] == "status-src"
+    assert body["chunk_count"] == 42
+    assert body["document_count"] == 2
+    # sorted by title
+    assert [d["title"] for d in body["documents"]] == ["A Doc", "B Doc"]
+
+
+# ---------------------------------------------------------------------------
+# delete: connected_sources cleanup + runtime refresh
+# ---------------------------------------------------------------------------
+
+
+async def test_delete_knowledge_source_cleans_up_connected_agents(client, admin_headers, session_factory, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from app.main import app as fastapi_app
+    from app.models import AgentSettings
+
+    class FakeRAGService:
+        async def delete_by_knowledge_source(self, *args, **kwargs):
+            pass
+
+    monkeypatch.setattr("app.domains.knowledge.router.get_rag_service", lambda: FakeRAGService())
+
+    async with session_factory() as session:
+        ks = KnowledgeSource(slug="cleanup-src", name="Cleanup", source_type="s3", config={})
+        session.add(ks)
+        agent = AgentSettings(slug="agent-with-source", name="Agent", connected_sources=["cleanup-src"])
+        session.add(agent)
+        await session.commit()
+
+    runtime = AsyncMock()
+    fastapi_app.state.runtime = runtime
+    try:
+        res = await client.delete("/api/admin/knowledge-sources/cleanup-src", headers=admin_headers)
+        assert res.status_code == 204
+        runtime.refresh_graph.assert_awaited_once()
+    finally:
+        fastapi_app.state.runtime = None
+
+    async with session_factory() as session:
+        from sqlalchemy import select
+
+        refreshed = await session.scalar(select(AgentSettings).where(AgentSettings.slug == "agent-with-source"))
+        assert refreshed.connected_sources == []

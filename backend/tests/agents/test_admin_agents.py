@@ -565,3 +565,238 @@ async def test_create_agent_uploads_not_configured(client, admin_headers):
     )
     assert res.status_code == 400
     assert "upload" in res.json()["detail"].lower()
+
+
+# ---------------------------------------------------------------------------
+# _validate_upload_settings sub-branches
+# ---------------------------------------------------------------------------
+
+
+async def test_create_agent_uploads_settings_disabled(client, admin_headers, session_factory):
+    async with session_factory() as session:
+        us = UploadSettings(enabled=False)
+        session.add(us)
+        await session.commit()
+
+    res = await client.post(
+        "/api/admin/agents",
+        headers=admin_headers,
+        json={"slug": "upload-agent", "name": "Upload", "allow_uploads": True},
+    )
+    assert res.status_code == 400
+    assert "not globally enabled" in res.json()["detail"].lower()
+
+
+async def test_create_agent_uploads_no_s3_connector(client, admin_headers, session_factory):
+    async with session_factory() as session:
+        us = UploadSettings(enabled=True)
+        session.add(us)
+        await session.commit()
+
+    res = await client.post(
+        "/api/admin/agents",
+        headers=admin_headers,
+        json={"slug": "upload-agent", "name": "Upload", "allow_uploads": True},
+    )
+    assert res.status_code == 400
+    assert "no s3 connector" in res.json()["detail"].lower()
+
+
+async def test_create_agent_uploads_no_bucket(client, admin_headers, session_factory):
+    async with session_factory() as session:
+        secret = Secret(slug="s3-secret", name="S3", secret_type="s3", credentials_encrypted="enc")
+        session.add(secret)
+        await session.flush()
+        conn = Connector(slug="s3-conn", name="S3", connector_type="s3", secret_id=secret.id)
+        session.add(conn)
+        await session.commit()
+        await session.refresh(conn)
+        us = UploadSettings(enabled=True, s3_connector_id=conn.id, s3_bucket="")
+        session.add(us)
+        await session.commit()
+
+    res = await client.post(
+        "/api/admin/agents",
+        headers=admin_headers,
+        json={"slug": "upload-agent", "name": "Upload", "allow_uploads": True},
+    )
+    assert res.status_code == 400
+    assert "bucket" in res.json()["detail"].lower()
+
+
+async def test_save_draft_uploads_not_configured(client, admin_headers, session_factory):
+    await _seed_agent(session_factory, slug="hr", name="HR")
+    res = await client.post(
+        "/api/admin/agents/hr/draft",
+        headers=admin_headers,
+        json={"allow_uploads": True},
+    )
+    assert res.status_code == 400
+    assert "upload" in res.json()["detail"].lower()
+
+
+# ---------------------------------------------------------------------------
+# sovereignty enforcement
+# ---------------------------------------------------------------------------
+
+
+async def test_create_agent_rejects_non_sovereign_model(client, admin_headers, session_factory):
+    """Default (no LLMSettings row) sovereignty profile is eu_sovereign,
+    which does not include the frontier-only "gpt-5.6-sol" model."""
+    res = await client.post(
+        "/api/admin/agents",
+        headers=admin_headers,
+        json={"slug": "sov-agent", "name": "Sov", "llm_model": "gpt-5.6-sol", "allow_uploads": False},
+    )
+    assert res.status_code == 422
+    assert "sovereignty" in res.json()["detail"].lower()
+
+
+async def test_update_agent_rejects_non_sovereign_model(client, admin_headers, session_factory):
+    await _seed_agent(session_factory, slug="hr", name="HR")
+    res = await client.put(
+        "/api/admin/agents/hr",
+        headers=admin_headers,
+        json={"llm_model": "gpt-5.6-sol"},
+    )
+    assert res.status_code == 422
+
+
+async def test_publish_rejects_non_sovereign_model_from_draft(client, admin_headers, session_factory, monkeypatch):
+    """A draft can carry a model id straight through model_dump into
+    draft_config without going through update_agent_setting's own guard --
+    publish must re-check sovereignty on whatever's about to go live."""
+    await _seed_upload_settings(session_factory, monkeypatch)
+    await _seed_agent(session_factory, slug="hr", name="HR")
+    async with session_factory() as session:
+        from sqlalchemy import select
+
+        row = await session.scalar(select(AgentSettings).where(AgentSettings.slug == "hr"))
+        row.draft_config = {"llm_model": "gpt-5.6-sol"}
+        await session.commit()
+
+    res = await client.post("/api/admin/agents/hr/publish", headers=admin_headers, json={})
+    assert res.status_code == 422
+
+
+async def test_restore_rejects_non_sovereign_model(client, admin_headers, session_factory):
+    agent = await _seed_agent(session_factory, slug="hr", name="HR")
+    async with session_factory() as session:
+        v1 = AgentVersion(
+            agent_settings_id=agent.id,
+            version_number=1,
+            config={"name": "HR", "llm_model": "gpt-5.6-sol"},
+            notes="v1",
+        )
+        session.add(v1)
+        await session.commit()
+        await session.refresh(v1)
+
+    res = await client.post(f"/api/admin/agents/hr/restore/{v1.id}", headers=admin_headers)
+    assert res.status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# agent_type change blocked by an enabled workflow
+# ---------------------------------------------------------------------------
+
+
+async def test_update_agent_type_blocked_by_enabled_workflow(client, admin_headers, session_factory):
+    from app.models import AgentWorkflow
+
+    await _seed_agent(session_factory, slug="hr", name="HR", agent_type="standard")
+    async with session_factory() as session:
+        wf = AgentWorkflow(owner_agent_slug="hr", name="WF", enabled=True, definition={"nodes": [], "edges": []})
+        session.add(wf)
+        await session.commit()
+
+    res = await client.put(
+        "/api/admin/agents/hr",
+        headers=admin_headers,
+        json={"agent_type": "deep_research"},
+    )
+    assert res.status_code == 422
+    assert "workflow" in res.json()["detail"].lower()
+
+
+async def test_update_agent_type_allowed_when_workflow_disabled(client, admin_headers, session_factory):
+    from app.models import AgentWorkflow
+
+    await _seed_agent(session_factory, slug="hr", name="HR", agent_type="standard")
+    async with session_factory() as session:
+        wf = AgentWorkflow(owner_agent_slug="hr", name="WF", enabled=False, definition={"nodes": [], "edges": []})
+        session.add(wf)
+        await session.commit()
+
+    res = await client.put(
+        "/api/admin/agents/hr",
+        headers=admin_headers,
+        json={"agent_type": "deep_research"},
+    )
+    assert res.status_code == 200
+    assert res.json()["agent_type"] == "deep_research"
+
+
+# ---------------------------------------------------------------------------
+# connected_sources -> retrieval_enabled auto-toggle
+# ---------------------------------------------------------------------------
+
+
+async def test_create_agent_with_connected_sources_enables_retrieval(client, admin_headers, session_factory):
+    res = await client.post(
+        "/api/admin/agents",
+        headers=admin_headers,
+        json={"slug": "rag-agent", "name": "RAG", "connected_sources": ["some-source"], "allow_uploads": False},
+    )
+    assert res.status_code == 201
+    assert res.json()["retrieval_enabled"] is True
+
+
+async def test_update_agent_clearing_connected_sources_disables_retrieval(client, admin_headers, session_factory):
+    await _seed_agent(
+        session_factory, slug="hr", name="HR", connected_sources=["src"], retrieval_enabled=True
+    )
+    res = await client.put(
+        "/api/admin/agents/hr",
+        headers=admin_headers,
+        json={"connected_sources": []},
+    )
+    assert res.status_code == 200
+    assert res.json()["retrieval_enabled"] is False
+
+
+# ---------------------------------------------------------------------------
+# versions: not-found edge cases
+# ---------------------------------------------------------------------------
+
+
+async def test_list_agent_versions_nonexistent_agent(client, admin_headers):
+    res = await client.get("/api/admin/agents/nonexistent/versions", headers=admin_headers)
+    assert res.status_code == 404
+
+
+async def test_get_agent_version_nonexistent_agent(client, admin_headers):
+    import uuid
+
+    res = await client.get(f"/api/admin/agents/nonexistent/versions/{uuid.uuid4()}", headers=admin_headers)
+    assert res.status_code == 404
+
+
+async def test_get_agent_version_wrong_agent(client, admin_headers, session_factory):
+    """A version id that exists but belongs to a different agent must 404,
+    not leak another agent's config through this agent's slug."""
+    agent_a = await _seed_agent(session_factory, slug="agent-a", name="A")
+    await _seed_agent(session_factory, slug="agent-b", name="B")
+    async with session_factory() as session:
+        v1 = AgentVersion(agent_settings_id=agent_a.id, version_number=1, config={"name": "A"}, notes="v1")
+        session.add(v1)
+        await session.commit()
+        await session.refresh(v1)
+
+    res = await client.get(f"/api/admin/agents/agent-b/versions/{v1.id}", headers=admin_headers)
+    assert res.status_code == 404
+
+
+async def test_discard_draft_nonexistent_agent(client, admin_headers):
+    res = await client.post("/api/admin/agents/nonexistent/discard-draft", headers=admin_headers)
+    assert res.status_code == 404

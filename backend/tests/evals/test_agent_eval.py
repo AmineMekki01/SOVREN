@@ -242,3 +242,256 @@ async def test_get_eval_result_trace_happy_path(client, admin_headers, session_f
     assert body["id"] == "abc123"
     assert body["agent_id"] == "hr"
     assert mock_get.call_args[0][0] == "abc123"
+
+
+# ---------------------------------------------------------------------------
+# test-set / test not-found branches
+# ---------------------------------------------------------------------------
+
+
+async def test_update_eval_test_set_not_found(client, admin_headers, session_factory):
+    await _seed_agent(session_factory)
+    res = await client.put(
+        f"/api/admin/agents/hr/eval-test-sets/{uuid.uuid4()}", headers=admin_headers, json={"name": "X"}
+    )
+    assert res.status_code == 404
+
+
+async def test_delete_eval_test_set_not_found(client, admin_headers, session_factory):
+    await _seed_agent(session_factory)
+    res = await client.delete(f"/api/admin/agents/hr/eval-test-sets/{uuid.uuid4()}", headers=admin_headers)
+    assert res.status_code == 404
+
+
+async def test_create_eval_test_test_set_not_found(client, admin_headers, session_factory):
+    await _seed_agent(session_factory)
+    res = await client.post(
+        f"/api/admin/agents/hr/eval-test-sets/{uuid.uuid4()}/tests",
+        headers=admin_headers,
+        json={"question": "Q", "expected_answer": "A"},
+    )
+    assert res.status_code == 404
+
+
+async def test_update_eval_test(client, admin_headers, session_factory):
+    agent = await _seed_agent(session_factory)
+    ts = await _seed_test_set(session_factory, agent)
+    create_res = await client.post(
+        f"/api/admin/agents/hr/eval-test-sets/{ts.id}/tests",
+        headers=admin_headers,
+        json={"question": "Q1", "expected_answer": "A1"},
+    )
+    test_id = create_res.json()["id"]
+
+    res = await client.put(
+        f"/api/admin/agents/hr/eval-test-sets/{ts.id}/tests/{test_id}",
+        headers=admin_headers,
+        json={"question": "Q1 updated"},
+    )
+    assert res.status_code == 200
+    assert res.json()["question"] == "Q1 updated"
+
+
+async def test_update_eval_test_wrong_test_set_not_found(client, admin_headers, session_factory):
+    agent = await _seed_agent(session_factory)
+    ts1 = await _seed_test_set(session_factory, agent, name="Set 1")
+    ts2 = await _seed_test_set(session_factory, agent, name="Set 2")
+    create_res = await client.post(
+        f"/api/admin/agents/hr/eval-test-sets/{ts1.id}/tests",
+        headers=admin_headers,
+        json={"question": "Q1", "expected_answer": "A1"},
+    )
+    test_id = create_res.json()["id"]
+
+    res = await client.put(
+        f"/api/admin/agents/hr/eval-test-sets/{ts2.id}/tests/{test_id}",
+        headers=admin_headers,
+        json={"question": "nope"},
+    )
+    assert res.status_code == 404
+
+
+async def test_delete_eval_test(client, admin_headers, session_factory):
+    agent = await _seed_agent(session_factory)
+    ts = await _seed_test_set(session_factory, agent)
+    create_res = await client.post(
+        f"/api/admin/agents/hr/eval-test-sets/{ts.id}/tests",
+        headers=admin_headers,
+        json={"question": "Q1", "expected_answer": "A1"},
+    )
+    test_id = create_res.json()["id"]
+
+    res = await client.delete(
+        f"/api/admin/agents/hr/eval-test-sets/{ts.id}/tests/{test_id}", headers=admin_headers
+    )
+    assert res.status_code == 204
+
+
+async def test_delete_eval_test_not_found(client, admin_headers, session_factory):
+    agent = await _seed_agent(session_factory)
+    ts = await _seed_test_set(session_factory, agent)
+    res = await client.delete(
+        f"/api/admin/agents/hr/eval-test-sets/{ts.id}/tests/{uuid.uuid4()}", headers=admin_headers
+    )
+    assert res.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# eval-runs: invalid test set ids, detail with results, delete
+# ---------------------------------------------------------------------------
+
+
+async def test_create_eval_run_invalid_test_set_ids(client, admin_headers, session_factory, monkeypatch):
+    await _seed_agent(session_factory)
+
+    async def fake_delay(*_args, **_kwargs):
+        pass
+    monkeypatch.setattr("app.domains.evals.tasks.execute_eval_run.delay", fake_delay)
+
+    res = await client.post(
+        "/api/admin/agents/hr/eval-runs",
+        headers=admin_headers,
+        json={"name": "Run 1", "test_set_ids": [str(uuid.uuid4())]},
+    )
+    assert res.status_code == 400
+
+
+async def test_get_eval_run_detail_with_results(client, admin_headers, session_factory):
+    agent = await _seed_agent(session_factory)
+    run, _result = await _seed_run_with_result(session_factory, agent, trace_url="http://localhost:3000/trace/xyz")
+
+    res = await client.get(f"/api/admin/agents/hr/eval-runs/{run.id}", headers=admin_headers)
+    assert res.status_code == 200
+    body = res.json()
+    assert body["total_tests"] == 1
+    assert len(body["results"]) == 1
+    assert body["results"][0]["test_name"] == "q"
+
+
+async def test_delete_eval_run(client, admin_headers, session_factory):
+    agent = await _seed_agent(session_factory)
+    async with session_factory() as session:
+        run = AgentEvalRun(agent_id=agent.id, name="Run 1", status="completed", thresholds={}, created_by="admin@example.com")
+        session.add(run)
+        await session.commit()
+        await session.refresh(run)
+
+    res = await client.delete(f"/api/admin/agents/hr/eval-runs/{run.id}", headers=admin_headers)
+    assert res.status_code == 204
+
+
+async def test_delete_eval_run_not_found(client, admin_headers, session_factory):
+    await _seed_agent(session_factory)
+    res = await client.delete(f"/api/admin/agents/hr/eval-runs/{uuid.uuid4()}", headers=admin_headers)
+    assert res.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# eval-schedules
+# ---------------------------------------------------------------------------
+
+
+async def test_list_eval_schedules_admin_only(client, auth_headers):
+    res = await client.get("/api/admin/agents/hr/eval-schedules", headers=auth_headers)
+    assert res.status_code == 403
+
+
+async def test_list_eval_schedules_empty(client, admin_headers, session_factory):
+    await _seed_agent(session_factory)
+    res = await client.get("/api/admin/agents/hr/eval-schedules", headers=admin_headers)
+    assert res.status_code == 200
+    assert res.json() == []
+
+
+async def test_create_eval_schedule(client, admin_headers, session_factory):
+    agent = await _seed_agent(session_factory)
+    ts = await _seed_test_set(session_factory, agent)
+
+    res = await client.post(
+        "/api/admin/agents/hr/eval-schedules",
+        headers=admin_headers,
+        json={
+            "name": "Weekly",
+            "frequency": "weekly",
+            "interval": 1,
+            "start_date": "2026-01-01T00:00:00Z",
+            "test_set_ids": [str(ts.id)],
+        },
+    )
+    assert res.status_code == 201
+    body = res.json()
+    assert body["name"] == "Weekly"
+    assert body["enabled"] is True
+
+
+async def test_create_eval_schedule_invalid_test_set_ids(client, admin_headers, session_factory):
+    await _seed_agent(session_factory)
+    res = await client.post(
+        "/api/admin/agents/hr/eval-schedules",
+        headers=admin_headers,
+        json={
+            "name": "Weekly",
+            "frequency": "weekly",
+            "start_date": "2026-01-01T00:00:00Z",
+            "test_set_ids": [str(uuid.uuid4())],
+        },
+    )
+    assert res.status_code == 400
+
+
+async def _seed_schedule(session_factory, agent, **kwargs):
+    from datetime import UTC, datetime
+
+    from app.models import AgentEvalSchedule
+
+    async with session_factory() as session:
+        schedule = AgentEvalSchedule(
+            agent_id=agent.id,
+            name=kwargs.pop("name", "Weekly"),
+            frequency=kwargs.pop("frequency", "weekly"),
+            interval=kwargs.pop("interval", 1),
+            start_date=kwargs.pop("start_date", datetime(2026, 1, 1, tzinfo=UTC)),
+            created_by="admin@example.com",
+            **kwargs,
+        )
+        session.add(schedule)
+        await session.commit()
+        await session.refresh(schedule)
+        return schedule
+
+
+async def test_update_eval_schedule(client, admin_headers, session_factory):
+    agent = await _seed_agent(session_factory)
+    schedule = await _seed_schedule(session_factory, agent)
+
+    res = await client.put(
+        f"/api/admin/agents/hr/eval-schedules/{schedule.id}",
+        headers=admin_headers,
+        json={"enabled": False, "name": "Renamed"},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["enabled"] is False
+    assert body["name"] == "Renamed"
+
+
+async def test_update_eval_schedule_not_found(client, admin_headers, session_factory):
+    await _seed_agent(session_factory)
+    res = await client.put(
+        f"/api/admin/agents/hr/eval-schedules/{uuid.uuid4()}", headers=admin_headers, json={"enabled": False}
+    )
+    assert res.status_code == 404
+
+
+async def test_delete_eval_schedule(client, admin_headers, session_factory):
+    agent = await _seed_agent(session_factory)
+    schedule = await _seed_schedule(session_factory, agent)
+
+    res = await client.delete(f"/api/admin/agents/hr/eval-schedules/{schedule.id}", headers=admin_headers)
+    assert res.status_code == 204
+
+
+async def test_delete_eval_schedule_not_found(client, admin_headers, session_factory):
+    await _seed_agent(session_factory)
+    res = await client.delete(f"/api/admin/agents/hr/eval-schedules/{uuid.uuid4()}", headers=admin_headers)
+    assert res.status_code == 404
