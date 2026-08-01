@@ -1,0 +1,319 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import AdminKnowledgeSources from "./AdminKnowledgeSourcesPage";
+import type {
+  Connector,
+  GDriveResource,
+  KnowledgeSource,
+  NotionResource,
+  S3Bucket,
+  SyncStatusOut,
+} from "@/lib/api";
+
+vi.mock("@/lib/api", () => ({
+  api: {
+    listKnowledgeSources: vi.fn(),
+    listConnectors: vi.fn(),
+    createKnowledgeSource: vi.fn(),
+    deleteKnowledgeSource: vi.fn(),
+    updateKnowledgeSource: vi.fn(),
+    syncKnowledgeSource: vi.fn(),
+    getSyncStatus: vi.fn(),
+    listNotionDatabases: vi.fn(),
+    listNotionPages: vi.fn(),
+    listS3Buckets: vi.fn(),
+    listGDriveRoot: vi.fn(),
+    listGDriveChildren: vi.fn(),
+  },
+}));
+
+import { api } from "@/lib/api";
+
+function makeSource(overrides: Partial<KnowledgeSource> = {}): KnowledgeSource {
+  return {
+    id: "src-1",
+    slug: "handbook",
+    name: "Employee Handbook",
+    source_type: "notion",
+    config: { database_id: "db-12345678abc" },
+    status: "ready",
+    last_sync_at: "2026-01-01T00:00:00Z",
+    chunk_count: 42,
+    connector_id: "conn-1",
+    created_at: "2026-01-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+function makeConnector(overrides: Partial<Connector> = {}): Connector {
+  return {
+    id: "conn-1",
+    slug: "notion-main",
+    name: "Notion Main",
+    connector_type: "notion",
+    secret_id: "sec-1",
+    secret_name: "Notion Token",
+    config: null,
+    created_at: "2026-01-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+function makeNotionResource(overrides: Partial<NotionResource> = {}): NotionResource {
+  return { id: "db-abc123", name: "HR Policies", type: "database", url: null, ...overrides };
+}
+
+function makeS3Bucket(overrides: Partial<S3Bucket> = {}): S3Bucket {
+  return { name: "uploads-bucket", created_at: "2026-01-01T00:00:00Z", ...overrides };
+}
+
+function makeGDriveResource(overrides: Partial<GDriveResource> = {}): GDriveResource {
+  return { id: "folder-1", name: "Shared Docs", type: "folder", mime_type: null, url: null, ...overrides };
+}
+
+function makeSyncStatus(overrides: Partial<SyncStatusOut> = {}): SyncStatusOut {
+  return {
+    slug: "handbook",
+    status: "ready",
+    last_sync_at: "2026-01-01T00:00:00Z",
+    chunk_count: 42,
+    document_count: 2,
+    documents: [
+      {
+        source_id: "doc-1",
+        title: "Policy - Refunds",
+        chunk_count: 10,
+        source_modified_at: "2026-01-01T00:00:00Z",
+        ingested_at: "2026-01-01T00:00:00Z",
+        source_type: "notion",
+        file_name: null,
+        source_url: null,
+      },
+    ],
+    ...overrides,
+  };
+}
+
+describe("AdminKnowledgeSourcesPage", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.spyOn(window, "alert").mockImplementation(() => {});
+    vi.mocked(api.listKnowledgeSources).mockResolvedValue([]);
+    vi.mocked(api.listConnectors).mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it("loads and renders existing knowledge sources", async () => {
+    vi.mocked(api.listKnowledgeSources).mockResolvedValue([makeSource()]);
+    vi.mocked(api.listConnectors).mockResolvedValue([makeConnector()]);
+    render(<AdminKnowledgeSources />);
+
+    expect(await screen.findByText("Employee Handbook")).toBeInTheDocument();
+    expect(screen.getByText("knowledgeSources.connectorLabel")).toBeInTheDocument();
+  });
+
+  it("shows the empty state when there are no sources", async () => {
+    render(<AdminKnowledgeSources />);
+
+    expect(await screen.findByText("knowledgeSources.noSourcesConfigured")).toBeInTheDocument();
+  });
+
+  it("shows a loading spinner while sources are loading", () => {
+    vi.mocked(api.listKnowledgeSources).mockReturnValue(new Promise(() => {}));
+    render(<AdminKnowledgeSources />);
+
+    expect(screen.getByText("knowledgeSources.loadingSources")).toBeInTheDocument();
+  });
+
+  it("filters the connector select to connectors matching the chosen source type", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listConnectors).mockResolvedValue([
+      makeConnector({ id: "conn-notion", connector_type: "notion", name: "Notion Conn" }),
+      makeConnector({ id: "conn-s3", connector_type: "s3", name: "S3 Conn" }),
+    ]);
+    render(<AdminKnowledgeSources />);
+
+    await screen.findByText("knowledgeSources.noSourcesConfigured");
+    await user.click(screen.getByText("knowledgeSources.addSource"));
+
+    expect(screen.getByText("Notion Conn (notion-main)")).toBeInTheDocument();
+    expect(screen.queryByText("S3 Conn (s3-main)")).not.toBeInTheDocument();
+  });
+
+  it("shows a prompt to select a connector before browsing", async () => {
+    const user = userEvent.setup();
+    render(<AdminKnowledgeSources />);
+
+    await screen.findByText("knowledgeSources.noSourcesConfigured");
+    await user.click(screen.getByText("knowledgeSources.addSource"));
+
+    expect(screen.getByText("knowledgeSources.selectNotionPrompt")).toBeInTheDocument();
+  });
+
+  it("creating a source with the minimum required fields calls createKnowledgeSource", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.createKnowledgeSource).mockResolvedValue(makeSource());
+    render(<AdminKnowledgeSources />);
+
+    await screen.findByText("knowledgeSources.noSourcesConfigured");
+    await user.click(screen.getByText("knowledgeSources.addSource"));
+    await user.type(screen.getByPlaceholderText("knowledgeSources.slugPlaceholder"), "policies");
+    await user.type(screen.getByPlaceholderText("knowledgeSources.namePlaceholder"), "Policies");
+    await user.click(screen.getByText("knowledgeSources.createSource"));
+
+    await waitFor(() =>
+      expect(api.createKnowledgeSource).toHaveBeenCalledWith(
+        expect.objectContaining({ slug: "policies", name: "Policies", source_type: "notion" })
+      )
+    );
+  });
+
+  it("browsing Notion databases lists results, and selecting one fills in the database id", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listConnectors).mockResolvedValue([makeConnector()]);
+    vi.mocked(api.listNotionDatabases).mockResolvedValue([makeNotionResource()]);
+    render(<AdminKnowledgeSources />);
+
+    await screen.findByText("knowledgeSources.noSourcesConfigured");
+    await user.click(screen.getByText("knowledgeSources.addSource"));
+    await user.selectOptions(screen.getByText("knowledgeSources.selectConnector").closest("select")!, "conn-1");
+    await user.click(screen.getByText("knowledgeSources.browseNotion"));
+
+    expect(await screen.findByText(/HR Policies/)).toBeInTheDocument();
+
+    await user.click(screen.getByText(/HR Policies/));
+
+    expect(screen.getByText(/knowledgeSources.selected/)).toBeInTheDocument();
+  });
+
+  it("shows a warning when browsing Notion finds nothing", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listConnectors).mockResolvedValue([makeConnector()]);
+    vi.mocked(api.listNotionDatabases).mockResolvedValue([]);
+    render(<AdminKnowledgeSources />);
+
+    await screen.findByText("knowledgeSources.noSourcesConfigured");
+    await user.click(screen.getByText("knowledgeSources.addSource"));
+    await user.selectOptions(screen.getByText("knowledgeSources.selectConnector").closest("select")!, "conn-1");
+    await user.click(screen.getByText("knowledgeSources.browseNotion"));
+
+    expect(await screen.findByText("knowledgeSources.noDatabasesFound")).toBeInTheDocument();
+  });
+
+  it("browsing S3 lists buckets, and selecting one from the dropdown sets the bucket in config", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listConnectors).mockResolvedValue([makeConnector({ id: "conn-s3", connector_type: "s3", slug: "s3-main" })]);
+    vi.mocked(api.listS3Buckets).mockResolvedValue([makeS3Bucket()]);
+    render(<AdminKnowledgeSources />);
+
+    await screen.findByText("knowledgeSources.noSourcesConfigured");
+    await user.click(screen.getByText("knowledgeSources.addSource"));
+    await user.selectOptions(screen.getByDisplayValue("Notion"), "s3");
+    await user.selectOptions(screen.getByText("knowledgeSources.selectConnector").closest("select")!, "conn-s3");
+    await user.click(screen.getByText("knowledgeSources.listBuckets"));
+
+    const bucketSelect = await screen.findByText("knowledgeSources.selectBucket");
+    await user.selectOptions(bucketSelect.closest("select")!, "uploads-bucket");
+
+    expect(screen.getAllByDisplayValue("uploads-bucket").length).toBeGreaterThan(0);
+  });
+
+  it("browsing Google Drive lists folders, navigating into one shows a breadcrumb, and 'use this folder' fills the config", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listConnectors).mockResolvedValue([makeConnector({ id: "conn-gdrive", connector_type: "gdrive", slug: "gdrive-main" })]);
+    vi.mocked(api.listGDriveRoot).mockResolvedValue([makeGDriveResource()]);
+    vi.mocked(api.listGDriveChildren).mockResolvedValue([]);
+    render(<AdminKnowledgeSources />);
+
+    await screen.findByText("knowledgeSources.noSourcesConfigured");
+    await user.click(screen.getByText("knowledgeSources.addSource"));
+    await user.selectOptions(screen.getByDisplayValue("Notion"), "gdrive");
+    await user.selectOptions(screen.getByText("knowledgeSources.selectConnector").closest("select")!, "conn-gdrive");
+    await user.click(screen.getByText("knowledgeSources.browseDrive"));
+
+    await user.click(await screen.findByText(/Shared Docs/));
+
+    expect(await screen.findByText("Shared Docs")).toBeInTheDocument();
+    expect(api.listGDriveChildren).toHaveBeenCalledWith("gdrive-main", "folder-1");
+
+    await user.click(screen.getByText("knowledgeSources.useThisFolder"));
+
+    expect(screen.getByDisplayValue("folder-1")).toBeInTheDocument();
+  });
+
+  it("deleting a source confirms and calls deleteKnowledgeSource", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listKnowledgeSources).mockResolvedValue([makeSource()]);
+    vi.mocked(api.deleteKnowledgeSource).mockResolvedValue(undefined);
+    render(<AdminKnowledgeSources />);
+
+    await user.click(await screen.findByTitle("knowledgeSources.delete"));
+
+    expect(window.confirm).toHaveBeenCalled();
+    await waitFor(() => expect(api.deleteKnowledgeSource).toHaveBeenCalledWith("handbook"));
+  });
+
+  it("renaming a source inline saves on Enter and calls updateKnowledgeSource", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listKnowledgeSources).mockResolvedValue([makeSource()]);
+    vi.mocked(api.updateKnowledgeSource).mockResolvedValue(makeSource({ name: "HR Handbook" }));
+    render(<AdminKnowledgeSources />);
+
+    await user.click(await screen.findByTitle("knowledgeSources.rename"));
+    const input = screen.getByDisplayValue("Employee Handbook");
+    await user.clear(input);
+    await user.type(input, "HR Handbook{Enter}");
+
+    await waitFor(() =>
+      expect(api.updateKnowledgeSource).toHaveBeenCalledWith("handbook", { name: "HR Handbook" })
+    );
+  });
+
+  it("pressing Escape while renaming cancels without saving", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listKnowledgeSources).mockResolvedValue([makeSource()]);
+    render(<AdminKnowledgeSources />);
+
+    await user.click(await screen.findByTitle("knowledgeSources.rename"));
+    await user.type(screen.getByDisplayValue("Employee Handbook"), "{Escape}");
+
+    expect(api.updateKnowledgeSource).not.toHaveBeenCalled();
+    expect(screen.queryByDisplayValue(/Employee Handbook/)).not.toBeInTheDocument();
+  });
+
+  it("expanding sync details fetches and shows the sync status once, without refetching on collapse/expand", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listKnowledgeSources).mockResolvedValue([makeSource()]);
+    vi.mocked(api.getSyncStatus).mockResolvedValue(makeSyncStatus());
+    render(<AdminKnowledgeSources />);
+
+    await user.click(await screen.findByText("knowledgeSources.details"));
+
+    expect(await screen.findByText("2")).toBeInTheDocument();
+    expect(api.getSyncStatus).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByText("knowledgeSources.details"));
+    await user.click(screen.getByText("knowledgeSources.details"));
+
+    expect(api.getSyncStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("triggering a sync calls syncKnowledgeSource and shows the syncing state", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ delay: null });
+    vi.mocked(api.listKnowledgeSources).mockResolvedValue([makeSource({ status: "ready" })]);
+    vi.mocked(api.syncKnowledgeSource).mockResolvedValue({ task_id: "task-1", status: "queued" });
+    render(<AdminKnowledgeSources />);
+
+    await user.click(await screen.findByText("knowledgeSources.sync"));
+
+    await waitFor(() => expect(api.syncKnowledgeSource).toHaveBeenCalledWith("handbook"));
+    expect(screen.getByText("knowledgeSources.syncingLabel")).toBeInTheDocument();
+  });
+});
