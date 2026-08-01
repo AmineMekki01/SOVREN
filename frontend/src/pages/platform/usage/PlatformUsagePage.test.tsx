@@ -1,0 +1,106 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import PlatformUsagePage from "./PlatformUsagePage";
+import { api } from "@/lib/api";
+import type { PlatformUsageSummary, PlatformUsageTimeseriesPoint } from "@/lib/api";
+
+vi.mock("@/lib/api", () => ({
+  api: {
+    getPlatformUsageSummary: vi.fn(),
+    getPlatformUsageTimeseries: vi.fn(),
+  },
+}));
+
+function makeSummary(overrides: Partial<PlatformUsageSummary> = {}): PlatformUsageSummary {
+  return {
+    total_tokens: 1_500_000,
+    total_cost_usd: 42.5,
+    total_requests: 320,
+    input_tokens: 1_000_000,
+    output_tokens: 500_000,
+    by_tenant: [
+      { tenant_id: "tenant-1", tenant_slug: "acme", tenant_name: "Acme Ltd", tokens: 900_000, cost: 20, requests: 150 },
+    ],
+    ...overrides,
+  };
+}
+
+function makeTimeseries(): PlatformUsageTimeseriesPoint[] {
+  return [
+    { date: "2026-01-01", total_tokens: 1000, total_cost_usd: 1.2, request_count: 10 },
+    { date: "2026-01-02", total_tokens: 2000, total_cost_usd: 2.4, request_count: 20 },
+  ];
+}
+
+describe("PlatformUsagePage", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("shows a loading state before the summary resolves", () => {
+    vi.mocked(api.getPlatformUsageSummary).mockReturnValue(new Promise(() => {}));
+    vi.mocked(api.getPlatformUsageTimeseries).mockReturnValue(new Promise(() => {}));
+    const { container } = render(<PlatformUsagePage />);
+
+    expect(container.querySelector(".animate-spin")).toBeInTheDocument();
+  });
+
+  it("renders the summary cards and the by-tenant table on success", async () => {
+    vi.mocked(api.getPlatformUsageSummary).mockResolvedValue(makeSummary());
+    vi.mocked(api.getPlatformUsageTimeseries).mockResolvedValue(makeTimeseries());
+    render(<PlatformUsagePage />);
+
+    expect(await screen.findByText("1.50M")).toBeInTheDocument();
+    expect(screen.getByText("$42.50")).toBeInTheDocument();
+    expect(screen.getByText("320")).toBeInTheDocument();
+    expect(screen.getByText("Acme Ltd")).toBeInTheDocument();
+  });
+
+  it("shows an error message when loading fails", async () => {
+    vi.mocked(api.getPlatformUsageSummary).mockRejectedValue(new Error("usage service down"));
+    vi.mocked(api.getPlatformUsageTimeseries).mockRejectedValue(new Error("usage service down"));
+    render(<PlatformUsagePage />);
+
+    expect(await screen.findByText("usage service down")).toBeInTheDocument();
+  });
+
+  it("clicking a tenant row in the table filters usage to that tenant", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getPlatformUsageSummary).mockResolvedValue(makeSummary());
+    vi.mocked(api.getPlatformUsageTimeseries).mockResolvedValue(makeTimeseries());
+    render(<PlatformUsagePage />);
+
+    await screen.findByText("Acme Ltd");
+    await user.click(screen.getByRole("button", { name: /Acme Ltd/ }));
+
+    expect(await screen.findByText("usage.filteredToTenant")).toBeInTheDocument();
+    expect(vi.mocked(api.getPlatformUsageSummary).mock.calls.at(-1)?.[0]).toEqual({
+      tenant_id: "tenant-1",
+    });
+  });
+
+  it("clicking clear filter removes the tenant filter", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getPlatformUsageSummary).mockResolvedValue(makeSummary());
+    vi.mocked(api.getPlatformUsageTimeseries).mockResolvedValue(makeTimeseries());
+    render(<PlatformUsagePage />);
+
+    await screen.findByText("Acme Ltd");
+    await user.click(screen.getByRole("button", { name: /Acme Ltd/ }));
+    await screen.findByText("usage.filteredToTenant");
+
+    await user.click(screen.getByRole("button", { name: /usage.clearFilter/ }));
+
+    expect(screen.queryByText("usage.filteredToTenant")).not.toBeInTheDocument();
+  });
+
+  it("renders a no-data message when the timeseries is empty", async () => {
+    vi.mocked(api.getPlatformUsageSummary).mockResolvedValue(makeSummary({ by_tenant: [] }));
+    vi.mocked(api.getPlatformUsageTimeseries).mockResolvedValue([]);
+    render(<PlatformUsagePage />);
+
+    expect(await screen.findByText("usage.noUsageDataForPeriod")).toBeInTheDocument();
+    expect(screen.getByText("usage.noDataForPeriod")).toBeInTheDocument();
+  });
+});
