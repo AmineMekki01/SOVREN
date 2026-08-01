@@ -1,0 +1,267 @@
+import { describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { ContextModal, LaunchRunModal, RunDetailModal } from "./EvalModals";
+import type { AgentEvalRunDetail, AgentEvalTestSetDetail } from "@/lib/api";
+
+const mockNavigate = vi.hoisted(() => vi.fn());
+
+vi.mock("react-router-dom", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-router-dom")>();
+  return { ...actual, useNavigate: () => mockNavigate };
+});
+
+function makeTestSet(overrides: Partial<AgentEvalTestSetDetail> = {}): AgentEvalTestSetDetail {
+  return {
+    id: "set-1",
+    agent_id: "hr",
+    name: "Basics",
+    description: null,
+    created_at: "2026-01-01T00:00:00Z",
+    created_by: "admin@example.com",
+    tests: [],
+    ...overrides,
+  };
+}
+
+function makeRunDetail(overrides: Partial<AgentEvalRunDetail> = {}): AgentEvalRunDetail {
+  return {
+    id: "run-1",
+    agent_id: "hr",
+    name: "Nightly",
+    status: "completed",
+    thresholds: { score: 0.8 },
+    config_source: "published",
+    started_at: "2026-01-01T00:00:00Z",
+    completed_at: "2026-01-01T00:05:00Z",
+    created_at: "2026-01-01T00:00:00Z",
+    created_by: "admin@example.com",
+    pass_count: 1,
+    fail_count: 0,
+    total_tests: 1,
+    results: [],
+    ...overrides,
+  };
+}
+
+describe("LaunchRunModal", () => {
+  it("typing the run name calls setLaunchRunForm", async () => {
+    const user = userEvent.setup();
+    const setLaunchRunForm = vi.fn();
+    render(
+      <LaunchRunModal
+        launchRunForm={{ name: "", thresholds: { score: 0.5 }, selectedTestSetIds: new Set() }}
+        setLaunchRunForm={setLaunchRunForm}
+        evalTestSets={[]}
+        onClose={vi.fn()}
+        onLaunch={vi.fn()}
+      />
+    );
+
+    await user.type(screen.getByRole("textbox"), "N");
+
+    expect(setLaunchRunForm).toHaveBeenCalled();
+  });
+
+  it("the launch button is disabled without a name or a selected test set", () => {
+    render(
+      <LaunchRunModal
+        launchRunForm={{ name: "", thresholds: {}, selectedTestSetIds: new Set() }}
+        setLaunchRunForm={vi.fn()}
+        evalTestSets={[]}
+        onClose={vi.fn()}
+        onLaunch={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText("evalModals.launch").closest("button")).toBeDisabled();
+  });
+
+  it("the launch button is enabled with a name and a selected test set", () => {
+    render(
+      <LaunchRunModal
+        launchRunForm={{ name: "Nightly", thresholds: {}, selectedTestSetIds: new Set(["set-1"]) }}
+        setLaunchRunForm={vi.fn()}
+        evalTestSets={[makeTestSet()]}
+        onClose={vi.fn()}
+        onLaunch={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText("evalModals.launch").closest("button")).toBeEnabled();
+  });
+
+  it("checking a test set calls setLaunchRunForm to add it", async () => {
+    const user = userEvent.setup();
+    const setLaunchRunForm = vi.fn();
+    render(
+      <LaunchRunModal
+        launchRunForm={{ name: "Nightly", thresholds: {}, selectedTestSetIds: new Set() }}
+        setLaunchRunForm={setLaunchRunForm}
+        evalTestSets={[makeTestSet()]}
+        onClose={vi.fn()}
+        onLaunch={vi.fn()}
+      />
+    );
+
+    await user.click(screen.getByRole("checkbox"));
+
+    expect(setLaunchRunForm).toHaveBeenCalled();
+  });
+
+  it("clicking launch calls onLaunch", async () => {
+    const user = userEvent.setup();
+    const onLaunch = vi.fn();
+    render(
+      <LaunchRunModal
+        launchRunForm={{ name: "Nightly", thresholds: {}, selectedTestSetIds: new Set(["set-1"]) }}
+        setLaunchRunForm={vi.fn()}
+        evalTestSets={[makeTestSet()]}
+        onClose={vi.fn()}
+        onLaunch={onLaunch}
+      />
+    );
+
+    await user.click(screen.getByText("evalModals.launch"));
+
+    expect(onLaunch).toHaveBeenCalled();
+  });
+});
+
+describe("RunDetailModal", () => {
+  it("shows the empty state when there are no results", () => {
+    render(
+      <MemoryRouter>
+        <RunDetailModal run={makeRunDetail()} agentSlug="hr" onClose={vi.fn()} onContextClick={vi.fn()} />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByText("evalModals.noResultsYet")).toBeInTheDocument();
+  });
+
+  it("renders a result row with its pass/fail badge", () => {
+    render(
+      <MemoryRouter>
+        <RunDetailModal
+          run={makeRunDetail({
+            results: [
+              {
+                id: "res-1",
+                run_id: "run-1",
+                test_id: "test-1",
+                test_name: "Handles refund policy",
+                actual_answer: "You get a refund within 30 days.",
+                retrieved_contexts: null,
+                metrics: { relevance: 0.9 },
+                metric_passes: { relevance: true },
+                score: 0.9,
+                passed: true,
+                duration_ms: 120,
+                trace_url: null,
+                created_at: "2026-01-01T00:00:00Z",
+              },
+            ],
+          })}
+          agentSlug="hr"
+          onClose={vi.fn()}
+          onContextClick={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByText("Handles refund policy")).toBeInTheDocument();
+    expect(screen.getByText("evalModals.pass_badge")).toBeInTheDocument();
+  });
+
+  it("clicking the trace button navigates to the trace page", async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <RunDetailModal
+          run={makeRunDetail({
+            results: [
+              {
+                id: "res-1",
+                run_id: "run-1",
+                test_id: "test-1",
+                test_name: "Handles refund policy",
+                actual_answer: null,
+                retrieved_contexts: null,
+                metrics: null,
+                metric_passes: null,
+                score: null,
+                passed: null,
+                duration_ms: 120,
+                trace_url: "https://trace.example.com/1",
+                created_at: "2026-01-01T00:00:00Z",
+              },
+            ],
+          })}
+          agentSlug="hr"
+          onClose={vi.fn()}
+          onContextClick={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+
+    await user.click(screen.getByText("evalModals.trace"));
+
+    expect(mockNavigate).toHaveBeenCalledWith("/admin/traces/eval/hr/run-1/res-1");
+  });
+
+  it("clicking a retrieved context calls onContextClick", async () => {
+    const user = userEvent.setup();
+    const onContextClick = vi.fn();
+    render(
+      <MemoryRouter>
+        <RunDetailModal
+          run={makeRunDetail({
+            results: [
+              {
+                id: "res-1",
+                run_id: "run-1",
+                test_id: "test-1",
+                test_name: "Handles refund policy",
+                actual_answer: null,
+                retrieved_contexts: ["Full context text here"],
+                metrics: null,
+                metric_passes: null,
+                score: null,
+                passed: null,
+                duration_ms: 120,
+                trace_url: null,
+                created_at: "2026-01-01T00:00:00Z",
+              },
+            ],
+          })}
+          agentSlug="hr"
+          onClose={vi.fn()}
+          onContextClick={onContextClick}
+        />
+      </MemoryRouter>
+    );
+
+    await user.click(screen.getByText(/Full context text here/));
+
+    expect(onContextClick).toHaveBeenCalledWith("Full context text here");
+  });
+});
+
+describe("ContextModal", () => {
+  it("renders the given context text", () => {
+    render(<ContextModal context="The full retrieved context." onClose={vi.fn()} />);
+
+    expect(screen.getByText("The full retrieved context.")).toBeInTheDocument();
+  });
+
+  it("clicking close calls onClose", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(<ContextModal context="context" onClose={onClose} />);
+
+    await user.click(screen.getByRole("button"));
+
+    expect(onClose).toHaveBeenCalled();
+  });
+});

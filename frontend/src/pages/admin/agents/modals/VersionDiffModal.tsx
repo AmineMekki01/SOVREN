@@ -42,12 +42,14 @@ export default function VersionDiffModal({ versionDetail, selected, sources, onC
 
         <div className="flex-1 overflow-y-auto space-y-3">
           {fields.map(({ key, label, textDiff, sourceNames }) => {
-            let vVal: unknown = config[key] ?? "—";
-            let lVal: unknown = (live as unknown as Record<string, unknown>)[key] ?? "—";
+            const rawV = config[key];
+            const rawL = (live as unknown as Record<string, unknown>)[key];
+            let vVal: unknown = rawV ?? "—";
+            let lVal: unknown = rawL ?? "—";
 
             if (sourceNames && key === "connected_sources") {
-              vVal = resolveSourceNames(vVal as string[] | null | undefined, sources);
-              lVal = resolveSourceNames(lVal as string[] | null | undefined, sources);
+              vVal = resolveSourceNames(rawV as string[] | null | undefined, sources);
+              lVal = resolveSourceNames(rawL as string[] | null | undefined, sources);
             }
 
             const changed = JSON.stringify(vVal) !== JSON.stringify(lVal);
