@@ -13,7 +13,7 @@ import Sidebar from "@/pages/chat/components/Sidebar";
 import { useChatStream, type SourceInfo } from "@/pages/chat/hooks/useChatStream";
 import { useDeepResearchChat } from "@/pages/chat/hooks/useDeepResearchChat";
 import { api, type Agent, type Conversation, type ConversationFolder } from "@/lib/api";
-import { useDraftSuggestedPrompts } from "@/pages/chat/hooks/useDraftSuggestedPrompts";
+import { useDraftAgentPreview } from "@/pages/chat/hooks/useDraftAgentPreview";
 import { useAuth } from "@/stores/auth";
 
 export default function ChatPage() {
@@ -41,7 +41,7 @@ export default function ChatPage() {
   const { send, stop, streaming, regenerate, editMessage } = useChatStream();
   const dr = useDeepResearchChat();
   const { isAdmin, isAIAdmin } = useAuth();
-  const draftSuggestedPrompts = useDraftSuggestedPrompts(testDraft, selectedAgent, isAdmin() || isAIAdmin());
+  const draftAgentPreview = useDraftAgentPreview(testDraft, selectedAgent, isAdmin() || isAIAdmin());
   const didAutoOpen = useRef(false);
 
   const loadFolders = useCallback(async () => {
@@ -765,8 +765,10 @@ export default function ChatPage() {
                 if (!activeId || msg.role !== "assistant" || msg.streaming || !msg.agent_id) {
                   return null;
                 }
+                const isDraftPreview = testDraft && msg.agent_id === selectedAgent && draftAgentPreview !== null;
                 const agent = agents.find((a) => a.slug === msg.agent_id);
-                if (!agent?.tools?.includes("create_jira_ticket")) {
+                const effectiveTools = isDraftPreview ? draftAgentPreview.tools : agent?.tools;
+                if (!effectiveTools?.includes("create_jira_ticket")) {
                   return null;
                 }
                 return <JiraTicketButton conversationId={activeId} />;
@@ -787,7 +789,7 @@ export default function ChatPage() {
                   {/* Agent-scoped suggested prompt chips -- draft-aware while Test Draft is on */}
                   {(() => {
                     const livePrompts = agents.find((a) => a.slug === selectedAgent)?.suggested_prompts ?? [];
-                    const visiblePrompts = testDraft && draftSuggestedPrompts !== null ? draftSuggestedPrompts : livePrompts;
+                    const visiblePrompts = testDraft && draftAgentPreview !== null ? draftAgentPreview.suggested_prompts : livePrompts;
                     if (visiblePrompts.length === 0) return null;
                     return (
                       <div className="mt-8 flex flex-wrap justify-center gap-2 max-w-md">

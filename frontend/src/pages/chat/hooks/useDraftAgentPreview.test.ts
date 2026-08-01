@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
-import { useDraftSuggestedPrompts } from "./useDraftSuggestedPrompts";
+import { useDraftAgentPreview } from "./useDraftAgentPreview";
 import { api } from "@/lib/api";
 import type { AgentSetting } from "@/lib/api";
 
@@ -24,7 +24,7 @@ function makeAgent(overrides: Partial<AgentSetting> = {}): AgentSetting {
     web_search_max_results: 5,
     jira_tickets_limit: 20,
     connected_sources: [],
-    tools: [],
+    tools: ["live_tool"],
     is_orchestrator: false,
     is_router: false,
     routes_to: [],
@@ -50,35 +50,41 @@ function makeAgent(overrides: Partial<AgentSetting> = {}): AgentSetting {
 
 const mockGetAgentSetting = vi.mocked(api.getAgentSetting);
 
-describe("useDraftSuggestedPrompts", () => {
+describe("useDraftAgentPreview", () => {
   it("returns null and never fetches when testDraft is false", () => {
-    const { result } = renderHook(() => useDraftSuggestedPrompts(false, "hr", true));
+    const { result } = renderHook(() => useDraftAgentPreview(false, "hr", true));
     expect(result.current).toBeNull();
     expect(mockGetAgentSetting).not.toHaveBeenCalled();
   });
 
   it("returns null and never fetches when selectedAgent is empty", () => {
-    const { result } = renderHook(() => useDraftSuggestedPrompts(true, "", true));
+    const { result } = renderHook(() => useDraftAgentPreview(true, "", true));
     expect(result.current).toBeNull();
     expect(mockGetAgentSetting).not.toHaveBeenCalled();
   });
 
   it("returns null and never fetches when canPreviewDraft is false", () => {
-    const { result } = renderHook(() => useDraftSuggestedPrompts(true, "hr", false));
+    const { result } = renderHook(() => useDraftAgentPreview(true, "hr", false));
     expect(result.current).toBeNull();
     expect(mockGetAgentSetting).not.toHaveBeenCalled();
   });
 
-  it("fetches and returns the merged draft suggested_prompts when all conditions are met", async () => {
+  it("fetches and returns the merged draft tools and suggested_prompts when all conditions are met", async () => {
     mockGetAgentSetting.mockResolvedValueOnce(
       makeAgent({
+        tools: ["live_tool"],
         suggested_prompts: ["live chip"],
-        draft_config: { suggested_prompts: ["draft chip"] },
+        draft_config: { tools: ["live_tool", "create_jira_ticket"], suggested_prompts: ["draft chip"] },
       })
     );
-    const { result } = renderHook(() => useDraftSuggestedPrompts(true, "hr", true));
+    const { result } = renderHook(() => useDraftAgentPreview(true, "hr", true));
 
-    await waitFor(() => expect(result.current).toEqual(["draft chip"]));
+    await waitFor(() =>
+      expect(result.current).toEqual({
+        tools: ["live_tool", "create_jira_ticket"],
+        suggested_prompts: ["draft chip"],
+      })
+    );
     expect(mockGetAgentSetting).toHaveBeenCalledWith("hr");
   });
 
@@ -87,10 +93,10 @@ describe("useDraftSuggestedPrompts", () => {
       makeAgent({ draft_config: { suggested_prompts: ["draft chip"] } })
     );
     const { result, rerender } = renderHook(
-      ({ agent }: { agent: string }) => useDraftSuggestedPrompts(true, agent, true),
+      ({ agent }: { agent: string }) => useDraftAgentPreview(true, agent, true),
       { initialProps: { agent: "hr" } }
     );
-    await waitFor(() => expect(result.current).toEqual(["draft chip"]));
+    await waitFor(() => expect(result.current).toEqual({ tools: ["live_tool"], suggested_prompts: ["draft chip"] }));
 
     mockGetAgentSetting.mockRejectedValueOnce(new Error("network error"));
     rerender({ agent: "finance" });
