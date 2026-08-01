@@ -1,0 +1,134 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, renderHook } from "@testing-library/react";
+import { useChatStream } from "./useChatStream";
+
+function sseResponse(events: { event: string; data: unknown }[], overrides: Partial<Response> = {}): Response {
+  const body = events.map((e) => `event: ${e.event}\ndata: ${JSON.stringify(e.data)}\n\n`).join("");
+  const encoder = new TextEncoder();
+  const chunk = encoder.encode(body);
+  let sent = false;
+
+  return {
+    ok: true,
+    status: 200,
+    body: {
+      getReader: () => ({
+        read: async () => {
+          if (sent) return { done: true, value: undefined };
+          sent = true;
+          return { done: false, value: chunk };
+        },
+      }),
+    },
+    ...overrides,
+  } as unknown as Response;
+}
+
+describe("useChatStream", () => {
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn());
+    localStorage.clear();
+  });
+
+  it("dispatches token and done callbacks from a successful SSE stream", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      sseResponse([
+        { event: "agent", data: { agent: "hr" } },
+        { event: "token", data: { delta: "Hello" } },
+        { event: "token", data: { delta: " world" } },
+        { event: "done", data: { message_id: "msg-1", title: "Greeting" } },
+      ])
+    );
+    const { result } = renderHook(() => useChatStream());
+    const onAgent = vi.fn();
+    const onToken = vi.fn();
+    const onDone = vi.fn();
+
+    await act(async () => {
+      await result.current.send("conv-1", "hi", "hr", false, "auto", { onAgent, onToken, onDone });
+    });
+
+    expect(onAgent).toHaveBeenCalledWith("hr");
+    expect(onToken).toHaveBeenNthCalledWith(1, "Hello");
+    expect(onToken).toHaveBeenNthCalledWith(2, " world");
+    expect(onDone).toHaveBeenCalledWith({ message_id: "msg-1", title: "Greeting" });
+    expect(result.current.streaming).toBe(false);
+  });
+
+  it("dispatches sources, chart, step, title, and budget_warning callbacks", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      sseResponse([
+        { event: "sources", data: { sources: [{ rank: 1, title: "Doc", id: "d1", url: null }] } },
+        { event: "chart", data: { charts: { c1: { data: [], layout: {} } } } },
+        { event: "step", data: { step: "searching" } },
+        { event: "title", data: { title: "New title" } },
+        { event: "budget_warning", data: { message: "80% of budget used" } },
+        { event: "done", data: { message_id: "msg-1" } },
+      ])
+    );
+    const { result } = renderHook(() => useChatStream());
+    const callbacks = {
+      onToken: vi.fn(),
+      onSources: vi.fn(),
+      onChart: vi.fn(),
+      onStep: vi.fn(),
+      onTitle: vi.fn(),
+      onBudgetWarning: vi.fn(),
+    };
+
+    await act(async () => {
+      await result.current.send("conv-1", "hi", "hr", false, "auto", callbacks);
+    });
+
+    expect(callbacks.onSources).toHaveBeenCalledWith([{ rank: 1, title: "Doc", id: "d1", url: null }]);
+    expect(callbacks.onChart).toHaveBeenCalledWith({ c1: { data: [], layout: {} } });
+    expect(callbacks.onStep).toHaveBeenCalledWith("searching");
+    expect(callbacks.onTitle).toHaveBeenCalledWith("New title");
+    expect(callbacks.onBudgetWarning).toHaveBeenCalledWith("80% of budget used");
+  });
+
+  it("calls onError with the response detail on a non-OK response", async () => {
+    vi.mocked(fetch).mockResolvedValue({
+      ok: false,
+      status: 500,
+      body: null,
+      json: vi.fn().mockResolvedValue({ detail: "Internal error" }),
+    } as unknown as Response);
+    const { result } = renderHook(() => useChatStream());
+    const onError = vi.fn();
+
+    await act(async () => {
+      await result.current.send("conv-1", "hi", "hr", false, "auto", { onToken: vi.fn(), onError });
+    });
+
+    expect(onError).toHaveBeenCalledWith("Internal error");
+    expect(result.current.streaming).toBe(false);
+  });
+
+  it("dispatches an error event from the stream", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      sseResponse([{ event: "error", data: { detail: "Model overloaded" } }])
+    );
+    const { result } = renderHook(() => useChatStream());
+    const onError = vi.fn();
+
+    await act(async () => {
+      await result.current.send("conv-1", "hi", "hr", false, "auto", { onToken: vi.fn(), onError });
+    });
+
+    expect(onError).toHaveBeenCalledWith("Model overloaded");
+  });
+
+  it("stop() aborts an in-flight request", async () => {
+    vi.mocked(fetch).mockReturnValue(new Promise(() => {}));
+    const { result } = renderHook(() => useChatStream());
+
+    await act(async () => {
+      void result.current.send("conv-1", "hi", "hr", false, "auto", { onToken: vi.fn() });
+      await Promise.resolve();
+      result.current.stop();
+    });
+
+    expect(result.current.streaming).toBe(false);
+  });
+});

@@ -1,0 +1,195 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import Sidebar from "./Sidebar";
+import { useAuth } from "@/stores/auth";
+import { useLang } from "@/lib/i18n";
+import type { Conversation, ConversationFolder } from "@/lib/api";
+import type { User } from "@/lib/api";
+
+vi.mock("@/lib/i18n", () => ({
+  useLang: vi.fn(),
+}));
+
+function makeUser(overrides: Partial<User> = {}): User {
+  return {
+    id: "user-1",
+    email: "amine@example.com",
+    role: "user",
+    created_at: "2026-01-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+function makeConversation(overrides: Partial<Conversation> = {}): Conversation {
+  return {
+    id: "conv-1",
+    title: "Refund policy question",
+    folder_id: null,
+    entry_agent: "hr",
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: new Date().toISOString(),
+    ...overrides,
+  };
+}
+
+function makeFolder(overrides: Partial<ConversationFolder> = {}): ConversationFolder {
+  return {
+    id: "folder-1",
+    name: "Work",
+    color: "#3b82f6",
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+function baseProps() {
+  return {
+    conversations: [] as Conversation[],
+    folders: [] as ConversationFolder[],
+    activeId: null,
+    onSelect: vi.fn(),
+    onNew: vi.fn(),
+    onDelete: vi.fn(),
+    onCreateFolder: vi.fn(),
+    onDeleteFolder: vi.fn(),
+    onMoveConversation: vi.fn(),
+    onRename: vi.fn(),
+    onSearch: vi.fn().mockResolvedValue([]),
+  };
+}
+
+function renderSidebar(props: Partial<ReturnType<typeof baseProps>> = {}) {
+  return render(
+    <MemoryRouter>
+      <Sidebar {...baseProps()} {...props} />
+    </MemoryRouter>
+  );
+}
+
+describe("Sidebar", () => {
+  beforeEach(() => {
+    vi.mocked(useLang).mockReturnValue({
+      lang: "en",
+      setLang: vi.fn(),
+      t: ((pair: Record<"fr" | "en", unknown>) => pair.en) as ReturnType<typeof useLang>["t"],
+    });
+    useAuth.setState({ user: makeUser(), token: "tok", loading: false });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("shows the empty state when there are no conversations", () => {
+    renderSidebar();
+
+    expect(screen.getByText("chat.sidebar.noConversationsYet")).toBeInTheDocument();
+  });
+
+  it("renders conversations and clicking one calls onSelect", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    renderSidebar({ conversations: [makeConversation()], onSelect });
+
+    await user.click(screen.getByText("Refund policy question"));
+
+    expect(onSelect).toHaveBeenCalledWith("conv-1");
+  });
+
+  it("clicking new chat calls onNew", async () => {
+    const user = userEvent.setup();
+    const onNew = vi.fn();
+    renderSidebar({ onNew });
+
+    await user.click(screen.getByText("chat.sidebar.newChat"));
+
+    expect(onNew).toHaveBeenCalled();
+  });
+
+  it("renders folders and shows their conversation count", () => {
+    renderSidebar({
+      folders: [makeFolder()],
+      conversations: [makeConversation({ folder_id: "folder-1" })],
+    });
+
+    expect(screen.getByText("Work")).toBeInTheDocument();
+    expect(screen.getByText("1")).toBeInTheDocument();
+  });
+
+  it("expanding a folder reveals its conversations", async () => {
+    const user = userEvent.setup();
+    renderSidebar({
+      folders: [makeFolder()],
+      conversations: [makeConversation({ folder_id: "folder-1", title: "Folder conv" })],
+    });
+
+    expect(screen.queryByText("Folder conv")).not.toBeInTheDocument();
+    await user.click(screen.getByText("Work"));
+
+    expect(screen.getByText("Folder conv")).toBeInTheDocument();
+  });
+
+  it("creating a folder calls onCreateFolder with the typed name and calls it off after", async () => {
+    const user = userEvent.setup();
+    const onCreateFolder = vi.fn();
+    renderSidebar({ onCreateFolder });
+
+    await user.click(screen.getByText("chat.sidebar.newFolder"));
+    await user.type(screen.getByPlaceholderText("chat.sidebar.folderNamePlaceholder"), "Personal");
+    await user.click(screen.getByText("chat.sidebar.createFolder"));
+
+    expect(onCreateFolder).toHaveBeenCalledWith("Personal", expect.any(String));
+    expect(screen.queryByPlaceholderText("chat.sidebar.folderNamePlaceholder")).not.toBeInTheDocument();
+  });
+
+  it("typing in search debounces and calls onSearch, showing results", async () => {
+    const onSearch = vi.fn().mockResolvedValue([makeConversation({ id: "found-1", title: "Found conversation" })]);
+    renderSidebar({ conversations: [makeConversation({ title: "Not matching" })], onSearch });
+
+    vi.useFakeTimers();
+    fireEvent.change(screen.getByPlaceholderText("chat.sidebar.searchPlaceholder"), {
+      target: { value: "found" },
+    });
+    expect(onSearch).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+
+    expect(onSearch).toHaveBeenCalledWith("found");
+    expect(screen.getByText("Found conversation")).toBeInTheDocument();
+    expect(screen.queryByText("Not matching")).not.toBeInTheDocument();
+  });
+
+  it("shows the admin panel link only for admins", () => {
+    act(() => {
+      useAuth.setState({ user: makeUser({ role: "user" }) });
+    });
+    const { rerender } = renderSidebar();
+    expect(screen.queryByText("chat.sidebar.adminPanel")).not.toBeInTheDocument();
+
+    act(() => {
+      useAuth.setState({ user: makeUser({ role: "admin" }) });
+    });
+    rerender(
+      <MemoryRouter>
+        <Sidebar {...baseProps()} />
+      </MemoryRouter>
+    );
+    expect(screen.getByText("chat.sidebar.adminPanel")).toBeInTheDocument();
+  });
+
+  it("deleting a conversation via its options menu calls onDelete", async () => {
+    const user = userEvent.setup();
+    const onDelete = vi.fn();
+    renderSidebar({ conversations: [makeConversation()], onDelete });
+
+    await user.click(screen.getByRole("button", { name: "chat.sidebar.conversationOptions" }));
+    await user.click(screen.getByText("chat.sidebar.delete"));
+
+    expect(onDelete).toHaveBeenCalledWith("conv-1");
+  });
+});
