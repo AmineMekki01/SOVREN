@@ -1,0 +1,95 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError, request } from "./api-client";
+
+function mockResponse(overrides: Partial<Response> & { jsonBody?: unknown } = {}): Response {
+  const { jsonBody, ...rest } = overrides;
+  return {
+    ok: true,
+    status: 200,
+    statusText: "OK",
+    json: vi.fn().mockResolvedValue(jsonBody),
+    ...rest,
+  } as unknown as Response;
+}
+
+describe("request", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.stubGlobal("fetch", vi.fn());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("adds an Authorization header when a token is stored", async () => {
+    localStorage.setItem("token", "abc123");
+    vi.mocked(fetch).mockResolvedValue(mockResponse({ jsonBody: { ok: true } }));
+
+    await request("/ping");
+
+    const [, options] = vi.mocked(fetch).mock.calls[0];
+    expect((options?.headers as Record<string, string>).Authorization).toBe("Bearer abc123");
+  });
+
+  it("omits the Authorization header when no token is stored", async () => {
+    vi.mocked(fetch).mockResolvedValue(mockResponse({ jsonBody: { ok: true } }));
+
+    await request("/ping");
+
+    const [, options] = vi.mocked(fetch).mock.calls[0];
+    expect((options?.headers as Record<string, string>).Authorization).toBeUndefined();
+  });
+
+  it("sets Content-Type: application/json for a plain body, and omits it for FormData", async () => {
+    vi.mocked(fetch).mockResolvedValue(mockResponse({ jsonBody: {} }));
+
+    await request("/plain", { body: JSON.stringify({ a: 1 }) });
+    let [, options] = vi.mocked(fetch).mock.calls[0];
+    expect((options?.headers as Record<string, string>)["Content-Type"]).toBe("application/json");
+
+    vi.mocked(fetch).mockClear();
+    vi.mocked(fetch).mockResolvedValue(mockResponse({ jsonBody: {} }));
+    await request("/form", { body: new FormData() });
+    [, options] = vi.mocked(fetch).mock.calls[0];
+    expect((options?.headers as Record<string, string>)["Content-Type"]).toBeUndefined();
+  });
+
+  it("throws ApiError built from the response's JSON detail on a non-OK response", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      mockResponse({ ok: false, status: 422, statusText: "Unprocessable", jsonBody: { detail: "bad input" } })
+    );
+
+    await expect(request("/fails")).rejects.toMatchObject(
+      new ApiError(422, "bad input", "bad input")
+    );
+  });
+
+  it("falls back to statusText when the error response body isn't JSON", async () => {
+    const res = mockResponse({ ok: false, status: 500, statusText: "Internal Server Error" });
+    (res.json as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("not json"));
+    vi.mocked(fetch).mockResolvedValue(res);
+
+    await expect(request("/fails")).rejects.toMatchObject(
+      new ApiError(500, "Internal Server Error", "Internal Server Error")
+    );
+  });
+
+  it("resolves to undefined for a 204 response without calling .json()", async () => {
+    const res = mockResponse({ status: 204 });
+    vi.mocked(fetch).mockResolvedValue(res);
+
+    const result = await request("/no-content");
+
+    expect(result).toBeUndefined();
+    expect(res.json).not.toHaveBeenCalled();
+  });
+
+  it("resolves the parsed JSON body for a normal successful response", async () => {
+    vi.mocked(fetch).mockResolvedValue(mockResponse({ jsonBody: { hello: "world" } }));
+
+    const result = await request<{ hello: string }>("/ok");
+
+    expect(result).toEqual({ hello: "world" });
+  });
+});
