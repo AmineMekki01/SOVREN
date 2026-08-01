@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel
 from sqlalchemy import func, select, text
+from sqlalchemy.orm import noload
 
 from app.domains.agents.catalogue import (
     DEFAULT_MODEL,
@@ -32,25 +33,17 @@ from app.domains.agents.schemas.settings import (
 
 router = APIRouter(prefix="/admin/agents", tags=["admin"])
 
-_AGENT_SETTING_COLUMNS = """
-SELECT id, slug, name, description, llm_model, system_prompt, retrieval_top_k,
-       retrieval_enabled, web_search_enabled, web_search_max_results, jira_tickets_limit,
-       connected_sources, tools, suggested_prompts, is_orchestrator, is_router,
-       routes_to, mode_profile, visibility, created_by, allow_uploads, allowed_users, beta_users,
-       agent_type, research_config, memory_enabled,
-       created_at, updated_at, draft_config, is_published, published_at, published_version_id
-FROM agent_settings
-"""
-
-
-_JSON_COLUMNS = frozenset({
-    "connected_sources", "tools", "suggested_prompts", "routes_to", "mode_profile",
-    "allowed_users", "beta_users", "research_config", "draft_config",
-})
-
 MAX_SUGGESTED_PROMPTS = 6
 MAX_SUGGESTED_PROMPT_LENGTH = 300
 
+_VERSION_SNAPSHOT_EXCLUDED_FIELDS = {
+    "id", "tenant_id", "slug", "is_router", "beta_users",
+    "created_at", "updated_at", "draft_config",
+    "is_published", "published_at", "published_version_id",
+}
+_RESEARCH_MODEL_FIELDS = (
+    "clarification_model", "research_model", "compression_model", "final_report_model",
+)
 
 def _normalize_suggested_prompts(prompts: list[str] | None) -> list[str] | None:
     """Trim whitespace and drop empty entries; reject anything over the cap
@@ -74,35 +67,13 @@ def _normalize_suggested_prompts(prompts: list[str] | None) -> list[str] | None:
     return cleaned
 
 
-async def _fetch_agent_settings(db: DbSession, slug: str | None = None) -> list[dict]:
-    query = _AGENT_SETTING_COLUMNS
-    params: dict[str, str] = {}
-    if slug is not None:
-        query += " WHERE slug = :slug"
-        params["slug"] = slug
-    else:
-        query += " ORDER BY slug"
-    result = await db.execute(text(query), params)
-    rows = []
-    for row in result.mappings().all():
-        r = dict(row)
-        for col in _JSON_COLUMNS:
-            val = r.get(col)
-            if isinstance(val, str):
-                try:
-                    r[col] = json.loads(val)
-                except (json.JSONDecodeError, TypeError):
-                    pass
-        rows.append(r)
-    return rows
+async def _fetch_agent_settings(db: DbSession, slug: str | None = None) -> list[AgentSettings]:
+    query = select(AgentSettings).options(noload(AgentSettings.versions))
+    query = query.where(AgentSettings.slug == slug) if slug is not None else query.order_by(AgentSettings.slug)
+    return list((await db.scalars(query)).all())
 
 async def _get_llm_settings(db: DbSession) -> LLMSettings | None:
     return await db.scalar(select(LLMSettings))
-
-
-_RESEARCH_MODEL_FIELDS = (
-    "clarification_model", "research_model", "compression_model", "final_report_model",
-)
 
 
 async def _enforce_sovereignty(
@@ -417,6 +388,15 @@ async def _next_version_number(db: DbSession, agent_id: str) -> int:
     return (result.scalar() or 0) + 1
 
 
+def _version_snapshot(row: AgentSettings) -> dict[str, Any]:
+    """Create a snapshot of the agent's current configuration for versioning."""
+    return {
+        c.name: getattr(row, c.name)
+        for c in AgentSettings.__table__.columns
+        if c.name not in _VERSION_SNAPSHOT_EXCLUDED_FIELDS
+    }
+
+
 @router.get("/{slug}/versions", response_model=list[AgentVersionOut])
 async def list_agent_versions(
     slug: str, user: AIAdminUser, db: DbSession
@@ -536,30 +516,7 @@ async def publish_agent(
             },
         )
 
-    live_config = {
-        "name": row.name,
-        "description": row.description,
-        "llm_model": row.llm_model,
-        "system_prompt": row.system_prompt,
-        "retrieval_top_k": row.retrieval_top_k,
-        "retrieval_enabled": row.retrieval_enabled,
-        "web_search_enabled": row.web_search_enabled,
-        "web_search_max_results": row.web_search_max_results,
-        "jira_tickets_limit": row.jira_tickets_limit,
-        "connected_sources": row.connected_sources,
-        "tools": row.tools,
-        "suggested_prompts": row.suggested_prompts,
-        "is_orchestrator": row.is_orchestrator,
-        "routes_to": row.routes_to,
-        "mode_profile": row.mode_profile,
-        "visibility": row.visibility,
-        "created_by": row.created_by,
-        "allow_uploads": row.allow_uploads,
-        "allowed_users": row.allowed_users,
-        "agent_type": row.agent_type,
-        "research_config": row.research_config,
-        "memory_enabled": row.memory_enabled,
-    }
+    live_config = _version_snapshot(row)
 
     version_num = await _next_version_number(db, str(row.id))
     version = AgentVersion(
@@ -648,30 +605,7 @@ async def restore_agent_version(
     if vdata is None or str(vdata["agent_settings_id"]).replace("-", "") != str(row.id).replace("-", ""):
         raise HTTPException(status_code=404, detail="Version not found")
 
-    current_config = {
-        "name": row.name,
-        "description": row.description,
-        "llm_model": row.llm_model,
-        "system_prompt": row.system_prompt,
-        "retrieval_top_k": row.retrieval_top_k,
-        "retrieval_enabled": row.retrieval_enabled,
-        "web_search_enabled": row.web_search_enabled,
-        "web_search_max_results": row.web_search_max_results,
-        "jira_tickets_limit": row.jira_tickets_limit,
-        "connected_sources": row.connected_sources,
-        "tools": row.tools,
-        "suggested_prompts": row.suggested_prompts,
-        "is_orchestrator": row.is_orchestrator,
-        "routes_to": row.routes_to,
-        "mode_profile": row.mode_profile,
-        "visibility": row.visibility,
-        "created_by": row.created_by,
-        "allow_uploads": row.allow_uploads,
-        "allowed_users": row.allowed_users,
-        "agent_type": row.agent_type,
-        "research_config": row.research_config,
-        "memory_enabled": row.memory_enabled,
-    }
+    current_config = _version_snapshot(row)
 
     version_num = await _next_version_number(db, str(row.id))
     new_version = AgentVersion(

@@ -1,9 +1,7 @@
 """Admin agent template gallery API."""
 
-import json
-
 from fastapi import APIRouter, HTTPException, Request, status
-from sqlalchemy import select, text
+from sqlalchemy import select
 
 from app.api.deps import AIAdminUser, DbSession
 from app.domains.agents.templates import load_all_templates, load_template
@@ -111,27 +109,4 @@ async def deploy_agent_template(
     if runtime:
         await runtime.refresh_graph()
 
-    result = await db.execute(
-        text("""
-        SELECT id, slug, name, description, llm_model, system_prompt, retrieval_top_k,
-               retrieval_enabled, web_search_enabled, web_search_max_results, jira_tickets_limit,
-               connected_sources, tools, suggested_prompts, is_orchestrator, is_router,
-               routes_to, mode_profile, visibility, created_by, allow_uploads, allowed_users, beta_users,
-               created_at, updated_at, draft_config, is_published, published_at, published_version_id,
-               agent_type, research_config, memory_enabled
-        FROM agent_settings WHERE slug = :slug
-        """),
-        {"slug": body.slug},
-    )
-    row = result.mappings().first()
-    if not row:
-        raise HTTPException(status_code=500, detail="Failed to load created agent")
-    r = dict(row)
-    for col in ("connected_sources", "tools", "suggested_prompts", "routes_to", "mode_profile", "allowed_users", "beta_users", "draft_config"):
-        val = r.get(col)
-        if isinstance(val, str):
-            try:
-                r[col] = json.loads(val)
-            except (json.JSONDecodeError, TypeError):
-                pass
-    return AgentSettingOut.model_validate(r)
+    return AgentSettingOut.model_validate(agent_row)
