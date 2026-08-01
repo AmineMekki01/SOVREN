@@ -1,0 +1,225 @@
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import OverviewTab from "./OverviewTab";
+import type { AgentSetting, DbUser, ModelOption, ResearchConfig } from "@/lib/api";
+
+function makeAgent(overrides: Partial<AgentSetting> = {}): AgentSetting {
+  return {
+    id: "agent-1",
+    slug: "hr",
+    name: "HR",
+    description: "Handles HR questions",
+    llm_model: "gpt-mini",
+    system_prompt: "You are helpful.",
+    retrieval_top_k: 5,
+    retrieval_enabled: true,
+    web_search_enabled: false,
+    web_search_max_results: 5,
+    jira_tickets_limit: 20,
+    connected_sources: [],
+    tools: [],
+    is_orchestrator: false,
+    is_router: false,
+    routes_to: [],
+    suggested_prompts: [],
+    mode_profile: null,
+    visibility: "all",
+    created_by: null,
+    allow_uploads: true,
+    allowed_users: [],
+    beta_users: [],
+    agent_type: "standard",
+    research_config: null,
+    memory_enabled: false,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+    draft_config: null,
+    is_published: false,
+    published_at: null,
+    published_version_id: null,
+    ...overrides,
+  };
+}
+
+function makeUser(overrides: Partial<DbUser> = {}): DbUser {
+  return {
+    id: "user-1",
+    email: "jane@example.com",
+    first_name: "Jane",
+    last_name: "Doe",
+    occupation: null,
+    role: "user",
+    is_active: true,
+    created_at: "2026-01-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+function makeModel(overrides: Partial<ModelOption> = {}): ModelOption {
+  return {
+    name: "gpt-mini",
+    provider: "openai",
+    label: "GPT Mini",
+    jurisdiction: "US",
+    deep_research_allowed: true,
+    ...overrides,
+  };
+}
+
+function makeResearchConfig(overrides: Partial<ResearchConfig> = {}): ResearchConfig {
+  return {
+    max_researcher_iterations: 5,
+    max_concurrent_research_units: 3,
+    max_react_tool_calls: 8,
+    clarification_model: "gpt-mini",
+    research_model: "gpt-mini",
+    compression_model: "gpt-mini",
+    final_report_model: "gpt-mini",
+    search_tools: ["web_search"],
+    connected_sources: [],
+    ...overrides,
+  };
+}
+
+describe("OverviewTab", () => {
+  it("changing the name field calls setSelected", () => {
+    const setSelected = vi.fn();
+    render(
+      <OverviewTab selected={makeAgent()} setSelected={setSelected} users={[]} models={[makeModel()]} />
+    );
+
+    fireEvent.change(screen.getByDisplayValue("HR"), { target: { value: "HR Assistant" } });
+
+    expect(setSelected).toHaveBeenCalledWith(expect.objectContaining({ name: "HR Assistant" }));
+  });
+
+  it("resolves the owner's display name and email from the users list", () => {
+    render(
+      <OverviewTab
+        selected={makeAgent({ created_by: "jane@example.com" })}
+        setSelected={vi.fn()}
+        users={[makeUser()]}
+        models={[makeModel()]}
+      />
+    );
+
+    expect(screen.getByText("Jane Doe — jane@example.com")).toBeInTheDocument();
+  });
+
+  it("shows 'owner unknown' when there is no created_by", () => {
+    render(
+      <OverviewTab selected={makeAgent({ created_by: null })} setSelected={vi.fn()} users={[]} models={[makeModel()]} />
+    );
+
+    expect(screen.getByText("overviewTab.ownerUnknown")).toBeInTheDocument();
+  });
+
+  it("shows the deep-research agent-type label", () => {
+    render(
+      <OverviewTab
+        selected={makeAgent({ agent_type: "deep_research", research_config: makeResearchConfig() })}
+        setSelected={vi.fn()}
+        users={[]}
+        models={[makeModel()]}
+      />
+    );
+
+    expect(screen.getByText("overviewTab.deepResearchAgent")).toBeInTheDocument();
+  });
+
+  it("shows the standard agent-type label for a standard agent", () => {
+    render(
+      <OverviewTab selected={makeAgent({ agent_type: "standard" })} setSelected={vi.fn()} users={[]} models={[makeModel()]} />
+    );
+
+    expect(screen.getByText("overviewTab.standardAgent")).toBeInTheDocument();
+  });
+
+  it("toggling the memory checkbox calls setSelected", async () => {
+    const user = userEvent.setup();
+    const setSelected = vi.fn();
+    render(
+      <OverviewTab
+        selected={makeAgent({ memory_enabled: false })}
+        setSelected={setSelected}
+        users={[]}
+        models={[makeModel()]}
+      />
+    );
+
+    await user.click(screen.getByRole("checkbox", { name: /overviewTab.enableMemory/ }));
+
+    expect(setSelected).toHaveBeenCalledWith(expect.objectContaining({ memory_enabled: true }));
+  });
+
+  it("shows the system prompt field for a standard agent but not the research config panel", () => {
+    render(
+      <OverviewTab selected={makeAgent({ agent_type: "standard" })} setSelected={vi.fn()} users={[]} models={[makeModel()]} />
+    );
+
+    expect(screen.getByText("overviewTab.instructionsSystemPrompt")).toBeInTheDocument();
+    expect(screen.queryByText("overviewTab.deepResearchConfiguration")).not.toBeInTheDocument();
+  });
+
+  it("shows the research config panel and hides the system prompt for a deep-research agent", () => {
+    render(
+      <OverviewTab
+        selected={makeAgent({ agent_type: "deep_research", research_config: makeResearchConfig() })}
+        setSelected={vi.fn()}
+        users={[]}
+        models={[makeModel()]}
+      />
+    );
+
+    expect(screen.getByText("overviewTab.deepResearchConfiguration")).toBeInTheDocument();
+    expect(screen.queryByText("overviewTab.instructionsSystemPrompt")).not.toBeInTheDocument();
+  });
+
+  it("toggling a research search tool checkbox updates search_tools", async () => {
+    const user = userEvent.setup();
+    const setSelected = vi.fn();
+    render(
+      <OverviewTab
+        selected={makeAgent({
+          agent_type: "deep_research",
+          research_config: makeResearchConfig({ search_tools: ["web_search"] }),
+        })}
+        setSelected={setSelected}
+        users={[]}
+        models={[makeModel()]}
+      />
+    );
+
+    await user.click(screen.getByRole("checkbox", { name: /overviewTab.internalKnowledgeBase/ }));
+
+    expect(setSelected).toHaveBeenCalledWith(
+      expect.objectContaining({
+        research_config: expect.objectContaining({ search_tools: ["web_search", "retrieve"] }),
+      })
+    );
+  });
+
+  it("changing a research numeric field calls setSelected with the parsed value", () => {
+    const setSelected = vi.fn();
+    render(
+      <OverviewTab
+        selected={makeAgent({
+          agent_type: "deep_research",
+          research_config: makeResearchConfig({ max_researcher_iterations: 5 }),
+        })}
+        setSelected={setSelected}
+        users={[]}
+        models={[makeModel()]}
+      />
+    );
+
+    fireEvent.change(screen.getByDisplayValue("5"), { target: { value: "8" } });
+
+    expect(setSelected).toHaveBeenCalledWith(
+      expect.objectContaining({
+        research_config: expect.objectContaining({ max_researcher_iterations: 8 }),
+      })
+    );
+  });
+});
