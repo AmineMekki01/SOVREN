@@ -30,5 +30,12 @@ export default defineConfig({
     environment: "jsdom",
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
+    // Spawning multiple workers concurrently (the default) reliably times
+    // out in this Docker Desktop / macOS bind-mount setup -- every worker
+    // hits the ~60s startup timeout simultaneously once the suite has more
+    // than a couple of files, even though each file runs fine in isolation.
+    // Running files sequentially in a single worker avoids the concurrent
+    // I/O contention and is still fast (whole suite in well under 30s).
+    fileParallelism: false,
   },
 });
