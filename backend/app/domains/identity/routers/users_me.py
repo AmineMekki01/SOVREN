@@ -3,11 +3,13 @@ Self-serve endpoints for a user's own conversational data export and erasure.
 """
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DbSession
+from app.core.config import settings as app_settings
+from app.core.rate_limit import limiter
 from app.core.security import verify_password
 from app.models import (
     AgentMemory,
@@ -119,8 +121,9 @@ async def _get_s3_client(db: DbSession):
 
 
 @router.delete("/me/data", status_code=status.HTTP_204_NO_CONTENT)
+@limiter.limit(lambda: app_settings.rate_limit_actions)
 async def clear_my_data(
-    body: ClearMyDataRequest, user: CurrentUser, db: DbSession,
+    request: Request, body: ClearMyDataRequest, user: CurrentUser, db: DbSession,
 ) -> None:
     """Permanently erase this user's own conversations, messages, attachments, agent memories, and feedback."""
     if not verify_password(body.password, user.password_hash):

@@ -107,6 +107,33 @@ async def test_create_eval_run(client, admin_headers, session_factory, monkeypat
     assert res.json()["status"] == "pending"
 
 
+async def test_create_eval_run_is_rate_limited(client, admin_headers, session_factory, monkeypatch):
+    from app.core.config import settings as app_settings
+
+    monkeypatch.setattr(app_settings, "rate_limit_expensive", "2/minute")
+    agent = await _seed_agent(session_factory)
+    ts = await _seed_test_set(session_factory, agent)
+
+    async def fake_delay(*args, **kwargs):
+        pass
+    monkeypatch.setattr("app.domains.evals.tasks.execute_eval_run.delay", fake_delay)
+
+    for i in range(2):
+        res = await client.post(
+            "/api/admin/agents/hr/eval-runs",
+            headers=admin_headers,
+            json={"name": f"Run {i}", "test_set_ids": [str(ts.id)]},
+        )
+        assert res.status_code == 201
+
+    res = await client.post(
+        "/api/admin/agents/hr/eval-runs",
+        headers=admin_headers,
+        json={"name": "Run 3", "test_set_ids": [str(ts.id)]},
+    )
+    assert res.status_code == 429
+
+
 async def test_get_eval_run_detail(client, admin_headers, session_factory, monkeypatch):
     agent = await _seed_agent(session_factory)
     async with session_factory() as session:

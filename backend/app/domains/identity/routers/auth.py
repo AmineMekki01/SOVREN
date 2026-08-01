@@ -121,7 +121,8 @@ def _sso_callback_url(tenant_slug: str) -> str:
 
 
 @router.get("/sso/{tenant_slug}/login")
-async def sso_login(tenant_slug: str, db: DbSession):
+@limiter.limit(lambda: app_settings.rate_limit_login)
+async def sso_login(request: Request, tenant_slug: str, db: DbSession):
     tenant = await db.scalar(select(Tenant).where(Tenant.slug == tenant_slug))
     if tenant is None:
         raise HTTPException(status_code=404, detail="Unknown tenant")
@@ -161,7 +162,8 @@ async def sso_login(tenant_slug: str, db: DbSession):
 
 
 @router.get("/sso/{tenant_slug}/callback")
-async def sso_callback(tenant_slug: str, state: str, code: str, db: DbSession):
+@limiter.limit(lambda: app_settings.rate_limit_login)
+async def sso_callback(request: Request, tenant_slug: str, state: str, code: str, db: DbSession):
     login_page = f"{app_settings.frontend_base_url.rstrip('/')}/login"
 
     stored = await pop_sso_state(state)

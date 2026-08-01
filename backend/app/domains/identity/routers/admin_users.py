@@ -4,11 +4,12 @@ import secrets
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import select
 
 from app.api.deps import AdminUser, DbSession
 from app.core.config import settings
+from app.core.rate_limit import limiter
 from app.core.security import create_invite_token, hash_password
 from app.models import User
 from app.domains.identity.schemas import UserInviteCreate, UserOut, UserRoleUpdate
@@ -36,7 +37,8 @@ async def list_users(user: AdminUser, db: DbSession) -> list[UserOut]:
 
 
 @router.post("/users/invite", response_model=UserOut, status_code=201)
-async def invite_user(user: AdminUser, db: DbSession, body: UserInviteCreate) -> UserOut:
+@limiter.limit(lambda: settings.rate_limit_actions)
+async def invite_user(request: Request, user: AdminUser, db: DbSession, body: UserInviteCreate) -> UserOut:
     """Invite a teammate into this tenant. Creates an inactive user with an
     unusable random password, and emails an invite link that lets them set
     their own password and activate the account (see /auth/accept-invite)."""

@@ -69,6 +69,26 @@ async def test_tenant_admin_can_create_and_list_own_issue_reports(client, admin_
 
 
 @pytest.mark.asyncio
+async def test_create_issue_report_is_rate_limited(client, admin_headers, monkeypatch):
+    from app.core.config import settings as app_settings
+
+    monkeypatch.setattr(app_settings, "rate_limit_actions", "2/minute")
+
+    for _ in range(2):
+        r = await client.post(
+            "/api/issue-reports", headers=admin_headers,
+            json={"subject": "x", "description": "y"},
+        )
+        assert r.status_code == 201
+
+    r = await client.post(
+        "/api/issue-reports", headers=admin_headers,
+        json={"subject": "x", "description": "y"},
+    )
+    assert r.status_code == 429
+
+
+@pytest.mark.asyncio
 async def test_issue_report_is_stamped_with_the_reporting_tenant(
     client, session_factory, other_tenant_admin_headers
 ):

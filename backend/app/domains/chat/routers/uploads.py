@@ -5,11 +5,13 @@ import re
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, HTTPException, UploadFile, status
+from fastapi import APIRouter, HTTPException, Request, UploadFile, status
 from sqlalchemy import select
 
 from app.domains.chat.routers.conversations import get_owned_conversation
 from app.api.deps import CurrentUser, DbSession
+from app.core.config import settings as app_settings
+from app.core.rate_limit import limiter
 from app.models import ChatAttachment, Connector, UploadSettings
 from app.domains.chat.schemas import ChatAttachmentOut
 from app.domains.chat.services.parsers import parse_upload
@@ -28,7 +30,9 @@ def _sanitize_filename(name: str) -> str:
 
 
 @router.post("/chat/{conversation_id}/upload", response_model=ChatAttachmentOut)
+@limiter.limit(lambda: app_settings.rate_limit_actions)
 async def upload_chat_file(
+    request: Request,
     conversation_id: uuid.UUID,
     file: UploadFile,
     user: CurrentUser,

@@ -111,6 +111,19 @@ async def test_sync_nonexistent_ks(client, admin_headers):
     assert res.status_code == 404
 
 
+async def test_knowledge_source_sync_is_rate_limited(client, admin_headers, monkeypatch):
+    from app.core.config import settings as app_settings
+
+    monkeypatch.setattr(app_settings, "rate_limit_expensive", "2/minute")
+
+    for _ in range(2):
+        res = await client.post("/api/admin/knowledge-sources/nonexistent/sync", headers=admin_headers)
+        assert res.status_code == 404
+
+    res = await client.post("/api/admin/knowledge-sources/nonexistent/sync", headers=admin_headers)
+    assert res.status_code == 429
+
+
 async def test_create_duplicate_slug(client, admin_headers, monkeypatch):
     monkeypatch.setattr(settings, "fernet_key", Fernet.generate_key().decode())
     await _create_connector_via_api(client, admin_headers, "s3-conn-dup", "s3", {"access_key": "ak", "secret_key": "sk", "region": "eu-west-3"})

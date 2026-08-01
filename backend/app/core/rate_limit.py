@@ -19,7 +19,11 @@ def _user_key(request: Request) -> str:
     return f"ip:{client.host if client else 'unknown'}"
 
 
-limiter = Limiter(key_func=_user_key, storage_uri=settings.rate_limit_storage_uri)
+limiter = Limiter(
+    key_func=_user_key,
+    storage_uri=settings.rate_limit_storage_uri,
+    default_limits=[lambda: settings.rate_limit_default],
+)
 
 
 def check_rate_limit(identifier: str, limit_str: str) -> bool:

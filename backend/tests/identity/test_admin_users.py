@@ -39,6 +39,25 @@ async def test_invite_user_requires_admin(client, auth_headers):
     assert res.status_code == 403
 
 
+async def test_invite_user_is_rate_limited(client, admin_headers, monkeypatch):
+    from app.core.config import settings as app_settings
+
+    monkeypatch.setattr(app_settings, "rate_limit_actions", "2/minute")
+
+    for i in range(2):
+        res = await client.post(
+            "/api/admin/users/invite", headers=admin_headers,
+            json={"email": f"ratelimit{i}@example.com", "role": "user"},
+        )
+        assert res.status_code != 429
+
+    res = await client.post(
+        "/api/admin/users/invite", headers=admin_headers,
+        json={"email": "ratelimit-over@example.com", "role": "user"},
+    )
+    assert res.status_code == 429
+
+
 async def test_invite_user_creates_a_pending_inactive_user(
     client, admin_headers, session_factory, monkeypatch
 ):

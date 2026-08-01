@@ -72,6 +72,8 @@ class Settings(BaseSettings):
     rate_limit_chat: str = "30/minute"
     rate_limit_actions: str = "10/minute"
     rate_limit_login: str = "10/minute"
+    rate_limit_default: str = "60/minute"
+    rate_limit_expensive: str = "5/minute"
     rate_limit_storage_uri: str = "redis://localhost:6379/1"
 
     jira_base_url: str = ""

@@ -80,6 +80,27 @@ async def test_delete_rejects_wrong_password(client, create_test_user):
     assert res.status_code == 401
 
 
+async def test_clear_my_data_is_rate_limited(client, create_test_user, monkeypatch):
+    from app.core.config import settings as app_settings
+
+    monkeypatch.setattr(app_settings, "rate_limit_actions", "2/minute")
+    user = await create_test_user("ratelimited@example.com", "correctpass123")
+    headers = await _headers_for(user)
+
+    for _ in range(2):
+        res = await client.request(
+            "DELETE", "/api/users/me/data", headers=headers,
+            json={"password": "wrong-password"},
+        )
+        assert res.status_code == 401
+
+    res = await client.request(
+        "DELETE", "/api/users/me/data", headers=headers,
+        json={"password": "wrong-password"},
+    )
+    assert res.status_code == 429
+
+
 async def test_delete_wipes_conversations_memories_and_feedback(
     client, create_test_user, session_factory
 ):

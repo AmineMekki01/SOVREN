@@ -183,3 +183,37 @@ async def test_callback_rejects_missing_or_expired_state(client, session_factory
     )
     assert r.status_code in (302, 307)
     assert "error=" in r.headers["location"]
+
+
+async def test_sso_login_is_rate_limited(client, monkeypatch):
+    from app.core.config import settings as app_settings
+
+    monkeypatch.setattr(app_settings, "rate_limit_login", "3/minute")
+
+    for _ in range(3):
+        r = await client.get("/api/auth/sso/no-such-tenant/login", follow_redirects=False)
+        assert r.status_code == 404
+
+    r = await client.get("/api/auth/sso/no-such-tenant/login", follow_redirects=False)
+    assert r.status_code == 429
+
+
+async def test_sso_callback_is_rate_limited(client, monkeypatch):
+    from app.core.config import settings as app_settings
+
+    monkeypatch.setattr(app_settings, "rate_limit_login", "3/minute")
+
+    for _ in range(3):
+        r = await client.get(
+            "/api/auth/sso/no-such-tenant/callback",
+            params={"state": "bogus", "code": "bogus"},
+            follow_redirects=False,
+        )
+        assert r.status_code != 429
+
+    r = await client.get(
+        "/api/auth/sso/no-such-tenant/callback",
+        params={"state": "bogus", "code": "bogus"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 429

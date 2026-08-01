@@ -7,6 +7,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import AIAdminUser, DbSession
+from app.core.config import settings as app_settings
+from app.core.rate_limit import limiter
 from app.models import AgentSettings, Connector, KnowledgeSource
 from app.domains.knowledge.schemas import KnowledgeSourceCreate, KnowledgeSourceOut, KnowledgeSourceUpdate, SyncDocumentStatus, SyncStatusOut
 from app.domains.knowledge.sync.gdrive import sync_gdrive_folder
@@ -166,7 +168,9 @@ async def get_sync_status(slug: str, user: AIAdminUser, db: DbSession) -> SyncSt
 
 
 @router.post("/{slug}/sync", status_code=status.HTTP_202_ACCEPTED)
+@limiter.limit(lambda: app_settings.rate_limit_expensive)
 async def trigger_knowledge_source_sync(
+    request: Request,
     slug: str,
     user: AIAdminUser,
     db: DbSession,

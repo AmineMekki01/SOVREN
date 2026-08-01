@@ -180,6 +180,33 @@ async def test_purge_unknown_tenant_is_404(client, staff_headers):
 
 
 @pytest.mark.asyncio
+async def test_purge_tenant_is_rate_limited(client, staff_headers, monkeypatch):
+    import uuid
+    from app.core.config import settings as app_settings
+
+    monkeypatch.setattr(app_settings, "rate_limit_actions", "2/minute")
+    # slowapi's default key_style="url" buckets by the full request path, so
+    # every call must hit the exact same URL (same tenant id) to share a
+    # bucket -- a fresh uuid per call would silently defeat the limiter.
+    target = uuid.uuid4()
+
+    for _ in range(2):
+        r = await client.post(
+            f"/api/platform/tenants/{target}/purge",
+            headers=staff_headers,
+            json={"confirm_slug": "whatever"},
+        )
+        assert r.status_code == 404
+
+    r = await client.post(
+        f"/api/platform/tenants/{target}/purge",
+        headers=staff_headers,
+        json={"confirm_slug": "whatever"},
+    )
+    assert r.status_code == 429
+
+
+@pytest.mark.asyncio
 async def test_customer_admin_cannot_purge_a_tenant(client, admin_headers, a_tenant):
     r = await client.post(
         f"/api/platform/tenants/{a_tenant}/purge",

@@ -93,6 +93,10 @@ async def chat_ws(websocket: WebSocket, conversation_id: uuid.UUID):
         return
     user, tenant_id = auth
 
+    if not check_rate_limit(f"user:{user.id}", settings.rate_limit_actions):
+        await websocket.close(code=4008, reason="Rate limit exceeded")
+        return
+
     await websocket.accept()
 
     # Set once for the whole connection, not per-message: this is the

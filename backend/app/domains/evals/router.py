@@ -2,12 +2,14 @@
 
 import uuid
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from app.domains.usage.routers.traces import _extract_trace_id
 from app.api.deps import AIAdminUser, DbSession
+from app.core.config import settings as app_settings
+from app.core.rate_limit import limiter
 from app.models import (
     AgentEvalResult,
     AgentEvalRun,
@@ -256,7 +258,9 @@ async def list_eval_runs(
 
 
 @router.post("/{slug}/eval-runs", response_model=AgentEvalRunOut, status_code=201)
+@limiter.limit(lambda: app_settings.rate_limit_expensive)
 async def create_eval_run(
+    request: Request,
     slug: str,
     user: AIAdminUser,
     db: DbSession,

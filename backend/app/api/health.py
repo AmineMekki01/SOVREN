@@ -6,6 +6,7 @@ from sqlalchemy import text
 
 from app.core.config import settings
 from app.db.session import engine as db_engine
+from app.core.rate_limit import limiter
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +51,7 @@ async def _check_redis() -> dict:
 
 
 @router.get("/health")
+@limiter.exempt
 async def health() -> dict:
     """Health check endpoint with dependency status."""
     db_result, qdrant_result, redis_result = await asyncio.gather(

@@ -7,10 +7,12 @@ yours?" instead of watching a Postgres/Qdrant/Redis panel they can't act on.
 """
 import uuid
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import select
 
 from app.api.deps import AIAdminUser, DbSession, PlatformDb
+from app.core.config import settings as app_settings
+from app.core.rate_limit import limiter
 from app.core.tenant_context import get_current_tenant
 from app.models import IssueReport, User
 from app.domains.support.schemas import (
@@ -75,8 +77,9 @@ async def list_known_issues(
 
 
 @router.post("", response_model=IssueReportOut, status_code=201)
+@limiter.limit(lambda: app_settings.rate_limit_actions)
 async def create_issue_report(
-    body: IssueReportCreate, user: AIAdminUser, db: DbSession
+    request: Request, body: IssueReportCreate, user: AIAdminUser, db: DbSession
 ) -> IssueReportOut:
     row = IssueReport(
         reported_by_user_id=user.id,

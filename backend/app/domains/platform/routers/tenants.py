@@ -2,10 +2,11 @@
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import func, select
 
 from app.api.deps import DbSession, PlatformDb, PlatformStaff
+from app.core.rate_limit import limiter
 from app.models import (
     Conversation,
     KnowledgeSource,
@@ -202,7 +203,9 @@ async def update_tenant_status(
 
 
 @router.post("/{tenant_id}/purge", response_model=TenantPurgeResponse)
+@limiter.limit(lambda: settings.rate_limit_actions)
 async def purge_tenant(
+    request: Request,
     tenant_id: uuid.UUID,
     body: TenantPurgeRequest,
     user: PlatformStaff,
