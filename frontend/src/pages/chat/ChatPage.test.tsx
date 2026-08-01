@@ -1,0 +1,314 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import ChatPage from "./ChatPage";
+import { api } from "@/lib/api";
+import { useAuth } from "@/stores/auth";
+import { useLang } from "@/lib/i18n";
+import { useChatStream } from "@/pages/chat/hooks/useChatStream";
+import { useDeepResearchChat } from "@/pages/chat/hooks/useDeepResearchChat";
+import { useDraftAgentPreview } from "@/pages/chat/hooks/useDraftAgentPreview";
+import type { Agent, Conversation, ConversationDetail, User } from "@/lib/api";
+
+const mockNavigate = vi.hoisted(() => vi.fn());
+
+vi.mock("react-router-dom", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-router-dom")>();
+  return { ...actual, useNavigate: () => mockNavigate };
+});
+
+vi.mock("@/lib/i18n", () => ({
+  useLang: vi.fn(),
+}));
+
+vi.mock("@/pages/chat/hooks/useChatStream", () => ({
+  useChatStream: vi.fn(),
+}));
+
+vi.mock("@/pages/chat/hooks/useDeepResearchChat", () => ({
+  useDeepResearchChat: vi.fn(),
+}));
+
+vi.mock("@/pages/chat/hooks/useDraftAgentPreview", () => ({
+  useDraftAgentPreview: vi.fn(),
+}));
+
+vi.mock("@/lib/api", () => ({
+  api: {
+    listConversationFolders: vi.fn(),
+    listConversations: vi.fn(),
+    listAgents: vi.fn(),
+    getConversation: vi.fn(),
+    createConversation: vi.fn(),
+    deleteConversation: vi.fn(),
+    createConversationFolder: vi.fn(),
+    deleteConversationFolder: vi.fn(),
+    moveConversationToFolder: vi.fn(),
+    renameConversation: vi.fn(),
+    searchConversations: vi.fn(),
+    uploadChatFile: vi.fn(),
+  },
+}));
+
+function makeAgent(overrides: Partial<Agent> = {}): Agent {
+  return {
+    slug: "chat",
+    name: "Chat",
+    description: "General assistant",
+    tools: [],
+    allow_uploads: true,
+    agent_type: "standard",
+    is_router: false,
+    is_orchestrator: false,
+    memory_enabled: false,
+    suggested_prompts: [],
+    ...overrides,
+  };
+}
+
+function makeConversation(overrides: Partial<Conversation> = {}): Conversation {
+  return {
+    id: "conv-1",
+    title: "Existing conversation",
+    folder_id: null,
+    entry_agent: "chat",
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+function makeUser(overrides: Partial<User> = {}): User {
+  return {
+    id: "user-1",
+    email: "amine@example.com",
+    role: "user",
+    created_at: "2026-01-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+function renderAt(path: string, state?: unknown) {
+  return render(
+    <MemoryRouter initialEntries={[{ pathname: path, state }]}>
+      <Routes>
+        <Route path="/:conversationId?" element={<ChatPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+}
+
+describe("ChatPage", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.HTMLElement.prototype.scrollIntoView = vi.fn();
+    vi.mocked(useLang).mockReturnValue({
+      lang: "en",
+      setLang: vi.fn(),
+      t: ((pair: Record<"fr" | "en", unknown>) => pair.en) as ReturnType<typeof useLang>["t"],
+    });
+    useAuth.setState({ user: makeUser(), token: "tok", loading: false });
+    vi.mocked(useChatStream).mockReturnValue({
+      send: vi.fn().mockResolvedValue(undefined),
+      stop: vi.fn(),
+      streaming: false,
+      regenerate: vi.fn().mockResolvedValue(undefined),
+      editMessage: vi.fn().mockResolvedValue(undefined),
+    });
+    vi.mocked(useDeepResearchChat).mockReturnValue({
+      send: vi.fn().mockResolvedValue(undefined),
+      stop: vi.fn(),
+      sendClarificationResponse: vi.fn().mockResolvedValue(undefined),
+      streaming: false,
+      clarification: null,
+      steps: [],
+    });
+    vi.mocked(useDraftAgentPreview).mockReturnValue(null);
+    vi.mocked(api.listConversationFolders).mockResolvedValue([]);
+    vi.mocked(api.listConversations).mockResolvedValue([]);
+    vi.mocked(api.listAgents).mockResolvedValue([makeAgent()]);
+    vi.mocked(api.searchConversations).mockResolvedValue([]);
+  });
+
+  it("shows a loading state before conversations/agents finish loading", () => {
+    vi.mocked(api.listAgents).mockReturnValue(new Promise(() => {}));
+    vi.mocked(api.listConversations).mockReturnValue(new Promise(() => {}));
+    vi.mocked(api.listConversationFolders).mockReturnValue(new Promise(() => {}));
+    renderAt("/");
+
+    expect(screen.getByText("chat.page.loading")).toBeInTheDocument();
+  });
+
+  it("shows the no-access message when the user has no agents", async () => {
+    vi.mocked(api.listAgents).mockResolvedValue([]);
+    renderAt("/");
+
+    expect(await screen.findByText("chat.page.noAccessTitle")).toBeInTheDocument();
+  });
+
+  it("auto-selects the 'chat' agent by default once agents load", async () => {
+    vi.mocked(api.listAgents).mockResolvedValue([
+      makeAgent({ slug: "hr", name: "HR" }),
+      makeAgent({ slug: "chat", name: "Chat" }),
+    ]);
+    renderAt("/");
+
+    expect(await screen.findByText("Chat")).toBeInTheDocument();
+  });
+
+  it("selects the preset agent from router state and enables test draft when requested", async () => {
+    useAuth.setState({ user: makeUser({ role: "admin" }) });
+    vi.mocked(api.listAgents).mockResolvedValue([
+      makeAgent({ slug: "chat", name: "Chat" }),
+      makeAgent({ slug: "hr", name: "HR" }),
+    ]);
+    renderAt("/", { presetAgentSlug: "hr", presetTestDraft: true });
+
+    expect(await screen.findByText("HR")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("selecting a different agent via the switcher starts a new chat", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listAgents).mockResolvedValue([
+      makeAgent({ slug: "chat", name: "Chat" }),
+      makeAgent({ slug: "hr", name: "HR" }),
+    ]);
+    vi.mocked(api.listConversations).mockResolvedValue([makeConversation()]);
+    vi.mocked(api.getConversation).mockResolvedValue({
+      ...makeConversation(),
+      messages: [],
+    } as ConversationDetail);
+    renderAt("/");
+
+    await screen.findByText("Existing conversation");
+    await user.click(screen.getByText("Existing conversation"));
+    await waitFor(() => expect(api.getConversation).toHaveBeenCalledWith("conv-1"));
+
+    await user.click(screen.getByText("Chat"));
+    await user.click(screen.getByText("HR"));
+
+    expect(screen.getByText("chat.page.newChat")).toBeInTheDocument();
+  });
+
+  it("selecting a conversation loads its messages", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listConversations).mockResolvedValue([makeConversation()]);
+    vi.mocked(api.getConversation).mockResolvedValue({
+      ...makeConversation(),
+      messages: [
+        {
+          id: "msg-1",
+          role: "assistant",
+          content: "Welcome back",
+          agent_id: "chat",
+          citations: null,
+          has_trace: false,
+          attachments: [],
+          created_at: "2026-01-01T00:00:00Z",
+        },
+      ],
+    } as ConversationDetail);
+    renderAt("/");
+
+    await screen.findByText("Existing conversation");
+    await user.click(screen.getByText("Existing conversation"));
+
+    expect(await screen.findByText("Welcome back")).toBeInTheDocument();
+  });
+
+  it("deleting the active conversation starts a new chat", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listConversations).mockResolvedValue([makeConversation()]);
+    vi.mocked(api.getConversation).mockResolvedValue({
+      ...makeConversation(),
+      messages: [],
+    } as ConversationDetail);
+    vi.mocked(api.deleteConversation).mockResolvedValue(undefined);
+    renderAt("/");
+
+    await screen.findByText("Existing conversation");
+    await user.click(screen.getByText("Existing conversation"));
+    await waitFor(() => expect(api.getConversation).toHaveBeenCalled());
+
+    await user.click(screen.getByRole("button", { name: "chat.sidebar.conversationOptions" }));
+    await user.click(screen.getByText("chat.sidebar.delete"));
+
+    expect(api.deleteConversation).toHaveBeenCalledWith("conv-1");
+    await waitFor(() => expect(screen.queryByText("Existing conversation")).not.toBeInTheDocument());
+  });
+
+  it("sending a message with no active conversation creates one and streams via useChatStream", async () => {
+    const user = userEvent.setup();
+    const send = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(useChatStream).mockReturnValue({
+      send,
+      stop: vi.fn(),
+      streaming: false,
+      regenerate: vi.fn(),
+      editMessage: vi.fn(),
+    });
+    vi.mocked(api.createConversation).mockResolvedValue(makeConversation({ id: "new-conv" }));
+    renderAt("/");
+
+    await screen.findByText("chat.page.emptyStateTitle");
+    await user.type(screen.getByPlaceholderText("chat.composer.messagePlaceholder"), "Hello there");
+    await user.click(screen.getByRole("button", { name: "chat.composer.sendMessage" }));
+
+    expect(api.createConversation).toHaveBeenCalled();
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith(
+        "new-conv",
+        "Hello there",
+        "chat",
+        true,
+        "auto",
+        expect.any(Object),
+        [],
+        false
+      )
+    );
+    expect(screen.getByText("Hello there")).toBeInTheDocument();
+  });
+
+  it("sending a message to a deep-research agent uses useDeepResearchChat instead", async () => {
+    const user = userEvent.setup();
+    const drSend = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(useDeepResearchChat).mockReturnValue({
+      send: drSend,
+      stop: vi.fn(),
+      sendClarificationResponse: vi.fn(),
+      streaming: false,
+      clarification: null,
+      steps: [],
+    });
+    vi.mocked(api.listAgents).mockResolvedValue([
+      makeAgent({ slug: "researcher", name: "Researcher", agent_type: "deep_research" }),
+    ]);
+    vi.mocked(api.createConversation).mockResolvedValue(makeConversation({ id: "new-conv" }));
+    renderAt("/");
+
+    await screen.findByText("Researcher");
+    await user.type(screen.getByPlaceholderText("chat.composer.messagePlaceholder"), "Research this topic");
+    await user.click(screen.getByRole("button", { name: "chat.composer.sendMessage" }));
+
+    await waitFor(() =>
+      expect(drSend).toHaveBeenCalledWith(
+        "new-conv",
+        "Research this topic",
+        "researcher",
+        "auto",
+        expect.any(Object)
+      )
+    );
+  });
+
+  it("only shows the test-draft toggle for admins", async () => {
+    useAuth.setState({ user: makeUser({ role: "user" }) });
+    renderAt("/");
+
+    await screen.findByText("chat.page.emptyStateTitle");
+    expect(screen.queryByText("chat.page.testDraft")).not.toBeInTheDocument();
+  });
+});
