@@ -1,0 +1,405 @@
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import WorkflowDiagramEditor from "./WorkflowDiagramEditor";
+import type { AgentSetting, AgentWorkflowUpsert, WorkflowEdge, WorkflowNode } from "@/lib/api";
+
+// @xyflow/react measures its pane via ResizeObserver, which jsdom doesn't
+// implement. A no-op stub is enough for nodes/edges to render normally.
+beforeAll(() => {
+  // @ts-expect-error test polyfill
+  global.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+});
+
+function makeAgent(overrides: Partial<AgentSetting> = {}): AgentSetting {
+  return {
+    id: "agent-2",
+    slug: "support",
+    name: "Support",
+    description: "",
+    llm_model: null,
+    system_prompt: "",
+    retrieval_top_k: 5,
+    retrieval_enabled: true,
+    web_search_enabled: false,
+    web_search_max_results: 5,
+    jira_tickets_limit: 20,
+    connected_sources: [],
+    tools: [],
+    is_orchestrator: false,
+    is_router: false,
+    routes_to: [],
+    suggested_prompts: [],
+    mode_profile: null,
+    visibility: "all",
+    created_by: null,
+    allow_uploads: true,
+    allowed_users: [],
+    beta_users: [],
+    agent_type: "standard",
+    research_config: null,
+    memory_enabled: false,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+    draft_config: null,
+    is_published: false,
+    published_at: null,
+    published_version_id: null,
+    ...overrides,
+  };
+}
+
+function makeNode(overrides: Partial<WorkflowNode> = {}): WorkflowNode {
+  return {
+    id: "step_1",
+    agent_slug: "support",
+    label: "Step 1",
+    instructions: "Do the thing",
+    inputs: [{ name: "query", source: "input.query", description: "" }],
+    outputs: [{ name: "result", description: "" }],
+    prompt_template: null,
+    output_var: "result",
+    position: { x: 100, y: 100 },
+    ...overrides,
+  };
+}
+
+function makeWorkflow(nodes: WorkflowNode[], edges: WorkflowEdge[] = []): AgentWorkflowUpsert {
+  return {
+    name: "Test Workflow",
+    description: "",
+    enabled: false,
+    definition: {
+      input_schema: ["query"],
+      nodes,
+      edges,
+      output: "{{step_1.result}}",
+    },
+  };
+}
+
+const agents = [makeAgent()];
+
+describe("WorkflowDiagramEditor", () => {
+  it("shows a prompt to select a workflow when workflow is null", () => {
+    render(
+      <WorkflowDiagramEditor workflowKey="hr" agentSlug="hr" agents={agents} workflow={null} onChange={vi.fn()} />
+    );
+
+    expect(screen.getByText("workflowEditor.selectWorkflowPrompt")).toBeInTheDocument();
+  });
+
+  it("renders the seeded node and auto-selects the first node in the side panel", () => {
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr"
+        agentSlug="hr"
+        agents={agents}
+        workflow={makeWorkflow([makeNode()])}
+        onChange={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText("Step 1")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Step 1")).toBeInTheDocument();
+  });
+
+  it("shows the click-node hint when the pane is clicked and nothing is selected", () => {
+    const { container } = render(
+      <WorkflowDiagramEditor
+        workflowKey="hr"
+        agentSlug="hr"
+        agents={agents}
+        workflow={makeWorkflow([makeNode()])}
+        onChange={vi.fn()}
+      />
+    );
+
+    fireEvent.click(container.querySelector(".react-flow__pane")!);
+
+    expect(screen.getByText("workflowEditor.clickNodeHint")).toBeInTheDocument();
+    expect(screen.queryByDisplayValue("Step 1")).not.toBeInTheDocument();
+  });
+
+  it("clicking a node selects it and shows its data in the side panel", () => {
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr"
+        agentSlug="hr"
+        agents={agents}
+        workflow={makeWorkflow([
+          makeNode({ id: "step_1", label: "Step 1", position: { x: 100, y: 100 } }),
+          makeNode({
+            id: "step_2",
+            label: "Step 2",
+            instructions: "Do the next thing",
+            inputs: [{ name: "context", source: "step_1.result", description: "" }],
+            outputs: [{ name: "result_2", description: "" }],
+            output_var: "result_2",
+            position: { x: 400, y: 100 },
+          }),
+        ])}
+        onChange={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByText("Step 2"));
+
+    expect(screen.getByDisplayValue("Step 2")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Do the next thing")).toBeInTheDocument();
+  });
+
+  it("editing the node label field updates the node and calls onChange", () => {
+    const onChange = vi.fn();
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr"
+        agentSlug="hr"
+        agents={agents}
+        workflow={makeWorkflow([makeNode()])}
+        onChange={onChange}
+      />
+    );
+
+    fireEvent.change(screen.getByDisplayValue("Step 1"), { target: { value: "Greet the user" } });
+
+    expect(screen.getByText("Greet the user")).toBeInTheDocument();
+    const last = onChange.mock.calls.at(-1)?.[0];
+    expect(last.definition.nodes[0].label).toBe("Greet the user");
+  });
+
+  it("selecting a different agent for the node updates its data and calls onChange", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr"
+        agentSlug="hr"
+        agents={[makeAgent({ slug: "support", name: "Support" }), makeAgent({ slug: "billing", name: "Billing" })]}
+        workflow={makeWorkflow([makeNode({ agent_slug: "support" })])}
+        onChange={onChange}
+      />
+    );
+
+    await user.selectOptions(screen.getByDisplayValue("Support"), "billing");
+
+    const last = onChange.mock.calls.at(-1)?.[0];
+    expect(last.definition.nodes[0].agent_slug).toBe("billing");
+  });
+
+  it("editing the instructions textarea updates the node and calls onChange", () => {
+    const onChange = vi.fn();
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr"
+        agentSlug="hr"
+        agents={agents}
+        workflow={makeWorkflow([makeNode()])}
+        onChange={onChange}
+      />
+    );
+
+    fireEvent.change(screen.getByDisplayValue("Do the thing"), { target: { value: "Answer politely" } });
+
+    const last = onChange.mock.calls.at(-1)?.[0];
+    expect(last.definition.nodes[0].instructions).toBe("Answer politely");
+  });
+
+  it("adding and removing an input field updates the node's inputs", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr"
+        agentSlug="hr"
+        agents={agents}
+        workflow={makeWorkflow([makeNode({ inputs: [] })])}
+        onChange={onChange}
+      />
+    );
+
+    await user.click(screen.getAllByText("workflowEditor.add")[0]);
+
+    let last = onChange.mock.calls.at(-1)?.[0];
+    expect(last.definition.nodes[0].inputs).toHaveLength(1);
+
+    await user.click(screen.getByTitle("workflowEditor.removeInputTooltip"));
+
+    last = onChange.mock.calls.at(-1)?.[0];
+    expect(last.definition.nodes[0].inputs).toHaveLength(0);
+  });
+
+  it("adding and removing an output field updates the node's outputs", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr"
+        agentSlug="hr"
+        agents={agents}
+        workflow={makeWorkflow([makeNode({ outputs: [] })])}
+        onChange={onChange}
+      />
+    );
+
+    await user.click(screen.getAllByText("workflowEditor.add")[1]);
+
+    let last = onChange.mock.calls.at(-1)?.[0];
+    expect(last.definition.nodes[0].outputs).toHaveLength(1);
+
+    await user.click(screen.getByTitle("workflowEditor.removeOutputTooltip"));
+
+    last = onChange.mock.calls.at(-1)?.[0];
+    expect(last.definition.nodes[0].outputs).toHaveLength(0);
+  });
+
+  it("clicking 'Add Node' appends a new connected node and selects it", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr"
+        agentSlug="hr"
+        agents={agents}
+        workflow={makeWorkflow([makeNode()])}
+        onChange={onChange}
+      />
+    );
+
+    await user.click(screen.getByText("workflowEditor.addNode"));
+
+    const last = onChange.mock.calls.at(-1)?.[0];
+    expect(last.definition.nodes).toHaveLength(2);
+    expect(last.definition.edges).toHaveLength(1);
+    expect(last.definition.edges[0]).toMatchObject({ source: "step_1", target: "step_2" });
+    expect(last.definition.nodes[1].agent_slug).toBe("support");
+  });
+
+  it("disables 'Add Node' once the workflow node cap is reached", () => {
+    const nodes = Array.from({ length: 15 }, (_, i) =>
+      makeNode({ id: `step_${i + 1}`, label: `Step ${i + 1}`, position: { x: i * 340, y: 0 } })
+    );
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr"
+        agentSlug="hr"
+        agents={agents}
+        workflow={makeWorkflow(nodes)}
+        onChange={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText("workflowEditor.addNode").closest("button")).toBeDisabled();
+  });
+
+  it("disables 'Branch' with no node selected, and adds a branch connected to the active node", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const { container } = render(
+      <WorkflowDiagramEditor
+        workflowKey="hr"
+        agentSlug="hr"
+        agents={agents}
+        workflow={makeWorkflow([makeNode()])}
+        onChange={onChange}
+      />
+    );
+
+    fireEvent.click(container.querySelector(".react-flow__pane")!);
+    expect(screen.getByText("workflowEditor.branch").closest("button")).toBeDisabled();
+
+    fireEvent.click(screen.getByText("Step 1"));
+    await user.click(screen.getByTitle("workflowEditor.addBranchTooltip"));
+
+    const last = onChange.mock.calls.at(-1)?.[0];
+    expect(last.definition.nodes).toHaveLength(2);
+    expect(last.definition.edges[0]).toMatchObject({ source: "step_1", target: "step_2" });
+  });
+
+  it("deleting the selected node removes it and its edges, and moves selection elsewhere", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr"
+        agentSlug="hr"
+        agents={agents}
+        workflow={makeWorkflow(
+          [
+            makeNode({ id: "step_1", label: "Step 1", position: { x: 100, y: 100 } }),
+            makeNode({ id: "step_2", label: "Step 2", position: { x: 400, y: 100 } }),
+          ],
+          [{ id: "e1", source: "step_1", target: "step_2" }]
+        )}
+        onChange={onChange}
+      />
+    );
+
+    fireEvent.click(screen.getByText("Step 2"));
+    await user.click(screen.getByTitle("workflowEditor.deleteNodeTooltip"));
+
+    expect(screen.queryByText("Step 2")).not.toBeInTheDocument();
+    expect(screen.getByText("Step 1")).toBeInTheDocument();
+    const last = onChange.mock.calls.at(-1)?.[0];
+    expect(last.definition.nodes).toHaveLength(1);
+    expect(last.definition.edges).toHaveLength(0);
+  });
+
+  it("removing an upstream node makes a downstream node's input source show as invalid", async () => {
+    const user = userEvent.setup();
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr"
+        agentSlug="hr"
+        agents={agents}
+        workflow={makeWorkflow(
+          [
+            makeNode({ id: "step_1", label: "Step 1", position: { x: 100, y: 100 } }),
+            makeNode({
+              id: "step_2",
+              label: "Step 2",
+              inputs: [{ name: "context", source: "step_1.result", description: "" }],
+              position: { x: 400, y: 100 },
+            }),
+          ],
+          [{ id: "e1", source: "step_1", target: "step_2" }]
+        )}
+        onChange={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByText("Step 1"));
+    await user.click(screen.getByTitle("workflowEditor.deleteNodeTooltip"));
+
+    fireEvent.click(screen.getByText("Step 2"));
+
+    expect(screen.getByText(/invalidSourceHint/)).toBeInTheDocument();
+  });
+
+  it("toggling fullscreen switches to the overlay layout, and Escape exits it", async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <WorkflowDiagramEditor
+        workflowKey="hr"
+        agentSlug="hr"
+        agents={agents}
+        workflow={makeWorkflow([makeNode()])}
+        onChange={vi.fn()}
+      />
+    );
+
+    expect(container.querySelector(".fixed.inset-0.z-\\[100\\]")).not.toBeInTheDocument();
+
+    await user.click(screen.getByTitle("workflowEditor.openInFullscreen"));
+
+    expect(container.querySelector(".fixed.inset-0.z-\\[100\\]")).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    expect(container.querySelector(".fixed.inset-0.z-\\[100\\]")).not.toBeInTheDocument();
+  });
+});

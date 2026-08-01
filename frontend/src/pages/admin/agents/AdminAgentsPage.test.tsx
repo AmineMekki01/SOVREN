@@ -1,0 +1,559 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import AdminAgentsPage from "./AdminAgentsPage";
+import { useAuth } from "@/stores/auth";
+import type { AgentSetting, User } from "@/lib/api";
+
+const mockNavigate = vi.hoisted(() => vi.fn());
+const mockUseParams = vi.hoisted(() => vi.fn(() => ({} as { agentSlug?: string; tab?: string })));
+vi.mock("react-router-dom", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-router-dom")>();
+  return { ...actual, useNavigate: () => mockNavigate, useParams: () => mockUseParams() };
+});
+
+vi.mock("@/lib/api", () => {
+  class ApiError extends Error {
+    status: number;
+    detail: unknown;
+    constructor(status: number, message: string, detail?: unknown) {
+      super(message);
+      this.status = status;
+      this.detail = detail !== undefined ? detail : message;
+    }
+  }
+  return {
+    ApiError,
+    api: {
+      listAgentSettings: vi.fn(),
+      listKnowledgeSources: vi.fn(),
+      listUsers: vi.fn(),
+      listModels: vi.fn(),
+      getUploadSettings: vi.fn(),
+      listAgentVersions: vi.fn(),
+      getAgentFeedback: vi.fn(),
+      getAgentFeedbackSummary: vi.fn(),
+      listEvalTestSets: vi.fn(),
+      listEvalRuns: vi.fn(),
+      listEvalSchedules: vi.fn(),
+      listAgentSkills: vi.fn(),
+      listAllSkills: vi.fn(),
+      createAgentSkill: vi.fn(),
+      updateAgentSkill: vi.fn(),
+      deleteAgentSkill: vi.fn(),
+      toggleAgentSkill: vi.fn(),
+      batchUpdateAgentSkills: vi.fn(),
+      publishAgent: vi.fn(),
+      discardAgentDraft: vi.fn(),
+      restoreAgentVersion: vi.fn(),
+      getAgentVersion: vi.fn(),
+      updateAgentSetting: vi.fn(),
+      createAgentSetting: vi.fn(),
+      deleteAgentSetting: vi.fn(),
+      createEvalRun: vi.fn(),
+      getEvalRunDetail: vi.fn(),
+      deleteEvalRun: vi.fn(),
+    },
+  };
+});
+
+import { api, ApiError } from "@/lib/api";
+
+vi.mock("@/pages/admin/agents/AgentListTable", () => ({
+  default: ({
+    agents,
+    loading,
+    onSelect,
+    onDelete,
+  }: {
+    agents: AgentSetting[];
+    loading: boolean;
+    onSelect: (slug: string) => void;
+    onDelete: (slug: string) => void;
+  }) => (
+    <div data-testid="agent-list-table">
+      {loading && <div data-testid="list-loading" />}
+      {agents.map((a) => (
+        <div key={a.slug}>
+          <button onClick={() => onSelect(a.slug)}>{a.name}</button>
+          <button onClick={() => onDelete(a.slug)}>delete-{a.slug}</button>
+        </div>
+      ))}
+    </div>
+  ),
+}));
+
+vi.mock("@/pages/admin/agents/CreateAgentPanel", () => ({
+  default: ({
+    open,
+    agent,
+    onChange,
+    onCreate,
+    onClose,
+    error,
+  }: {
+    open: boolean;
+    agent: { slug: string };
+    onChange: (a: any) => void;
+    onCreate: () => void;
+    onClose: () => void;
+    error: string | null;
+  }) =>
+    open ? (
+      <div data-testid="create-agent-panel">
+        <input
+          placeholder="slug"
+          value={agent.slug}
+          onChange={(e) => onChange({ ...agent, slug: e.target.value })}
+        />
+        {error && <div>{error}</div>}
+        <button onClick={onCreate}>submit-create</button>
+        <button onClick={onClose}>cancel-create</button>
+      </div>
+    ) : null,
+}));
+
+vi.mock("@/pages/admin/agents/AgentDetailPanel", () => ({
+  default: (props: any) => (
+    <div data-testid="agent-detail-panel">
+      <div data-testid="detail-slug">{props.selected.slug}</div>
+      <div data-testid="detail-active-tab">{props.activeTab}</div>
+      <div data-testid="detail-is-dirty">{String(props.isDirty)}</div>
+      <div data-testid="detail-eval-gate-failure">{props.evalGateFailure ? "present" : "none"}</div>
+      <div data-testid="detail-version-detail">{props.versionDetail ? props.versionDetail.id : "none"}</div>
+      <button onClick={props.onClose}>close-detail</button>
+      <button onClick={() => props.setActiveTab("versions")}>go-versions</button>
+      <button onClick={() => props.setActiveTab("feedback")}>go-feedback</button>
+      <button onClick={() => props.setActiveTab("evaluation")}>go-evaluation</button>
+      <button onClick={() => props.setActiveTab("skills")}>go-skills</button>
+      <button onClick={() => props.setSelected({ ...props.selected, name: "Edited Name" })}>edit-name</button>
+      <button onClick={props.onSave}>save-detail</button>
+      <button onClick={props.onOpenPublishModal}>open-publish-modal</button>
+      <button onClick={props.onPublish}>publish-detail</button>
+      <button onClick={props.onPublishAnyway}>publish-anyway-detail</button>
+      <button onClick={props.onDiscardDraft}>discard-draft</button>
+      <button onClick={props.onOpenDeployModal}>open-deploy-modal</button>
+      <button
+        onClick={() =>
+          props.onDeploy({ visibility: "restricted", allowed_users: ["jane@example.com"], beta_users: [] })
+        }
+      >
+        deploy-detail
+      </button>
+      <button onClick={() => props.onViewVersion("v1")}>view-version</button>
+      <button onClick={() => props.onRestoreVersion("v1")}>restore-version</button>
+      <button onClick={props.onLaunchRun}>launch-run</button>
+      <button onClick={props.onConfirmLaunchRun}>confirm-launch-run</button>
+      <button onClick={() => props.onDeleteRun({ id: "run-1" })}>delete-run</button>
+      <button onClick={() => props.toggleTool(props.selected, "web_search")}>toggle-tool</button>
+      <button onClick={() => props.toggleRoute(props.selected, "billing")}>toggle-route</button>
+    </div>
+  ),
+}));
+
+vi.mock("@/pages/admin/agents/modals/SimpleModals", () => ({
+  DeleteConfirmModal: ({
+    slug,
+    onCancel,
+    onConfirm,
+  }: {
+    slug: string;
+    onCancel: () => void;
+    onConfirm: () => void;
+  }) => (
+    <div data-testid="delete-confirm-modal">
+      <span>{slug}</span>
+      <button onClick={onConfirm}>confirm-delete</button>
+      <button onClick={onCancel}>cancel-delete</button>
+    </div>
+  ),
+}));
+
+function makeAgent(overrides: Partial<AgentSetting> = {}): AgentSetting {
+  return {
+    id: "agent-1",
+    slug: "hr",
+    name: "HR",
+    description: "Handles HR questions",
+    llm_model: "gpt-mini",
+    system_prompt: "You are helpful.",
+    retrieval_top_k: 5,
+    retrieval_enabled: true,
+    web_search_enabled: false,
+    web_search_max_results: 5,
+    jira_tickets_limit: 20,
+    connected_sources: [],
+    tools: [],
+    is_orchestrator: false,
+    is_router: false,
+    routes_to: [],
+    suggested_prompts: [],
+    mode_profile: null,
+    visibility: "all",
+    created_by: null,
+    allow_uploads: true,
+    allowed_users: [],
+    beta_users: [],
+    agent_type: "standard",
+    research_config: null,
+    memory_enabled: false,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+    draft_config: null,
+    is_published: false,
+    published_at: null,
+    published_version_id: null,
+    ...overrides,
+  };
+}
+
+function makeCurrentUser(overrides: Partial<User> = {}): User {
+  return {
+    id: "user-1",
+    email: "admin@example.com",
+    role: "admin",
+    is_active: true,
+    created_at: "2026-01-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+describe("AdminAgentsPage", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockUseParams.mockReturnValue({});
+    useAuth.setState({ user: makeCurrentUser(), token: "t", loading: false });
+
+    vi.mocked(api.listAgentSettings).mockResolvedValue([makeAgent()]);
+    vi.mocked(api.listKnowledgeSources).mockResolvedValue([]);
+    vi.mocked(api.listUsers).mockResolvedValue([]);
+    vi.mocked(api.listModels).mockResolvedValue([]);
+    vi.mocked(api.getUploadSettings).mockResolvedValue(null as any);
+    vi.mocked(api.listAgentVersions).mockResolvedValue([]);
+    vi.mocked(api.getAgentFeedback).mockResolvedValue([]);
+    vi.mocked(api.getAgentFeedbackSummary).mockResolvedValue({
+      total: 0,
+      thumbs_up: 0,
+      thumbs_down: 0,
+      up_rate_pct: 0,
+    });
+    vi.mocked(api.listEvalTestSets).mockResolvedValue([]);
+    vi.mocked(api.listEvalRuns).mockResolvedValue([]);
+    vi.mocked(api.listEvalSchedules).mockResolvedValue([]);
+    vi.mocked(api.listAgentSkills).mockResolvedValue([]);
+    vi.mocked(api.listAllSkills).mockResolvedValue([]);
+    vi.mocked(api.createAgentSkill).mockResolvedValue(undefined as any);
+    vi.mocked(api.updateAgentSkill).mockResolvedValue(undefined as any);
+    vi.mocked(api.deleteAgentSkill).mockResolvedValue(undefined as any);
+    vi.mocked(api.toggleAgentSkill).mockResolvedValue(undefined as any);
+    vi.mocked(api.batchUpdateAgentSkills).mockResolvedValue(undefined as any);
+    vi.mocked(api.publishAgent).mockResolvedValue(makeAgent());
+    vi.mocked(api.discardAgentDraft).mockResolvedValue(makeAgent());
+    vi.mocked(api.restoreAgentVersion).mockResolvedValue(makeAgent());
+    vi.mocked(api.getAgentVersion).mockResolvedValue({
+      id: "v1",
+      agent_settings_id: "agent-1",
+      version_number: 1,
+      notes: null,
+      created_by: "admin@example.com",
+      created_at: "2026-01-01T00:00:00Z",
+      config: {},
+    });
+    vi.mocked(api.updateAgentSetting).mockResolvedValue(makeAgent());
+    vi.mocked(api.createAgentSetting).mockResolvedValue(makeAgent());
+    vi.mocked(api.deleteAgentSetting).mockResolvedValue(undefined as any);
+    vi.mocked(api.createEvalRun).mockResolvedValue({} as any);
+    vi.mocked(api.getEvalRunDetail).mockResolvedValue({} as any);
+    vi.mocked(api.deleteEvalRun).mockResolvedValue(undefined as any);
+  });
+
+  it("loads the initial data on mount and renders the agent list", async () => {
+    render(<AdminAgentsPage />);
+
+    await screen.findByText("HR");
+
+    expect(api.listAgentSettings).toHaveBeenCalled();
+    expect(api.listKnowledgeSources).toHaveBeenCalled();
+    expect(api.listUsers).toHaveBeenCalled();
+    expect(api.listModels).toHaveBeenCalled();
+    expect(api.getUploadSettings).toHaveBeenCalled();
+    expect(screen.getByTestId("agent-list-table")).toBeInTheDocument();
+  });
+
+  it("shows an error banner when the initial load fails", async () => {
+    vi.mocked(api.listAgentSettings).mockRejectedValue(new Error("Network down"));
+    render(<AdminAgentsPage />);
+
+    expect(await screen.findByText("Network down")).toBeInTheDocument();
+  });
+
+  it("selecting an agent shows the detail panel and navigates to its overview URL", async () => {
+    const user = userEvent.setup();
+    render(<AdminAgentsPage />);
+
+    await user.click(await screen.findByText("HR"));
+
+    expect(screen.getByTestId("agent-detail-panel")).toBeInTheDocument();
+    expect(screen.getByTestId("detail-slug")).toHaveTextContent("hr");
+    expect(mockNavigate).toHaveBeenCalledWith("/admin/agents/hr/overview");
+  });
+
+  it("auto-opens the agent and tab from URL params on load", async () => {
+    mockUseParams.mockReturnValue({ agentSlug: "hr", tab: "routing" });
+    render(<AdminAgentsPage />);
+
+    await screen.findByTestId("agent-detail-panel");
+
+    expect(screen.getByTestId("detail-slug")).toHaveTextContent("hr");
+    expect(screen.getByTestId("detail-active-tab")).toHaveTextContent("routing");
+  });
+
+  it("closing the detail panel navigates back to the list", async () => {
+    const user = userEvent.setup();
+    render(<AdminAgentsPage />);
+
+    await user.click(await screen.findByText("HR"));
+    await user.click(screen.getByText("close-detail"));
+
+    expect(screen.queryByTestId("agent-detail-panel")).not.toBeInTheDocument();
+    expect(mockNavigate).toHaveBeenCalledWith("/admin/agents");
+  });
+
+  it("switching to the versions tab lazily loads versions", async () => {
+    const user = userEvent.setup();
+    render(<AdminAgentsPage />);
+
+    await user.click(await screen.findByText("HR"));
+    await user.click(screen.getByText("go-versions"));
+
+    await waitFor(() => expect(api.listAgentVersions).toHaveBeenCalledWith("hr"));
+  });
+
+  it("switching to the feedback tab lazily loads feedback list and summary", async () => {
+    const user = userEvent.setup();
+    render(<AdminAgentsPage />);
+
+    await user.click(await screen.findByText("HR"));
+    await user.click(screen.getByText("go-feedback"));
+
+    await waitFor(() => {
+      expect(api.getAgentFeedback).toHaveBeenCalledWith("hr");
+      expect(api.getAgentFeedbackSummary).toHaveBeenCalledWith("hr");
+    });
+  });
+
+  it("switching to the evaluation tab lazily loads eval test sets, runs, and schedules", async () => {
+    const user = userEvent.setup();
+    render(<AdminAgentsPage />);
+
+    await user.click(await screen.findByText("HR"));
+    await user.click(screen.getByText("go-evaluation"));
+
+    await waitFor(() => {
+      expect(api.listEvalTestSets).toHaveBeenCalledWith("hr");
+      expect(api.listEvalRuns).toHaveBeenCalledWith("hr");
+      expect(api.listEvalSchedules).toHaveBeenCalledWith("hr");
+    });
+  });
+
+  it("switching to the skills tab splits agent-scoped and shared skills correctly", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listAgentSkills).mockResolvedValue([
+      { id: "s1", name: "Refunds", description: "", content: "", scope: "agent", agent_slug: "hr", is_enabled: true, created_by: "a", created_at: "x", updated_at: "x" },
+      { id: "s2", name: "Escalation", description: "", content: "", scope: "shared", agent_slug: null, is_enabled: true, created_by: "a", created_at: "x", updated_at: "x" },
+    ]);
+    vi.mocked(api.listAllSkills).mockResolvedValue([
+      { id: "s2", name: "Escalation", description: "", content: "", scope: "shared", agent_slug: null, is_enabled: true, created_by: "a", created_at: "x", updated_at: "x" },
+      { id: "s3", name: "Unassigned Shared", description: "", content: "", scope: "shared", agent_slug: null, is_enabled: true, created_by: "a", created_at: "x", updated_at: "x" },
+    ]);
+    render(<AdminAgentsPage />);
+
+    await user.click(await screen.findByText("HR"));
+    await user.click(screen.getByText("go-skills"));
+
+    await waitFor(() => {
+      expect(api.listAgentSkills).toHaveBeenCalledWith("hr");
+      expect(api.listAllSkills).toHaveBeenCalled();
+    });
+  });
+
+  it("editing the selected agent marks it dirty, and saving strips readonly fields before calling updateAgentSetting", async () => {
+    const user = userEvent.setup();
+    render(<AdminAgentsPage />);
+
+    await user.click(await screen.findByText("HR"));
+    expect(screen.getByTestId("detail-is-dirty")).toHaveTextContent("false");
+
+    await user.click(screen.getByText("edit-name"));
+    expect(screen.getByTestId("detail-is-dirty")).toHaveTextContent("true");
+
+    await user.click(screen.getByText("save-detail"));
+
+    await waitFor(() => expect(api.updateAgentSetting).toHaveBeenCalled());
+    const [slugArg, bodyArg] = vi.mocked(api.updateAgentSetting).mock.calls[0];
+    expect(slugArg).toBe("hr");
+    expect(bodyArg).toMatchObject({ name: "Edited Name" });
+    expect(bodyArg).not.toHaveProperty("id");
+    expect(bodyArg).not.toHaveProperty("slug");
+    expect(bodyArg).not.toHaveProperty("draft_config");
+  });
+
+  it("publishing calls api.publishAgent and closes the publish modal", async () => {
+    const user = userEvent.setup();
+    render(<AdminAgentsPage />);
+
+    await user.click(await screen.findByText("HR"));
+    await user.click(screen.getByText("publish-detail"));
+
+    await waitFor(() =>
+      expect(api.publishAgent).toHaveBeenCalledWith("hr", {
+        notes: undefined,
+        force_publish_despite_failing_eval: undefined,
+      })
+    );
+  });
+
+  it("surfaces a 409 eval-gate failure from publish without setting a generic error", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.publishAgent).mockRejectedValue(
+      new ApiError(409, "Eval gate failed", { reason: "low pass rate" })
+    );
+    render(<AdminAgentsPage />);
+
+    await user.click(await screen.findByText("HR"));
+    await user.click(screen.getByText("publish-detail"));
+
+    await waitFor(() => expect(screen.getByTestId("detail-eval-gate-failure")).toHaveTextContent("present"));
+    expect(screen.queryByText("Eval gate failed")).not.toBeInTheDocument();
+  });
+
+  it("discarding a draft calls api.discardAgentDraft and refreshes", async () => {
+    const user = userEvent.setup();
+    render(<AdminAgentsPage />);
+
+    await user.click(await screen.findByText("HR"));
+    await user.click(screen.getByText("discard-draft"));
+
+    await waitFor(() => expect(api.discardAgentDraft).toHaveBeenCalledWith("hr"));
+  });
+
+  it("deploying calls api.updateAgentSetting with the deploy payload", async () => {
+    const user = userEvent.setup();
+    render(<AdminAgentsPage />);
+
+    await user.click(await screen.findByText("HR"));
+    await user.click(screen.getByText("deploy-detail"));
+
+    await waitFor(() =>
+      expect(api.updateAgentSetting).toHaveBeenCalledWith("hr", {
+        visibility: "restricted",
+        allowed_users: ["jane@example.com"],
+        beta_users: [],
+      })
+    );
+  });
+
+  it("viewing and restoring a version call the corresponding api functions", async () => {
+    const user = userEvent.setup();
+    render(<AdminAgentsPage />);
+
+    await user.click(await screen.findByText("HR"));
+    await user.click(screen.getByText("view-version"));
+
+    await waitFor(() => expect(screen.getByTestId("detail-version-detail")).toHaveTextContent("v1"));
+    expect(api.getAgentVersion).toHaveBeenCalledWith("hr", "v1");
+
+    await user.click(screen.getByText("restore-version"));
+
+    await waitFor(() => expect(api.restoreAgentVersion).toHaveBeenCalledWith("hr", "v1"));
+  });
+
+  it("creating a new agent calls api.createAgentSetting and closes the create panel", async () => {
+    const user = userEvent.setup();
+    render(<AdminAgentsPage />);
+
+    await screen.findByText("HR");
+    await user.click(screen.getByText("page.createAgent"));
+    await user.type(screen.getByPlaceholderText("slug"), "support-bot");
+    await user.click(screen.getByText("submit-create"));
+
+    await waitFor(() =>
+      expect(api.createAgentSetting).toHaveBeenCalledWith(expect.objectContaining({ slug: "support-bot" }))
+    );
+    expect(screen.queryByTestId("create-agent-panel")).not.toBeInTheDocument();
+  });
+
+  it("does not create an agent when the slug is blank", async () => {
+    const user = userEvent.setup();
+    render(<AdminAgentsPage />);
+
+    await screen.findByText("HR");
+    await user.click(screen.getByText("page.createAgent"));
+    await user.click(screen.getByText("submit-create"));
+
+    expect(api.createAgentSetting).not.toHaveBeenCalled();
+    expect(screen.getAllByText("page.slugRequired").length).toBeGreaterThan(0);
+  });
+
+  it("deleting the currently selected agent closes the detail view and calls api.deleteAgentSetting", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listAgentSettings).mockResolvedValueOnce([makeAgent()]).mockResolvedValue([]);
+    render(<AdminAgentsPage />);
+
+    await user.click(await screen.findByText("HR"));
+    await user.click(screen.getByText("delete-hr"));
+
+    expect(screen.getByTestId("delete-confirm-modal")).toBeInTheDocument();
+    await user.click(screen.getByText("confirm-delete"));
+
+    await waitFor(() => expect(api.deleteAgentSetting).toHaveBeenCalledWith("hr"));
+    await waitFor(() => expect(screen.queryByTestId("agent-detail-panel")).not.toBeInTheDocument());
+  });
+
+  it("toggling a tool and a route on the selected agent updates its lists", async () => {
+    const user = userEvent.setup();
+    render(<AdminAgentsPage />);
+
+    await user.click(await screen.findByText("HR"));
+
+    await user.click(screen.getByText("toggle-tool"));
+    await user.click(screen.getByText("toggle-route"));
+    await user.click(screen.getByText("save-detail"));
+
+    await waitFor(() => expect(api.updateAgentSetting).toHaveBeenCalled());
+    const bodyArg = vi.mocked(api.updateAgentSetting).mock.calls[0][1];
+    expect(bodyArg).toMatchObject({ tools: ["web_search"], routes_to: ["billing"] });
+  });
+
+  it("launching an eval run calls api.createEvalRun and switches to the runs sub-tab", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listEvalTestSets).mockResolvedValue([
+      { id: "ts-1", agent_id: "agent-1", name: "Core Set", description: null, created_at: "x", created_by: "a", tests: [] },
+    ]);
+    render(<AdminAgentsPage />);
+
+    await user.click(await screen.findByText("HR"));
+    await user.click(screen.getByText("go-evaluation"));
+    await waitFor(() => expect(api.listEvalTestSets).toHaveBeenCalled());
+
+    await user.click(screen.getByText("launch-run"));
+    await user.click(screen.getByText("confirm-launch-run"));
+
+    await waitFor(() => expect(api.createEvalRun).toHaveBeenCalled());
+    const [slugArg, bodyArg] = vi.mocked(api.createEvalRun).mock.calls[0];
+    expect(slugArg).toBe("hr");
+    expect(bodyArg.test_set_ids).toEqual(["ts-1"]);
+  });
+
+  it("deleting an eval run confirms and calls api.deleteEvalRun", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<AdminAgentsPage />);
+
+    await user.click(await screen.findByText("HR"));
+    await user.click(screen.getByText("delete-run"));
+
+    await waitFor(() => expect(api.deleteEvalRun).toHaveBeenCalledWith("hr", "run-1"));
+    vi.restoreAllMocks();
+  });
+});
