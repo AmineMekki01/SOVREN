@@ -128,6 +128,18 @@ describe("agentsApi", () => {
     expect(request).toHaveBeenCalledWith("/admin/agents/hr/workflow/restore/v1", { method: "POST" });
   });
 
+  it("testRunAgentWorkflow POSTs to the test-run endpoint", () => {
+    const body = {
+      definition: { input_schema: ["query"], nodes: [], edges: [], output: "" },
+      input: { query: "hello" },
+    };
+    agentsApi.testRunAgentWorkflow("hr", body);
+    expect(request).toHaveBeenCalledWith("/admin/agents/hr/workflow/test-run", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  });
+
   it("deleteAgentWorkflow DELETEs the workflow endpoint", () => {
     agentsApi.deleteAgentWorkflow("hr");
     expect(request).toHaveBeenCalledWith("/admin/agents/hr/workflow", { method: "DELETE" });

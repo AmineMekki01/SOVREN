@@ -453,6 +453,7 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
               agents={agents}
               workflow={editing}
               onChange={handleWorkflowChange}
+              onTestRun={(input) => api.testRunAgentWorkflow(agentSlug, { definition: editing.definition, input })}
             />
           </div>
         </div>
@@ -510,6 +511,7 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
           onView={(versionId) => api.getAgentWorkflowVersion(agentSlug, versionId)}
         />
       )}
+
     </>
   );
 }

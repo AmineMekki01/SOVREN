@@ -96,7 +96,7 @@ const agents = [makeAgent()];
 describe("WorkflowDiagramEditor", () => {
   it("shows a prompt to select a workflow when workflow is null", () => {
     render(
-      <WorkflowDiagramEditor workflowKey="hr" agentSlug="hr" agents={agents} workflow={null} onChange={vi.fn()} />
+      <WorkflowDiagramEditor workflowKey="hr" agentSlug="hr" agents={agents} workflow={null} onChange={vi.fn()} onTestRun={vi.fn()} />
     );
 
     expect(screen.getByText("workflowEditor.selectWorkflowPrompt")).toBeInTheDocument();
@@ -110,6 +110,7 @@ describe("WorkflowDiagramEditor", () => {
         agents={agents}
         workflow={makeWorkflow([makeNode()])}
         onChange={vi.fn()}
+        onTestRun={vi.fn()}
       />
     );
 
@@ -125,6 +126,7 @@ describe("WorkflowDiagramEditor", () => {
         agents={agents}
         workflow={makeWorkflow([makeNode()])}
         onChange={vi.fn()}
+        onTestRun={vi.fn()}
       />
     );
 
@@ -153,6 +155,7 @@ describe("WorkflowDiagramEditor", () => {
           }),
         ])}
         onChange={vi.fn()}
+        onTestRun={vi.fn()}
       />
     );
 
@@ -171,6 +174,7 @@ describe("WorkflowDiagramEditor", () => {
         agents={agents}
         workflow={makeWorkflow([makeNode()])}
         onChange={onChange}
+        onTestRun={vi.fn()}
       />
     );
 
@@ -191,6 +195,7 @@ describe("WorkflowDiagramEditor", () => {
         agents={[makeAgent({ slug: "support", name: "Support" }), makeAgent({ slug: "billing", name: "Billing" })]}
         workflow={makeWorkflow([makeNode({ agent_slug: "support" })])}
         onChange={onChange}
+        onTestRun={vi.fn()}
       />
     );
 
@@ -209,6 +214,7 @@ describe("WorkflowDiagramEditor", () => {
         agents={agents}
         workflow={makeWorkflow([makeNode()])}
         onChange={onChange}
+        onTestRun={vi.fn()}
       />
     );
 
@@ -228,6 +234,7 @@ describe("WorkflowDiagramEditor", () => {
         agents={agents}
         workflow={makeWorkflow([makeNode({ inputs: [] })])}
         onChange={onChange}
+        onTestRun={vi.fn()}
       />
     );
 
@@ -252,6 +259,7 @@ describe("WorkflowDiagramEditor", () => {
         agents={agents}
         workflow={makeWorkflow([makeNode({ outputs: [] })])}
         onChange={onChange}
+        onTestRun={vi.fn()}
       />
     );
 
@@ -276,6 +284,7 @@ describe("WorkflowDiagramEditor", () => {
         agents={agents}
         workflow={makeWorkflow([makeNode()])}
         onChange={onChange}
+        onTestRun={vi.fn()}
       />
     );
 
@@ -299,6 +308,7 @@ describe("WorkflowDiagramEditor", () => {
         agents={agents}
         workflow={makeWorkflow(nodes)}
         onChange={vi.fn()}
+        onTestRun={vi.fn()}
       />
     );
 
@@ -315,6 +325,7 @@ describe("WorkflowDiagramEditor", () => {
         agents={agents}
         workflow={makeWorkflow([makeNode()])}
         onChange={onChange}
+        onTestRun={vi.fn()}
       />
     );
 
@@ -345,6 +356,7 @@ describe("WorkflowDiagramEditor", () => {
           [{ id: "e1", source: "step_1", target: "step_2" }]
         )}
         onChange={onChange}
+        onTestRun={vi.fn()}
       />
     );
 
@@ -378,6 +390,7 @@ describe("WorkflowDiagramEditor", () => {
           [{ id: "e1", source: "step_1", target: "step_2" }]
         )}
         onChange={vi.fn()}
+        onTestRun={vi.fn()}
       />
     );
 
@@ -398,6 +411,7 @@ describe("WorkflowDiagramEditor", () => {
         agents={agents}
         workflow={makeWorkflow([makeNode()])}
         onChange={vi.fn()}
+        onTestRun={vi.fn()}
       />
     );
 
@@ -429,6 +443,7 @@ describe("WorkflowDiagramEditor", () => {
           }],
         )}
         onChange={vi.fn()}
+        onTestRun={vi.fn()}
       />
     );
 
@@ -452,6 +467,7 @@ describe("WorkflowDiagramEditor", () => {
           [{ id: "e1", source: "step_1", target: "step_2" }],
         )}
         onChange={vi.fn()}
+        onTestRun={vi.fn()}
       />
     );
 
@@ -477,6 +493,7 @@ describe("WorkflowDiagramEditor", () => {
           [{ id: "e1", source: "step_1", target: "step_2" }],
         )}
         onChange={onChange}
+        onTestRun={vi.fn()}
       />
     );
 
@@ -507,6 +524,7 @@ describe("WorkflowDiagramEditor", () => {
           }],
         )}
         onChange={onChange}
+        onTestRun={vi.fn()}
       />
     );
 
@@ -516,5 +534,195 @@ describe("WorkflowDiagramEditor", () => {
     const last = onChange.mock.calls.at(-1)?.[0];
     const edge = last.definition.edges.find((e: WorkflowEdge) => e.id === "e1");
     expect(edge.condition).toBeNull();
+  });
+});
+
+describe("WorkflowDiagramEditor test mode", () => {
+  it("defaults to edit mode and hides the run form", () => {
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr" agentSlug="hr" agents={agents}
+        workflow={makeWorkflow([makeNode()])}
+        onChange={vi.fn()} onTestRun={vi.fn()}
+      />
+    );
+    expect(screen.queryByText("workflowEditor.testRunButton")).not.toBeInTheDocument();
+  });
+
+  it("switching to test mode hides the edit-only toolbar buttons and shows the input form", async () => {
+    const user = userEvent.setup();
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr" agentSlug="hr" agents={agents}
+        workflow={makeWorkflow([makeNode()], [])}
+        onChange={vi.fn()} onTestRun={vi.fn()}
+      />
+    );
+
+    await user.click(screen.getByText("workflowEditor.testModeLabel"));
+
+    expect(screen.queryByText("workflowEditor.addNode")).not.toBeInTheDocument();
+    expect(screen.queryByText("workflowEditor.branch")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("query")).toBeInTheDocument();
+    expect(screen.getByText("workflowEditor.testRunButton")).toBeInTheDocument();
+  });
+
+  it("running calls onTestRun with the entered input and shows the final output", async () => {
+    const user = userEvent.setup();
+    const onTestRun = vi.fn().mockResolvedValue({ output: "final answer", steps: [] });
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr" agentSlug="hr" agents={agents}
+        workflow={makeWorkflow([makeNode()], [])}
+        onChange={vi.fn()} onTestRun={onTestRun}
+      />
+    );
+
+    await user.click(screen.getByText("workflowEditor.testModeLabel"));
+    fireEvent.change(screen.getByLabelText("query"), { target: { value: "hello" } });
+    await user.click(screen.getByText("workflowEditor.testRunButton"));
+
+    expect(onTestRun).toHaveBeenCalledWith({ query: "hello" });
+    expect(await screen.findByText("final answer")).toBeInTheDocument();
+  });
+
+  it("clicking a node after running shows that node's trace", async () => {
+    const user = userEvent.setup();
+    const onTestRun = vi.fn().mockResolvedValue({
+      output: "final answer",
+      steps: [
+        { node_id: "step_1", label: "Step 1", status: "ok", prompt: "the prompt", output: "the output", reason: null, duration_ms: 12 },
+      ],
+    });
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr" agentSlug="hr" agents={agents}
+        workflow={makeWorkflow([makeNode()], [])}
+        onChange={vi.fn()} onTestRun={onTestRun}
+      />
+    );
+
+    await user.click(screen.getByText("workflowEditor.testModeLabel"));
+    await user.click(screen.getByText("workflowEditor.testRunButton"));
+    await screen.findByText("final answer");
+
+    expect(screen.getByText("workflowEditor.testRunClickNodeHint")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Step 1"));
+
+    expect(screen.getByText("the prompt")).toBeInTheDocument();
+    expect(screen.getByText("the output")).toBeInTheDocument();
+    expect(screen.getByText("workflowEditor.testRunStatusOk")).toBeInTheDocument();
+  });
+
+  it("shows an error and lets you retry when the run fails", async () => {
+    const user = userEvent.setup();
+    const onTestRun = vi.fn().mockRejectedValue(new Error("boom"));
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr" agentSlug="hr" agents={agents}
+        workflow={makeWorkflow([makeNode()], [])}
+        onChange={vi.fn()} onTestRun={onTestRun}
+      />
+    );
+
+    await user.click(screen.getByText("workflowEditor.testModeLabel"));
+    await user.click(screen.getByText("workflowEditor.testRunButton"));
+
+    expect(await screen.findByText("boom")).toBeInTheDocument();
+    expect(screen.getByText("workflowEditor.testRunButton")).toBeInTheDocument();
+  });
+
+  it("switching back to edit mode clears the trace and restores the edit form", async () => {
+    const user = userEvent.setup();
+    const onTestRun = vi.fn().mockResolvedValue({ output: "final answer", steps: [] });
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr" agentSlug="hr" agents={agents}
+        workflow={makeWorkflow([makeNode()], [])}
+        onChange={vi.fn()} onTestRun={onTestRun}
+      />
+    );
+
+    await user.click(screen.getByText("workflowEditor.testModeLabel"));
+    await user.click(screen.getByText("workflowEditor.testRunButton"));
+    await screen.findByText("final answer");
+
+    await user.click(screen.getByText("workflowEditor.editModeLabel"));
+    expect(screen.getByText("workflowEditor.addNode")).toBeInTheDocument();
+
+    await user.click(screen.getByText("workflowEditor.testModeLabel"));
+    expect(screen.queryByText("final answer")).not.toBeInTheDocument();
+    expect(screen.getByText("workflowEditor.testRunButton")).toBeInTheDocument();
+  });
+
+  it("shows a status badge on each node after running, keyed by node id", async () => {
+    const user = userEvent.setup();
+    const onTestRun = vi.fn().mockResolvedValue({
+      output: "",
+      steps: [
+        { node_id: "step_1", label: "Step 1", status: "ok", prompt: "p", output: "o", reason: null, duration_ms: 1 },
+        { node_id: "step_2", label: "Step 2", status: "skipped", prompt: null, output: null, reason: "condition not met", duration_ms: 0 },
+      ],
+    });
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr" agentSlug="hr" agents={agents}
+        workflow={makeWorkflow(
+          [
+            makeNode({ id: "step_1", label: "Step 1", position: { x: 100, y: 100 } }),
+            makeNode({ id: "step_2", label: "Step 2", position: { x: 400, y: 100 } }),
+          ],
+          [{ id: "e1", source: "step_1", target: "step_2" }],
+        )}
+        onChange={vi.fn()} onTestRun={onTestRun}
+      />
+    );
+
+    await user.click(screen.getByText("workflowEditor.testModeLabel"));
+    await user.click(screen.getByText("workflowEditor.testRunButton"));
+    await screen.findByText("workflowEditor.testRunClickNodeHint");
+
+    expect(screen.getByTestId("node-status-step_1")).toHaveClass("bg-success");
+    expect(screen.getByTestId("node-status-step_2")).toHaveClass("bg-tertiary");
+  });
+
+  it("does not show status badges before a run, or in edit mode", async () => {
+    const user = userEvent.setup();
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr" agentSlug="hr" agents={agents}
+        workflow={makeWorkflow([makeNode()], [])}
+        onChange={vi.fn()} onTestRun={vi.fn()}
+      />
+    );
+
+    expect(screen.queryByTestId("node-status-step_1")).not.toBeInTheDocument();
+
+    await user.click(screen.getByText("workflowEditor.testModeLabel"));
+    expect(screen.queryByTestId("node-status-step_1")).not.toBeInTheDocument();
+  });
+
+  it("does not leak trace data into the serialized definition passed to onChange", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const onTestRun = vi.fn().mockResolvedValue({
+      output: "",
+      steps: [{ node_id: "step_1", label: "Step 1", status: "ok", prompt: "p", output: "o", reason: null, duration_ms: 1 }],
+    });
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr" agentSlug="hr" agents={agents}
+        workflow={makeWorkflow([makeNode()], [])}
+        onChange={onChange} onTestRun={onTestRun}
+      />
+    );
+
+    await user.click(screen.getByText("workflowEditor.testModeLabel"));
+    await user.click(screen.getByText("workflowEditor.testRunButton"));
+    await screen.findByText("workflowEditor.testRunClickNodeHint");
+
+    const last = onChange.mock.calls.at(-1)?.[0];
+    expect(last.definition.nodes[0]).not.toHaveProperty("traceStatus");
   });
 });

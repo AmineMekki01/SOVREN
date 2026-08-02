@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import {
@@ -29,12 +29,18 @@ import {
   AlertCircle,
   ArrowRight,
   Bot,
+  CheckCircle2,
+  Loader2,
   Maximize2,
   Minimize2,
+  Pencil,
+  Play,
   Plus,
+  SkipForward,
   Trash2,
   WandSparkles,
   X,
+  XCircle,
 } from "lucide-react";
 import {
   type AgentSetting,
@@ -46,6 +52,8 @@ import {
   type WorkflowNode,
   type WorkflowOutput,
   type WorkflowPosition,
+  type WorkflowStepTrace,
+  type WorkflowTestRunResult,
 } from "@/lib/api";
 import "@xyflow/react/dist/style.css";
 
@@ -64,6 +72,7 @@ interface Props {
   agents: AgentSetting[];
   workflow: WorkflowDraft | null;
   onChange: (next: WorkflowDraft) => void;
+  onTestRun: (input: Record<string, string>) => Promise<WorkflowTestRunResult>;
 }
 
 type CanvasNodeData = {
@@ -74,6 +83,7 @@ type CanvasNodeData = {
   inputs: WorkflowInput[];
   outputs: WorkflowOutput[];
   outputVar: string;
+  traceStatus?: "ok" | "skipped" | "failed" | null;
 } & Record<string, unknown>;
 
 const createDefaultPosition = (index: number): WorkflowPosition => ({
@@ -183,18 +193,34 @@ export function computeTopologicalLevels(
   return levels;
 }
 
+const statusBadgeStyles: Record<"ok" | "skipped" | "failed", { icon: typeof CheckCircle2; bg: string; ring: string }> = {
+  ok: { icon: CheckCircle2, bg: "bg-success", ring: "border-success/60 ring-2 ring-success/20" },
+  skipped: { icon: SkipForward, bg: "bg-tertiary", ring: "border-line/60 ring-2 ring-line/30 opacity-70" },
+  failed: { icon: XCircle, bg: "bg-danger", ring: "border-danger/60 ring-2 ring-danger/20" },
+};
+
 function WorkflowCanvasNode(props: any) {
-  const { data, selected } = props as { data: CanvasNodeData; selected?: boolean };
+  const { id, data, selected } = props as { id: string; data: CanvasNodeData; selected?: boolean };
   const { t } = useTranslation("adminAgents");
+  const trace = data.traceStatus ? statusBadgeStyles[data.traceStatus] : null;
+  const StatusIcon = trace?.icon;
   return (
     <div
       className={
         "relative w-[300px] rounded-2xl border bg-canvas/95 shadow-xl shadow-black/20 backdrop-blur px-4 py-3 transition " +
-        (selected
+        (trace ? trace.ring : selected
           ? "border-brand/60 ring-2 ring-brand/20"
           : "border-line hover:border-line")
       }
     >
+      {trace && StatusIcon && (
+        <div
+          data-testid={`node-status-${id}`}
+          className={`absolute -right-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full border-2 border-canvas shadow ${trace.bg}`}
+        >
+          <StatusIcon className="h-3.5 w-3.5 text-white" />
+        </div>
+      )}
       <Handle
         type="target"
         position={Position.Left}
@@ -295,6 +321,17 @@ function WorkflowCanvasEdge(props: EdgeProps) {
   });
   const onDelete = data?.onDelete as ((edgeId: string) => void) | undefined;
   const condition = data?.condition as WorkflowCondition | null | undefined;
+  const targetTraceStatus = data?.targetTraceStatus as "ok" | "skipped" | "failed" | null | undefined;
+
+  // Raw hex values, not Tailwind classes -- BaseEdge renders a plain SVG
+  // path, and this file already hardcodes colors the same way for
+  // React Flow's Background/MiniMap below. Approximate the app's
+  // success/danger design tokens.
+  const traceEdgeStyle: CSSProperties =
+    targetTraceStatus === "ok" ? { stroke: "#4ade80" }
+    : targetTraceStatus === "failed" ? { stroke: "#f87171" }
+    : targetTraceStatus === "skipped" ? { opacity: 0.35 }
+    : {};
 
   const operatorLabels: Record<string, string> = {
     equals: t("workflowEditor.conditionOperatorEquals"),
@@ -324,7 +361,7 @@ function WorkflowCanvasEdge(props: EdgeProps) {
         id={id}
         path={edgePath}
         markerEnd={markerEnd}
-        style={{ ...style, ...(condition ? { strokeDasharray: "6 4" } : {}) }}
+        style={{ ...style, ...(condition ? { strokeDasharray: "6 4" } : {}), ...traceEdgeStyle }}
       />
       {conditionLabel && (
         <EdgeLabelRenderer>
@@ -362,13 +399,18 @@ function WorkflowCanvasEdge(props: EdgeProps) {
   );
 }
 
-export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, workflow, onChange }: Props) {
+export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, workflow, onChange, onTestRun }: Props) {
   const { t } = useTranslation("adminAgents");
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [canvasNodes, setCanvasNodes] = useState<Node<CanvasNodeData>[]>([]);
   const [canvasEdges, setCanvasEdges] = useState<Edge[]>([]);
   const [fullscreen, setFullscreen] = useState(false);
+  const [mode, setMode] = useState<"edit" | "test">("edit");
+  const [testInputValues, setTestInputValues] = useState<Record<string, string>>({});
+  const [testRunning, setTestRunning] = useState(false);
+  const [testError, setTestError] = useState<string | null>(null);
+  const [testResult, setTestResult] = useState<WorkflowTestRunResult | null>(null);
   const workflowRef = useRef(workflow);
 
   const removeEdge = useCallback((edgeId: string) => {
@@ -396,6 +438,51 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
       current.map((edge) => (edge.id === edgeId ? { ...edge, data: { ...edge.data, condition } } : edge))
     );
   }, []);
+
+  const switchMode = (next: "edit" | "test") => {
+    setMode(next);
+    setSelectedNodeId(null);
+    setSelectedEdgeId(null);
+    if (next === "edit") {
+      setTestResult(null);
+      setTestError(null);
+    }
+  };
+
+  const runTest = async () => {
+    setTestRunning(true);
+    setTestError(null);
+    try {
+      const result = await onTestRun(testInputValues);
+      setTestResult(result);
+    } catch (e: unknown) {
+      setTestError((e as Error).message);
+    } finally {
+      setTestRunning(false);
+    }
+  };
+
+  const traceByNodeId = useMemo(() => {
+    const map = new Map<string, WorkflowStepTrace>();
+    testResult?.steps.forEach((s) => map.set(s.node_id, s));
+    return map;
+  }, [testResult]);
+
+  const renderNodes = useMemo(() => {
+    if (mode !== "test" || !testResult) return canvasNodes;
+    return canvasNodes.map((node) => ({
+      ...node,
+      data: { ...node.data, traceStatus: traceByNodeId.get(node.id)?.status ?? null },
+    }));
+  }, [canvasNodes, mode, testResult, traceByNodeId]);
+
+  const renderEdges = useMemo(() => {
+    if (mode !== "test" || !testResult) return canvasEdges;
+    return canvasEdges.map((edge) => ({
+      ...edge,
+      data: { ...edge.data, targetTraceStatus: traceByNodeId.get(edge.target)?.status ?? null },
+    }));
+  }, [canvasEdges, mode, testResult, traceByNodeId]);
 
   const availableVariablesForActiveNode = useMemo(() => {
     const refs: Array<{ label: string; value: string }> = [
@@ -751,6 +838,26 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
 
         <Panel position="top-right" className="pointer-events-none z-10">
           <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-line bg-canvas/95 px-2 py-2 shadow-lg backdrop-blur">
+            <div className="flex items-center gap-0.5 rounded-lg bg-card p-0.5">
+              <button
+                onClick={() => switchMode("edit")}
+                className={"flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition " + (mode === "edit" ? "bg-brand text-white" : "text-secondary hover:bg-hover")}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                {t("workflowEditor.editModeLabel")}
+              </button>
+              <button
+                onClick={() => switchMode("test")}
+                className={"flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition " + (mode === "test" ? "bg-brand text-white" : "text-secondary hover:bg-hover")}
+              >
+                <Play className="h-3.5 w-3.5" />
+                {t("workflowEditor.testModeLabel")}
+              </button>
+            </div>
+
+            {mode === "edit" && <div className="h-6 w-px bg-line" />}
+
+            {mode === "edit" && (
             <button
               onClick={addStep}
               disabled={canvasNodes.length >= MAX_WORKFLOW_NODES}
@@ -760,6 +867,8 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
               <Plus className="h-3.5 w-3.5" />
               {t("workflowEditor.addNode")}
             </button>
+            )}
+            {mode === "edit" && (
             <button
               onClick={addBranch}
               disabled={!activeNode || canvasNodes.length >= MAX_WORKFLOW_NODES}
@@ -769,6 +878,8 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
               <Plus className="h-3.5 w-3.5" />
               {t("workflowEditor.branch")}
             </button>
+            )}
+            {mode === "edit" && (
             <button
               onClick={() => {
                 if (canvasNodes.length === 0) return;
@@ -785,6 +896,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
             >
               {t("workflowEditor.reflow")}
             </button>
+            )}
             <button
               onClick={toggleFullscreen}
               title={fullscreen ? t("workflowEditor.exitFullscreen") : t("workflowEditor.openInFullscreen")}
@@ -796,11 +908,12 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
         </Panel>
 
         <ReactFlow
-          nodes={canvasNodes}
-          edges={canvasEdges}
+          nodes={renderNodes}
+          edges={renderEdges}
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
           className="h-full w-full"
+          nodesDraggable={mode === "edit"}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onConnect={onConnect}
@@ -837,22 +950,24 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
           />
         </ReactFlow>
 
-        <div className="absolute bottom-4 right-4 rounded-xl border border-line bg-canvas/95 px-3 py-2 text-xs text-tertiary shadow-lg backdrop-blur">
-          {t("workflowEditor.connectArrowsHint")}
-        </div>
+        {mode === "edit" && (
+          <div className="absolute bottom-4 right-4 rounded-xl border border-line bg-canvas/95 px-3 py-2 text-xs text-tertiary shadow-lg backdrop-blur">
+            {t("workflowEditor.connectArrowsHint")}
+          </div>
+        )}
         </div>
 
         <aside className="rounded-2xl border border-line bg-canvas p-4 shadow-xl shadow-black/20 overflow-y-auto min-h-0">
         <div className="flex items-start justify-between gap-3 border-b border-line pb-3">
           <div>
             <div className="text-sm font-semibold text-primary">
-              {activeEdge ? t("workflowEditor.selectedEdgeTitle") : t("workflowEditor.selectedNodeTitle")}
+              {mode === "test" ? t("workflowEditor.testModeLabel") : activeEdge ? t("workflowEditor.selectedEdgeTitle") : t("workflowEditor.selectedNodeTitle")}
             </div>
             <div className="text-xs text-tertiary">
-              {activeEdge ? t("workflowEditor.selectedEdgeHint") : t("workflowEditor.selectedNodeHint")}
+              {mode === "test" ? t("workflowEditor.testRunPanelHint") : activeEdge ? t("workflowEditor.selectedEdgeHint") : t("workflowEditor.selectedNodeHint")}
             </div>
           </div>
-          {selectedNodeId && !activeEdge ? (
+          {mode === "edit" && selectedNodeId && !activeEdge ? (
             <div className="flex items-center gap-2">
               <button
                 onClick={addBranch}
@@ -873,7 +988,93 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
           ) : null}
         </div>
 
-        {activeEdge ? (
+        {mode === "test" ? (
+          <div className="mt-4 space-y-4">
+            {!testResult ? (
+              <>
+                <div className="rounded-xl border border-line bg-card p-3">
+                  <div className="text-xs font-semibold uppercase tracking-wide text-secondary">{t("workflowEditor.testRunInputsTitle")}</div>
+                  <div className="mt-2 space-y-2">
+                    {workflow.definition.input_schema.map((name) => (
+                      <label key={name} className="block">
+                        <span className="text-[11px] font-medium text-secondary">{name}</span>
+                        <input
+                          aria-label={name}
+                          value={testInputValues[name] ?? ""}
+                          onChange={(e) => setTestInputValues((prev) => ({ ...prev, [name]: e.target.value }))}
+                          className="mt-1 w-full rounded-md border border-line bg-canvas px-2 py-1.5 text-sm text-primary outline-none"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                {testError && (
+                  <div className="rounded-xl border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger">
+                    {testError}
+                  </div>
+                )}
+
+                <button
+                  onClick={runTest}
+                  disabled={testRunning}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white transition hover:bg-brand-hover disabled:opacity-50"
+                >
+                  {testRunning ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+                  {testRunning ? t("workflowEditor.testRunning") : t("workflowEditor.testRunButton")}
+                </button>
+              </>
+            ) : (
+              <>
+                <div className="rounded-xl border border-brand/20 bg-brand/10 p-3">
+                  <div className="text-xs font-semibold uppercase tracking-wide text-brand">{t("workflowEditor.testRunFinalOutputLabel")}</div>
+                  <p className="mt-1 whitespace-pre-wrap text-sm text-primary">{testResult.output}</p>
+                </div>
+
+                {activeNode && traceByNodeId.get(activeNode.id) ? (
+                  (() => {
+                    const step = traceByNodeId.get(activeNode.id)!;
+                    const statusLabel = {
+                      ok: t("workflowEditor.testRunStatusOk"),
+                      skipped: t("workflowEditor.testRunStatusSkipped"),
+                      failed: t("workflowEditor.testRunStatusFailed"),
+                    }[step.status];
+                    return (
+                      <div className="rounded-xl border border-line bg-card p-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-medium text-primary">{step.label}</span>
+                          <div className="flex items-center gap-2 text-[10px] uppercase tracking-wide text-tertiary">
+                            <span>{statusLabel}</span>
+                            <span>{t("workflowEditor.testRunDurationLabel", { ms: step.duration_ms })}</span>
+                          </div>
+                        </div>
+                        {step.status === "ok" ? (
+                          <div className="mt-2 space-y-2 text-xs">
+                            <div>
+                              <div className="font-medium text-tertiary">{t("workflowEditor.testRunPromptLabel")}</div>
+                              <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap rounded-lg bg-canvas p-2 text-secondary">{step.prompt}</pre>
+                            </div>
+                            <div>
+                              <div className="font-medium text-tertiary">{t("workflowEditor.testRunOutputLabel")}</div>
+                              <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap rounded-lg bg-canvas p-2 text-secondary">{step.output}</pre>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="mt-2 text-xs">
+                            <div className="font-medium text-tertiary">{t("workflowEditor.testRunReasonLabel")}</div>
+                            <p className="mt-1 text-secondary">{step.reason}</p>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()
+                ) : (
+                  <p className="text-xs text-tertiary">{t("workflowEditor.testRunClickNodeHint")}</p>
+                )}
+              </>
+            )}
+          </div>
+        ) : activeEdge ? (
           <div className="mt-4 space-y-4">
             <div className="rounded-xl border border-line bg-card p-3">
               <div className="text-xs font-semibold uppercase tracking-wide text-secondary">{t("workflowEditor.conditionSectionTitle")}</div>

@@ -267,3 +267,91 @@ async def test_versions_are_tenant_isolated(client, admin_headers, owner_agent, 
     r = await client.get(f"/api/admin/agents/{owner_agent}/workflow/versions", headers=admin_headers)
     assert r.status_code == 200
     assert len(r.json()) == 1  # only this tenant's own workflow's version
+
+
+TEST_RUN_WORKFLOW_BODY = {
+    "definition": {
+        "input_schema": ["query"],
+        "nodes": [
+            {"id": "step_1", "agent_slug": "helper", "output_var": "result",
+             "inputs": [{"name": "query", "source": "input.query"}],
+             "outputs": [{"name": "result"}]},
+        ],
+        "edges": [],
+        "output": "{{step_1.result}}",
+    },
+    "input": {"query": "hello"},
+}
+
+
+@pytest.mark.asyncio
+async def test_test_run_executes_the_posted_definition_without_saving_anything(
+    client, admin_headers, owner_agent, helper_agent, monkeypatch,
+):
+    from unittest.mock import AsyncMock
+
+    async def fake_execute_workflow(workflow_def, user_message, registry, settings_map, input_values=None):
+        return "hello back", [
+            {"node_id": "step_1", "label": "step_1", "status": "ok", "prompt": "hi",
+             "output": "hello back", "reason": None, "duration_ms": 5.0},
+        ]
+
+    monkeypatch.setattr(
+        "app.domains.agents.routers.workflows._execute_workflow", AsyncMock(side_effect=fake_execute_workflow),
+    )
+    monkeypatch.setattr(
+        "app.domains.agents.routers.workflows.build_graph_config",
+        AsyncMock(return_value=({}, {}, {})),
+    )
+
+    r = await client.post(
+        f"/api/admin/agents/{owner_agent}/workflow/test-run", headers=admin_headers, json=TEST_RUN_WORKFLOW_BODY,
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["output"] == "hello back"
+    assert body["steps"][0]["status"] == "ok"
+    assert body["steps"][0]["prompt"] == "hi"
+
+    # Nothing was saved -- no draft, no live definition.
+    row = await client.get(f"/api/admin/agents/{owner_agent}/workflow", headers=admin_headers)
+    assert row.json() is None
+
+
+@pytest.mark.asyncio
+async def test_test_run_validates_the_posted_definition(client, admin_headers, owner_agent):
+    bad_body = {**TEST_RUN_WORKFLOW_BODY, "definition": {
+        **TEST_RUN_WORKFLOW_BODY["definition"],
+        "nodes": [{"id": "step_1", "agent_slug": "does-not-exist", "output_var": "result"}],
+    }}
+    r = await client.post(
+        f"/api/admin/agents/{owner_agent}/workflow/test-run", headers=admin_headers, json=bad_body,
+    )
+    assert r.status_code == 422
+    assert "does-not-exist" in r.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_test_run_does_not_touch_last_run_fields(client, admin_headers, owner_agent, helper_agent, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    async def fake_execute_workflow(workflow_def, user_message, registry, settings_map, input_values=None):
+        return "ok", [{"node_id": "step_1", "label": "step_1", "status": "ok", "prompt": "p", "output": "ok", "reason": None, "duration_ms": 1.0}]
+
+    monkeypatch.setattr(
+        "app.domains.agents.routers.workflows._execute_workflow", AsyncMock(side_effect=fake_execute_workflow),
+    )
+    monkeypatch.setattr(
+        "app.domains.agents.routers.workflows.build_graph_config",
+        AsyncMock(return_value=({}, {}, {})),
+    )
+
+    await _draft(client, admin_headers, owner_agent)
+    await _publish(client, admin_headers, owner_agent)
+
+    await client.post(
+        f"/api/admin/agents/{owner_agent}/workflow/test-run", headers=admin_headers, json=TEST_RUN_WORKFLOW_BODY,
+    )
+
+    row = (await client.get(f"/api/admin/agents/{owner_agent}/workflow", headers=admin_headers)).json()
+    assert row["last_run_at"] is None

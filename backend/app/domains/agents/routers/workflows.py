@@ -11,6 +11,8 @@ from sqlalchemy import func, select
 
 from app.api.deps import AIAdminUser, DbSession
 from app.core.tenant_context import get_current_tenant
+from app.domains.agents.graph import _execute_workflow
+from app.domains.agents.runtime import build_graph_config
 from app.models import AgentSettings, AgentWorkflow, AgentWorkflowVersion
 from app.domains.agents.schemas.workflows import (
     AgentWorkflowOut,
@@ -19,6 +21,8 @@ from app.domains.agents.schemas.workflows import (
     AgentWorkflowVersionDetail,
     AgentWorkflowVersionOut,
     WorkflowDefinition,
+    WorkflowTestRunRequest,
+    WorkflowTestRunResult,
 )
 from app.domains.agents.workflow_validation import validate_workflow_definition
 
@@ -197,6 +201,43 @@ async def discard_agent_workflow_draft(slug: str, user: AIAdminUser, db: DbSessi
     await db.commit()
     await db.refresh(row)
     return AgentWorkflowOut.model_validate(row)
+
+
+@router.post("/{slug}/workflow/test-run", response_model=WorkflowTestRunResult)
+async def test_run_agent_workflow(
+    slug: str,
+    user: AIAdminUser,
+    db: DbSession,
+    body: WorkflowTestRunRequest,
+) -> WorkflowTestRunResult:
+    """
+    Execute the posted workflow definition directly -- typically the
+    editor's current, possibly-unsaved state -- against sample input.
+
+    Makes real LLM/tool calls (billed to the tenant), same as a real chat
+    turn through this workflow. Never persists anything: no AgentWorkflow
+    row is read or written, and last_run_at is untouched -- test runs are
+    explicitly separate from production "last run" data.
+    """
+    agent = await db.scalar(select(AgentSettings).where(AgentSettings.slug == slug))
+    if agent is None:
+        raise HTTPException(status_code=404, detail="Agent not found")
+
+    accessible = await _accessible_agent_slugs(db)
+    try:
+        validate_workflow_definition(body.definition, accessible_agent_slugs=accessible)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    registry, settings_map, _ = await build_graph_config(db)
+    output, step_trace = await _execute_workflow(
+        workflow_def=body.definition.model_dump(),
+        user_message="",
+        registry=registry,
+        settings_map=settings_map,
+        input_values=body.input,
+    )
+    return WorkflowTestRunResult(output=output, steps=step_trace)
 
 
 @router.get("/{slug}/workflow/versions", response_model=list[AgentWorkflowVersionOut])

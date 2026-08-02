@@ -219,6 +219,26 @@ export interface AgentWorkflowVersionDetail extends AgentWorkflowVersion {
   definition: Record<string, unknown>;
 }
 
+export interface WorkflowTestRunRequest {
+  definition: WorkflowDefinition;
+  input: Record<string, string>;
+}
+
+export interface WorkflowStepTrace {
+  node_id: string;
+  label: string;
+  status: "ok" | "skipped" | "failed";
+  prompt: string | null;
+  output: string | null;
+  reason: string | null;
+  duration_ms: number;
+}
+
+export interface WorkflowTestRunResult {
+  output: string;
+  steps: WorkflowStepTrace[];
+}
+
 // Agent Evaluation
 export interface AgentEvalTest {
   id: string;
@@ -392,6 +412,8 @@ export const agentsApi = {
     request<AgentWorkflowVersionDetail>(`/admin/agents/${encodeURIComponent(slug)}/workflow/versions/${encodeURIComponent(versionId)}`),
   restoreAgentWorkflowVersion: (slug: string, versionId: string) =>
     request<AgentWorkflow>(`/admin/agents/${encodeURIComponent(slug)}/workflow/restore/${encodeURIComponent(versionId)}`, { method: "POST" }),
+  testRunAgentWorkflow: (slug: string, body: WorkflowTestRunRequest) =>
+    request<WorkflowTestRunResult>(`/admin/agents/${encodeURIComponent(slug)}/workflow/test-run`, { method: "POST", body: JSON.stringify(body) }),
   deleteAgentWorkflow: (slug: string) =>
     request<void>(`/admin/agents/${encodeURIComponent(slug)}/workflow`, { method: "DELETE" }),
 

@@ -17,6 +17,10 @@ def _spec(slug: str, tools=None):
     )
 
 
+def _abnormal(step_trace):
+    return [s for s in step_trace if s["status"] != "ok"]
+
+
 @pytest.mark.asyncio
 async def test_execute_workflow_runs_a_two_step_chain_and_renders_output():
     from app.domains.agents.graph import _execute_workflow
@@ -42,10 +46,16 @@ async def test_execute_workflow_runs_a_two_step_chain_and_renders_output():
         mock_graph.ainvoke.return_value = fake_final_state
         mock_build.return_value = mock_graph
 
-        result, skipped = await _execute_workflow(workflow_def, "hello", registry, settings_map)
+        result, step_trace = await _execute_workflow(workflow_def, "hello", registry, settings_map)
 
     assert result == "final answer"
-    assert skipped == []
+    assert _abnormal(step_trace) == []
+    assert {s["node_id"] for s in step_trace} == {"step_1", "step_2"}
+    assert all(s["status"] == "ok" for s in step_trace)
+    step_1 = next(s for s in step_trace if s["node_id"] == "step_1")
+    assert step_1["output"] == "final answer"
+    assert "step_1" in step_1["prompt"] or step_1["prompt"]  # rendered prompt is present
+    assert step_1["duration_ms"] >= 0
     assert mock_graph.ainvoke.call_count == 2
     first_call_state = mock_graph.ainvoke.call_args_list[0].args[0]
     assert first_call_state["forced_agent"] == "a"
@@ -74,10 +84,10 @@ async def test_execute_workflow_runs_independent_nodes_in_parallel():
         mock_graph.ainvoke.return_value = {"response_text": "done"}
         mock_build.return_value = mock_graph
 
-        result, skipped = await _execute_workflow(workflow_def, "hi", registry, settings_map)
+        result, step_trace = await _execute_workflow(workflow_def, "hi", registry, settings_map)
 
     assert result == "done"
-    assert skipped == []
+    assert _abnormal(step_trace) == []
     assert mock_graph.ainvoke.call_count == 3
 
 
@@ -147,12 +157,15 @@ async def test_unsatisfied_condition_skips_the_node_and_records_a_reason():
         mock_graph.ainvoke.return_value = {"response_text": "rejected"}
         mock_build.return_value = mock_graph
 
-        result, skipped = await _execute_workflow(workflow_def, "hi", registry, {"a": {}, "b": {}})
+        result, step_trace = await _execute_workflow(workflow_def, "hi", registry, {"a": {}, "b": {}})
 
     assert mock_graph.ainvoke.call_count == 1  # only "a" ran
+    skipped = [s for s in step_trace if s["status"] == "skipped"]
     assert len(skipped) == 1
     assert skipped[0]["node_id"] == "b"
     assert "not met" in skipped[0]["reason"]
+    assert skipped[0]["prompt"] is None
+    assert skipped[0]["output"] is None
 
 
 @pytest.mark.asyncio
@@ -178,10 +191,10 @@ async def test_satisfied_condition_runs_the_node():
         mock_graph.ainvoke.return_value = {"response_text": "approved by manager"}
         mock_build.return_value = mock_graph
 
-        result, skipped = await _execute_workflow(workflow_def, "hi", registry, {"a": {}, "b": {}})
+        result, step_trace = await _execute_workflow(workflow_def, "hi", registry, {"a": {}, "b": {}})
 
     assert mock_graph.ainvoke.call_count == 2  # both a and b ran
-    assert skipped == []
+    assert _abnormal(step_trace) == []
 
 
 @pytest.mark.asyncio
@@ -208,12 +221,12 @@ async def test_skip_cascades_to_a_node_only_reachable_through_a_skipped_node():
         mock_graph.ainvoke.return_value = {"response_text": "rejected"}
         mock_build.return_value = mock_graph
 
-        result, skipped = await _execute_workflow(workflow_def, "hi", registry, {"a": {}, "b": {}, "c": {}})
+        result, step_trace = await _execute_workflow(workflow_def, "hi", registry, {"a": {}, "b": {}, "c": {}})
 
     assert mock_graph.ainvoke.call_count == 1  # only "a" ran
-    skipped_ids = {s["node_id"] for s in skipped}
+    skipped_ids = {s["node_id"] for s in step_trace if s["status"] == "skipped"}
     assert skipped_ids == {"b", "c"}
-    c_skip = next(s for s in skipped if s["node_id"] == "c")
+    c_skip = next(s for s in step_trace if s["node_id"] == "c")
     assert "was skipped" in c_skip["reason"]
 
 
@@ -241,10 +254,101 @@ async def test_merge_node_runs_if_any_incoming_edge_is_satisfied():
         mock_graph.ainvoke.return_value = {"response_text": "rejected"}
         mock_build.return_value = mock_graph
 
-        result, skipped = await _execute_workflow(workflow_def, "hi", registry, {"a": {}, "b": {}, "c": {}})
+        result, step_trace = await _execute_workflow(workflow_def, "hi", registry, {"a": {}, "b": {}, "c": {}})
 
     assert mock_graph.ainvoke.call_count == 3  # a, b, and c (reached via b) all ran
-    assert skipped == []
+    assert _abnormal(step_trace) == []
+
+
+@pytest.mark.asyncio
+async def test_a_failing_step_is_isolated_and_recorded_without_killing_siblings():
+    from app.domains.agents.graph import _execute_workflow
+
+    workflow_def = {
+        "enabled": True, "input_schema": ["query"],
+        "nodes": [
+            {"id": "a", "agent_slug": "a", "output_var": "out"},
+            {"id": "b", "agent_slug": "b", "output_var": "out"},
+        ],
+        "edges": [],
+        "output": "",
+    }
+    registry = {"a": _spec("a"), "b": _spec("b")}
+
+    async def _ainvoke(state, config=None):
+        if state["forced_agent"] == "a":
+            raise RuntimeError("boom")
+        return {"response_text": "b ran fine"}
+
+    with patch("app.domains.agents.graph.build_graph") as mock_build:
+        mock_graph = AsyncMock()
+        mock_graph.ainvoke.side_effect = _ainvoke
+        mock_build.return_value = mock_graph
+
+        result, step_trace = await _execute_workflow(workflow_def, "hi", registry, {"a": {}, "b": {}})
+
+    by_id = {s["node_id"]: s for s in step_trace}
+    assert by_id["a"]["status"] == "failed"
+    assert "boom" in by_id["a"]["reason"]
+    assert by_id["a"]["output"] is None
+    assert by_id["a"]["prompt"]  # prompt was still captured even though the step failed
+    assert by_id["b"]["status"] == "ok"  # sibling in the same level was not cancelled
+    assert by_id["b"]["output"] == "b ran fine"
+
+
+@pytest.mark.asyncio
+async def test_a_downstream_conditional_edge_from_a_failed_step_is_treated_as_unsatisfied():
+    from app.domains.agents.graph import _execute_workflow
+
+    workflow_def = {
+        "enabled": True, "input_schema": ["query"],
+        "nodes": [
+            {"id": "a", "agent_slug": "a", "output_var": "out"},
+            {"id": "b", "agent_slug": "b", "output_var": "out"},
+        ],
+        "edges": [{
+            "id": "e1", "source": "a", "target": "b",
+            "condition": {"output": "out", "operator": "contains", "value": "approved"},
+        }],
+        "output": "",
+    }
+    registry = {"a": _spec("a"), "b": _spec("b")}
+
+    with patch("app.domains.agents.graph.build_graph") as mock_build:
+        mock_graph = AsyncMock()
+        mock_graph.ainvoke.side_effect = RuntimeError("boom")
+        mock_build.return_value = mock_graph
+
+        result, step_trace = await _execute_workflow(workflow_def, "hi", registry, {"a": {}, "b": {}})
+
+    by_id = {s["node_id"]: s for s in step_trace}
+    assert by_id["a"]["status"] == "failed"
+    assert by_id["b"]["status"] == "skipped"  # never got a value from "a", so the condition can't be satisfied
+
+
+@pytest.mark.asyncio
+async def test_input_values_seed_variables_directly_when_provided():
+    from app.domains.agents.graph import _execute_workflow
+
+    workflow_def = {
+        "enabled": True, "input_schema": ["topic", "tone"],
+        "nodes": [{"id": "step_1", "agent_slug": "a", "output_var": "out",
+                   "inputs": [{"name": "topic", "source": "input.topic"}, {"name": "tone", "source": "input.tone"}]}],
+        "edges": [], "output": "{{step_1.out}}",
+    }
+    registry = {"a": _spec("a")}
+
+    with patch("app.domains.agents.graph.build_graph") as mock_build:
+        mock_graph = AsyncMock()
+        mock_graph.ainvoke.return_value = {"response_text": "done"}
+        mock_build.return_value = mock_graph
+
+        result, step_trace = await _execute_workflow(
+            workflow_def, "", registry, {"a": {}}, input_values={"topic": "onboarding", "tone": "friendly"},
+        )
+
+    assert "onboarding" in step_trace[0]["prompt"]
+    assert "friendly" in step_trace[0]["prompt"]
 
 
 @pytest.mark.asyncio

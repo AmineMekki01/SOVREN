@@ -13,14 +13,16 @@ vi.mock("@/lib/api", () => ({
     listAgentWorkflowVersions: vi.fn(),
     getAgentWorkflowVersion: vi.fn(),
     restoreAgentWorkflowVersion: vi.fn(),
+    testRunAgentWorkflow: vi.fn(),
     deleteAgentWorkflow: vi.fn(),
   },
 }));
 
 vi.mock("@/pages/admin/agents/WorkflowDiagramEditor", () => ({
-  default: ({ workflow, onChange }: { workflow: AgentWorkflow; onChange: (w: AgentWorkflow) => void }) => (
+  default: ({ workflow, onChange, onTestRun }: { workflow: AgentWorkflow; onChange: (w: AgentWorkflow) => void; onTestRun: (input: Record<string, string>) => Promise<unknown> }) => (
     <div data-testid="workflow-diagram-editor">
       <button onClick={() => onChange({ ...workflow, name: "Changed By Diagram" })}>mock-change</button>
+      <button onClick={() => onTestRun({ query: "hi" })}>mock-test-run</button>
     </div>
   ),
 }));
@@ -291,5 +293,19 @@ describe("AgentWorkflowEditor", () => {
     await screen.findByText("Onboarding Flow");
     expect(screen.getByText("workflowEditor.lastRunLabel:", { exact: false })).toBeInTheDocument();
     expect(screen.getByText(/Step 2: condition not met/)).toBeInTheDocument();
+  });
+
+  it("wires onTestRun through to api.testRunAgentWorkflow with the current editor definition", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.testRunAgentWorkflow).mockResolvedValue({ output: "final answer", steps: [] });
+    render(<AgentWorkflowEditor agentSlug="hr" agents={agents} />);
+
+    await user.click(await screen.findByText("workflowEditor.buildAWorkflow"));
+    await user.click(screen.getByText("mock-test-run"));
+
+    expect(api.testRunAgentWorkflow).toHaveBeenCalledWith(
+      "hr",
+      expect.objectContaining({ definition: expect.any(Object), input: { query: "hi" } }),
+    );
   });
 });

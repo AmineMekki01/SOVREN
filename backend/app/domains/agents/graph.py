@@ -330,6 +330,7 @@ async def _execute_workflow(
     user_message: str,
     registry: dict[str, AgentSpec],
     settings_map: dict[str, dict],
+    input_values: dict[str, str] | None = None,
 ) -> tuple[str, list[dict]]:
     """Execute a workflow DAG, running independent nodes in parallel.
 
@@ -340,8 +341,23 @@ async def _execute_workflow(
 
     A node with conditional incoming edges runs if ANY of them is satisfied
     (OR semantics, so branches naturally rejoin at a merge node); if none
-    are, the node is skipped and the skip -- with a reason -- is recorded
-    and returned for the caller to persist as "last run" info.
+    are, the node is skipped. A step that raises is isolated to that step
+    (its siblings in the same level still run) and never gets an entry in
+    `variables` -- indistinguishable, to anything downstream, from a step
+    that was never run, so no separate cascade logic is needed for
+    failures: a conditional edge from it evaluates against a missing value
+    exactly like it would for a skip.
+
+    Returns (final_text, step_trace), where step_trace has one entry per
+    attempted node: {node_id, label, status: "ok"|"skipped"|"failed",
+    prompt, output, reason, duration_ms}. The caller decides how much of
+    this to persist (see _persist_workflow_run_result) vs. return in full
+    (see the workflow test-run endpoint).
+
+    input_values, when given, seeds `variables["input"]` directly (used by
+    the test-run endpoint, which has one value per declared input_schema
+    field); when omitted, falls back to the single-message auto-assignment
+    used by production chat turns.
     """
     from app.domains.agents.workflow_validation import topological_levels
 
@@ -356,17 +372,29 @@ async def _execute_workflow(
         edges_by_target.setdefault(e["target"], []).append(e)
 
     variables: dict = {"input": {}}
-    if user_message:
-        variables["input"]["query"] = user_message
-    if input_schema and user_message:
-        variables["input"][input_schema[0]] = user_message
-        for name in input_schema[1:]:
-            variables["input"].setdefault(name, "")
+    if input_values:
+        variables["input"] = dict(input_values)
+    else:
+        if user_message:
+            variables["input"]["query"] = user_message
+        if input_schema and user_message:
+            variables["input"][input_schema[0]] = user_message
+            for name in input_schema[1:]:
+                variables["input"].setdefault(name, "")
 
     step_graph = build_graph(checkpointer=None, agent_registry=registry, agent_settings=settings_map, workflows={})
 
     skipped: set[str] = set()
-    skipped_info: list[dict] = []
+    step_trace: list[dict] = []
+
+    async def _run_traced(sid: str) -> tuple[str, bool, dict | None, str | None, float]:
+        t0 = time.monotonic()
+        try:
+            _, step_values = await _execute_single_step(nodes[sid], variables, sid, step_graph)
+            return sid, True, step_values, None, time.monotonic() - t0
+        except Exception as exc:
+            logger.exception("Workflow step=%s failed", sid)
+            return sid, False, None, str(exc), time.monotonic() - t0
 
     for level in levels:
         runnable_ids: list[str] = []
@@ -378,21 +406,37 @@ async def _execute_workflow(
             )
             if not satisfied:
                 skipped.add(sid)
-                skipped_info.append({
+                step_trace.append({
                     "node_id": sid,
                     "label": nodes[sid].get("label") or sid,
+                    "status": "skipped",
+                    "prompt": None,
+                    "output": None,
                     "reason": _skip_reason(incoming, skipped, nodes, variables),
+                    "duration_ms": 0.0,
                 })
                 continue
             runnable_ids.append(sid)
 
-        tasks = [
-            _execute_single_step(nodes[sid], variables, sid, step_graph)
-            for sid in runnable_ids
-        ]
-        results = await asyncio.gather(*tasks)
-        for sid, step_values in results:
-            variables[sid] = step_values
+        prompts = {sid: _build_step_prompt(nodes[sid], variables, sid) for sid in runnable_ids}
+        results = await asyncio.gather(*[_run_traced(sid) for sid in runnable_ids])
+        for sid, ok, step_values, error, elapsed in results:
+            label = nodes[sid].get("label") or sid
+            if ok:
+                variables[sid] = step_values
+                output_var = nodes[sid].get("output_var", "output")
+                step_trace.append({
+                    "node_id": sid, "label": label, "status": "ok",
+                    "prompt": prompts[sid], "output": step_values.get(output_var), "reason": None,
+                    "duration_ms": round(elapsed * 1000, 1),
+                })
+            else:
+                skipped.add(sid)
+                step_trace.append({
+                    "node_id": sid, "label": label, "status": "failed",
+                    "prompt": prompts[sid], "output": None, "reason": f"step failed: {error}",
+                    "duration_ms": round(elapsed * 1000, 1),
+                })
 
     final_template = workflow_def.get("output", "")
     if not final_template and levels:
@@ -407,7 +451,7 @@ async def _execute_workflow(
             ]
             final_template = "\n\n".join(parts)
 
-    return _render_template(final_template, variables), skipped_info
+    return _render_template(final_template, variables), step_trace
 
 
 async def _persist_workflow_run_result(owner_agent_slug: str, skipped_steps: list[dict]) -> None:
@@ -959,12 +1003,16 @@ def make_agent_node(
                     last_user_msg = as_text(getattr(m, "content", ""))
                     break
             try:
-                result_text, skipped_steps = await _execute_workflow(
+                result_text, step_trace = await _execute_workflow(
                     workflow_def=workflow_def,
                     user_message=last_user_msg,
                     registry=registry or {},
                     settings_map=settings_map or {},
                 )
+                skipped_steps = [
+                    {"node_id": s["node_id"], "label": s["label"], "reason": s["reason"]}
+                    for s in step_trace if s["status"] != "ok"
+                ]
                 _spawn_background(_persist_workflow_run_result(spec.slug, skipped_steps))
                 return {
                     "messages": [AIMessage(content=result_text)],

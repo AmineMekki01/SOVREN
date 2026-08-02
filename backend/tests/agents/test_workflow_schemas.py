@@ -30,3 +30,26 @@ def test_edge_can_carry_a_condition():
     )
     assert edge.condition.operator == "contains"
     assert edge.condition.output == "result"
+
+
+def test_workflow_test_run_request_defaults_input_to_empty_dict():
+    from app.domains.agents.schemas.workflows import WorkflowDefinition, WorkflowTestRunRequest
+
+    body = WorkflowTestRunRequest(
+        definition=WorkflowDefinition(input_schema=[], nodes=[], edges=[], output=""),
+    )
+    assert body.input == {}
+
+
+def test_workflow_test_run_result_shape():
+    from app.domains.agents.schemas.workflows import WorkflowStepTrace, WorkflowTestRunResult
+
+    result = WorkflowTestRunResult(
+        output="final",
+        steps=[
+            WorkflowStepTrace(node_id="a", label="Step A", status="ok", prompt="hi", output="hello", duration_ms=12.3),
+            WorkflowStepTrace(node_id="b", label="Step B", status="skipped", reason="condition not met", duration_ms=0.0),
+        ],
+    )
+    assert result.steps[0].status == "ok"
+    assert result.steps[1].output is None

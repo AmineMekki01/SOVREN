@@ -123,3 +123,29 @@ class AgentWorkflowVersionOut(BaseModel):
 class AgentWorkflowVersionDetail(AgentWorkflowVersionOut):
     """Full snapshot for a single workflow version (view/diff)."""
     definition: dict[str, Any]
+
+
+class WorkflowTestRunRequest(BaseModel):
+    """Request body for test-running a workflow definition directly --
+    typically the editor's current, possibly-unsaved state."""
+    definition: WorkflowDefinition
+    input: dict[str, str] = Field(default_factory=dict)
+
+
+class WorkflowStepTrace(BaseModel):
+    """One entry in a workflow test-run's per-step trace."""
+    node_id: str
+    label: str
+    status: Literal["ok", "skipped", "failed"]
+    prompt: str | None = None
+    output: str | None = None
+    reason: str | None = None
+    duration_ms: float
+
+
+class WorkflowTestRunResult(BaseModel):
+    """Result of a workflow test-run: the rendered final output plus the
+    full per-step trace. Never persisted -- test runs are separate from
+    production "last run" data."""
+    output: str
+    steps: list[WorkflowStepTrace]
