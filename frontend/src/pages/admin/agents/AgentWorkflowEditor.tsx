@@ -6,21 +6,27 @@ import {
   type AgentSetting,
   type AgentWorkflow,
   type AgentWorkflowUpsert,
+  type AgentWorkflowVersion,
   type WorkflowNode,
 } from "@/lib/api";
 import {
+  AlertTriangle,
   ArrowLeft,
+  Bot,
+  History,
   Loader2,
   Plus,
+  Rocket,
   Save,
-  Trash2,
   ToggleLeft,
   ToggleRight,
-  Bot,
+  Trash2,
   WandSparkles,
   X,
 } from "lucide-react";
 import WorkflowDiagramEditor from "@/pages/admin/agents/WorkflowDiagramEditor";
+import WorkflowVersionsPanel from "@/pages/admin/agents/WorkflowVersionsPanel";
+import { formatDateTime } from "./agentUtils";
 
 interface Props {
   agentSlug: string;
@@ -74,14 +80,40 @@ const makeStep = (t: TFunction, index: number, prevOutputVar?: string): Workflow
   position: { x: 120, y: 120 },
 });
 
+/** Editing state is always a full AgentWorkflowUpsert -- the draft body --
+ * even when the workflow has never been published, so the diagram editor
+ * has one shape to work with regardless of publish state. */
+type EditingDraft = AgentWorkflowUpsert;
+
+const draftFromWorkflow = (workflow: AgentWorkflow, t: TFunction): EditingDraft => {
+  if (workflow.draft_definition) {
+    return workflow.draft_definition as unknown as EditingDraft;
+  }
+  if (workflow.definition) {
+    return {
+      name: workflow.name ?? "",
+      description: workflow.description,
+      enabled: workflow.enabled,
+      definition: workflow.definition,
+    };
+  }
+  return makeEmptyWorkflow(t);
+};
+
 export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
   const { t } = useTranslation("adminAgents");
   const [workflow, setWorkflow] = useState<AgentWorkflow | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [publishing, setPublishing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isEditing, setIsEditing] = useState(false);
-  const [editing, setEditing] = useState<AgentWorkflow | AgentWorkflowUpsert | null>(null);
+  const [editing, setEditing] = useState<EditingDraft | null>(null);
+  const [showPublishModal, setShowPublishModal] = useState(false);
+  const [publishNotes, setPublishNotes] = useState("");
+  const [showVersions, setShowVersions] = useState(false);
+  const [versions, setVersions] = useState<AgentWorkflowVersion[]>([]);
+  const [restoring, setRestoring] = useState(false);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -100,6 +132,8 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
     refresh();
   }, [refresh]);
 
+  const hasDraftPending = !!workflow?.draft_definition;
+
   const startCreate = () => {
     setEditing(makeEmptyWorkflow(t));
     setIsEditing(true);
@@ -107,12 +141,13 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
 
   const startEdit = () => {
     if (!workflow) return;
-    setEditing({ ...workflow, definition: { ...workflow.definition, nodes: [...workflow.definition.nodes], edges: [...workflow.definition.edges] } });
+    const base = draftFromWorkflow(workflow, t);
+    setEditing({ ...base, definition: { ...base.definition, nodes: [...base.definition.nodes], edges: [...base.definition.edges] } });
     setIsEditing(true);
   };
 
   const handleWorkflowChange = useCallback((next: AgentWorkflow | AgentWorkflowUpsert) => {
-    setEditing(next);
+    setEditing(next as EditingDraft);
   }, []);
 
   const closeEditor = () => {
@@ -121,18 +156,51 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
     setError(null);
   };
 
-  const save = async () => {
+  const saveDraft = async () => {
     if (!editing) return;
     setSaving(true);
     setError(null);
     try {
-      const saved = await api.upsertAgentWorkflow(agentSlug, editing as AgentWorkflowUpsert);
+      const saved = await api.saveAgentWorkflowDraft(agentSlug, editing);
       setWorkflow(saved);
-      closeEditor();
     } catch (e: unknown) {
       setError((e as Error).message);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const openPublishModal = async () => {
+    if (editing) {
+      await saveDraft();
+    }
+    setPublishNotes("");
+    setShowPublishModal(true);
+  };
+
+  const publish = async () => {
+    setPublishing(true);
+    setError(null);
+    try {
+      const published = await api.publishAgentWorkflow(agentSlug, { notes: publishNotes || null });
+      setWorkflow(published);
+      setShowPublishModal(false);
+      closeEditor();
+    } catch (e: unknown) {
+      setError((e as Error).message);
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  const discardDraft = async () => {
+    setError(null);
+    try {
+      const reverted = await api.discardAgentWorkflowDraft(agentSlug);
+      setWorkflow(reverted);
+      closeEditor();
+    } catch (e: unknown) {
+      setError((e as Error).message);
     }
   };
 
@@ -144,6 +212,32 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
       closeEditor();
     } catch (e: unknown) {
       setError((e as Error).message);
+    }
+  };
+
+  const openVersions = async () => {
+    setError(null);
+    try {
+      const list = await api.listAgentWorkflowVersions(agentSlug);
+      setVersions(list);
+      setShowVersions(true);
+    } catch (e: unknown) {
+      setError((e as Error).message);
+    }
+  };
+
+  const restoreVersion = async (versionId: string) => {
+    setRestoring(true);
+    setError(null);
+    try {
+      const restored = await api.restoreAgentWorkflowVersion(agentSlug, versionId);
+      setWorkflow(restored);
+      setShowVersions(false);
+      closeEditor();
+    } catch (e: unknown) {
+      setError((e as Error).message);
+    } finally {
+      setRestoring(false);
     }
   };
 
@@ -201,13 +295,22 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
                 <ToggleLeft className="h-5 w-5 text-tertiary shrink-0" />
               )}
               <div className="min-w-0">
-                <div className="text-sm font-medium text-primary truncate">{workflow.name}</div>
+                <div className="text-sm font-medium text-primary truncate">{workflow.name || t("workflowEditor.newWorkflow")}</div>
                 <div className="text-xs text-tertiary truncate">{workflow.description || t("workflowEditor.noDescription")}</div>
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
+              {hasDraftPending && (
+                <span className="rounded-full bg-warning-soft px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-warning">
+                  {t("workflowEditor.draftPending")}
+                </span>
+              )}
               <span className="text-[10px] font-medium uppercase tracking-wide text-tertiary">
-                {workflow.enabled ? t("workflowEditor.active") : t("workflowEditor.inactive")}
+                {!workflow.is_published
+                  ? t("workflowEditor.neverPublished")
+                  : workflow.enabled
+                    ? t("workflowEditor.active")
+                    : t("workflowEditor.inactive")}
               </span>
               <button
                 onClick={(e) => {
@@ -220,6 +323,23 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
             </div>
+          </div>
+        )}
+
+        {workflow?.last_run_at && (
+          <div className="rounded-xl border border-line/60 bg-card px-3 py-2 text-xs text-tertiary">
+            <span className="font-medium text-secondary">{t("workflowEditor.lastRunLabel")}:</span>{" "}
+            {formatDateTime(workflow.last_run_at)}
+            {workflow.last_run_skipped_steps && workflow.last_run_skipped_steps.length > 0 && (
+              <div className="mt-1.5 space-y-1">
+                {workflow.last_run_skipped_steps.map((s) => (
+                  <div key={s.node_id} className="flex items-start gap-1.5 text-warning">
+                    <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+                    <span>{s.label}: {s.reason}</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -264,13 +384,40 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
               </button>
             </div>
 
+            {workflow && (
+              <button
+                onClick={openVersions}
+                className="rounded-xl border border-line/60 bg-card p-2 text-secondary transition hover:bg-hover"
+                title={t("workflowEditor.versionsButtonTooltip")}
+              >
+                <History className="h-4 w-4" />
+              </button>
+            )}
+
+            {hasDraftPending && (
+              <button
+                onClick={discardDraft}
+                className="rounded-xl border border-line/60 bg-card px-3 py-2 text-sm text-secondary transition hover:bg-hover"
+              >
+                {t("workflowEditor.discardDraft")}
+              </button>
+            )}
+
             <button
-              onClick={save}
+              onClick={saveDraft}
               disabled={saving}
-              className="flex items-center gap-1.5 rounded-xl bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 px-4 py-2 text-sm font-medium text-white transition disabled:opacity-50 shadow-lg shadow-brand/15"
+              className="flex items-center gap-1.5 rounded-xl border border-line/60 bg-card px-4 py-2 text-sm font-medium text-secondary transition hover:bg-hover disabled:opacity-50"
             >
               {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-              {saving ? t("workflowEditor.saving") : t("workflowEditor.saveAndClose")}
+              {saving ? t("workflowEditor.saving") : t("workflowEditor.saveDraft")}
+            </button>
+
+            <button
+              onClick={openPublishModal}
+              className="flex items-center gap-1.5 rounded-xl bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 px-4 py-2 text-sm font-medium text-white transition shadow-lg shadow-brand/15"
+            >
+              <Rocket className="h-4 w-4" />
+              {t("workflowEditor.publish")}
             </button>
 
             <button
@@ -309,6 +456,59 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
             />
           </div>
         </div>
+      )}
+
+      {showPublishModal && (
+        <div className="animate-fade-in fixed inset-0 z-[120] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+          <div className="animate-scale-in w-full max-w-sm space-y-4 rounded-2xl border border-line bg-canvas p-6 shadow-2xl">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-brand/10">
+                <Rocket className="h-5 w-5 text-brand" />
+              </div>
+              <div>
+                <h2 className="text-lg font-semibold">{t("workflowEditor.publishModalTitle")}</h2>
+                <p className="text-xs text-tertiary">{t("workflowEditor.publishModalHint")}</p>
+              </div>
+            </div>
+
+            <label className="block">
+              <span className="text-xs font-medium text-secondary">{t("workflowEditor.notesOptional")}</span>
+              <textarea
+                value={publishNotes}
+                onChange={(e) => setPublishNotes(e.target.value)}
+                rows={3}
+                className="mt-1 w-full resize-none rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50"
+              />
+            </label>
+
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setShowPublishModal(false)}
+                className="rounded-lg px-3 py-2 text-sm text-secondary transition hover:bg-hover"
+              >
+                {t("workflowEditor.cancel")}
+              </button>
+              <button
+                onClick={publish}
+                disabled={publishing}
+                className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white transition hover:bg-brand-hover disabled:opacity-50"
+              >
+                {publishing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Rocket className="h-4 w-4" />}
+                {publishing ? t("workflowEditor.publishing") : t("workflowEditor.publish")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showVersions && (
+        <WorkflowVersionsPanel
+          versions={versions}
+          restoring={restoring}
+          onClose={() => setShowVersions(false)}
+          onRestore={restoreVersion}
+          onView={(versionId) => api.getAgentWorkflowVersion(agentSlug, versionId)}
+        />
       )}
     </>
   );

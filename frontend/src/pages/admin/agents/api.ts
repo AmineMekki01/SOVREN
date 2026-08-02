@@ -158,10 +158,17 @@ export interface WorkflowNode {
   position?: WorkflowPosition | null;
 }
 
+export interface WorkflowCondition {
+  output: string;
+  operator: "equals" | "not_equals" | "contains" | "not_contains" | "is_empty" | "is_not_empty";
+  value?: string | null;
+}
+
 export interface WorkflowEdge {
   id: string;
   source: string;
   target: string;
+  condition?: WorkflowCondition | null;
 }
 
 export interface WorkflowDefinition {
@@ -174,10 +181,16 @@ export interface WorkflowDefinition {
 export interface AgentWorkflow {
   id: string;
   owner_agent_slug: string;
-  name: string;
+  name: string | null;
   description: string | null;
   enabled: boolean;
-  definition: WorkflowDefinition;
+  definition: WorkflowDefinition | null;
+  draft_definition: Record<string, unknown> | null;
+  is_published: boolean;
+  published_at: string | null;
+  published_version_id: string | null;
+  last_run_at: string | null;
+  last_run_skipped_steps: Array<{ node_id: string; label: string; reason: string }> | null;
   created_at: string;
   updated_at: string;
 }
@@ -187,6 +200,23 @@ export interface AgentWorkflowUpsert {
   description?: string | null;
   enabled: boolean;
   definition: WorkflowDefinition;
+}
+
+export interface AgentWorkflowPublishRequest {
+  notes?: string | null;
+}
+
+export interface AgentWorkflowVersion {
+  id: string;
+  agent_workflow_id: string;
+  version_number: number;
+  notes: string | null;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface AgentWorkflowVersionDetail extends AgentWorkflowVersion {
+  definition: Record<string, unknown>;
 }
 
 // Agent Evaluation
@@ -347,11 +377,21 @@ export const agentsApi = {
   getAgentSetting: (slug: string) =>
     request<AgentSetting>(`/admin/agents/${encodeURIComponent(slug)}`),
 
-  // Agent workflow (one per agent)
+  // Agent workflow (one per agent, draft/publish lifecycle)
   getAgentWorkflow: (slug: string) =>
     request<AgentWorkflow | null>(`/admin/agents/${encodeURIComponent(slug)}/workflow`),
-  upsertAgentWorkflow: (slug: string, body: AgentWorkflowUpsert) =>
-    request<AgentWorkflow>(`/admin/agents/${encodeURIComponent(slug)}/workflow`, { method: "PUT", body: JSON.stringify(body) }),
+  saveAgentWorkflowDraft: (slug: string, body: AgentWorkflowUpsert) =>
+    request<AgentWorkflow>(`/admin/agents/${encodeURIComponent(slug)}/workflow/draft`, { method: "POST", body: JSON.stringify(body) }),
+  publishAgentWorkflow: (slug: string, body?: AgentWorkflowPublishRequest) =>
+    request<AgentWorkflow>(`/admin/agents/${encodeURIComponent(slug)}/workflow/publish`, { method: "POST", body: JSON.stringify(body || {}) }),
+  discardAgentWorkflowDraft: (slug: string) =>
+    request<AgentWorkflow>(`/admin/agents/${encodeURIComponent(slug)}/workflow/discard-draft`, { method: "POST" }),
+  listAgentWorkflowVersions: (slug: string) =>
+    request<AgentWorkflowVersion[]>(`/admin/agents/${encodeURIComponent(slug)}/workflow/versions`),
+  getAgentWorkflowVersion: (slug: string, versionId: string) =>
+    request<AgentWorkflowVersionDetail>(`/admin/agents/${encodeURIComponent(slug)}/workflow/versions/${encodeURIComponent(versionId)}`),
+  restoreAgentWorkflowVersion: (slug: string, versionId: string) =>
+    request<AgentWorkflow>(`/admin/agents/${encodeURIComponent(slug)}/workflow/restore/${encodeURIComponent(versionId)}`, { method: "POST" }),
   deleteAgentWorkflow: (slug: string) =>
     request<void>(`/admin/agents/${encodeURIComponent(slug)}/workflow`, { method: "DELETE" }),
 

@@ -6,6 +6,15 @@ import type { AgentSetting, AgentWorkflowUpsert, WorkflowEdge, WorkflowNode } fr
 
 // @xyflow/react measures its pane via ResizeObserver, which jsdom doesn't
 // implement. A no-op stub is enough for nodes/edges to render normally.
+//
+// Note: React Flow only renders an edge's own SVG path once its connected
+// nodes are "measured" with real (non-zero) dimensions -- which never
+// happens with a no-op stub, since nothing ever invokes the callback. So
+// tests that need to select or inspect an edge go through the "Outgoing
+// connections" list in the node panel instead of clicking the canvas edge
+// directly; that list is plain DOM, unaffected by React Flow's layout
+// measurement, and doubles as a more discoverable real-world affordance
+// than a thin, easy-to-miss line on the canvas.
 beforeAll(() => {
   // @ts-expect-error test polyfill
   global.ResizeObserver = class {
@@ -401,5 +410,111 @@ describe("WorkflowDiagramEditor", () => {
     fireEvent.keyDown(window, { key: "Escape" });
 
     expect(container.querySelector(".fixed.inset-0.z-\\[100\\]")).not.toBeInTheDocument();
+  });
+
+  it("shows condition state for an outgoing edge in the node panel", () => {
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr"
+        agentSlug="hr"
+        agents={agents}
+        workflow={makeWorkflow(
+          [
+            makeNode({ id: "step_1", label: "Step 1", position: { x: 100, y: 100 } }),
+            makeNode({ id: "step_2", label: "Step 2", position: { x: 400, y: 100 } }),
+          ],
+          [{
+            id: "e1", source: "step_1", target: "step_2",
+            condition: { output: "result", operator: "contains", value: "approved" },
+          }],
+        )}
+        onChange={vi.fn()}
+      />
+    );
+
+    // step_1 is auto-selected on load (see "auto-selects the first node"
+    // test above), so its outgoing connections list is already visible.
+    expect(screen.getByText("→ Step 2")).toBeInTheDocument();
+    expect(screen.getByText("workflowEditor.conditionSetBadge")).toBeInTheDocument();
+  });
+
+  it("clicking an outgoing connection shows the condition panel instead of the node panel", () => {
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr"
+        agentSlug="hr"
+        agents={agents}
+        workflow={makeWorkflow(
+          [
+            makeNode({ id: "step_1", label: "Step 1", position: { x: 100, y: 100 } }),
+            makeNode({ id: "step_2", label: "Step 2", position: { x: 400, y: 100 } }),
+          ],
+          [{ id: "e1", source: "step_1", target: "step_2" }],
+        )}
+        onChange={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByText("workflowEditor.editConditionButton"));
+
+    expect(screen.getByText("workflowEditor.selectedEdgeTitle")).toBeInTheDocument();
+    expect(screen.getByLabelText("workflowEditor.conditionEnableToggle")).toBeInTheDocument();
+    expect(screen.queryByText("workflowEditor.selectedNodeTitle")).not.toBeInTheDocument();
+  });
+
+  it("lets you add a condition to a selected edge and serializes it via onChange", () => {
+    const onChange = vi.fn();
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr"
+        agentSlug="hr"
+        agents={agents}
+        workflow={makeWorkflow(
+          [
+            makeNode({ id: "step_1", label: "Step 1", position: { x: 100, y: 100 } }),
+            makeNode({ id: "step_2", label: "Step 2", position: { x: 400, y: 100 } }),
+          ],
+          [{ id: "e1", source: "step_1", target: "step_2" }],
+        )}
+        onChange={onChange}
+      />
+    );
+
+    fireEvent.click(screen.getByText("workflowEditor.editConditionButton"));
+    fireEvent.click(screen.getByLabelText("workflowEditor.conditionEnableToggle"));
+    fireEvent.change(screen.getByLabelText("workflowEditor.conditionValueField"), { target: { value: "approved" } });
+
+    const last = onChange.mock.calls.at(-1)?.[0];
+    const edge = last.definition.edges.find((e: WorkflowEdge) => e.id === "e1");
+    expect(edge.condition).toEqual({ output: "result", operator: "contains", value: "approved" });
+  });
+
+  it("unchecking the condition toggle clears the edge's condition", () => {
+    const onChange = vi.fn();
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr"
+        agentSlug="hr"
+        agents={agents}
+        workflow={makeWorkflow(
+          [
+            makeNode({ id: "step_1", label: "Step 1", position: { x: 100, y: 100 } }),
+            makeNode({ id: "step_2", label: "Step 2", position: { x: 400, y: 100 } }),
+          ],
+          [{
+            id: "e1", source: "step_1", target: "step_2",
+            condition: { output: "result", operator: "contains", value: "approved" },
+          }],
+        )}
+        onChange={onChange}
+      />
+    );
+
+    fireEvent.click(screen.getByText("workflowEditor.conditionSetBadge"));
+    fireEvent.click(screen.getByLabelText("workflowEditor.conditionEnableToggle"));
+
+    const last = onChange.mock.calls.at(-1)?.[0];
+    const edge = last.definition.edges.find((e: WorkflowEdge) => e.id === "e1");
+    expect(edge.condition).toBeNull();
   });
 });

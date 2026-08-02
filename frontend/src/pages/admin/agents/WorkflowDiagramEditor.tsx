@@ -38,8 +38,8 @@ import {
 } from "lucide-react";
 import {
   type AgentSetting,
-  type AgentWorkflow,
   type AgentWorkflowUpsert,
+  type WorkflowCondition,
   type WorkflowDefinition,
   type WorkflowEdge,
   type WorkflowInput,
@@ -49,7 +49,11 @@ import {
 } from "@/lib/api";
 import "@xyflow/react/dist/style.css";
 
-export type WorkflowDraft = AgentWorkflow | AgentWorkflowUpsert;
+// The editor's editing state is always a full AgentWorkflowUpsert (see
+// AgentWorkflowEditor's EditingDraft) -- never a raw AgentWorkflow, whose
+// live definition/name can be null pre-publish -- so the canvas never has
+// to handle a workflow with no definition at all.
+export type WorkflowDraft = AgentWorkflowUpsert;
 
 // Must match backend/app/domains/agents/workflow_validation.py's MAX_WORKFLOW_NODES.
 const MAX_WORKFLOW_NODES = 15;
@@ -143,6 +147,7 @@ const serializeEdge = (edge: Edge): WorkflowEdge => ({
   id: edge.id,
   source: edge.source,
   target: edge.target,
+  condition: (edge.data?.condition as WorkflowCondition | undefined) ?? null,
 });
 
 export function computeTopologicalLevels(
@@ -283,11 +288,25 @@ function WorkflowCanvasNode(props: any) {
 
 function WorkflowCanvasEdge(props: EdgeProps) {
   const { id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, markerEnd, style, data } = props;
+  const { t } = useTranslation("adminAgents");
   const [hovered, setHovered] = useState(false);
   const [edgePath, labelX, labelY] = getSmoothStepPath({
     sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition,
   });
   const onDelete = data?.onDelete as ((edgeId: string) => void) | undefined;
+  const condition = data?.condition as WorkflowCondition | null | undefined;
+
+  const operatorLabels: Record<string, string> = {
+    equals: t("workflowEditor.conditionOperatorEquals"),
+    not_equals: t("workflowEditor.conditionOperatorNotEquals"),
+    contains: t("workflowEditor.conditionOperatorContains"),
+    not_contains: t("workflowEditor.conditionOperatorNotContains"),
+    is_empty: t("workflowEditor.conditionOperatorIsEmpty"),
+    is_not_empty: t("workflowEditor.conditionOperatorIsNotEmpty"),
+  };
+  const conditionLabel = condition
+    ? `${t("workflowEditor.conditionChipPrefix")} ${operatorLabels[condition.operator]}${condition.value ? ` "${condition.value}"` : ""}`
+    : null;
 
   return (
     <>
@@ -296,11 +315,30 @@ function WorkflowCanvasEdge(props: EdgeProps) {
         fill="none"
         strokeOpacity={0}
         strokeWidth={20}
+        data-testid={`edge-${id}`}
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
         className="react-flow__edge-interaction"
       />
-      <BaseEdge id={id} path={edgePath} markerEnd={markerEnd} style={style} />
+      <BaseEdge
+        id={id}
+        path={edgePath}
+        markerEnd={markerEnd}
+        style={{ ...style, ...(condition ? { strokeDasharray: "6 4" } : {}) }}
+      />
+      {conditionLabel && (
+        <EdgeLabelRenderer>
+          <div
+            style={{
+              position: "absolute",
+              transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY - 14}px)`,
+            }}
+            className="nodrag nopan rounded-full border border-brand/30 bg-brand/10 px-2 py-0.5 text-[10px] font-medium text-brand shadow-sm"
+          >
+            {conditionLabel}
+          </div>
+        </EdgeLabelRenderer>
+      )}
       {hovered && (
         <EdgeLabelRenderer>
           <button
@@ -327,6 +365,7 @@ function WorkflowCanvasEdge(props: EdgeProps) {
 export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, workflow, onChange }: Props) {
   const { t } = useTranslation("adminAgents");
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [canvasNodes, setCanvasNodes] = useState<Node<CanvasNodeData>[]>([]);
   const [canvasEdges, setCanvasEdges] = useState<Edge[]>([]);
   const [fullscreen, setFullscreen] = useState(false);
@@ -346,6 +385,17 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
     () => canvasNodes.find((node) => node.id === selectedNodeId) ?? null,
     [canvasNodes, selectedNodeId]
   );
+
+  const activeEdge = useMemo(
+    () => canvasEdges.find((edge) => edge.id === selectedEdgeId) ?? null,
+    [canvasEdges, selectedEdgeId]
+  );
+
+  const updateEdgeCondition = useCallback((edgeId: string, condition: WorkflowCondition | null) => {
+    setCanvasEdges((current) =>
+      current.map((edge) => (edge.id === edgeId ? { ...edge, data: { ...edge.data, condition } } : edge))
+    );
+  }, []);
 
   const availableVariablesForActiveNode = useMemo(() => {
     const refs: Array<{ label: string; value: string }> = [
@@ -430,7 +480,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
       type: "workflowEdge",
       animated: true,
       markerEnd: { type: MarkerType.ArrowClosed },
-      data: { onDelete: removeEdge },
+      data: { onDelete: removeEdge, condition: edge.condition ?? null },
     }));
 
     setCanvasNodes(nodes);
@@ -754,8 +804,18 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onConnect={onConnect}
-          onNodeClick={(_, node) => setSelectedNodeId(node.id)}
-          onPaneClick={() => setSelectedNodeId(null)}
+          onNodeClick={(_, node) => {
+            setSelectedNodeId(node.id);
+            setSelectedEdgeId(null);
+          }}
+          onEdgeClick={(_, edge) => {
+            setSelectedEdgeId(edge.id);
+            setSelectedNodeId(null);
+          }}
+          onPaneClick={() => {
+            setSelectedNodeId(null);
+            setSelectedEdgeId(null);
+          }}
           fitView
           fitViewOptions={{ padding: 0.2 }}
           proOptions={{ hideAttribution: true }}
@@ -785,10 +845,14 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
         <aside className="rounded-2xl border border-line bg-canvas p-4 shadow-xl shadow-black/20 overflow-y-auto min-h-0">
         <div className="flex items-start justify-between gap-3 border-b border-line pb-3">
           <div>
-            <div className="text-sm font-semibold text-primary">{t("workflowEditor.selectedNodeTitle")}</div>
-            <div className="text-xs text-tertiary">{t("workflowEditor.selectedNodeHint")}</div>
+            <div className="text-sm font-semibold text-primary">
+              {activeEdge ? t("workflowEditor.selectedEdgeTitle") : t("workflowEditor.selectedNodeTitle")}
+            </div>
+            <div className="text-xs text-tertiary">
+              {activeEdge ? t("workflowEditor.selectedEdgeHint") : t("workflowEditor.selectedNodeHint")}
+            </div>
           </div>
-          {selectedNodeId ? (
+          {selectedNodeId && !activeEdge ? (
             <div className="flex items-center gap-2">
               <button
                 onClick={addBranch}
@@ -809,7 +873,91 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
           ) : null}
         </div>
 
-        {!activeNode ? (
+        {activeEdge ? (
+          <div className="mt-4 space-y-4">
+            <div className="rounded-xl border border-line bg-card p-3">
+              <div className="text-xs font-semibold uppercase tracking-wide text-secondary">{t("workflowEditor.conditionSectionTitle")}</div>
+              <p className="mt-1 text-[11px] text-tertiary">{t("workflowEditor.conditionSectionHint")}</p>
+
+              <label className="mt-3 flex items-center gap-2 text-xs text-secondary">
+                <input
+                  type="checkbox"
+                  checked={!!activeEdge.data?.condition}
+                  aria-label={t("workflowEditor.conditionEnableToggle")}
+                  onChange={(e) => {
+                    if (e.target.checked) {
+                      const sourceNode = canvasNodes.find((n) => n.id === activeEdge.source);
+                      updateEdgeCondition(activeEdge.id, {
+                        output: sourceNode?.data.outputVar || "output",
+                        operator: "contains",
+                        value: "",
+                      });
+                    } else {
+                      updateEdgeCondition(activeEdge.id, null);
+                    }
+                  }}
+                />
+                {t("workflowEditor.conditionEnableToggle")}
+              </label>
+
+              {!!activeEdge.data?.condition && (
+                <div className="mt-3 space-y-2">
+                  {(() => {
+                    const condition = activeEdge.data!.condition as WorkflowCondition;
+                    const sourceNode = canvasNodes.find((n) => n.id === activeEdge.source);
+                    const outputOptions = [
+                      sourceNode?.data.outputVar || "output",
+                      ...(sourceNode?.data.outputs.map((o) => o.name) || []),
+                    ].filter((v, i, arr) => arr.indexOf(v) === i);
+
+                    return (
+                      <>
+                        <label className="block">
+                          <span className="text-[11px] font-medium text-secondary">{t("workflowEditor.conditionOutputField")}</span>
+                          <select
+                            value={condition.output}
+                            onChange={(e) => updateEdgeCondition(activeEdge.id, { ...condition, output: e.target.value })}
+                            className="mt-1 w-full rounded-md border border-line bg-canvas px-2 py-1.5 text-xs text-primary outline-none"
+                          >
+                            {outputOptions.map((name) => (
+                              <option key={name} value={name}>{name}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="block">
+                          <span className="text-[11px] font-medium text-secondary">{t("workflowEditor.conditionOperatorField")}</span>
+                          <select
+                            value={condition.operator}
+                            onChange={(e) => updateEdgeCondition(activeEdge.id, { ...condition, operator: e.target.value as WorkflowCondition["operator"] })}
+                            className="mt-1 w-full rounded-md border border-line bg-canvas px-2 py-1.5 text-xs text-primary outline-none"
+                          >
+                            <option value="equals">{t("workflowEditor.conditionOperatorEquals")}</option>
+                            <option value="not_equals">{t("workflowEditor.conditionOperatorNotEquals")}</option>
+                            <option value="contains">{t("workflowEditor.conditionOperatorContains")}</option>
+                            <option value="not_contains">{t("workflowEditor.conditionOperatorNotContains")}</option>
+                            <option value="is_empty">{t("workflowEditor.conditionOperatorIsEmpty")}</option>
+                            <option value="is_not_empty">{t("workflowEditor.conditionOperatorIsNotEmpty")}</option>
+                          </select>
+                        </label>
+                        {condition.operator !== "is_empty" && condition.operator !== "is_not_empty" && (
+                          <label className="block">
+                            <span className="text-[11px] font-medium text-secondary">{t("workflowEditor.conditionValueField")}</span>
+                            <input
+                              aria-label={t("workflowEditor.conditionValueField")}
+                              value={condition.value || ""}
+                              onChange={(e) => updateEdgeCondition(activeEdge.id, { ...condition, value: e.target.value })}
+                              className="mt-1 w-full rounded-md border border-line bg-canvas px-2 py-1.5 text-xs text-primary outline-none"
+                            />
+                          </label>
+                        )}
+                      </>
+                    );
+                  })()}
+                </div>
+              )}
+            </div>
+          </div>
+        ) : !activeNode ? (
           <div className="flex h-full flex-col items-center justify-center py-16 text-center text-tertiary">
             <AlertCircle className="mb-3 h-8 w-8 text-tertiary" />
             <p className="text-sm">{t("workflowEditor.clickNodeHint")}</p>
@@ -986,6 +1134,37 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                 placeholder={t("workflowEditor.primaryOutputVariablePlaceholder")}
               />
             </label>
+
+            {(() => {
+              const outgoing = canvasEdges.filter((e) => e.source === activeNode.id);
+              if (outgoing.length === 0) return null;
+              return (
+                <div className="rounded-xl border border-line bg-card p-3">
+                  <div className="text-xs font-semibold uppercase tracking-wide text-secondary">{t("workflowEditor.outgoingConnectionsLabel")}</div>
+                  <div className="mt-2 space-y-1.5">
+                    {outgoing.map((edge) => {
+                      const targetNode = canvasNodes.find((n) => n.id === edge.target);
+                      const hasCondition = !!edge.data?.condition;
+                      return (
+                        <button
+                          key={edge.id}
+                          onClick={() => {
+                            setSelectedEdgeId(edge.id);
+                            setSelectedNodeId(null);
+                          }}
+                          className="flex w-full items-center justify-between gap-2 rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-left text-xs text-secondary transition hover:bg-hover"
+                        >
+                          <span className="truncate">→ {targetNode?.data.label || edge.target}</span>
+                          <span className={"shrink-0 rounded-full px-1.5 py-0.5 text-[10px] " + (hasCondition ? "bg-brand/10 text-brand" : "text-tertiary")}>
+                            {hasCondition ? t("workflowEditor.conditionSetBadge") : t("workflowEditor.editConditionButton")}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className="rounded-xl border border-brand/20 bg-brand/10 p-3 text-xs text-brand">
               <div className="font-semibold text-brand">{t("workflowEditor.promptingTipTitle")}</div>

@@ -378,10 +378,16 @@ def upgrade() -> None:
             sa.ForeignKey("agent_settings.slug", ondelete="CASCADE"),
             nullable=False,
         ),
-        sa.Column("name", sa.String(length=200), nullable=False),
+        sa.Column("name", sa.String(length=200), nullable=True),
         sa.Column("description", sa.Text(), nullable=True),
         sa.Column("enabled", sa.Boolean(), nullable=False, server_default=sa.false()),
-        sa.Column("definition", sa.JSON(), nullable=False),
+        sa.Column("definition", sa.JSON(), nullable=True),
+        sa.Column("draft_definition", sa.JSON(), nullable=True),
+        sa.Column("is_published", sa.Boolean(), nullable=False, server_default=sa.false()),
+        sa.Column("published_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("published_version_id", sa.Uuid(), nullable=True),
+        sa.Column("last_run_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("last_run_skipped_steps", sa.JSON(), nullable=True),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
@@ -399,6 +405,50 @@ def upgrade() -> None:
         "ix_agent_workflows_owner_agent_slug",
         "agent_workflows",
         ["owner_agent_slug"],
+    )
+
+    # agent_workflow_versions
+    op.create_table(
+        "agent_workflow_versions",
+        sa.Column("id", sa.Uuid(), primary_key=True, nullable=False),
+        sa.Column(
+            "tenant_id",
+            sa.Uuid(),
+            sa.ForeignKey("tenants.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        sa.Column(
+            "agent_workflow_id",
+            sa.Uuid(),
+            sa.ForeignKey("agent_workflows.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        sa.Column("version_number", sa.Integer(), nullable=False),
+        sa.Column("definition", sa.JSON(), nullable=False),
+        sa.Column("notes", sa.Text(), nullable=True),
+        sa.Column("created_by", sa.String(length=255), nullable=True),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+    )
+    op.create_index("ix_agent_workflow_versions_tenant_id", "agent_workflow_versions", ["tenant_id"])
+    op.create_index("ix_agent_workflow_versions_agent_workflow_id", "agent_workflow_versions", ["agent_workflow_id"])
+    op.create_index(
+        "uq_agent_workflow_versions_number",
+        "agent_workflow_versions",
+        ["agent_workflow_id", "version_number"],
+        unique=True,
+    )
+    op.create_foreign_key(
+        "fk_agent_workflows_published_version",
+        "agent_workflows",
+        "agent_workflow_versions",
+        ["published_version_id"],
+        ["id"],
+        ondelete="SET NULL",
     )
 
     op.create_table(
@@ -1099,6 +1149,11 @@ def downgrade() -> None:
     op.drop_column("conversations", "folder_id")
     op.drop_index("ix_conversation_folders_user_id", table_name="conversation_folders")
     op.drop_table("conversation_folders")
+    op.drop_constraint("fk_agent_workflows_published_version", "agent_workflows", type_="foreignkey")
+    op.drop_index("uq_agent_workflow_versions_number", table_name="agent_workflow_versions")
+    op.drop_index("ix_agent_workflow_versions_agent_workflow_id", table_name="agent_workflow_versions")
+    op.drop_index("ix_agent_workflow_versions_tenant_id", table_name="agent_workflow_versions")
+    op.drop_table("agent_workflow_versions")
     op.drop_index("ix_agent_workflows_owner_agent_slug", table_name="agent_workflows")
     op.drop_table("agent_workflows")
     op.drop_constraint("fk_chat_attachments_message", "chat_attachments", type_="foreignkey")

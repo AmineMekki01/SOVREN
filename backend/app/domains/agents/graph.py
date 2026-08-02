@@ -175,6 +175,57 @@ def _resolve_source_expression(source: str | None, variables: dict) -> str:
     return _render_template(f"{{{{{source}}}}}", variables)
 
 
+def _condition_matches(operator: str, actual: str, expected: str | None) -> bool:
+    a = (actual or "").strip().lower()
+    if operator == "is_empty":
+        return a == ""
+    if operator == "is_not_empty":
+        return a != ""
+    e = (expected or "").strip().lower()
+    if operator == "equals":
+        return a == e
+    if operator == "not_equals":
+        return a != e
+    if operator == "contains":
+        return e in a
+    if operator == "not_contains":
+        return e not in a
+    return False
+
+
+def _eval_condition(condition: dict | None, source_id: str, variables: dict) -> bool:
+    if condition is None:
+        return True
+    actual = _resolve_source_expression(f"{source_id}.{condition.get('output', 'output')}", variables)
+    return _condition_matches(condition["operator"], actual, condition.get("value"))
+
+
+def _describe_condition(condition: dict) -> str:
+    op = condition.get("operator")
+    val = condition.get("value")
+    descriptions = {
+        "equals": f"output does not equal '{val}'",
+        "not_equals": f"output equals '{val}'",
+        "contains": f"output does not contain '{val}'",
+        "not_contains": f"output contains '{val}'",
+        "is_empty": "output is not empty",
+        "is_not_empty": "output is empty",
+    }
+    return descriptions.get(op, op or "")
+
+
+def _skip_reason(incoming: list[dict], skipped: set[str], nodes: dict, variables: dict) -> str:
+    if all(e["source"] in skipped for e in incoming):
+        upstream = nodes[incoming[0]["source"]].get("label") or incoming[0]["source"]
+        return f"upstream step '{upstream}' was skipped"
+    for e in incoming:
+        cond = e.get("condition")
+        if cond and e["source"] not in skipped and not _eval_condition(cond, e["source"], variables):
+            src_label = nodes[e["source"]].get("label") or e["source"]
+            return f"condition on edge from '{src_label}' not met ({_describe_condition(cond)})"
+    return "no incoming path was satisfied"
+
+
 def _build_step_prompt(node_def: dict, variables: dict, step_id: str) -> str:
     """Build the user-facing prompt for a workflow step."""
     prompt_template = node_def.get("prompt_template")
@@ -279,13 +330,18 @@ async def _execute_workflow(
     user_message: str,
     registry: dict[str, AgentSpec],
     settings_map: dict[str, dict],
-) -> str:
+) -> tuple[str, list[dict]]:
     """Execute a workflow DAG, running independent nodes in parallel.
 
     Builds one ephemeral (checkpointer=None) graph for the whole run, with
     workflows={} so an invoked sub-agent's own workflow (if it has one) is
     never triggered -- this bounds execution to exactly this DAG's node
     count, preventing unbounded recursive workflow chains.
+
+    A node with conditional incoming edges runs if ANY of them is satisfied
+    (OR semantics, so branches naturally rejoin at a merge node); if none
+    are, the node is skipped and the skip -- with a reason -- is recorded
+    and returned for the caller to persist as "last run" info.
     """
     from app.domains.agents.workflow_validation import topological_levels
 
@@ -294,6 +350,10 @@ async def _execute_workflow(
     input_schema = workflow_def.get("input_schema", [])
 
     levels = topological_levels(nodes, edges)
+
+    edges_by_target: dict[str, list[dict]] = {}
+    for e in edges:
+        edges_by_target.setdefault(e["target"], []).append(e)
 
     variables: dict = {"input": {}}
     if user_message:
@@ -305,10 +365,30 @@ async def _execute_workflow(
 
     step_graph = build_graph(checkpointer=None, agent_registry=registry, agent_settings=settings_map, workflows={})
 
+    skipped: set[str] = set()
+    skipped_info: list[dict] = []
+
     for level in levels:
+        runnable_ids: list[str] = []
+        for sid in level:
+            incoming = edges_by_target.get(sid, [])
+            satisfied = not incoming or any(
+                e["source"] not in skipped and _eval_condition(e.get("condition"), e["source"], variables)
+                for e in incoming
+            )
+            if not satisfied:
+                skipped.add(sid)
+                skipped_info.append({
+                    "node_id": sid,
+                    "label": nodes[sid].get("label") or sid,
+                    "reason": _skip_reason(incoming, skipped, nodes, variables),
+                })
+                continue
+            runnable_ids.append(sid)
+
         tasks = [
             _execute_single_step(nodes[sid], variables, sid, step_graph)
-            for sid in level
+            for sid in runnable_ids
         ]
         results = await asyncio.gather(*tasks)
         for sid, step_values in results:
@@ -316,18 +396,53 @@ async def _execute_workflow(
 
     final_template = workflow_def.get("output", "")
     if not final_template and levels:
-        last_level = levels[-1]
+        last_level = [sid for sid in levels[-1] if sid not in skipped]
         if len(last_level) == 1:
             last_step = nodes[last_level[0]]
             final_template = f"{{{{{last_level[0]}.{last_step.get('output_var', 'output')}}}}}"
-        else:
+        elif len(last_level) > 1:
             parts = [
                 f"{{{{{sid}.{nodes[sid].get('output_var', 'output')}}}}}"
                 for sid in last_level
             ]
             final_template = "\n\n".join(parts)
 
-    return _render_template(final_template, variables)
+    return _render_template(final_template, variables), skipped_info
+
+
+async def _persist_workflow_run_result(owner_agent_slug: str, skipped_steps: list[dict]) -> None:
+    """Record the outcome of a workflow run for the "last run" admin panel.
+
+    Fire-and-forget (see _spawn_background) -- never raises, never blocks
+    the chat response.
+    """
+    from datetime import UTC, datetime
+
+    from sqlalchemy import select
+
+    from app.core.tenant_context import get_current_tenant
+    from app.db.session import async_session_factory
+    from app.models import AgentWorkflow
+
+    tenant_id = get_current_tenant()
+    if tenant_id is None:
+        return
+
+    try:
+        async with async_session_factory() as session:
+            row = await session.scalar(
+                select(AgentWorkflow).where(
+                    AgentWorkflow.tenant_id == tenant_id,
+                    AgentWorkflow.owner_agent_slug == owner_agent_slug,
+                )
+            )
+            if row is None:
+                return
+            row.last_run_at = datetime.now(UTC)
+            row.last_run_skipped_steps = skipped_steps
+            await session.commit()
+    except Exception:
+        logger.debug("Failed to persist workflow run result for agent=%s", owner_agent_slug, exc_info=True)
 
 
 def _spawn_background(coro) -> None:
@@ -844,12 +959,13 @@ def make_agent_node(
                     last_user_msg = as_text(getattr(m, "content", ""))
                     break
             try:
-                result_text = await _execute_workflow(
+                result_text, skipped_steps = await _execute_workflow(
                     workflow_def=workflow_def,
                     user_message=last_user_msg,
                     registry=registry or {},
                     settings_map=settings_map or {},
                 )
+                _spawn_background(_persist_workflow_run_result(spec.slug, skipped_steps))
                 return {
                     "messages": [AIMessage(content=result_text)],
                     "response_text": result_text,

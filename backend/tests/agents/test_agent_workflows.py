@@ -38,6 +38,16 @@ async def owner_agent(session_factory):
     return "owner-agent"
 
 
+async def _draft(client, admin_headers, slug, body=WORKFLOW_BODY):
+    return await client.post(f"/api/admin/agents/{slug}/workflow/draft", headers=admin_headers, json=body)
+
+
+async def _publish(client, admin_headers, slug, notes=None):
+    return await client.post(
+        f"/api/admin/agents/{slug}/workflow/publish", headers=admin_headers, json={"notes": notes},
+    )
+
+
 @pytest.mark.asyncio
 async def test_get_workflow_returns_null_when_none_exists(client, admin_headers, owner_agent, helper_agent):
     r = await client.get(f"/api/admin/agents/{owner_agent}/workflow", headers=admin_headers)
@@ -46,23 +56,92 @@ async def test_get_workflow_returns_null_when_none_exists(client, admin_headers,
 
 
 @pytest.mark.asyncio
-async def test_upsert_creates_then_updates(client, admin_headers, owner_agent, helper_agent):
-    r = await client.put(f"/api/admin/agents/{owner_agent}/workflow", headers=admin_headers, json=WORKFLOW_BODY)
+async def test_draft_save_does_not_touch_live_fields(client, admin_headers, owner_agent, helper_agent):
+    r = await _draft(client, admin_headers, owner_agent)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["name"] is None  # not published yet
+    assert body["definition"] is None
+    assert body["draft_definition"]["name"] == "Research then summarize"
+    assert body["is_published"] is False
+
+
+@pytest.mark.asyncio
+async def test_publish_applies_the_draft_and_creates_a_version(client, admin_headers, owner_agent, helper_agent):
+    await _draft(client, admin_headers, owner_agent)
+    r = await _publish(client, admin_headers, owner_agent, notes="first publish")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["name"] == "Research then summarize"
+    assert body["is_published"] is True
+    assert body["draft_definition"] is None
+
+    versions = await client.get(f"/api/admin/agents/{owner_agent}/workflow/versions", headers=admin_headers)
+    assert versions.status_code == 200
+    assert len(versions.json()) == 1
+
+
+@pytest.mark.asyncio
+async def test_publish_with_no_draft_and_no_prior_live_definition_is_rejected(client, admin_headers, owner_agent):
+    r = await _publish(client, admin_headers, owner_agent)
+    assert r.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_second_publish_archives_the_first_live_state(client, admin_headers, owner_agent, helper_agent):
+    await _draft(client, admin_headers, owner_agent)
+    await _publish(client, admin_headers, owner_agent)
+
+    renamed = {**WORKFLOW_BODY, "name": "Renamed"}
+    await _draft(client, admin_headers, owner_agent, renamed)
+    r = await _publish(client, admin_headers, owner_agent)
+    assert r.status_code == 200
+    assert r.json()["name"] == "Renamed"
+
+    versions = await client.get(f"/api/admin/agents/{owner_agent}/workflow/versions", headers=admin_headers)
+    assert len(versions.json()) == 2
+
+
+@pytest.mark.asyncio
+async def test_discard_draft_clears_only_the_draft(client, admin_headers, owner_agent, helper_agent):
+    await _draft(client, admin_headers, owner_agent)
+    await _publish(client, admin_headers, owner_agent)
+
+    renamed = {**WORKFLOW_BODY, "name": "Renamed"}
+    await _draft(client, admin_headers, owner_agent, renamed)
+
+    r = await client.post(f"/api/admin/agents/{owner_agent}/workflow/discard-draft", headers=admin_headers)
+    assert r.status_code == 200
+    assert r.json()["draft_definition"] is None
+    assert r.json()["name"] == "Research then summarize"  # unchanged live value
+
+
+@pytest.mark.asyncio
+async def test_restore_applies_target_snapshot_and_archives_current_state(client, admin_headers, owner_agent, helper_agent):
+    await _draft(client, admin_headers, owner_agent)
+    first_publish = await _publish(client, admin_headers, owner_agent)
+    first_version_id = (await client.get(
+        f"/api/admin/agents/{owner_agent}/workflow/versions", headers=admin_headers,
+    )).json()[0]["id"]
+
+    renamed = {**WORKFLOW_BODY, "name": "Renamed"}
+    await _draft(client, admin_headers, owner_agent, renamed)
+    await _publish(client, admin_headers, owner_agent)
+
+    r = await client.post(
+        f"/api/admin/agents/{owner_agent}/workflow/restore/{first_version_id}", headers=admin_headers,
+    )
     assert r.status_code == 200
     assert r.json()["name"] == "Research then summarize"
 
-    updated_body = {**WORKFLOW_BODY, "name": "Renamed"}
-    r = await client.put(f"/api/admin/agents/{owner_agent}/workflow", headers=admin_headers, json=updated_body)
-    assert r.status_code == 200
-    assert r.json()["name"] == "Renamed"
-
-    r = await client.get(f"/api/admin/agents/{owner_agent}/workflow", headers=admin_headers)
-    assert r.json()["name"] == "Renamed"
+    versions = await client.get(f"/api/admin/agents/{owner_agent}/workflow/versions", headers=admin_headers)
+    assert len(versions.json()) == 3  # 2 publishes + 1 restore archive
 
 
 @pytest.mark.asyncio
 async def test_delete_workflow(client, admin_headers, owner_agent, helper_agent):
-    await client.put(f"/api/admin/agents/{owner_agent}/workflow", headers=admin_headers, json=WORKFLOW_BODY)
+    await _draft(client, admin_headers, owner_agent)
+    await _publish(client, admin_headers, owner_agent)
     r = await client.delete(f"/api/admin/agents/{owner_agent}/workflow", headers=admin_headers)
     assert r.status_code == 204
 
@@ -79,7 +158,7 @@ async def test_delete_nonexistent_workflow_is_404(client, admin_headers, owner_a
 @pytest.mark.asyncio
 async def test_rejects_edge_to_unknown_node(client, admin_headers, owner_agent, helper_agent):
     body = {**WORKFLOW_BODY, "definition": {**WORKFLOW_BODY["definition"], "edges": [{"id": "e1", "source": "step_1", "target": "ghost"}]}}
-    r = await client.put(f"/api/admin/agents/{owner_agent}/workflow", headers=admin_headers, json=body)
+    r = await _draft(client, admin_headers, owner_agent, body)
     assert r.status_code == 422
     assert "ghost" in r.json()["detail"]
 
@@ -87,7 +166,7 @@ async def test_rejects_edge_to_unknown_node(client, admin_headers, owner_agent, 
 @pytest.mark.asyncio
 async def test_rejects_unknown_agent_slug(client, admin_headers, owner_agent):
     body = {**WORKFLOW_BODY, "definition": {**WORKFLOW_BODY["definition"], "nodes": [{"id": "step_1", "agent_slug": "does-not-exist", "output_var": "result"}]}}
-    r = await client.put(f"/api/admin/agents/{owner_agent}/workflow", headers=admin_headers, json=body)
+    r = await _draft(client, admin_headers, owner_agent, body)
     assert r.status_code == 422
     assert "does-not-exist" in r.json()["detail"]
 
@@ -100,7 +179,7 @@ async def test_rejects_a_cycle(client, admin_headers, owner_agent, helper_agent)
     ]
     edges = [{"id": "e1", "source": "a", "target": "b"}, {"id": "e2", "source": "b", "target": "a"}]
     body = {**WORKFLOW_BODY, "definition": {**WORKFLOW_BODY["definition"], "nodes": nodes, "edges": edges}}
-    r = await client.put(f"/api/admin/agents/{owner_agent}/workflow", headers=admin_headers, json=body)
+    r = await _draft(client, admin_headers, owner_agent, body)
     assert r.status_code == 422
     assert "cycle" in r.json()["detail"]
 
@@ -111,7 +190,7 @@ async def test_rejects_over_node_cap(client, admin_headers, owner_agent, helper_
 
     nodes = [{"id": f"n{i}", "agent_slug": "helper", "output_var": "out"} for i in range(MAX_WORKFLOW_NODES + 1)]
     body = {**WORKFLOW_BODY, "definition": {**WORKFLOW_BODY["definition"], "nodes": nodes, "edges": []}}
-    r = await client.put(f"/api/admin/agents/{owner_agent}/workflow", headers=admin_headers, json=body)
+    r = await _draft(client, admin_headers, owner_agent, body)
     assert r.status_code == 422
 
 
@@ -124,7 +203,7 @@ async def test_rejects_enabling_on_non_standard_agent_type(client, admin_headers
         await session.commit()
 
     body = {**WORKFLOW_BODY, "enabled": True}
-    r = await client.put("/api/admin/agents/dr-agent/workflow", headers=admin_headers, json=body)
+    r = await _draft(client, admin_headers, "dr-agent", body)
     assert r.status_code == 422
     assert "standard" in r.json()["detail"]
 
@@ -132,7 +211,8 @@ async def test_rejects_enabling_on_non_standard_agent_type(client, admin_headers
 @pytest.mark.asyncio
 async def test_rejects_agent_type_change_while_workflow_enabled(client, admin_headers, owner_agent, helper_agent):
     body = {**WORKFLOW_BODY, "enabled": True}
-    r = await client.put(f"/api/admin/agents/{owner_agent}/workflow", headers=admin_headers, json=body)
+    await _draft(client, admin_headers, owner_agent, body)
+    r = await _publish(client, admin_headers, owner_agent)
     assert r.status_code == 200
 
     r = await client.put(f"/api/admin/agents/{owner_agent}", headers=admin_headers, json={"agent_type": "deep_research"})
@@ -162,3 +242,28 @@ async def test_workflow_is_tenant_isolated(client, admin_headers, owner_agent, h
     r = await client.get("/api/admin/agents/other-owner/workflow", headers=admin_headers)
     assert r.status_code == 200
     assert r.json() is None
+
+
+@pytest.mark.asyncio
+async def test_versions_are_tenant_isolated(client, admin_headers, owner_agent, helper_agent, session_factory):
+    import uuid
+
+    from app.models import AgentSettings, AgentWorkflow, AgentWorkflowVersion, Tenant
+
+    await _draft(client, admin_headers, owner_agent)
+    await _publish(client, admin_headers, owner_agent)
+
+    other_tenant_id = uuid.uuid4()
+    async with session_factory() as session:
+        session.add(Tenant(id=other_tenant_id, slug="other-wf-tenant-2", name="Other"))
+        session.add(AgentSettings(tenant_id=other_tenant_id, slug="other-owner-2", name="Other Owner", agent_type="standard"))
+        other_wf = AgentWorkflow(tenant_id=other_tenant_id, owner_agent_slug="other-owner-2", name="Other", enabled=False, definition={"input_schema": [], "nodes": [], "edges": [], "output": ""}, is_published=True)
+        session.add(other_wf)
+        await session.commit()
+        await session.refresh(other_wf)
+        session.add(AgentWorkflowVersion(tenant_id=other_tenant_id, agent_workflow_id=other_wf.id, version_number=1, definition={"name": "Other", "description": None, "enabled": False, "definition": {}}))
+        await session.commit()
+
+    r = await client.get(f"/api/admin/agents/{owner_agent}/workflow/versions", headers=admin_headers)
+    assert r.status_code == 200
+    assert len(r.json()) == 1  # only this tenant's own workflow's version

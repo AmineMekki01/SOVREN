@@ -10,6 +10,7 @@ from app.models.agent_settings import AgentSettings
 from app.models.agent_skill import AgentSkill
 from app.models.agent_version import AgentVersion
 from app.models.agent_workflow import AgentWorkflow
+from app.models.agent_workflow_version import AgentWorkflowVersion
 from app.models.chat_attachment import ChatAttachment
 from app.models.connector import Connector
 from app.models.conversation import Conversation
@@ -43,6 +44,7 @@ __all__ = [
     "AgentSkill",
     "AgentVersion",
     "AgentWorkflow",
+    "AgentWorkflowVersion",
     "ChatAttachment",
     "Connector",
     "Conversation",

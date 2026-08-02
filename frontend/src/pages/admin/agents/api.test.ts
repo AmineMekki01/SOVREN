@@ -79,17 +79,53 @@ describe("agentsApi", () => {
     expect(request).toHaveBeenCalledWith("/admin/agents/hr/workflow");
   });
 
-  it("upsertAgentWorkflow PUTs the workflow body", () => {
+  it("saveAgentWorkflowDraft POSTs to the draft endpoint", () => {
     const body = {
       name: "Onboarding",
       enabled: true,
       definition: { input_schema: [], nodes: [], edges: [], output: "" },
     };
-    agentsApi.upsertAgentWorkflow("hr", body);
-    expect(request).toHaveBeenCalledWith("/admin/agents/hr/workflow", {
-      method: "PUT",
+    agentsApi.saveAgentWorkflowDraft("hr", body);
+    expect(request).toHaveBeenCalledWith("/admin/agents/hr/workflow/draft", {
+      method: "POST",
       body: JSON.stringify(body),
     });
+  });
+
+  it("publishAgentWorkflow POSTs an empty body by default", () => {
+    agentsApi.publishAgentWorkflow("hr");
+    expect(request).toHaveBeenCalledWith("/admin/agents/hr/workflow/publish", {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+  });
+
+  it("publishAgentWorkflow POSTs the given body when provided", () => {
+    agentsApi.publishAgentWorkflow("hr", { notes: "first publish" });
+    expect(request).toHaveBeenCalledWith("/admin/agents/hr/workflow/publish", {
+      method: "POST",
+      body: JSON.stringify({ notes: "first publish" }),
+    });
+  });
+
+  it("discardAgentWorkflowDraft POSTs to the discard-draft endpoint", () => {
+    agentsApi.discardAgentWorkflowDraft("hr");
+    expect(request).toHaveBeenCalledWith("/admin/agents/hr/workflow/discard-draft", { method: "POST" });
+  });
+
+  it("listAgentWorkflowVersions GETs the versions endpoint", () => {
+    agentsApi.listAgentWorkflowVersions("hr");
+    expect(request).toHaveBeenCalledWith("/admin/agents/hr/workflow/versions");
+  });
+
+  it("getAgentWorkflowVersion GETs a specific version, encoding both ids", () => {
+    agentsApi.getAgentWorkflowVersion("hr", "v 1");
+    expect(request).toHaveBeenCalledWith("/admin/agents/hr/workflow/versions/v%201");
+  });
+
+  it("restoreAgentWorkflowVersion POSTs to the restore endpoint", () => {
+    agentsApi.restoreAgentWorkflowVersion("hr", "v1");
+    expect(request).toHaveBeenCalledWith("/admin/agents/hr/workflow/restore/v1", { method: "POST" });
   });
 
   it("deleteAgentWorkflow DELETEs the workflow endpoint", () => {
