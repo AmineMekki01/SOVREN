@@ -28,7 +28,10 @@ class AgentWorkflow(Base):
             ["agent_settings.tenant_id", "agent_settings.slug"],
             ondelete="CASCADE",
         ),
-        UniqueConstraint("tenant_id", "owner_agent_slug", name="uq_agent_workflows_tenant_owner"),
+        UniqueConstraint(
+            "tenant_id", "owner_agent_slug", "slug",
+            name="uq_agent_workflows_tenant_owner_slug",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -39,8 +42,10 @@ class AgentWorkflow(Base):
         String(50),
         nullable=False,
     )
+    slug: Mapped[str] = mapped_column(String(50), nullable=False)
     name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     description: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    trigger_description: Mapped[str | None] = mapped_column(Text(), nullable=True)
     enabled: Mapped[bool] = mapped_column(nullable=False, server_default="0")
     definition: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
     draft_definition: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)

@@ -27,6 +27,15 @@ class WorkflowOutput(BaseModel):
     description: str | None = None
 
 
+class WorkflowInputDeclaration(BaseModel):
+    """One of a workflow's own external inputs -- distinct from
+    WorkflowInput, which describes a single *node's* input within the DAG.
+    The description teaches the LLM what to extract from natural language
+    for this field when the workflow is exposed as a tool."""
+    name: str
+    description: str = ""
+
+
 class WorkflowCondition(BaseModel):
     """A condition gating a workflow edge, tested against the source node's
     output. `output` names which of the source node's outputs to test
@@ -43,10 +52,66 @@ class WorkflowCondition(BaseModel):
         return self
 
 
+class WorkflowKeyValue(BaseModel):
+    """A single templated name/value pair (HTTP header or query param)."""
+    name: str
+    value: str
+
+
+class WorkflowHttpAuth(BaseModel):
+    """Auth scheme for an HTTP step. Sensitive values are never stored here --
+    `secret_slug` references an existing Secret (see app.models.Secret),
+    resolved and injected into the request at execution time only."""
+    type: Literal["none", "api_key_header", "api_key_query", "bearer", "basic"] = "none"
+    secret_slug: str | None = None
+    header_name: str | None = None
+    param_name: str | None = None
+
+    @model_validator(mode="after")
+    def _check_secret_slug(self) -> "WorkflowHttpAuth":
+        if self.type != "none" and not self.secret_slug:
+            raise ValueError(f"auth type '{self.type}' requires a secret_slug")
+        return self
+
+
+class WorkflowHttpOutput(BaseModel):
+    """A named field extracted from an HTTP step's JSON response via JMESPath."""
+    name: str
+    path: str
+
+
+class WorkflowHttpConfig(BaseModel):
+    """Config for an HTTP-request workflow step. `url`/header and query
+    values/`body` all support {{node.var}} templating, rendered the same
+    way agent prompts are."""
+    method: Literal["GET", "POST", "PUT", "PATCH", "DELETE"] = "GET"
+    url: str
+    query_params: list[WorkflowKeyValue] = Field(default_factory=list)
+    headers: list[WorkflowKeyValue] = Field(default_factory=list)
+    body_type: Literal["none", "json", "text"] = "none"
+    body: str | None = None
+    auth: WorkflowHttpAuth = Field(default_factory=WorkflowHttpAuth)
+    timeout_seconds: float = 30.0
+    outputs: list[WorkflowHttpOutput] = Field(default_factory=list)
+
+
+class WorkflowTransformOutput(BaseModel):
+    """A named field computed via a JMESPath expression against the full
+    workflow `variables` dict (every prior node's output plus `input`)."""
+    name: str
+    path: str
+
+
+class WorkflowTransformConfig(BaseModel):
+    """Config for a Transform workflow step: pure JSON reshaping, no I/O."""
+    outputs: list[WorkflowTransformOutput] = Field(min_length=1)
+
+
 class WorkflowNode(BaseModel):
     """A single node in a workflow DAG."""
     id: str
-    agent_slug: str
+    type: Literal["agent", "http", "transform"] = "agent"
+    agent_slug: str | None = None
     label: str | None = None
     instructions: str | None = None
     inputs: list[WorkflowInput] = Field(default_factory=list)
@@ -54,6 +119,18 @@ class WorkflowNode(BaseModel):
     prompt_template: str | None = None
     output_var: str = "output"
     position: WorkflowPosition | None = None
+    http_config: WorkflowHttpConfig | None = None
+    transform_config: WorkflowTransformConfig | None = None
+
+    @model_validator(mode="after")
+    def _check_type_config(self) -> "WorkflowNode":
+        if self.type == "agent" and not self.agent_slug:
+            raise ValueError(f"node '{self.id}' has type=agent but no agent_slug")
+        if self.type == "http" and self.http_config is None:
+            raise ValueError(f"node '{self.id}' has type=http but no http_config")
+        if self.type == "transform" and self.transform_config is None:
+            raise ValueError(f"node '{self.id}' has type=transform but no transform_config")
+        return self
 
 
 class WorkflowEdge(BaseModel):
@@ -67,7 +144,7 @@ class WorkflowEdge(BaseModel):
 
 class WorkflowDefinition(BaseModel):
     """The full workflow DAG definition."""
-    input_schema: list[str]
+    input_schema: list[WorkflowInputDeclaration]
     nodes: list[WorkflowNode]
     edges: list[WorkflowEdge]
     output: str
@@ -78,8 +155,10 @@ class AgentWorkflowOut(BaseModel):
     most recent execution's skip summary."""
     id: UUID
     owner_agent_slug: str
+    slug: str
     name: str | None
     description: str | None
+    trigger_description: str | None
     enabled: bool
     definition: WorkflowDefinition | None
     draft_definition: dict[str, Any] | None
@@ -94,11 +173,25 @@ class AgentWorkflowOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class AgentWorkflowSummaryOut(BaseModel):
+    """Row shape for the workflow list endpoint -- no definition/draft blobs."""
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    slug: str
+    name: str | None
+    enabled: bool
+    is_published: bool
+    last_run_at: datetime | None
+    updated_at: datetime
+
+
 class AgentWorkflowUpsert(BaseModel):
-    """Agent workflow draft-save schema. An agent has at most one workflow,
-    so there's no partial-update case to support."""
+    """Agent workflow draft-save schema. Identity (slug) comes from the URL
+    path, not this body -- an agent can now have several workflows."""
     name: str
     description: str | None = None
+    trigger_description: str | None = None
     enabled: bool = False
     definition: WorkflowDefinition
 

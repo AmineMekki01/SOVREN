@@ -150,5 +150,19 @@
     "colCost": "Cost",
     "colRequests": "Requests",
     "noDataForPeriod": "No data for this period"
+  },
+  "llmSettings": {
+    "title": "LLM Settings",
+    "description": "Which model powers internal calls (query routing, memory checks, RAG query expansion, orchestrator delegation, reflection) that no tenant admin configures",
+    "loadFailed": "Failed to load LLM settings",
+    "saveFailed": "Failed to save LLM settings",
+    "saved": "Saved",
+    "euSovereignLabel": "EU-sovereign model",
+    "euSovereignHint": "Used for every tenant by default. Must be an EU-jurisdiction model.",
+    "frontierLabel": "Frontier model (optional)",
+    "frontierHint": "Used instead, only for tenants whose own sovereignty profile already permits frontier models. Leave unset to always use the EU-sovereign model above.",
+    "frontierNone": "None — always use the EU-sovereign model",
+    "save": "Save",
+    "saving": "Saving…"
   }
 }

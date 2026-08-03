@@ -5,7 +5,7 @@ from typing import Any
 from langchain_core.language_models import BaseChatModel
 from langchain_litellm import ChatLiteLLM
 
-from app.domains.agents.catalogue import CATALOGUE, get_entry
+from app.domains.agents.catalogue import CATALOGUE, FRONTIER, get_entry
 from app.core.config import settings
 
 def _register_scaleway_tool_support() -> None:
@@ -96,11 +96,49 @@ def get_chat_model(model: str, temperature: float = 0.3) -> BaseChatModel:
             f"app/agents/catalogue.py with an explicit provider and jurisdiction."
         )
 
+    model_kwargs: dict[str, Any] = {}
+    if entry.litellm_model.startswith("openai/"):
+        # OpenAI's classic /v1/chat/completions endpoint rejects function
+        # tools combined with reasoning on some models in this family (seen
+        # live on gpt-5.6-luna: "Function tools with reasoning_effort are
+        # not supported ... set reasoning_effort to none"). Disabling it
+        # here is the documented workaround -- it avoids needing OpenAI's
+        # separate /v1/responses API, which ChatLiteLLM doesn't expose.
+        model_kwargs["reasoning_effort"] = "none"
+
     raw = ChatLiteLLM(
         model=entry.litellm_model,
         temperature=temperature,
         api_key=getattr(settings, entry.api_key_setting, "") or None,
         request_timeout=settings.llm_timeout,
         max_retries=settings.llm_max_retries,
+        model_kwargs=model_kwargs,
     )
     return _ConcurrencyLimitedChatModel(raw, _api_semaphore, entry.litellm_model)
+
+
+async def resolve_internal_model() -> str:
+    """Which model powers the internal/infra LLM calls (RAG query expansion,
+    agent-routing, orchestrator delegation, memory-conflict checks, deep-mode
+    reflection) for the tenant of the current request.
+
+    Platform-staff-configurable (see PlatformLLMSettings) so these calls can
+    be redirected away from a rate-limited provider without a code deploy.
+    Always safe for a eu_sovereign tenant: the eu_sovereign model is the
+    stricter jurisdiction, so it is the fallback in every case where using
+    the frontier model isn't explicitly known to be permitted. Only a tenant
+    whose own sovereignty_profile is FRONTIER ever gets the frontier model,
+    and only once a platform admin has actually configured one.
+    """
+    from app.core.tenant_context import get_current_tenant
+    from app.core.tenant_settings_cache import get_platform_llm_runtime, get_tenant_runtime
+    from app.db.session import async_session_factory
+
+    tenant_id = get_current_tenant()
+    async with async_session_factory() as session:
+        platform_runtime = await get_platform_llm_runtime(session)
+        if tenant_id is not None and platform_runtime.internal_model_frontier:
+            tenant_runtime = await get_tenant_runtime(session, tenant_id)
+            if tenant_runtime.sovereignty_profile == FRONTIER:
+                return platform_runtime.internal_model_frontier
+        return platform_runtime.internal_model_eu_sovereign

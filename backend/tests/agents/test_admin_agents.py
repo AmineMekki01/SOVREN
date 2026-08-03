@@ -706,7 +706,7 @@ async def test_update_agent_type_blocked_by_enabled_workflow(client, admin_heade
 
     await _seed_agent(session_factory, slug="hr", name="HR", agent_type="standard")
     async with session_factory() as session:
-        wf = AgentWorkflow(owner_agent_slug="hr", name="WF", enabled=True, definition={"nodes": [], "edges": []})
+        wf = AgentWorkflow(owner_agent_slug="hr", slug="main", name="WF", enabled=True, definition={"nodes": [], "edges": []})
         session.add(wf)
         await session.commit()
 
@@ -724,7 +724,7 @@ async def test_update_agent_type_allowed_when_workflow_disabled(client, admin_he
 
     await _seed_agent(session_factory, slug="hr", name="HR", agent_type="standard")
     async with session_factory() as session:
-        wf = AgentWorkflow(owner_agent_slug="hr", name="WF", enabled=False, definition={"nodes": [], "edges": []})
+        wf = AgentWorkflow(owner_agent_slug="hr", slug="main", name="WF", enabled=False, definition={"nodes": [], "edges": []})
         session.add(wf)
         await session.commit()
 

@@ -74,9 +74,14 @@ describe("agentsApi", () => {
     expect(request).toHaveBeenCalledWith("/admin/agents/hr");
   });
 
-  it("getAgentWorkflow GETs the workflow endpoint", () => {
-    agentsApi.getAgentWorkflow("hr");
-    expect(request).toHaveBeenCalledWith("/admin/agents/hr/workflow");
+  it("listAgentWorkflows GETs the workflows list endpoint", () => {
+    agentsApi.listAgentWorkflows("hr");
+    expect(request).toHaveBeenCalledWith("/admin/agents/hr/workflows");
+  });
+
+  it("getAgentWorkflow GETs a specific workflow", () => {
+    agentsApi.getAgentWorkflow("hr", "offboarding");
+    expect(request).toHaveBeenCalledWith("/admin/agents/hr/workflows/offboarding");
   });
 
   it("saveAgentWorkflowDraft POSTs to the draft endpoint", () => {
@@ -85,64 +90,64 @@ describe("agentsApi", () => {
       enabled: true,
       definition: { input_schema: [], nodes: [], edges: [], output: "" },
     };
-    agentsApi.saveAgentWorkflowDraft("hr", body);
-    expect(request).toHaveBeenCalledWith("/admin/agents/hr/workflow/draft", {
+    agentsApi.saveAgentWorkflowDraft("hr", "offboarding", body);
+    expect(request).toHaveBeenCalledWith("/admin/agents/hr/workflows/offboarding/draft", {
       method: "POST",
       body: JSON.stringify(body),
     });
   });
 
   it("publishAgentWorkflow POSTs an empty body by default", () => {
-    agentsApi.publishAgentWorkflow("hr");
-    expect(request).toHaveBeenCalledWith("/admin/agents/hr/workflow/publish", {
+    agentsApi.publishAgentWorkflow("hr", "offboarding");
+    expect(request).toHaveBeenCalledWith("/admin/agents/hr/workflows/offboarding/publish", {
       method: "POST",
       body: JSON.stringify({}),
     });
   });
 
   it("publishAgentWorkflow POSTs the given body when provided", () => {
-    agentsApi.publishAgentWorkflow("hr", { notes: "first publish" });
-    expect(request).toHaveBeenCalledWith("/admin/agents/hr/workflow/publish", {
+    agentsApi.publishAgentWorkflow("hr", "offboarding", { notes: "first publish" });
+    expect(request).toHaveBeenCalledWith("/admin/agents/hr/workflows/offboarding/publish", {
       method: "POST",
       body: JSON.stringify({ notes: "first publish" }),
     });
   });
 
   it("discardAgentWorkflowDraft POSTs to the discard-draft endpoint", () => {
-    agentsApi.discardAgentWorkflowDraft("hr");
-    expect(request).toHaveBeenCalledWith("/admin/agents/hr/workflow/discard-draft", { method: "POST" });
+    agentsApi.discardAgentWorkflowDraft("hr", "offboarding");
+    expect(request).toHaveBeenCalledWith("/admin/agents/hr/workflows/offboarding/discard-draft", { method: "POST" });
   });
 
   it("listAgentWorkflowVersions GETs the versions endpoint", () => {
-    agentsApi.listAgentWorkflowVersions("hr");
-    expect(request).toHaveBeenCalledWith("/admin/agents/hr/workflow/versions");
+    agentsApi.listAgentWorkflowVersions("hr", "offboarding");
+    expect(request).toHaveBeenCalledWith("/admin/agents/hr/workflows/offboarding/versions");
   });
 
   it("getAgentWorkflowVersion GETs a specific version, encoding both ids", () => {
-    agentsApi.getAgentWorkflowVersion("hr", "v 1");
-    expect(request).toHaveBeenCalledWith("/admin/agents/hr/workflow/versions/v%201");
+    agentsApi.getAgentWorkflowVersion("hr", "offboarding", "v 1");
+    expect(request).toHaveBeenCalledWith("/admin/agents/hr/workflows/offboarding/versions/v%201");
   });
 
   it("restoreAgentWorkflowVersion POSTs to the restore endpoint", () => {
-    agentsApi.restoreAgentWorkflowVersion("hr", "v1");
-    expect(request).toHaveBeenCalledWith("/admin/agents/hr/workflow/restore/v1", { method: "POST" });
+    agentsApi.restoreAgentWorkflowVersion("hr", "offboarding", "v1");
+    expect(request).toHaveBeenCalledWith("/admin/agents/hr/workflows/offboarding/restore/v1", { method: "POST" });
   });
 
   it("testRunAgentWorkflow POSTs to the test-run endpoint", () => {
     const body = {
-      definition: { input_schema: ["query"], nodes: [], edges: [], output: "" },
+      definition: { input_schema: [{ name: "query" }], nodes: [], edges: [], output: "" },
       input: { query: "hello" },
     };
-    agentsApi.testRunAgentWorkflow("hr", body);
-    expect(request).toHaveBeenCalledWith("/admin/agents/hr/workflow/test-run", {
+    agentsApi.testRunAgentWorkflow("hr", "offboarding", body);
+    expect(request).toHaveBeenCalledWith("/admin/agents/hr/workflows/offboarding/test-run", {
       method: "POST",
       body: JSON.stringify(body),
     });
   });
 
   it("deleteAgentWorkflow DELETEs the workflow endpoint", () => {
-    agentsApi.deleteAgentWorkflow("hr");
-    expect(request).toHaveBeenCalledWith("/admin/agents/hr/workflow", { method: "DELETE" });
+    agentsApi.deleteAgentWorkflow("hr", "offboarding");
+    expect(request).toHaveBeenCalledWith("/admin/agents/hr/workflows/offboarding", { method: "DELETE" });
   });
 
   it("getAgentFeedbackSummary GETs the summary endpoint", () => {

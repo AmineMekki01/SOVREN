@@ -134,3 +134,76 @@ async def test_retrieve_branch_flags_injection_without_altering_content(monkeypa
     mock_score.assert_called_once_with(
         "trace-2", tool_name="retrieve", matched_pattern="New instructions:"
     )
+
+
+async def test_workflow_tool_call_dispatches_via_the_lookup_not_unknown_tool():
+    """Regression: a workflow tool's name (e.g. "run_offboarding") never
+    matches any of the static if/elif branches above, since it's built
+    dynamically per workflow (see make_workflow_tool) rather than living in
+    _TOOL_REGISTRY. Before this fix, that meant every workflow tool call
+    silently fell into the generic "Error: unknown tool" branch regardless
+    of whether the workflow itself would have succeeded -- the tool was
+    bound to the LLM (so it could be *called*) but the tools node had no way
+    to actually *run* it."""
+    fake_tool = MagicMock()
+    fake_tool.ainvoke = AsyncMock(return_value="Offboarding complete for employee 1.")
+
+    node = graph_module.make_tools_node(
+        agent_settings={"hr_specialist-1": {}},
+        workflow_tool_lookup={"hr_specialist-1": {"run_offboarding": fake_tool}},
+    )
+    state = {
+        "messages": [_ai_message_calling("run_offboarding", {"employee_id": "1"})],
+        "current_agent": "hr_specialist-1",
+        "sources": [],
+    }
+
+    result = await node(state)
+
+    fake_tool.ainvoke.assert_called_once_with({"employee_id": "1"})
+    assert result["messages"][0].content == "Offboarding complete for employee 1."
+
+
+async def test_unknown_tool_name_still_errors_when_not_in_the_workflow_lookup_either():
+    node = graph_module.make_tools_node(
+        agent_settings={"hr_specialist-1": {}},
+        workflow_tool_lookup={"hr_specialist-1": {"run_offboarding": MagicMock()}},
+    )
+    state = {
+        "messages": [_ai_message_calling("run_onboarding", {})],
+        "current_agent": "hr_specialist-1",
+        "sources": [],
+    }
+
+    result = await node(state)
+
+    assert result["messages"][0].content == "Error: unknown tool 'run_onboarding'"
+
+
+async def test_workflow_tool_lookup_is_scoped_per_agent():
+    """Two agents could each have a workflow with the same slug -- the
+    lookup must be keyed by current_agent, not a flat tool-name dict, so
+    agent A's turn can never accidentally invoke agent B's workflow tool."""
+    agent_a_tool = MagicMock()
+    agent_a_tool.ainvoke = AsyncMock(return_value="A's result")
+    agent_b_tool = MagicMock()
+    agent_b_tool.ainvoke = AsyncMock(return_value="B's result")
+
+    node = graph_module.make_tools_node(
+        agent_settings={"agent-a": {}, "agent-b": {}},
+        workflow_tool_lookup={
+            "agent-a": {"run_offboarding": agent_a_tool},
+            "agent-b": {"run_offboarding": agent_b_tool},
+        },
+    )
+    state = {
+        "messages": [_ai_message_calling("run_offboarding", {})],
+        "current_agent": "agent-a",
+        "sources": [],
+    }
+
+    result = await node(state)
+
+    agent_a_tool.ainvoke.assert_called_once()
+    agent_b_tool.ainvoke.assert_not_called()
+    assert result["messages"][0].content == "A's result"

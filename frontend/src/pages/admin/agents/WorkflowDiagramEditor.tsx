@@ -30,12 +30,14 @@ import {
   ArrowRight,
   Bot,
   CheckCircle2,
+  Globe,
   Loader2,
   Maximize2,
   Minimize2,
   Pencil,
   Play,
   Plus,
+  Shuffle,
   SkipForward,
   Trash2,
   WandSparkles,
@@ -43,17 +45,22 @@ import {
   XCircle,
 } from "lucide-react";
 import {
+  api,
   type AgentSetting,
   type AgentWorkflowUpsert,
+  type Secret,
   type WorkflowCondition,
   type WorkflowDefinition,
   type WorkflowEdge,
+  type WorkflowHttpAuth,
+  type WorkflowHttpConfig,
   type WorkflowInput,
   type WorkflowNode,
   type WorkflowOutput,
   type WorkflowPosition,
   type WorkflowStepTrace,
   type WorkflowTestRunResult,
+  type WorkflowTransformConfig,
 } from "@/lib/api";
 import "@xyflow/react/dist/style.css";
 
@@ -76,6 +83,7 @@ interface Props {
 }
 
 type CanvasNodeData = {
+  nodeType: "agent" | "http" | "transform";
   label: string;
   agentSlug: string;
   agentName: string;
@@ -83,8 +91,19 @@ type CanvasNodeData = {
   inputs: WorkflowInput[];
   outputs: WorkflowOutput[];
   outputVar: string;
+  httpConfig: WorkflowHttpConfig;
+  transformConfig: WorkflowTransformConfig;
   traceStatus?: "ok" | "skipped" | "failed" | null;
 } & Record<string, unknown>;
+
+const DEFAULT_HTTP_CONFIG: WorkflowHttpConfig = {
+  method: "GET", url: "", query_params: [], headers: [], body_type: "none", body: null,
+  auth: { type: "none" }, timeout_seconds: 30, outputs: [],
+};
+
+const DEFAULT_TRANSFORM_CONFIG: WorkflowTransformConfig = {
+  outputs: [{ name: "result", path: "" }],
+};
 
 const createDefaultPosition = (index: number): WorkflowPosition => ({
   x: 100 + index * 340,
@@ -136,6 +155,24 @@ const makeDefaultNode = (
   };
 };
 
+const makeDefaultHttpNode = (t: TFunction, index: number): WorkflowNode => ({
+  id: `step_${index + 1}`,
+  type: "http",
+  label: t("workflowEditor.stepLabel", { n: index + 1 }),
+  http_config: { ...DEFAULT_HTTP_CONFIG },
+  output_var: "output",
+  position: createDefaultPosition(index),
+});
+
+const makeDefaultTransformNode = (t: TFunction, index: number): WorkflowNode => ({
+  id: `step_${index + 1}`,
+  type: "transform",
+  label: t("workflowEditor.stepLabel", { n: index + 1 }),
+  transform_config: { outputs: [{ name: "result", path: "" }] },
+  output_var: "result",
+  position: createDefaultPosition(index),
+});
+
 const normalizePosition = (position: WorkflowPosition | null | undefined, index: number): XYPosition => ({
   x: position?.x ?? createDefaultPosition(index).x,
   y: position?.y ?? createDefaultPosition(index).y,
@@ -143,13 +180,16 @@ const normalizePosition = (position: WorkflowPosition | null | undefined, index:
 
 const serializeNode = (node: Node<CanvasNodeData>): WorkflowNode => ({
   id: node.id,
-  agent_slug: node.data.agentSlug,
+  type: node.data.nodeType,
+  agent_slug: node.data.nodeType === "agent" ? node.data.agentSlug : null,
   label: node.data.label,
-  instructions: node.data.instructions,
-  inputs: node.data.inputs,
-  outputs: node.data.outputs,
+  instructions: node.data.nodeType === "agent" ? node.data.instructions : null,
+  inputs: node.data.nodeType === "agent" ? node.data.inputs : [],
+  outputs: node.data.nodeType === "agent" ? node.data.outputs : [],
   prompt_template: null,
   output_var: node.data.outputVar || "output",
+  http_config: node.data.nodeType === "http" ? node.data.httpConfig : null,
+  transform_config: node.data.nodeType === "transform" ? node.data.transformConfig : null,
   position: node.position,
 });
 
@@ -199,11 +239,25 @@ const statusBadgeStyles: Record<"ok" | "skipped" | "failed", { icon: typeof Chec
   failed: { icon: XCircle, bg: "bg-danger", ring: "border-danger/60 ring-2 ring-danger/20" },
 };
 
+const nodeTypeStyles: Record<"agent" | "http" | "transform", { icon: typeof Bot; wrapBg: string; iconColor: string }> = {
+  agent: { icon: Bot, wrapBg: "border-brand/20 bg-brand/10", iconColor: "text-brand" },
+  http: { icon: Globe, wrapBg: "border-info/20 bg-info/10", iconColor: "text-info" },
+  transform: { icon: Shuffle, wrapBg: "border-warning/20 bg-warning/10", iconColor: "text-warning" },
+};
+
 function WorkflowCanvasNode(props: any) {
   const { id, data, selected } = props as { id: string; data: CanvasNodeData; selected?: boolean };
   const { t } = useTranslation("adminAgents");
   const trace = data.traceStatus ? statusBadgeStyles[data.traceStatus] : null;
   const StatusIcon = trace?.icon;
+  const typeStyle = nodeTypeStyles[data.nodeType] || nodeTypeStyles.agent;
+  const TypeIcon = typeStyle.icon;
+  const subtitle =
+    data.nodeType === "http"
+      ? `${data.httpConfig.method} ${data.httpConfig.url}`.trim()
+      : data.nodeType === "transform"
+        ? t("workflowEditor.nodeTypeTransform")
+        : `@${data.agentSlug || t("workflowEditor.selectAgentSlugPlaceholder")}`;
   return (
     <div
       className={
@@ -233,15 +287,15 @@ function WorkflowCanvasNode(props: any) {
       />
 
       <div className="flex items-start gap-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-brand/20 bg-brand/10">
-          <Bot className="h-5 w-5 text-brand" />
+        <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${typeStyle.wrapBg}`}>
+          <TypeIcon className={`h-5 w-5 ${typeStyle.iconColor}`} />
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="truncate text-sm font-semibold text-primary">{data.label}</div>
               <div className="truncate text-[11px] uppercase tracking-wide text-tertiary">
-                @{data.agentSlug || t("workflowEditor.selectAgentSlugPlaceholder")}
+                {subtitle}
               </div>
             </div>
             <ArrowRight className="h-4 w-4 shrink-0 text-tertiary" />
@@ -250,57 +304,94 @@ function WorkflowCanvasNode(props: any) {
       </div>
 
       <div className="mt-3 space-y-3 text-xs">
-        <div>
-          <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-tertiary">
-            {t("workflowEditor.whatItShouldDo")}
-          </div>
-          <div className="line-clamp-3 rounded-lg border border-line bg-card/70 px-2.5 py-2 text-secondary">
-            {data.instructions || t("workflowEditor.describeInSidePanel")}
-          </div>
-        </div>
+        {data.nodeType === "agent" ? (
+          <>
+            <div>
+              <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-tertiary">
+                {t("workflowEditor.whatItShouldDo")}
+              </div>
+              <div className="line-clamp-3 rounded-lg border border-line bg-card/70 px-2.5 py-2 text-secondary">
+                {data.instructions || t("workflowEditor.describeInSidePanel")}
+              </div>
+            </div>
 
-        <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-tertiary">
+                  {t("workflowEditor.inputsLabel")}
+                </div>
+                <div className="space-y-1">
+                  {data.inputs.length === 0 && (
+                    <div className="rounded-md border border-dashed border-line px-2 py-1 text-tertiary">
+                      {t("workflowEditor.noInputs")}
+                    </div>
+                  )}
+                  {data.inputs.slice(0, 3).map((input) => (
+                    <div key={input.name} className="rounded-md border border-line bg-card px-2 py-1 text-secondary">
+                      <span className="font-mono text-[11px] text-brand">{input.name}</span>
+                      {input.source ? (
+                        <span className="ml-1 text-[10px] text-tertiary">← {input.source}</span>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-tertiary">
+                  {t("workflowEditor.outputsLabel")}
+                </div>
+                <div className="space-y-1">
+                  {data.outputs.length === 0 && (
+                    <div className="rounded-md border border-dashed border-line px-2 py-1 text-tertiary">
+                      {t("workflowEditor.noOutputs")}
+                    </div>
+                  )}
+                  {data.outputs.slice(0, 3).map((output) => (
+                    <div key={output.name} className="rounded-md border border-line bg-card px-2 py-1 text-secondary">
+                      <span className="font-mono text-[11px] text-success">{output.name}</span>
+                      {output.description ? (
+                        <span className="ml-1 text-[10px] text-tertiary">— {output.description}</span>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </>
+        ) : data.nodeType === "http" ? (
           <div>
             <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-tertiary">
-              {t("workflowEditor.inputsLabel")}
+              {t("workflowEditor.httpOutputsLabel")}
             </div>
             <div className="space-y-1">
-              {data.inputs.length === 0 && (
-                <div className="rounded-md border border-dashed border-line px-2 py-1 text-tertiary">
-                  {t("workflowEditor.noInputs")}
-                </div>
-              )}
-              {data.inputs.slice(0, 3).map((input) => (
-                <div key={input.name} className="rounded-md border border-line bg-card px-2 py-1 text-secondary">
-                  <span className="font-mono text-[11px] text-brand">{input.name}</span>
-                  {input.source ? (
-                    <span className="ml-1 text-[10px] text-tertiary">← {input.source}</span>
-                  ) : null}
-                </div>
-              ))}
-            </div>
-          </div>
-          <div>
-            <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-tertiary">
-              {t("workflowEditor.outputsLabel")}
-            </div>
-            <div className="space-y-1">
-              {data.outputs.length === 0 && (
+              {data.httpConfig.outputs.length === 0 && (
                 <div className="rounded-md border border-dashed border-line px-2 py-1 text-tertiary">
                   {t("workflowEditor.noOutputs")}
                 </div>
               )}
-              {data.outputs.slice(0, 3).map((output) => (
+              {data.httpConfig.outputs.slice(0, 3).map((output) => (
                 <div key={output.name} className="rounded-md border border-line bg-card px-2 py-1 text-secondary">
                   <span className="font-mono text-[11px] text-success">{output.name}</span>
-                  {output.description ? (
-                    <span className="ml-1 text-[10px] text-tertiary">— {output.description}</span>
-                  ) : null}
+                  <span className="ml-1 text-[10px] text-tertiary">← {output.path}</span>
                 </div>
               ))}
             </div>
           </div>
-        </div>
+        ) : (
+          <div>
+            <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-tertiary">
+              {t("workflowEditor.transformOutputsLabel")}
+            </div>
+            <div className="space-y-1">
+              {data.transformConfig.outputs.slice(0, 3).map((output) => (
+                <div key={output.name} className="rounded-md border border-line bg-card px-2 py-1 text-secondary">
+                  <span className="font-mono text-[11px] text-success">{output.name}</span>
+                  <span className="ml-1 text-[10px] text-tertiary">← {output.path || "?"}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {data.outputVar ? (
           <div className="rounded-md border border-brand/20 bg-brand/10 px-2 py-1 text-[11px] text-brand">
@@ -411,7 +502,13 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
   const [testRunning, setTestRunning] = useState(false);
   const [testError, setTestError] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<WorkflowTestRunResult | null>(null);
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const [secrets, setSecrets] = useState<Secret[]>([]);
   const workflowRef = useRef(workflow);
+
+  useEffect(() => {
+    api.listSecrets().then(setSecrets).catch(() => setSecrets([]));
+  }, []);
 
   const removeEdge = useCallback((edgeId: string) => {
     setCanvasEdges((current) => current.filter((e) => e.id !== edgeId));
@@ -546,16 +643,19 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
       const label = node.label || availableAgents.find((a) => a.slug === node.agent_slug)?.name || node.agent_slug || node.id;
       return {
         id: node.id,
-        type: "workflowAgent",
+        type: "workflowStep",
         position: normalizePosition(node.position, index),
         data: {
+          nodeType: node.type || "agent",
           label,
-          agentSlug: node.agent_slug,
+          agentSlug: node.agent_slug || "",
           agentName: availableAgents.find((a) => a.slug === node.agent_slug)?.name || node.agent_slug || t("workflowEditor.chooseAgent"),
           instructions: node.instructions || "",
           inputs: node.inputs || [],
           outputs: node.outputs || [],
           outputVar,
+          httpConfig: node.http_config || DEFAULT_HTTP_CONFIG,
+          transformConfig: node.transform_config || DEFAULT_TRANSFORM_CONFIG,
         },
       } satisfies Node<CanvasNodeData>;
     });
@@ -590,26 +690,36 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
     []
   );
 
-  const addStep = () => {
+  const addStep = (nodeType: "agent" | "http" | "transform") => {
     const nextIndex = canvasNodes.length;
-    const previousNode = workflow?.definition?.nodes[nextIndex - 1];
-    const previousOutputVar = previousNode?.output_var || previousNode?.outputs?.[0]?.name || "result";
-    const newNode = makeDefaultNode(t, nextIndex, agents, agentSlug, previousOutputVar);
+    let newNode: WorkflowNode;
+    if (nodeType === "http") {
+      newNode = makeDefaultHttpNode(t, nextIndex);
+    } else if (nodeType === "transform") {
+      newNode = makeDefaultTransformNode(t, nextIndex);
+    } else {
+      const previousNode = workflow?.definition?.nodes[nextIndex - 1];
+      const previousOutputVar = previousNode?.output_var || previousNode?.outputs?.[0]?.name || "result";
+      newNode = makeDefaultNode(t, nextIndex, agents, agentSlug, previousOutputVar);
+    }
 
     const nextNodes = [
       ...canvasNodes,
       {
         id: newNode.id,
-        type: "workflowAgent",
+        type: "workflowStep",
         position: normalizePosition(newNode.position, nextIndex),
         data: {
+          nodeType,
           label: newNode.label || newNode.id,
-          agentSlug: newNode.agent_slug,
+          agentSlug: newNode.agent_slug || "",
           agentName: availableAgents.find((a) => a.slug === newNode.agent_slug)?.name || newNode.agent_slug || t("workflowEditor.chooseAgent"),
           instructions: newNode.instructions || "",
           inputs: newNode.inputs || [],
           outputs: newNode.outputs || [],
           outputVar: newNode.output_var || "output",
+          httpConfig: newNode.http_config || DEFAULT_HTTP_CONFIG,
+          transformConfig: newNode.transform_config || DEFAULT_TRANSFORM_CONFIG,
         },
       } satisfies Node<CanvasNodeData>,
     ];
@@ -650,11 +760,12 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
       ...canvasNodes,
       {
         id: newNode.id,
-        type: "workflowAgent",
+        type: "workflowStep",
         position: branchPosition,
         data: {
+          nodeType: "agent",
           label: newNode.label || newNode.id,
-          agentSlug: newNode.agent_slug,
+          agentSlug: newNode.agent_slug || "",
           agentName: availableAgents.find((a) => a.slug === newNode.agent_slug)?.name || newNode.agent_slug || t("workflowEditor.chooseAgent"),
           instructions: newNode.instructions || "",
           inputs: [
@@ -666,6 +777,8 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
           ],
           outputs: newNode.outputs || [],
           outputVar: newNode.output_var || "output",
+          httpConfig: DEFAULT_HTTP_CONFIG,
+          transformConfig: DEFAULT_TRANSFORM_CONFIG,
         },
       } satisfies Node<CanvasNodeData>,
     ];
@@ -797,7 +910,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
     );
   }, []);
 
-  const nodeTypes = useMemo(() => ({ workflowAgent: WorkflowCanvasNode as any }), []);
+  const nodeTypes = useMemo(() => ({ workflowStep: WorkflowCanvasNode as any }), []);
   const edgeTypes = useMemo(() => ({ workflowEdge: WorkflowCanvasEdge }), []);
 
   if (!workflow) {
@@ -858,15 +971,33 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
             {mode === "edit" && <div className="h-6 w-px bg-line" />}
 
             {mode === "edit" && (
-            <button
-              onClick={addStep}
-              disabled={canvasNodes.length >= MAX_WORKFLOW_NODES}
-              title={canvasNodes.length >= MAX_WORKFLOW_NODES ? t("workflowEditor.nodeCapReached", { max: MAX_WORKFLOW_NODES }) : undefined}
-              className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-2 text-xs font-medium text-white transition hover:bg-brand-hover disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              {t("workflowEditor.addNode")}
-            </button>
+            <div className="relative">
+              <button
+                onClick={() => setAddMenuOpen((open) => !open)}
+                disabled={canvasNodes.length >= MAX_WORKFLOW_NODES}
+                title={canvasNodes.length >= MAX_WORKFLOW_NODES ? t("workflowEditor.nodeCapReached", { max: MAX_WORKFLOW_NODES }) : undefined}
+                className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-2 text-xs font-medium text-white transition hover:bg-brand-hover disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                {t("workflowEditor.addNode")}
+              </button>
+              {addMenuOpen && (
+                <div className="absolute right-0 top-full z-20 mt-1 w-44 rounded-lg border border-line bg-canvas shadow-lg">
+                  {(["agent", "http", "transform"] as const).map((nodeType) => (
+                    <button
+                      key={nodeType}
+                      onClick={() => {
+                        addStep(nodeType);
+                        setAddMenuOpen(false);
+                      }}
+                      className="block w-full px-3 py-2 text-left text-xs text-secondary hover:bg-hover"
+                    >
+                      {t(`workflowEditor.nodeType${nodeType[0].toUpperCase()}${nodeType.slice(1)}`)}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
             )}
             {mode === "edit" && (
             <button
@@ -964,7 +1095,15 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
               {mode === "test" ? t("workflowEditor.testModeLabel") : activeEdge ? t("workflowEditor.selectedEdgeTitle") : t("workflowEditor.selectedNodeTitle")}
             </div>
             <div className="text-xs text-tertiary">
-              {mode === "test" ? t("workflowEditor.testRunPanelHint") : activeEdge ? t("workflowEditor.selectedEdgeHint") : t("workflowEditor.selectedNodeHint")}
+              {mode === "test"
+                ? t("workflowEditor.testRunPanelHint")
+                : activeEdge
+                  ? t("workflowEditor.selectedEdgeHint")
+                  : activeNode?.data.nodeType === "http"
+                    ? t("workflowEditor.selectedHttpNodeHint")
+                    : activeNode?.data.nodeType === "transform"
+                      ? t("workflowEditor.selectedTransformNodeHint")
+                      : t("workflowEditor.selectedNodeHint")}
             </div>
           </div>
           {mode === "edit" && selectedNodeId && !activeEdge ? (
@@ -995,13 +1134,16 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                 <div className="rounded-xl border border-line bg-card p-3">
                   <div className="text-xs font-semibold uppercase tracking-wide text-secondary">{t("workflowEditor.testRunInputsTitle")}</div>
                   <div className="mt-2 space-y-2">
-                    {workflow.definition.input_schema.map((name) => (
-                      <label key={name} className="block">
-                        <span className="text-[11px] font-medium text-secondary">{name}</span>
+                    {workflow.definition.input_schema.map((entry) => (
+                      <label key={entry.name} className="block">
+                        <span className="text-[11px] font-medium text-secondary">{entry.name}</span>
+                        {entry.description && (
+                          <p className="text-[11px] text-tertiary">{entry.description}</p>
+                        )}
                         <input
-                          aria-label={name}
-                          value={testInputValues[name] ?? ""}
-                          onChange={(e) => setTestInputValues((prev) => ({ ...prev, [name]: e.target.value }))}
+                          aria-label={entry.name}
+                          value={testInputValues[entry.name] ?? ""}
+                          onChange={(e) => setTestInputValues((prev) => ({ ...prev, [entry.name]: e.target.value }))}
                           className="mt-1 w-full rounded-md border border-line bg-canvas px-2 py-1.5 text-sm text-primary outline-none"
                         />
                       </label>
@@ -1162,6 +1304,358 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
           <div className="flex h-full flex-col items-center justify-center py-16 text-center text-tertiary">
             <AlertCircle className="mb-3 h-8 w-8 text-tertiary" />
             <p className="text-sm">{t("workflowEditor.clickNodeHint")}</p>
+          </div>
+        ) : activeNode.data.nodeType === "http" ? (
+          <div className="mt-4 space-y-4 overflow-y-auto pr-1">
+            <label className="block">
+              <span className="text-xs font-medium text-secondary">{t("workflowEditor.nodeLabelField")}</span>
+              <input
+                value={activeNode.data.label}
+                onChange={(e) => updateNode(activeNode.id, (node) => ({ ...node, label: e.target.value }))}
+                className="mt-1 w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50"
+              />
+            </label>
+
+            <label className="block">
+              <span className="text-xs font-medium text-secondary">{t("workflowEditor.httpMethodLabel")}</span>
+              <select
+                value={activeNode.data.httpConfig.method}
+                onChange={(e) => updateNode(activeNode.id, (node) => ({
+                  ...node, httpConfig: { ...node.httpConfig, method: e.target.value as WorkflowHttpConfig["method"] },
+                }))}
+                className="mt-1 w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50"
+              >
+                <option value="GET">GET</option>
+                <option value="POST">POST</option>
+                <option value="PUT">PUT</option>
+                <option value="PATCH">PATCH</option>
+                <option value="DELETE">DELETE</option>
+              </select>
+            </label>
+
+            <label className="block">
+              <span className="text-xs font-medium text-secondary">{t("workflowEditor.httpUrlLabel")}</span>
+              <input
+                value={activeNode.data.httpConfig.url}
+                onChange={(e) => updateNode(activeNode.id, (node) => ({
+                  ...node, httpConfig: { ...node.httpConfig, url: e.target.value },
+                }))}
+                placeholder="https://api.example.com/{{input.id}}"
+                className="mt-1 w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50"
+              />
+            </label>
+
+            <div className="rounded-xl border border-line bg-card p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold uppercase tracking-wide text-secondary">{t("workflowEditor.httpHeadersLabel")}</span>
+                <button
+                  onClick={() => updateNode(activeNode.id, (node) => ({
+                    ...node, httpConfig: { ...node.httpConfig, headers: [...node.httpConfig.headers, { name: "", value: "" }] },
+                  }))}
+                  className="flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-secondary transition hover:bg-hover"
+                >
+                  <Plus className="h-3 w-3" />
+                  {t("workflowEditor.add")}
+                </button>
+              </div>
+              <div className="mt-2 space-y-2">
+                {activeNode.data.httpConfig.headers.map((header, index) => (
+                  <div key={index} className="flex gap-2">
+                    <input
+                      value={header.name}
+                      onChange={(e) => updateNode(activeNode.id, (node) => ({
+                        ...node,
+                        httpConfig: {
+                          ...node.httpConfig,
+                          headers: node.httpConfig.headers.map((h, i) => (i === index ? { ...h, name: e.target.value } : h)),
+                        },
+                      }))}
+                      className="w-1/2 rounded-lg border border-line bg-canvas px-2 py-1.5 text-xs text-primary outline-none"
+                    />
+                    <input
+                      value={header.value}
+                      onChange={(e) => updateNode(activeNode.id, (node) => ({
+                        ...node,
+                        httpConfig: {
+                          ...node.httpConfig,
+                          headers: node.httpConfig.headers.map((h, i) => (i === index ? { ...h, value: e.target.value } : h)),
+                        },
+                      }))}
+                      className="w-1/2 rounded-lg border border-line bg-canvas px-2 py-1.5 text-xs text-primary outline-none"
+                    />
+                    <button
+                      onClick={() => updateNode(activeNode.id, (node) => ({
+                        ...node, httpConfig: { ...node.httpConfig, headers: node.httpConfig.headers.filter((_, i) => i !== index) },
+                      }))}
+                      className="shrink-0 rounded-lg border border-line bg-card px-2 text-tertiary transition hover:bg-hover hover:text-danger"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-line bg-card p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold uppercase tracking-wide text-secondary">{t("workflowEditor.httpQueryParamsLabel")}</span>
+                <button
+                  onClick={() => updateNode(activeNode.id, (node) => ({
+                    ...node, httpConfig: { ...node.httpConfig, query_params: [...node.httpConfig.query_params, { name: "", value: "" }] },
+                  }))}
+                  className="flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-secondary transition hover:bg-hover"
+                >
+                  <Plus className="h-3 w-3" />
+                  {t("workflowEditor.add")}
+                </button>
+              </div>
+              <div className="mt-2 space-y-2">
+                {activeNode.data.httpConfig.query_params.map((param, index) => (
+                  <div key={index} className="flex gap-2">
+                    <input
+                      value={param.name}
+                      onChange={(e) => updateNode(activeNode.id, (node) => ({
+                        ...node,
+                        httpConfig: {
+                          ...node.httpConfig,
+                          query_params: node.httpConfig.query_params.map((p, i) => (i === index ? { ...p, name: e.target.value } : p)),
+                        },
+                      }))}
+                      className="w-1/2 rounded-lg border border-line bg-canvas px-2 py-1.5 text-xs text-primary outline-none"
+                    />
+                    <input
+                      value={param.value}
+                      onChange={(e) => updateNode(activeNode.id, (node) => ({
+                        ...node,
+                        httpConfig: {
+                          ...node.httpConfig,
+                          query_params: node.httpConfig.query_params.map((p, i) => (i === index ? { ...p, value: e.target.value } : p)),
+                        },
+                      }))}
+                      className="w-1/2 rounded-lg border border-line bg-canvas px-2 py-1.5 text-xs text-primary outline-none"
+                    />
+                    <button
+                      onClick={() => updateNode(activeNode.id, (node) => ({
+                        ...node, httpConfig: { ...node.httpConfig, query_params: node.httpConfig.query_params.filter((_, i) => i !== index) },
+                      }))}
+                      className="shrink-0 rounded-lg border border-line bg-card px-2 text-tertiary transition hover:bg-hover hover:text-danger"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <label className="block">
+              <span className="text-xs font-medium text-secondary">{t("workflowEditor.httpBodyTypeLabel")}</span>
+              <select
+                value={activeNode.data.httpConfig.body_type}
+                onChange={(e) => updateNode(activeNode.id, (node) => ({
+                  ...node, httpConfig: { ...node.httpConfig, body_type: e.target.value as WorkflowHttpConfig["body_type"] },
+                }))}
+                className="mt-1 w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50"
+              >
+                <option value="none">{t("workflowEditor.httpBodyTypeNone")}</option>
+                <option value="json">{t("workflowEditor.httpBodyTypeJson")}</option>
+                <option value="text">{t("workflowEditor.httpBodyTypeText")}</option>
+              </select>
+            </label>
+
+            {activeNode.data.httpConfig.body_type !== "none" && (
+              <label className="block">
+                <span className="text-xs font-medium text-secondary">{t("workflowEditor.httpBodyLabel")}</span>
+                <textarea
+                  value={activeNode.data.httpConfig.body ?? ""}
+                  onChange={(e) => updateNode(activeNode.id, (node) => ({
+                    ...node, httpConfig: { ...node.httpConfig, body: e.target.value },
+                  }))}
+                  rows={4}
+                  className="mt-1 w-full resize-y rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50"
+                />
+              </label>
+            )}
+
+            <label className="block">
+              <span className="text-xs font-medium text-secondary">{t("workflowEditor.httpAuthTypeLabel")}</span>
+              <select
+                value={activeNode.data.httpConfig.auth.type}
+                onChange={(e) => updateNode(activeNode.id, (node) => ({
+                  ...node, httpConfig: { ...node.httpConfig, auth: { ...node.httpConfig.auth, type: e.target.value as WorkflowHttpAuth["type"] } },
+                }))}
+                className="mt-1 w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50"
+              >
+                <option value="none">{t("workflowEditor.httpAuthTypeNone")}</option>
+                <option value="api_key_header">{t("workflowEditor.httpAuthTypeApiKeyHeader")}</option>
+                <option value="api_key_query">{t("workflowEditor.httpAuthTypeApiKeyQuery")}</option>
+                <option value="bearer">{t("workflowEditor.httpAuthTypeBearer")}</option>
+                <option value="basic">{t("workflowEditor.httpAuthTypeBasic")}</option>
+              </select>
+            </label>
+
+            {activeNode.data.httpConfig.auth.type !== "none" && (
+              <label className="block">
+                <span className="text-xs font-medium text-secondary">{t("workflowEditor.httpAuthSecretLabel")}</span>
+                <select
+                  value={activeNode.data.httpConfig.auth.secret_slug ?? ""}
+                  onChange={(e) => updateNode(activeNode.id, (node) => ({
+                    ...node, httpConfig: { ...node.httpConfig, auth: { ...node.httpConfig.auth, secret_slug: e.target.value } },
+                  }))}
+                  className="mt-1 w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50"
+                >
+                  <option value="" disabled>{t("workflowEditor.httpAuthSecretPlaceholder")}</option>
+                  {secrets.map((s) => (
+                    <option key={s.slug} value={s.slug}>{s.name}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            {activeNode.data.httpConfig.auth.type === "api_key_header" && (
+              <label className="block">
+                <span className="text-xs font-medium text-secondary">{t("workflowEditor.httpAuthHeaderNameLabel")}</span>
+                <input
+                  value={activeNode.data.httpConfig.auth.header_name ?? ""}
+                  onChange={(e) => updateNode(activeNode.id, (node) => ({
+                    ...node, httpConfig: { ...node.httpConfig, auth: { ...node.httpConfig.auth, header_name: e.target.value } },
+                  }))}
+                  className="mt-1 w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50"
+                />
+              </label>
+            )}
+
+            {activeNode.data.httpConfig.auth.type === "api_key_query" && (
+              <label className="block">
+                <span className="text-xs font-medium text-secondary">{t("workflowEditor.httpAuthParamNameLabel")}</span>
+                <input
+                  value={activeNode.data.httpConfig.auth.param_name ?? ""}
+                  onChange={(e) => updateNode(activeNode.id, (node) => ({
+                    ...node, httpConfig: { ...node.httpConfig, auth: { ...node.httpConfig.auth, param_name: e.target.value } },
+                  }))}
+                  className="mt-1 w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50"
+                />
+              </label>
+            )}
+
+            <div className="rounded-xl border border-line bg-card p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold uppercase tracking-wide text-secondary">{t("workflowEditor.httpOutputsLabel")}</span>
+                <button
+                  onClick={() => updateNode(activeNode.id, (node) => ({
+                    ...node, httpConfig: { ...node.httpConfig, outputs: [...node.httpConfig.outputs, { name: "", path: "" }] },
+                  }))}
+                  className="flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-secondary transition hover:bg-hover"
+                >
+                  <Plus className="h-3 w-3" />
+                  {t("workflowEditor.add")}
+                </button>
+              </div>
+              <div className="mt-2 space-y-2">
+                {activeNode.data.httpConfig.outputs.map((output, index) => (
+                  <div key={index} className="flex gap-2">
+                    <input
+                      value={output.name}
+                      onChange={(e) => updateNode(activeNode.id, (node) => ({
+                        ...node,
+                        httpConfig: {
+                          ...node.httpConfig,
+                          outputs: node.httpConfig.outputs.map((o, i) => (i === index ? { ...o, name: e.target.value } : o)),
+                        },
+                      }))}
+                      className="w-1/2 rounded-lg border border-line bg-canvas px-2 py-1.5 text-xs text-primary outline-none"
+                    />
+                    <input
+                      placeholder={t("workflowEditor.httpOutputPathPlaceholder")}
+                      value={output.path}
+                      onChange={(e) => updateNode(activeNode.id, (node) => ({
+                        ...node,
+                        httpConfig: {
+                          ...node.httpConfig,
+                          outputs: node.httpConfig.outputs.map((o, i) => (i === index ? { ...o, path: e.target.value } : o)),
+                        },
+                      }))}
+                      className="w-1/2 rounded-lg border border-line bg-canvas px-2 py-1.5 text-xs text-primary outline-none"
+                    />
+                    <button
+                      onClick={() => updateNode(activeNode.id, (node) => ({
+                        ...node, httpConfig: { ...node.httpConfig, outputs: node.httpConfig.outputs.filter((_, i) => i !== index) },
+                      }))}
+                      className="shrink-0 rounded-lg border border-line bg-card px-2 text-tertiary transition hover:bg-hover hover:text-danger"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : activeNode.data.nodeType === "transform" ? (
+          <div className="mt-4 space-y-4 overflow-y-auto pr-1">
+            <label className="block">
+              <span className="text-xs font-medium text-secondary">{t("workflowEditor.nodeLabelField")}</span>
+              <input
+                value={activeNode.data.label}
+                onChange={(e) => updateNode(activeNode.id, (node) => ({ ...node, label: e.target.value }))}
+                className="mt-1 w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50"
+              />
+            </label>
+
+            <div className="rounded-xl border border-line bg-card p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold uppercase tracking-wide text-secondary">{t("workflowEditor.transformOutputsLabel")}</span>
+                <button
+                  onClick={() => updateNode(activeNode.id, (node) => ({
+                    ...node,
+                    transformConfig: {
+                      outputs: [...node.transformConfig.outputs, { name: `output_${node.transformConfig.outputs.length + 1}`, path: "" }],
+                    },
+                  }))}
+                  className="flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-secondary transition hover:bg-hover"
+                >
+                  <Plus className="h-3 w-3" />
+                  {t("workflowEditor.transformAddOutput")}
+                </button>
+              </div>
+              <div className="mt-2 space-y-2">
+                {activeNode.data.transformConfig.outputs.map((output, index) => (
+                  <div key={index} className="flex gap-2">
+                    <input
+                      value={output.name}
+                      onChange={(e) => updateNode(activeNode.id, (node) => ({
+                        ...node,
+                        transformConfig: {
+                          outputs: node.transformConfig.outputs.map((o, i) => (i === index ? { ...o, name: e.target.value } : o)),
+                        },
+                      }))}
+                      className="w-1/2 rounded-lg border border-line bg-canvas px-2 py-1.5 text-xs text-primary outline-none"
+                    />
+                    <input
+                      placeholder={t("workflowEditor.transformOutputPathPlaceholder")}
+                      value={output.path}
+                      onChange={(e) => updateNode(activeNode.id, (node) => ({
+                        ...node,
+                        transformConfig: {
+                          outputs: node.transformConfig.outputs.map((o, i) => (i === index ? { ...o, path: e.target.value } : o)),
+                        },
+                      }))}
+                      className="w-1/2 rounded-lg border border-line bg-canvas px-2 py-1.5 text-xs text-primary outline-none"
+                    />
+                    <button
+                      onClick={() => updateNode(activeNode.id, (node) => ({
+                        ...node,
+                        transformConfig: { outputs: node.transformConfig.outputs.filter((_, i) => i !== index) },
+                      }))}
+                      className="shrink-0 rounded-lg border border-line bg-card px-2 text-tertiary transition hover:bg-hover hover:text-danger"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-2 text-[11px] text-tertiary">
+                {t("workflowEditor.transformAvailableVarsHint")}: {availableVariablesForActiveNode.map((v) => v.value).join(", ")}
+              </div>
+            </div>
           </div>
         ) : (
           <div className="mt-4 space-y-4 overflow-y-auto pr-1">

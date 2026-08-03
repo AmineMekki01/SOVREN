@@ -94,6 +94,7 @@ async def deploy_agent_template(
     for wf_def in template.get("workflows", []):
         wf_row = AgentWorkflow(
             owner_agent_slug=body.slug,
+            slug=wf_def.get("slug") or "main",
             name=wf_def.get("name", "Untitled Workflow"),
             description=wf_def.get("description"),
             enabled=wf_def.get("enabled", False),

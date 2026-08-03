@@ -27,7 +27,7 @@ async def test_execute_workflow_runs_a_two_step_chain_and_renders_output():
 
     workflow_def = {
         "enabled": True,
-        "input_schema": ["query"],
+        "input_schema": [{"name": "query"}],
         "nodes": [
             {"id": "step_1", "agent_slug": "a", "output_var": "out1",
              "inputs": [{"name": "query", "source": "input.query"}]},
@@ -62,11 +62,49 @@ async def test_execute_workflow_runs_a_two_step_chain_and_renders_output():
 
 
 @pytest.mark.asyncio
+async def test_instructions_field_renders_variable_placeholders():
+    """Regression: a {{step_id.var}} reference in a step's `instructions`
+    field must be substituted with the real value from an earlier step, not
+    sent to the LLM as literal template syntax. Only `prompt_template` was
+    ever passed through _render_template -- `instructions` (the structured
+    inputs/instructions/outputs format most steps actually use) was inserted
+    raw, so the LLM received (and echoed back) the unresolved placeholder."""
+    from app.domains.agents.graph import _execute_workflow
+
+    workflow_def = {
+        "enabled": True,
+        "input_schema": [{"name": "query"}],
+        "nodes": [
+            {"id": "step_1", "agent_slug": "a", "output_var": "out1",
+             "inputs": [{"name": "query", "source": "input.query"}]},
+            {"id": "step_2", "agent_slug": "b", "output_var": "out2",
+             "instructions": "The upstream result was {{step_1.out1}}. Now respond."},
+        ],
+        "edges": [{"id": "e1", "source": "step_1", "target": "step_2"}],
+        "output": "{{step_2.out2}}",
+    }
+    registry = {"a": _spec("a"), "b": _spec("b")}
+    settings_map = {"a": {}, "b": {}}
+
+    fake_final_state = {"response_text": "final answer"}
+    with patch("app.domains.agents.graph.build_graph") as mock_build:
+        mock_graph = AsyncMock()
+        mock_graph.ainvoke.return_value = fake_final_state
+        mock_build.return_value = mock_graph
+
+        _, step_trace = await _execute_workflow(workflow_def, "hello", registry, settings_map)
+
+    step_2 = next(s for s in step_trace if s["node_id"] == "step_2")
+    assert "{{step_1.out1}}" not in step_2["prompt"]
+    assert "The upstream result was final answer." in step_2["prompt"]
+
+
+@pytest.mark.asyncio
 async def test_execute_workflow_runs_independent_nodes_in_parallel():
     from app.domains.agents.graph import _execute_workflow
 
     workflow_def = {
-        "enabled": True, "input_schema": ["query"],
+        "enabled": True, "input_schema": [{"name": "query"}],
         "nodes": [
             {"id": "a", "agent_slug": "a", "output_var": "out"},
             {"id": "b", "agent_slug": "b", "output_var": "out"},
@@ -96,7 +134,7 @@ async def test_execute_workflow_raises_on_cycle():
     from app.domains.agents.graph import _execute_workflow
 
     workflow_def = {
-        "enabled": True, "input_schema": ["query"],
+        "enabled": True, "input_schema": [{"name": "query"}],
         "nodes": [{"id": "a", "agent_slug": "a", "output_var": "out"}, {"id": "b", "agent_slug": "b", "output_var": "out"}],
         "edges": [{"id": "e1", "source": "a", "target": "b"}, {"id": "e2", "source": "b", "target": "a"}],
         "output": "",
@@ -115,7 +153,7 @@ async def test_workflow_step_invokes_sub_agent_with_forced_agent_and_no_persiste
     from app.domains.agents.graph import _execute_workflow
 
     workflow_def = {
-        "enabled": True, "input_schema": ["query"],
+        "enabled": True, "input_schema": [{"name": "query"}],
         "nodes": [{"id": "step_1", "agent_slug": "a", "output_var": "out"}],
         "edges": [], "output": "{{step_1.out}}",
     }
@@ -139,7 +177,7 @@ async def test_unsatisfied_condition_skips_the_node_and_records_a_reason():
     from app.domains.agents.graph import _execute_workflow
 
     workflow_def = {
-        "enabled": True, "input_schema": ["query"],
+        "enabled": True, "input_schema": [{"name": "query"}],
         "nodes": [
             {"id": "a", "agent_slug": "a", "output_var": "out"},
             {"id": "b", "agent_slug": "b", "output_var": "out"},
@@ -173,7 +211,7 @@ async def test_satisfied_condition_runs_the_node():
     from app.domains.agents.graph import _execute_workflow
 
     workflow_def = {
-        "enabled": True, "input_schema": ["query"],
+        "enabled": True, "input_schema": [{"name": "query"}],
         "nodes": [
             {"id": "a", "agent_slug": "a", "output_var": "out"},
             {"id": "b", "agent_slug": "b", "output_var": "out"},
@@ -202,7 +240,7 @@ async def test_skip_cascades_to_a_node_only_reachable_through_a_skipped_node():
     from app.domains.agents.graph import _execute_workflow
 
     workflow_def = {
-        "enabled": True, "input_schema": ["query"],
+        "enabled": True, "input_schema": [{"name": "query"}],
         "nodes": [
             {"id": "a", "agent_slug": "a", "output_var": "out"},
             {"id": "b", "agent_slug": "b", "output_var": "out"},
@@ -235,7 +273,7 @@ async def test_merge_node_runs_if_any_incoming_edge_is_satisfied():
     from app.domains.agents.graph import _execute_workflow
 
     workflow_def = {
-        "enabled": True, "input_schema": ["query"],
+        "enabled": True, "input_schema": [{"name": "query"}],
         "nodes": [
             {"id": "a", "agent_slug": "a", "output_var": "out"},
             {"id": "b", "agent_slug": "b", "output_var": "out"},
@@ -265,7 +303,7 @@ async def test_a_failing_step_is_isolated_and_recorded_without_killing_siblings(
     from app.domains.agents.graph import _execute_workflow
 
     workflow_def = {
-        "enabled": True, "input_schema": ["query"],
+        "enabled": True, "input_schema": [{"name": "query"}],
         "nodes": [
             {"id": "a", "agent_slug": "a", "output_var": "out"},
             {"id": "b", "agent_slug": "b", "output_var": "out"},
@@ -301,7 +339,7 @@ async def test_a_downstream_conditional_edge_from_a_failed_step_is_treated_as_un
     from app.domains.agents.graph import _execute_workflow
 
     workflow_def = {
-        "enabled": True, "input_schema": ["query"],
+        "enabled": True, "input_schema": [{"name": "query"}],
         "nodes": [
             {"id": "a", "agent_slug": "a", "output_var": "out"},
             {"id": "b", "agent_slug": "b", "output_var": "out"},
@@ -331,7 +369,7 @@ async def test_input_values_seed_variables_directly_when_provided():
     from app.domains.agents.graph import _execute_workflow
 
     workflow_def = {
-        "enabled": True, "input_schema": ["topic", "tone"],
+        "enabled": True, "input_schema": [{"name": "topic"}, {"name": "tone"}],
         "nodes": [{"id": "step_1", "agent_slug": "a", "output_var": "out",
                    "inputs": [{"name": "topic", "source": "input.topic"}, {"name": "tone", "source": "input.tone"}]}],
         "edges": [], "output": "{{step_1.out}}",
@@ -351,6 +389,154 @@ async def test_input_values_seed_variables_directly_when_provided():
     assert "friendly" in step_trace[0]["prompt"]
 
 
+class _FakeStreamResponse:
+    def __init__(self, body: bytes):
+        self.status_code = 200
+        self._body = body
+        self.encoding = "utf-8"
+        self.headers = {"content-type": "application/json"}
+
+    async def aiter_bytes(self):
+        yield self._body
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *a):
+        return False
+
+
+def _mock_http_client(body: bytes):
+    from unittest.mock import MagicMock
+
+    mock_client = MagicMock()
+    mock_client.stream = MagicMock(return_value=_FakeStreamResponse(body))
+    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+    mock_client.__aexit__ = AsyncMock(return_value=False)
+    return mock_client
+
+
+@pytest.mark.asyncio
+async def test_execute_workflow_mixes_agent_http_and_transform_steps():
+    from app.domains.agents.graph import _execute_workflow
+
+    workflow_def = {
+        "enabled": True, "input_schema": [{"name": "order_id"}],
+        "nodes": [
+            {"id": "fetch", "type": "http", "output_var": "status_text",
+             "http_config": {
+                 "method": "GET", "url": "http://93.184.216.34/orders/{{input.order_id}}",
+                 "query_params": [], "headers": [], "body_type": "none", "body": None,
+                 "auth": {"type": "none"}, "timeout_seconds": 30.0,
+                 "outputs": [{"name": "status_text", "path": "status"}],
+             }},
+            {"id": "reshape", "type": "transform", "output_var": "summary",
+             "transform_config": {"outputs": [{"name": "summary", "path": "fetch.status_text"}]}},
+            {"id": "notify", "agent_slug": "notifier", "output_var": "out",
+             "inputs": [{"name": "summary", "source": "reshape.summary"}]},
+        ],
+        "edges": [
+            {"id": "e1", "source": "fetch", "target": "reshape"},
+            {"id": "e2", "source": "reshape", "target": "notify"},
+        ],
+        "output": "{{notify.out}}",
+    }
+    registry = {"notifier": _spec("notifier")}
+    settings_map = {"notifier": {}}
+
+    mock_client = _mock_http_client(b'{"status": "shipped"}')
+
+    with patch("app.domains.agents.graph.httpx.AsyncClient", return_value=mock_client), \
+         patch("app.domains.agents.graph.build_graph") as mock_build:
+        mock_graph = AsyncMock()
+        mock_graph.ainvoke.return_value = {"response_text": "Order shipped notification sent"}
+        mock_build.return_value = mock_graph
+
+        result, step_trace = await _execute_workflow(workflow_def, "", registry, settings_map, input_values={"order_id": "42"})
+
+    assert result == "Order shipped notification sent"
+    assert _abnormal(step_trace) == []
+    fetch_trace = next(s for s in step_trace if s["node_id"] == "fetch")
+    reshape_trace = next(s for s in step_trace if s["node_id"] == "reshape")
+    assert fetch_trace["status"] == "ok"
+    assert reshape_trace["status"] == "ok"
+
+
+@pytest.mark.asyncio
+async def test_execute_workflow_isolates_a_failing_http_step():
+    from app.domains.agents.graph import _execute_workflow
+
+    workflow_def = {
+        "enabled": True, "input_schema": [],
+        "nodes": [
+            {"id": "bad_fetch", "type": "http", "output_var": "output",
+             "http_config": {
+                 "method": "GET", "url": "http://127.0.0.1/admin",
+                 "query_params": [], "headers": [], "body_type": "none", "body": None,
+                 "auth": {"type": "none"}, "timeout_seconds": 30.0, "outputs": [],
+             }},
+            {"id": "sibling", "agent_slug": "a", "output_var": "out"},
+        ],
+        "edges": [],
+        "output": "{{sibling.out}}",
+    }
+    registry = {"a": _spec("a")}
+    settings_map = {"a": {}}
+
+    with patch("app.domains.agents.graph.build_graph") as mock_build:
+        mock_graph = AsyncMock()
+        mock_graph.ainvoke.return_value = {"response_text": "sibling ran fine"}
+        mock_build.return_value = mock_graph
+
+        result, step_trace = await _execute_workflow(workflow_def, "hi", registry, settings_map)
+
+    assert result == "sibling ran fine"
+    bad = next(s for s in step_trace if s["node_id"] == "bad_fetch")
+    assert bad["status"] == "failed"
+    assert "disallowed" in bad["reason"]
+    sibling = next(s for s in step_trace if s["node_id"] == "sibling")
+    assert sibling["status"] == "ok"
+
+
+@pytest.mark.asyncio
+async def test_execute_workflow_conditional_edge_from_an_http_step_output():
+    from app.domains.agents.graph import _execute_workflow
+
+    workflow_def = {
+        "enabled": True, "input_schema": [],
+        "nodes": [
+            {"id": "fetch", "type": "http", "output_var": "status_text",
+             "http_config": {
+                 "method": "GET", "url": "http://93.184.216.34/status",
+                 "query_params": [], "headers": [], "body_type": "none", "body": None,
+                 "auth": {"type": "none"}, "timeout_seconds": 30.0,
+                 "outputs": [{"name": "status_text", "path": "status"}],
+             }},
+            {"id": "on_shipped", "agent_slug": "a", "output_var": "out"},
+        ],
+        "edges": [{
+            "id": "e1", "source": "fetch", "target": "on_shipped",
+            "condition": {"output": "status_text", "operator": "equals", "value": "shipped"},
+        }],
+        "output": "{{fetch.status_text}}",
+    }
+    registry = {"a": _spec("a")}
+    settings_map = {"a": {}}
+
+    mock_client = _mock_http_client(b'{"status": "pending"}')
+
+    with patch("app.domains.agents.graph.httpx.AsyncClient", return_value=mock_client), \
+         patch("app.domains.agents.graph.build_graph") as mock_build:
+        mock_graph = AsyncMock()
+        mock_build.return_value = mock_graph
+
+        result, step_trace = await _execute_workflow(workflow_def, "hi", registry, settings_map)
+
+    on_shipped = next(s for s in step_trace if s["node_id"] == "on_shipped")
+    assert on_shipped["status"] == "skipped"
+    mock_graph.ainvoke.assert_not_called()
+
+
 @pytest.mark.asyncio
 async def test_persist_workflow_run_result_updates_the_row(monkeypatch, session_factory):
     from app.domains.agents.graph import _persist_workflow_run_result
@@ -360,11 +546,11 @@ async def test_persist_workflow_run_result_updates_the_row(monkeypatch, session_
 
     async with session_factory() as session:
         session.add(AgentSettings(slug="wf-run-agent", name="Agent", agent_type="standard"))
-        session.add(AgentWorkflow(owner_agent_slug="wf-run-agent", enabled=True, is_published=True))
+        session.add(AgentWorkflow(owner_agent_slug="wf-run-agent", slug="main", enabled=True, is_published=True))
         await session.commit()
 
     await _persist_workflow_run_result(
-        "wf-run-agent", [{"node_id": "b", "label": "Step B", "reason": "condition not met"}],
+        "wf-run-agent", "main", [{"node_id": "b", "label": "Step B", "reason": "condition not met"}],
     )
 
     async with session_factory() as session:
@@ -381,4 +567,29 @@ async def test_persist_workflow_run_result_is_a_noop_when_no_workflow_row_exists
     monkeypatch.setattr("app.db.session.async_session_factory", session_factory)
 
     # Should not raise even though no AgentWorkflow row exists for this slug.
-    await _persist_workflow_run_result("does-not-exist-agent", [])
+    await _persist_workflow_run_result("does-not-exist-agent", "main", [])
+
+
+@pytest.mark.asyncio
+async def test_persist_workflow_run_result_only_updates_the_matching_slug(monkeypatch, session_factory):
+    from app.domains.agents.graph import _persist_workflow_run_result
+    from app.models import AgentSettings, AgentWorkflow
+
+    monkeypatch.setattr("app.db.session.async_session_factory", session_factory)
+
+    async with session_factory() as session:
+        session.add(AgentSettings(slug="two-wf-agent", name="Agent", agent_type="standard"))
+        session.add(AgentWorkflow(owner_agent_slug="two-wf-agent", slug="offboarding", enabled=True, is_published=True))
+        session.add(AgentWorkflow(owner_agent_slug="two-wf-agent", slug="onboarding", enabled=True, is_published=True))
+        await session.commit()
+
+    await _persist_workflow_run_result("two-wf-agent", "offboarding", [{"node_id": "x", "label": "X", "reason": "r"}])
+
+    async with session_factory() as session:
+        from sqlalchemy import select
+        rows = (await session.scalars(
+            select(AgentWorkflow).where(AgentWorkflow.owner_agent_slug == "two-wf-agent")
+        )).all()
+        by_slug = {r.slug: r for r in rows}
+        assert by_slug["offboarding"].last_run_at is not None
+        assert by_slug["onboarding"].last_run_at is None

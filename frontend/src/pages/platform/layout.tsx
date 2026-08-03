@@ -5,6 +5,7 @@ import {
   BarChart3,
   Building2,
   ChevronRight,
+  Cpu,
   Flag,
   Inbox,
   LayoutGrid,
@@ -27,6 +28,7 @@ const navItems = [
   { to: "/platform/billing", labelKey: "platformNav.billing", icon: Receipt, ready: false },
   { to: "/platform/health", labelKey: "platformNav.health", icon: Activity, ready: true },
   { to: "/platform/issue-reports", labelKey: "platformNav.issueReports", icon: Flag, ready: true },
+  { to: "/platform/llm-settings", labelKey: "platformNav.llmSettings", icon: Cpu, ready: true },
 ];
 
 function Breadcrumbs() {

@@ -1,10 +1,22 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import WorkflowTab from "./WorkflowTab";
 import type { AgentSetting } from "@/lib/api";
 
 vi.mock("@/pages/admin/agents/AgentWorkflowEditor", () => ({
-  default: ({ agentSlug }: { agentSlug: string }) => <div>workflow editor for {agentSlug}</div>,
+  default: ({ agentSlug, workflowSlug }: { agentSlug: string; workflowSlug: string }) => (
+    <div>workflow editor for {agentSlug}/{workflowSlug}</div>
+  ),
+}));
+
+vi.mock("@/pages/admin/agents/AgentWorkflowsListPage", () => ({
+  default: ({ onSelect }: { onSelect: (slug: string) => void }) => (
+    <div>
+      <span>workflows list</span>
+      <button onClick={() => onSelect("offboarding")}>mock-select-offboarding</button>
+    </div>
+  ),
 }));
 
 function makeAgent(overrides: Partial<AgentSetting> = {}): AgentSetting {
@@ -46,10 +58,29 @@ function makeAgent(overrides: Partial<AgentSetting> = {}): AgentSetting {
 }
 
 describe("WorkflowTab", () => {
-  it("renders the header text and passes the selected agent's slug to the editor", () => {
+  it("renders the header text and the workflows list by default", () => {
     render(<WorkflowTab selected={makeAgent({ slug: "finance" })} agents={[]} />);
 
     expect(screen.getByText("workflowTab.title")).toBeInTheDocument();
-    expect(screen.getByText("workflow editor for finance")).toBeInTheDocument();
+    expect(screen.getByText("workflows list")).toBeInTheDocument();
+  });
+
+  it("selecting a workflow from the list switches to the editor for that agent/workflow pair", async () => {
+    const user = userEvent.setup();
+    render(<WorkflowTab selected={makeAgent({ slug: "finance" })} agents={[]} />);
+
+    await user.click(screen.getByText("mock-select-offboarding"));
+
+    expect(screen.getByText("workflow editor for finance/offboarding")).toBeInTheDocument();
+  });
+
+  it("clicking 'back to workflows' returns to the list", async () => {
+    const user = userEvent.setup();
+    render(<WorkflowTab selected={makeAgent({ slug: "finance" })} agents={[]} />);
+
+    await user.click(screen.getByText("mock-select-offboarding"));
+    await user.click(screen.getByText("workflowsList.backToList"));
+
+    expect(screen.getByText("workflows list")).toBeInTheDocument();
   });
 });

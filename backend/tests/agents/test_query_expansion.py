@@ -1,6 +1,7 @@
-"""_expand_query rewrites RAG search queries using the cheapest available
-model rather than whatever model the calling agent is configured with -- it's
-a throwaway rewrite, not a task that needs the agent's own model."""
+"""_expand_query rewrites RAG search queries using the platform's configured
+internal model rather than whatever model the calling agent is configured
+with -- it's a throwaway rewrite, not a task that needs the agent's own
+model."""
 
 from unittest.mock import AsyncMock, MagicMock
 
@@ -18,8 +19,10 @@ def _fake_llm(reply: str) -> MagicMock:
     return llm
 
 
-async def test_expand_query_uses_the_cheapest_model_by_default(monkeypatch):
-    monkeypatch.setattr(graph_module, "cheapest_model_id", lambda: "mistral-small-2603")
+async def test_expand_query_uses_the_resolved_internal_model_by_default(monkeypatch):
+    monkeypatch.setattr(
+        graph_module, "resolve_internal_model", AsyncMock(return_value="mistral-small-2603"),
+    )
     mock_get_chat_model = MagicMock(return_value=_fake_llm("vacation policy PTO days"))
     monkeypatch.setattr(graph_module, "get_chat_model", mock_get_chat_model)
 

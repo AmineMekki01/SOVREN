@@ -1,7 +1,15 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+
+vi.mock("@/lib/api", () => ({
+  api: {
+    listSecrets: vi.fn().mockResolvedValue([]),
+  },
+}));
+
 import WorkflowDiagramEditor from "./WorkflowDiagramEditor";
+import { api } from "@/lib/api";
 import type { AgentSetting, AgentWorkflowUpsert, WorkflowEdge, WorkflowNode } from "@/lib/api";
 
 // @xyflow/react measures its pane via ResizeObserver, which jsdom doesn't
@@ -83,7 +91,7 @@ function makeWorkflow(nodes: WorkflowNode[], edges: WorkflowEdge[] = []): AgentW
     description: "",
     enabled: false,
     definition: {
-      input_schema: ["query"],
+      input_schema: [{ name: "query", description: "" }],
       nodes,
       edges,
       output: "{{step_1.result}}",
@@ -274,7 +282,7 @@ describe("WorkflowDiagramEditor", () => {
     expect(last.definition.nodes[0].outputs).toHaveLength(0);
   });
 
-  it("clicking 'Add Node' appends a new connected node and selects it", async () => {
+  it("clicking 'Add Node' opens a type menu, and choosing Agent appends a new connected agent node", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(
@@ -289,12 +297,154 @@ describe("WorkflowDiagramEditor", () => {
     );
 
     await user.click(screen.getByText("workflowEditor.addNode"));
+    await user.click(screen.getByText("workflowEditor.nodeTypeAgent"));
 
     const last = onChange.mock.calls.at(-1)?.[0];
     expect(last.definition.nodes).toHaveLength(2);
     expect(last.definition.edges).toHaveLength(1);
     expect(last.definition.edges[0]).toMatchObject({ source: "step_1", target: "step_2" });
     expect(last.definition.nodes[1].agent_slug).toBe("support");
+  });
+
+  it("Add Node menu creates an http node with default config", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr"
+        agentSlug="hr"
+        agents={agents}
+        workflow={makeWorkflow([makeNode()])}
+        onChange={onChange}
+        onTestRun={vi.fn()}
+      />
+    );
+
+    await user.click(screen.getByText("workflowEditor.addNode"));
+    await user.click(screen.getByText("workflowEditor.nodeTypeHttp"));
+
+    const last = onChange.mock.calls.at(-1)?.[0];
+    const newNode = last.definition.nodes[last.definition.nodes.length - 1];
+    expect(newNode.type).toBe("http");
+    expect(newNode.http_config.method).toBe("GET");
+  });
+
+  it("Add Node menu creates a transform node with one default output", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr"
+        agentSlug="hr"
+        agents={agents}
+        workflow={makeWorkflow([makeNode()])}
+        onChange={onChange}
+        onTestRun={vi.fn()}
+      />
+    );
+
+    await user.click(screen.getByText("workflowEditor.addNode"));
+    await user.click(screen.getByText("workflowEditor.nodeTypeTransform"));
+
+    const last = onChange.mock.calls.at(-1)?.[0];
+    const newNode = last.definition.nodes[last.definition.nodes.length - 1];
+    expect(newNode.type).toBe("transform");
+    expect(newNode.transform_config.outputs).toHaveLength(1);
+  });
+
+  it("editing an http node's URL and method updates the serialized definition", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr"
+        agentSlug="hr"
+        agents={agents}
+        workflow={makeWorkflow([makeNode()])}
+        onChange={onChange}
+        onTestRun={vi.fn()}
+      />
+    );
+    await user.click(screen.getByText("workflowEditor.addNode"));
+    await user.click(screen.getByText("workflowEditor.nodeTypeHttp"));
+
+    const urlInput = screen.getByLabelText("workflowEditor.httpUrlLabel");
+    await user.type(urlInput, "https://api.example.com/x");
+    await user.selectOptions(screen.getByLabelText("workflowEditor.httpMethodLabel"), "POST");
+
+    const last = onChange.mock.calls.at(-1)?.[0];
+    const node = last.definition.nodes[last.definition.nodes.length - 1];
+    expect(node.http_config.url).toBe("https://api.example.com/x");
+    expect(node.http_config.method).toBe("POST");
+  });
+
+  it("selecting bearer auth on an http node shows a secret picker", async () => {
+    (api.listSecrets as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: "s1", slug: "my-api", name: "My API", secret_type: "custom", connector_count: 0, created_at: "", updated_at: "" },
+    ]);
+    const user = userEvent.setup();
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr"
+        agentSlug="hr"
+        agents={agents}
+        workflow={makeWorkflow([makeNode()])}
+        onChange={vi.fn()}
+        onTestRun={vi.fn()}
+      />
+    );
+    await user.click(screen.getByText("workflowEditor.addNode"));
+    await user.click(screen.getByText("workflowEditor.nodeTypeHttp"));
+
+    await user.selectOptions(screen.getByLabelText("workflowEditor.httpAuthTypeLabel"), "bearer");
+
+    expect(await screen.findByLabelText("workflowEditor.httpAuthSecretLabel")).toBeInTheDocument();
+  });
+
+  it("editing a transform node's output path updates the serialized definition", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr"
+        agentSlug="hr"
+        agents={agents}
+        workflow={makeWorkflow([makeNode()])}
+        onChange={onChange}
+        onTestRun={vi.fn()}
+      />
+    );
+    await user.click(screen.getByText("workflowEditor.addNode"));
+    await user.click(screen.getByText("workflowEditor.nodeTypeTransform"));
+
+    const pathInput = screen.getByPlaceholderText("workflowEditor.transformOutputPathPlaceholder");
+    await user.type(pathInput, "step_1.output");
+
+    const last = onChange.mock.calls.at(-1)?.[0];
+    const node = last.definition.nodes[last.definition.nodes.length - 1];
+    expect(node.transform_config.outputs[0].path).toBe("step_1.output");
+  });
+
+  it("adding a transform output appends a new named path field", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr"
+        agentSlug="hr"
+        agents={agents}
+        workflow={makeWorkflow([makeNode()])}
+        onChange={onChange}
+        onTestRun={vi.fn()}
+      />
+    );
+    await user.click(screen.getByText("workflowEditor.addNode"));
+    await user.click(screen.getByText("workflowEditor.nodeTypeTransform"));
+    await user.click(screen.getByText("workflowEditor.transformAddOutput"));
+
+    const last = onChange.mock.calls.at(-1)?.[0];
+    const node = last.definition.nodes[last.definition.nodes.length - 1];
+    expect(node.transform_config.outputs).toHaveLength(2);
   });
 
   it("disables 'Add Node' once the workflow node cap is reached", () => {
@@ -567,6 +717,21 @@ describe("WorkflowDiagramEditor test mode", () => {
     expect(screen.getByText("workflowEditor.testRunButton")).toBeInTheDocument();
   });
 
+  it("shows the input's description as a hint under the field", async () => {
+    const user = userEvent.setup();
+    const workflowWithHint = makeWorkflow([makeNode()], []);
+    workflowWithHint.definition.input_schema = [{ name: "query", description: "the topic to research" }];
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr" agentSlug="hr" agents={agents}
+        workflow={workflowWithHint} onChange={vi.fn()} onTestRun={vi.fn()}
+      />
+    );
+
+    await user.click(screen.getByText("workflowEditor.testModeLabel"));
+    expect(screen.getByText("the topic to research")).toBeInTheDocument();
+  });
+
   it("running calls onTestRun with the entered input and shows the final output", async () => {
     const user = userEvent.setup();
     const onTestRun = vi.fn().mockResolvedValue({ output: "final answer", steps: [] });
@@ -613,6 +778,47 @@ describe("WorkflowDiagramEditor test mode", () => {
     expect(screen.getByText("the prompt")).toBeInTheDocument();
     expect(screen.getByText("the output")).toBeInTheDocument();
     expect(screen.getByText("workflowEditor.testRunStatusOk")).toBeInTheDocument();
+  });
+
+  it("test-mode trace panel shows the HTTP request summary for an http node", async () => {
+    const user = userEvent.setup();
+    const onTestRun = vi.fn().mockResolvedValue({
+      output: "shipped",
+      steps: [
+        {
+          node_id: "fetch", label: "Fetch", status: "ok",
+          prompt: "GET https://api.example.com/orders/42",
+          output: '{"status":"shipped"}', reason: null, duration_ms: 120,
+        },
+      ],
+    });
+    const httpNode: WorkflowNode = {
+      id: "fetch",
+      type: "http",
+      label: "Fetch",
+      output_var: "output",
+      http_config: {
+        method: "GET", url: "https://api.example.com/orders/{{input.order_id}}",
+        query_params: [], headers: [], body_type: "none", body: null,
+        auth: { type: "none" }, timeout_seconds: 30, outputs: [],
+      },
+      position: { x: 100, y: 100 },
+    };
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr" agentSlug="hr" agents={agents}
+        workflow={makeWorkflow([httpNode], [])}
+        onChange={vi.fn()} onTestRun={onTestRun}
+      />
+    );
+
+    await user.click(screen.getByText("workflowEditor.testModeLabel"));
+    await user.click(screen.getByText("workflowEditor.testRunButton"));
+    await screen.findByText("shipped");
+
+    fireEvent.click(screen.getByText("Fetch"));
+
+    expect(await screen.findByText("GET https://api.example.com/orders/42")).toBeInTheDocument();
   });
 
   it("shows an error and lets you retry when the run fails", async () => {

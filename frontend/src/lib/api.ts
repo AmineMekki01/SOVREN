@@ -21,6 +21,7 @@ import { chatApi } from "@/pages/chat/api";
 import { platformAccessRequestsApi } from "@/pages/platform/access-requests/api";
 import { platformHealthApi } from "@/pages/platform/health/api";
 import { platformIssueReportsApi } from "@/pages/platform/issue-reports/api";
+import { platformLlmSettingsApi } from "@/pages/platform/llm-settings/api";
 import { platformTenantsApi } from "@/pages/platform/tenants/api";
 import { platformUsageApi } from "@/pages/platform/usage/api";
 import { publicApi } from "@/pages/public/api";
@@ -46,6 +47,7 @@ export const api = {
   ...platformAccessRequestsApi,
   ...platformHealthApi,
   ...platformIssueReportsApi,
+  ...platformLlmSettingsApi,
   ...platformTenantsApi,
   ...platformUsageApi,
   ...publicApi,

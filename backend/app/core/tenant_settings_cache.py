@@ -1,4 +1,5 @@
-"""Small TTL cache for the per-tenant settings read on the hot path."""
+"""Small TTL cache for the per-tenant and platform-wide settings read on the
+hot path."""
 import time
 import uuid
 from dataclasses import dataclass
@@ -7,7 +8,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.tracing import DEFAULT_TRACING_MODE
+from app.domains.agents.catalogue import DEFAULT_MODEL, EU_SOVEREIGN, FRONTIER
 from app.models.llm_settings import LLMSettings
+from app.models.platform_llm_settings import PlatformLLMSettings
 
 _TTL_SECONDS = 60.0
 
@@ -17,6 +20,7 @@ class TenantRuntime:
     """The tenant settings needed while serving a request."""
 
     tracing_mode: str = DEFAULT_TRACING_MODE
+    sovereignty_profile: str = EU_SOVEREIGN
 
 
 DEFAULT_RUNTIME = TenantRuntime()
@@ -32,6 +36,7 @@ def invalidate(tenant_id: uuid.UUID) -> None:
 def clear() -> None:
     """Drop the whole cache (tests)."""
     _cache.clear()
+    _platform_cache.clear()
 
 
 async def get_tenant_runtime(db: AsyncSession, tenant_id: uuid.UUID) -> TenantRuntime:
@@ -46,6 +51,7 @@ async def get_tenant_runtime(db: AsyncSession, tenant_id: uuid.UUID) -> TenantRu
             await db.execute(
                 select(
                     LLMSettings.tracing_mode,
+                    LLMSettings.sovereignty_profile,
                 ).where(LLMSettings.tenant_id == tenant_id)
             )
         ).first()
@@ -57,6 +63,58 @@ async def get_tenant_runtime(db: AsyncSession, tenant_id: uuid.UUID) -> TenantRu
 
     runtime = TenantRuntime(
         tracing_mode=row[0] or DEFAULT_TRACING_MODE,
+        sovereignty_profile=row[1] or EU_SOVEREIGN,
     )
     _cache[tenant_id] = (runtime, now + _TTL_SECONDS)
+    return runtime
+
+
+@dataclass(frozen=True)
+class PlatformRuntime:
+    """Platform-wide settings for the internal/infra LLM calls (query
+    routing, memory checks, reflection, etc.) that aren't configured via any
+    per-agent or per-tenant admin screen."""
+
+    internal_model_eu_sovereign: str = DEFAULT_MODEL
+    internal_model_frontier: str | None = None
+
+
+DEFAULT_PLATFORM_RUNTIME = PlatformRuntime()
+
+_platform_cache: list[tuple[PlatformRuntime, float]] = []
+
+
+def invalidate_platform() -> None:
+    """Drop the cached platform LLM settings (call after a platform-staff edit)."""
+    _platform_cache.clear()
+
+
+async def get_platform_llm_runtime(db: AsyncSession) -> PlatformRuntime:
+    """Return the platform-wide internal-model settings, cached for
+    _TTL_SECONDS. Falls back to DEFAULT_MODEL (unfenced) if no platform admin
+    has configured this yet -- matches today's hardcoded behavior exactly."""
+    now = time.monotonic()
+    if _platform_cache and _platform_cache[0][1] > now:
+        return _platform_cache[0][0]
+
+    try:
+        row = (
+            await db.execute(
+                select(
+                    PlatformLLMSettings.internal_model_eu_sovereign,
+                    PlatformLLMSettings.internal_model_frontier,
+                )
+            )
+        ).first()
+    except Exception:
+        return DEFAULT_PLATFORM_RUNTIME
+
+    if row is None:
+        return DEFAULT_PLATFORM_RUNTIME
+
+    runtime = PlatformRuntime(
+        internal_model_eu_sovereign=row[0] or DEFAULT_MODEL,
+        internal_model_frontier=row[1],
+    )
+    _platform_cache[:] = [(runtime, now + _TTL_SECONDS)]
     return runtime

@@ -71,6 +71,7 @@
     "billing": "Utilisation et facturation",
     "health": "État de l'infrastructure",
     "issueReports": "Signalements",
+    "llmSettings": "Paramètres LLM",
     "consoleTitle": "Console Sovren",
     "consoleSubtitle": "Opérations plateforme",
     "staffBadge": "Équipe",

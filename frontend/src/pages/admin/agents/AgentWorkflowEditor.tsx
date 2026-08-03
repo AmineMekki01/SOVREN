@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import {
   api,
+  ApiError,
   type AgentSetting,
   type AgentWorkflow,
   type AgentWorkflowUpsert,
@@ -30,15 +31,17 @@ import { formatDateTime } from "./agentUtils";
 
 interface Props {
   agentSlug: string;
+  workflowSlug: string;
   agents: AgentSetting[];
 }
 
 const makeEmptyWorkflow = (t: TFunction): AgentWorkflowUpsert => ({
   name: t("workflowEditor.newWorkflow"),
   description: "",
+  trigger_description: "",
   enabled: false,
   definition: {
-    input_schema: ["query"],
+    input_schema: [{ name: "query", description: "" }],
     nodes: [makeStep(t, 0)],
     edges: [],
     output: "{{step_1.output}}",
@@ -93,6 +96,7 @@ const draftFromWorkflow = (workflow: AgentWorkflow, t: TFunction): EditingDraft 
     return {
       name: workflow.name ?? "",
       description: workflow.description,
+      trigger_description: workflow.trigger_description,
       enabled: workflow.enabled,
       definition: workflow.definition,
     };
@@ -100,7 +104,7 @@ const draftFromWorkflow = (workflow: AgentWorkflow, t: TFunction): EditingDraft 
   return makeEmptyWorkflow(t);
 };
 
-export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
+export default function AgentWorkflowEditor({ agentSlug, workflowSlug, agents }: Props) {
   const { t } = useTranslation("adminAgents");
   const [workflow, setWorkflow] = useState<AgentWorkflow | null>(null);
   const [loading, setLoading] = useState(true);
@@ -119,14 +123,25 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
     setLoading(true);
     setError(null);
     try {
-      const data = await api.getAgentWorkflow(agentSlug);
+      const data = await api.getAgentWorkflow(agentSlug, workflowSlug);
       setWorkflow(data);
     } catch (e: unknown) {
-      setError((e as Error).message);
+      if (e instanceof ApiError && e.status === 404) {
+        // A freshly-chosen workflow slug has no row yet -- go straight into
+        // the empty draft form instead of treating this as a load failure.
+        setWorkflow(null);
+        setEditing(makeEmptyWorkflow(t));
+        setIsEditing(true);
+      } else {
+        setError((e as Error).message);
+      }
     } finally {
       setLoading(false);
     }
-  }, [agentSlug]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- t's identity
+    // isn't stable across renders; it's only used for static key lookups
+    // here, so it doesn't need to retrigger this callback/effect.
+  }, [agentSlug, workflowSlug]);
 
   useEffect(() => {
     refresh();
@@ -161,7 +176,7 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
     setSaving(true);
     setError(null);
     try {
-      const saved = await api.saveAgentWorkflowDraft(agentSlug, editing);
+      const saved = await api.saveAgentWorkflowDraft(agentSlug, workflowSlug, editing);
       setWorkflow(saved);
     } catch (e: unknown) {
       setError((e as Error).message);
@@ -182,7 +197,7 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
     setPublishing(true);
     setError(null);
     try {
-      const published = await api.publishAgentWorkflow(agentSlug, { notes: publishNotes || null });
+      const published = await api.publishAgentWorkflow(agentSlug, workflowSlug, { notes: publishNotes || null });
       setWorkflow(published);
       setShowPublishModal(false);
       closeEditor();
@@ -196,7 +211,7 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
   const discardDraft = async () => {
     setError(null);
     try {
-      const reverted = await api.discardAgentWorkflowDraft(agentSlug);
+      const reverted = await api.discardAgentWorkflowDraft(agentSlug, workflowSlug);
       setWorkflow(reverted);
       closeEditor();
     } catch (e: unknown) {
@@ -207,7 +222,7 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
   const remove = async () => {
     setError(null);
     try {
-      await api.deleteAgentWorkflow(agentSlug);
+      await api.deleteAgentWorkflow(agentSlug, workflowSlug);
       setWorkflow(null);
       closeEditor();
     } catch (e: unknown) {
@@ -218,7 +233,7 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
   const openVersions = async () => {
     setError(null);
     try {
-      const list = await api.listAgentWorkflowVersions(agentSlug);
+      const list = await api.listAgentWorkflowVersions(agentSlug, workflowSlug);
       setVersions(list);
       setShowVersions(true);
     } catch (e: unknown) {
@@ -230,7 +245,7 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
     setRestoring(true);
     setError(null);
     try {
-      const restored = await api.restoreAgentWorkflowVersion(agentSlug, versionId);
+      const restored = await api.restoreAgentWorkflowVersion(agentSlug, workflowSlug, versionId);
       setWorkflow(restored);
       setShowVersions(false);
       closeEditor();
@@ -241,12 +256,56 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
     }
   };
 
-  const updateMeta = (field: "name" | "description", value: string) => {
+  const updateMeta = (field: "name" | "description" | "trigger_description", value: string) => {
     setEditing((prev) => (prev ? { ...prev, [field]: value } : prev));
   };
 
   const toggleWorkflowEnabled = () => {
     setEditing((prev) => (prev ? { ...prev, enabled: !prev.enabled } : prev));
+  };
+
+  const addInputSchemaEntry = () => {
+    setEditing((prev) =>
+      prev
+        ? {
+            ...prev,
+            definition: {
+              ...prev.definition,
+              input_schema: [...prev.definition.input_schema, { name: "", description: "" }],
+            },
+          }
+        : prev
+    );
+  };
+
+  const updateInputSchemaEntry = (index: number, field: "name" | "description", value: string) => {
+    setEditing((prev) =>
+      prev
+        ? {
+            ...prev,
+            definition: {
+              ...prev.definition,
+              input_schema: prev.definition.input_schema.map((entry, i) =>
+                i === index ? { ...entry, [field]: value } : entry
+              ),
+            },
+          }
+        : prev
+    );
+  };
+
+  const removeInputSchemaEntry = (index: number) => {
+    setEditing((prev) =>
+      prev
+        ? {
+            ...prev,
+            definition: {
+              ...prev.definition,
+              input_schema: prev.definition.input_schema.filter((_, i) => i !== index),
+            },
+          }
+        : prev
+    );
   };
 
   if (loading) {
@@ -439,6 +498,57 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
             />
           </div>
 
+          <div className="border-b border-line/60 px-6 py-3 bg-canvas">
+            <label className="block">
+              <span className="text-xs font-medium text-secondary">{t("workflowEditor.triggerDescriptionField")}</span>
+              <p className="text-[11px] text-tertiary mb-1">{t("workflowEditor.triggerDescriptionHint")}</p>
+              <textarea
+                aria-label={t("workflowEditor.triggerDescriptionField")}
+                value={editing.trigger_description || ""}
+                onChange={(e) => updateMeta("trigger_description", e.target.value)}
+                rows={2}
+                className="w-full resize-y rounded-xl border border-line/60 bg-card px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50"
+              />
+            </label>
+          </div>
+
+          <div className="border-b border-line/60 px-6 py-3 bg-canvas">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-secondary">{t("workflowEditor.inputSchemaLabel")}</span>
+              <button
+                onClick={addInputSchemaEntry}
+                className="flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-secondary transition hover:bg-hover"
+              >
+                <Plus className="h-3 w-3" />
+                {t("workflowEditor.add")}
+              </button>
+            </div>
+            <div className="mt-2 space-y-2">
+              {editing.definition.input_schema.map((entry, index) => (
+                <div key={index} className="flex gap-2">
+                  <input
+                    value={entry.name}
+                    onChange={(e) => updateInputSchemaEntry(index, "name", e.target.value)}
+                    placeholder={t("workflowEditor.inputSchemaNamePlaceholder")}
+                    className="w-1/3 rounded-lg border border-line bg-card px-2 py-1.5 text-xs text-primary outline-none"
+                  />
+                  <input
+                    value={entry.description || ""}
+                    onChange={(e) => updateInputSchemaEntry(index, "description", e.target.value)}
+                    placeholder={t("workflowEditor.inputSchemaDescriptionPlaceholder")}
+                    className="flex-1 rounded-lg border border-line bg-card px-2 py-1.5 text-xs text-primary outline-none"
+                  />
+                  <button
+                    onClick={() => removeInputSchemaEntry(index)}
+                    className="shrink-0 rounded-lg border border-line bg-card px-2 text-tertiary transition hover:bg-hover hover:text-danger"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+
           {error && (
             <div className="mx-6 mt-3 bg-danger-soft border border-danger/30 text-danger text-sm px-4 py-3 rounded-xl flex items-center gap-2">
               <span className="h-1.5 w-1.5 rounded-full bg-danger shrink-0" />
@@ -453,7 +563,7 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
               agents={agents}
               workflow={editing}
               onChange={handleWorkflowChange}
-              onTestRun={(input) => api.testRunAgentWorkflow(agentSlug, { definition: editing.definition, input })}
+              onTestRun={(input) => api.testRunAgentWorkflow(agentSlug, workflowSlug, { definition: editing.definition, input })}
             />
           </div>
         </div>
@@ -508,7 +618,7 @@ export default function AgentWorkflowEditor({ agentSlug, agents }: Props) {
           restoring={restoring}
           onClose={() => setShowVersions(false)}
           onRestore={restoreVersion}
-          onView={(versionId) => api.getAgentWorkflowVersion(agentSlug, versionId)}
+          onView={(versionId) => api.getAgentWorkflowVersion(agentSlug, workflowSlug, versionId)}
         />
       )}
 

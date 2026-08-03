@@ -378,8 +378,10 @@ def upgrade() -> None:
             sa.ForeignKey("agent_settings.slug", ondelete="CASCADE"),
             nullable=False,
         ),
+        sa.Column("slug", sa.String(length=50), nullable=False),
         sa.Column("name", sa.String(length=200), nullable=True),
         sa.Column("description", sa.Text(), nullable=True),
+        sa.Column("trigger_description", sa.Text(), nullable=True),
         sa.Column("enabled", sa.Boolean(), nullable=False, server_default=sa.false()),
         sa.Column("definition", sa.JSON(), nullable=True),
         sa.Column("draft_definition", sa.JSON(), nullable=True),
@@ -735,6 +737,26 @@ def upgrade() -> None:
         ),
     )
 
+    # platform_llm_settings: single row, platform-staff-only, no tenant_id
+    # and deliberately not in RLS_TABLES -- this config belongs to no tenant.
+    op.create_table(
+        "platform_llm_settings",
+        sa.Column("id", sa.Uuid(), primary_key=True, nullable=False),
+        sa.Column(
+            "internal_model_eu_sovereign",
+            sa.String(length=100),
+            nullable=False,
+            server_default="mistral-large-2512",
+        ),
+        sa.Column("internal_model_frontier", sa.String(length=100), nullable=True),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+    )
+
     # token_usage
     op.create_table(
         "token_usage",
@@ -905,7 +927,7 @@ def upgrade() -> None:
         ["tenant_id", "owner_agent_slug"], ["tenant_id", "slug"], ondelete="CASCADE",
     )
     op.create_unique_constraint(
-        "uq_agent_workflows_tenant_owner", "agent_workflows", ["tenant_id", "owner_agent_slug"],
+        "uq_agent_workflows_tenant_owner_slug", "agent_workflows", ["tenant_id", "owner_agent_slug", "slug"],
     )
 
     # ===== access requests (platform plane) =====
@@ -1089,7 +1111,7 @@ def downgrade() -> None:
     op.drop_table("access_requests")
 
     # ===== undo constraints =====
-    op.drop_constraint("uq_agent_workflows_tenant_owner", "agent_workflows", type_="unique")
+    op.drop_constraint("uq_agent_workflows_tenant_owner_slug", "agent_workflows", type_="unique")
     op.drop_constraint("fk_agent_workflows_agent", "agent_workflows", type_="foreignkey")
     op.drop_constraint("fk_skills_agent", "skills", type_="foreignkey")
     op.drop_constraint("fk_agent_skills_agent", "agent_skills", type_="foreignkey")
@@ -1133,6 +1155,7 @@ def downgrade() -> None:
     op.drop_table("agent_skills")
     op.drop_table("skills")
     op.drop_table("llm_settings")
+    op.drop_table("platform_llm_settings")
     op.drop_table("token_budgets")
     op.drop_table("token_usage")
     op.drop_table("agent_eval_schedules")

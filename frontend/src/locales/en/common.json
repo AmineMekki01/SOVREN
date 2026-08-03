@@ -71,6 +71,7 @@
     "billing": "Usage & Billing",
     "health": "System Health",
     "issueReports": "Issue Reports",
+    "llmSettings": "LLM Settings",
     "consoleTitle": "Sovren Console",
     "consoleSubtitle": "Platform operations",
     "staffBadge": "Staff",

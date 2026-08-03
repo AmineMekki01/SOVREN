@@ -53,3 +53,120 @@ def test_workflow_test_run_result_shape():
     )
     assert result.steps[0].status == "ok"
     assert result.steps[1].output is None
+
+
+def test_node_defaults_to_agent_type():
+    from app.domains.agents.schemas.workflows import WorkflowNode
+
+    node = WorkflowNode(id="n1", agent_slug="researcher")
+    assert node.type == "agent"
+
+
+def test_agent_type_node_requires_agent_slug():
+    from app.domains.agents.schemas.workflows import WorkflowNode
+
+    with pytest.raises(ValidationError):
+        WorkflowNode(id="n1", type="agent", agent_slug=None)
+
+
+def test_http_type_node_requires_http_config():
+    from app.domains.agents.schemas.workflows import WorkflowNode
+
+    with pytest.raises(ValidationError):
+        WorkflowNode(id="n1", type="http")
+
+
+def test_http_config_builds_with_defaults():
+    from app.domains.agents.schemas.workflows import WorkflowHttpConfig
+
+    config = WorkflowHttpConfig(url="https://api.example.com/orders")
+    assert config.method == "GET"
+    assert config.auth.type == "none"
+    assert config.timeout_seconds == 30.0
+    assert config.outputs == []
+
+
+def test_http_auth_config_shape():
+    from app.domains.agents.schemas.workflows import WorkflowHttpAuth
+
+    auth = WorkflowHttpAuth(type="bearer", secret_slug="my-api")
+    assert auth.type == "bearer"
+    assert auth.secret_slug == "my-api"
+
+
+def test_http_auth_requires_secret_slug_unless_none():
+    from app.domains.agents.schemas.workflows import WorkflowHttpAuth
+
+    with pytest.raises(ValidationError):
+        WorkflowHttpAuth(type="bearer")
+    WorkflowHttpAuth(type="none")
+
+
+def test_transform_type_node_requires_transform_config():
+    from app.domains.agents.schemas.workflows import WorkflowNode
+
+    with pytest.raises(ValidationError):
+        WorkflowNode(id="n1", type="transform")
+
+
+def test_transform_config_requires_at_least_one_output():
+    from app.domains.agents.schemas.workflows import WorkflowTransformConfig
+
+    with pytest.raises(ValidationError):
+        WorkflowTransformConfig(outputs=[])
+
+
+def test_http_node_end_to_end_construction():
+    from app.domains.agents.schemas.workflows import (
+        WorkflowHttpConfig, WorkflowHttpOutput, WorkflowKeyValue, WorkflowNode,
+    )
+
+    node = WorkflowNode(
+        id="fetch_order",
+        type="http",
+        http_config=WorkflowHttpConfig(
+            method="GET",
+            url="https://api.example.com/orders/{{input.order_id}}",
+            headers=[WorkflowKeyValue(name="Accept", value="application/json")],
+            outputs=[WorkflowHttpOutput(name="order_status", path="status")],
+        ),
+        output_var="order_status",
+    )
+    assert node.type == "http"
+    assert node.http_config.outputs[0].name == "order_status"
+
+
+def test_transform_node_end_to_end_construction():
+    from app.domains.agents.schemas.workflows import (
+        WorkflowNode, WorkflowTransformConfig, WorkflowTransformOutput,
+    )
+
+    node = WorkflowNode(
+        id="merge",
+        type="transform",
+        transform_config=WorkflowTransformConfig(
+            outputs=[WorkflowTransformOutput(name="combined", path="fetch_order.json.status")],
+        ),
+        output_var="combined",
+    )
+    assert node.type == "transform"
+
+
+def test_workflow_input_declaration_defaults_description_to_empty():
+    from app.domains.agents.schemas.workflows import WorkflowInputDeclaration
+
+    decl = WorkflowInputDeclaration(name="employee_id")
+    assert decl.description == ""
+
+
+def test_workflow_definition_input_schema_requires_declarations_not_bare_strings():
+    from app.domains.agents.schemas.workflows import WorkflowDefinition
+
+    with pytest.raises(ValidationError):
+        WorkflowDefinition(input_schema=["employee_id"], nodes=[], edges=[], output="")
+
+    # the new shape works fine
+    WorkflowDefinition(
+        input_schema=[{"name": "employee_id", "description": "the employee's numeric id"}],
+        nodes=[], edges=[], output="",
+    )

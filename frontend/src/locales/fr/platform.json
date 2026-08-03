@@ -150,5 +150,19 @@
     "colCost": "Coût",
     "colRequests": "Requêtes",
     "noDataForPeriod": "Aucune donnée pour cette période"
+  },
+  "llmSettings": {
+    "title": "Paramètres LLM",
+    "description": "Quel modèle alimente les appels internes (routage des requêtes, vérification de la mémoire, expansion des requêtes RAG, délégation de l'orchestrateur, réflexion) qu'aucun admin client ne configure",
+    "loadFailed": "Échec du chargement des paramètres LLM",
+    "saveFailed": "Échec de l'enregistrement des paramètres LLM",
+    "saved": "Enregistré",
+    "euSovereignLabel": "Modèle souverain UE",
+    "euSovereignHint": "Utilisé par défaut pour chaque client. Doit être un modèle sous juridiction européenne.",
+    "frontierLabel": "Modèle frontier (optionnel)",
+    "frontierHint": "Utilisé à la place, uniquement pour les clients dont le profil de souveraineté autorise déjà les modèles frontier. Laisser vide pour toujours utiliser le modèle souverain UE ci-dessus.",
+    "frontierNone": "Aucun — toujours utiliser le modèle souverain UE",
+    "save": "Enregistrer",
+    "saving": "Enregistrement…"
   }
 }

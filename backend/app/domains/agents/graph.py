@@ -1,16 +1,23 @@
 import asyncio
+import ipaddress
 import json
 import logging
 import re
+import socket
 import time
 import uuid
+from urllib.parse import urlsplit
+
+import httpx
+import jmespath
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.tools import StructuredTool
 from langgraph.graph import END, START, StateGraph
+from pydantic import create_model, Field as PydanticField
 
 from app.domains.agents.catalogue import (
     DEFAULT_MODEL,
-    cheapest_model_id,
     is_allowed_for_deep_research,
     model_tier,
 )
@@ -21,7 +28,7 @@ from app.domains.agents.context import (
     resolve_context_window,
     trim_history,
 )
-from app.domains.agents.llm import get_chat_model
+from app.domains.agents.llm import get_chat_model, resolve_internal_model
 from app.domains.agents.registry import AgentSpec
 from app.domains.agents.state import AgentState
 from app.domains.agents.services.sandbox_client import (
@@ -39,6 +46,50 @@ from app.domains.usage.services.token_tracker import record_usage as _record_tok
 from app.integrations.s3 import presigned_get_url, presigned_put_url
 
 logger = logging.getLogger(__name__)
+
+
+def make_workflow_tool(
+    agent_slug: str,
+    workflow_row: dict,
+    registry: dict[str, AgentSpec],
+    settings_map: dict[str, dict],
+) -> StructuredTool:
+    """Build a LangChain tool that runs one workflow. Unlike the static
+    tools in _TOOL_REGISTRY, this is generated dynamically per workflow --
+    its name, description, and argument schema all come from the
+    workflow's own stored definition, not a fixed Python function
+    signature. `run_` prefixes the tool name so it can never collide with
+    a static _TOOL_REGISTRY entry, since workflow slugs are already
+    unique per agent."""
+    definition = workflow_row["definition"]
+    input_fields = {
+        f["name"]: (str, PydanticField(description=f.get("description") or f["name"]))
+        for f in definition["input_schema"]
+    }
+    args_model = create_model(f"{workflow_row['slug']}_args", **input_fields)
+
+    async def _run(**kwargs: str) -> str:
+        result_text, step_trace = await _execute_workflow(
+            workflow_def=definition,
+            user_message="",
+            registry=registry,
+            settings_map=settings_map,
+            input_values=kwargs,
+        )
+        skipped_steps = [
+            {"node_id": s["node_id"], "label": s["label"], "reason": s["reason"]}
+            for s in step_trace if s["status"] != "ok"
+        ]
+        _spawn_background(_persist_workflow_run_result(agent_slug, workflow_row["slug"], skipped_steps))
+        return result_text
+
+    return StructuredTool.from_function(
+        coroutine=_run,
+        name=f"run_{workflow_row['slug']}",
+        description=workflow_row.get("trigger_description") or workflow_row.get("description") or "",
+        args_schema=args_model,
+    )
+
 
 _TOOL_REGISTRY = {
     "retrieve": retrieve,
@@ -134,13 +185,13 @@ def _clean_citations(text: str) -> str:
 async def _expand_query(query: str, model: str | None = None) -> str:
     """Rewrite a vague/short user query into a precise search query for RAG.
 
-    Uses the cheapest available model rather than the calling agent's own
-    configured model -- this is a throwaway rewrite, not a task that needs
-    whatever the agent was set up for.
+    Uses the platform's configured internal model rather than the calling
+    agent's own configured model -- this is a throwaway rewrite, not a task
+    that needs whatever the agent was set up for.
     """
     if not query or len(query.split()) < 3:
         return query
-    llm = get_chat_model(model or cheapest_model_id(), temperature=0.1)
+    llm = get_chat_model(model or await resolve_internal_model(), temperature=0.1)
     prompt = (
         f"Rewrite the following user question into a concise, keyword-rich search query. "
         f"Keep the original meaning but use specific keywords. "
@@ -226,8 +277,41 @@ def _skip_reason(incoming: list[dict], skipped: set[str], nodes: dict, variables
     return "no incoming path was satisfied"
 
 
+def _check_ssrf_safe(url: str) -> None:
+    """Reject a URL that resolves to loopback/link-local/private/metadata
+    addresses, or uses a non-http(s) scheme. Always applied to HTTP step
+    URLs -- this executor runs server-side against admin-configured,
+    template-driven (partly dynamic) URLs, the same risk class as any
+    server-side outbound-request feature."""
+    parsed = urlsplit(url)
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError(f"HTTP step: unsupported URL scheme '{parsed.scheme}'")
+    hostname = parsed.hostname
+    if not hostname:
+        raise ValueError("HTTP step: URL has no hostname")
+    try:
+        infos = socket.getaddrinfo(hostname, None)
+    except socket.gaierror as exc:
+        raise ValueError(f"HTTP step: could not resolve host '{hostname}': {exc}") from exc
+    for info in infos:
+        addr = ipaddress.ip_address(info[4][0])
+        if addr.is_loopback or addr.is_link_local or addr.is_private or addr.is_reserved or addr.is_multicast:
+            raise ValueError(f"HTTP step: URL resolves to a disallowed address ({addr})")
+
+
 def _build_step_prompt(node_def: dict, variables: dict, step_id: str) -> str:
     """Build the user-facing prompt for a workflow step."""
+    node_type = node_def.get("type", "agent")
+    if node_type == "http":
+        config = node_def.get("http_config") or {}
+        method = config.get("method", "GET")
+        url = _render_template(config.get("url", ""), variables)
+        return f"{method} {url}"
+    if node_type == "transform":
+        config = node_def.get("transform_config") or {}
+        names = ", ".join(o["name"] for o in config.get("outputs", []))
+        return f"Transform: {names}" if names else "Transform"
+
     prompt_template = node_def.get("prompt_template")
     if prompt_template:
         return _render_template(str(prompt_template), variables)
@@ -240,7 +324,7 @@ def _build_step_prompt(node_def: dict, variables: dict, step_id: str) -> str:
 
     lines: list[str] = [f"You are executing the workflow step '{label}'."]
     if instructions:
-        lines.append(f"Instructions:\n{instructions}")
+        lines.append(f"Instructions:\n{_render_template(instructions, variables)}")
 
     if inputs:
         input_lines = []
@@ -272,14 +356,165 @@ def _build_step_prompt(node_def: dict, variables: dict, step_id: str) -> str:
     return "\n\n".join(lines)
 
 
-async def _execute_single_step(
+_HTTP_MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+
+
+async def _resolve_http_secret(secret_slug: str) -> dict:
+    """Look up an existing Secret by slug, scoped to the current tenant, and
+    return its decrypted credentials. Opens its own short-lived session
+    rather than threading a `db` parameter through _execute_workflow, which
+    is called both from a request-scoped router (test-run) and from deep
+    inside a LangGraph node closure with no db session in scope (production
+    chat-triggered runs) -- mirrors _persist_workflow_run_result's identical
+    pattern below."""
+    from sqlalchemy import select
+
+    from app.core.tenant_context import get_current_tenant
+    from app.db.session import async_session_factory
+    from app.domains.connectors.service import decrypt_credentials
+    from app.models import Secret
+
+    tenant_id = get_current_tenant()
+    async with async_session_factory() as session:
+        secret = await session.scalar(
+            select(Secret).where(Secret.slug == secret_slug, Secret.tenant_id == tenant_id)
+        )
+        if secret is None:
+            raise ValueError(f"HTTP step: secret '{secret_slug}' not found")
+        return decrypt_credentials(secret.credentials_encrypted)
+
+
+async def _apply_http_auth(auth: dict, headers: dict, params: dict) -> None:
+    """Resolve `auth` (a WorkflowHttpAuth dict) and inject the resulting
+    header/query-param directly into `headers`/`params`. The decrypted
+    secret value lives only in this function's locals -- never returned,
+    never assigned into `variables` or a trace field."""
+    auth_type = auth.get("type", "none")
+    if auth_type == "none":
+        return
+
+    secret_slug = auth.get("secret_slug")
+    creds = await _resolve_http_secret(secret_slug)
+
+    if auth_type == "api_key_header":
+        value = creds.get("value")
+        if not value:
+            raise ValueError(f"HTTP step: secret '{secret_slug}' has no 'value' field")
+        headers[auth.get("header_name") or "X-API-Key"] = value
+    elif auth_type == "api_key_query":
+        value = creds.get("value")
+        if not value:
+            raise ValueError(f"HTTP step: secret '{secret_slug}' has no 'value' field")
+        params[auth.get("param_name") or "api_key"] = value
+    elif auth_type == "bearer":
+        token = creds.get("token")
+        if not token:
+            raise ValueError(f"HTTP step: secret '{secret_slug}' has no 'token' field")
+        headers["Authorization"] = f"Bearer {token}"
+    elif auth_type == "basic":
+        import base64
+        username, password = creds.get("username"), creds.get("password")
+        if not username or not password:
+            raise ValueError(f"HTTP step: secret '{secret_slug}' is missing 'username'/'password'")
+        encoded = base64.b64encode(f"{username}:{password}".encode()).decode()
+        headers["Authorization"] = f"Basic {encoded}"
+
+
+async def _execute_http_step(node_def: dict, variables: dict) -> dict:
+    """Execute an HTTP-request workflow step and return its step_values.
+    Raises on any failure (SSRF-blocked URL, timeout, oversized response,
+    auth failure) -- the caller (_run_traced) isolates this per-step."""
+    config = node_def.get("http_config") or {}
+    method = config.get("method", "GET")
+    url = _render_template(config["url"], variables)
+    await asyncio.to_thread(_check_ssrf_safe, url)
+
+    headers = {kv["name"]: _render_template(kv["value"], variables) for kv in config.get("headers", [])}
+    params = {kv["name"]: _render_template(kv["value"], variables) for kv in config.get("query_params", [])}
+
+    body_type = config.get("body_type", "none")
+    body_text = _render_template(config["body"], variables) if config.get("body") else None
+    json_body = json.loads(body_text) if body_type == "json" and body_text else None
+    content = body_text.encode() if body_type == "text" and body_text else None
+
+    await _apply_http_auth(config.get("auth") or {"type": "none"}, headers, params)
+
+    timeout = max(0.1, min(float(config.get("timeout_seconds", 30.0)), 120.0))
+
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        async with client.stream(
+            method, url, headers=headers, params=params, json=json_body, content=content,
+        ) as response:
+            chunks: list[bytes] = []
+            total = 0
+            async for chunk in response.aiter_bytes():
+                total += len(chunk)
+                if total > _HTTP_MAX_RESPONSE_BYTES:
+                    raise ValueError(f"HTTP step: response exceeded {_HTTP_MAX_RESPONSE_BYTES} byte cap")
+                chunks.append(chunk)
+            status = response.status_code
+            raw = b"".join(chunks)
+            encoding = response.encoding or "utf-8"
+
+    body_out = raw.decode(encoding, errors="replace")
+    try:
+        parsed_json = json.loads(body_out)
+    except (json.JSONDecodeError, ValueError):
+        parsed_json = None
+
+    output_var = node_def.get("output_var", "output")
+    fields: dict = {"status": status, "body": body_out}
+    if parsed_json is not None:
+        fields["json"] = parsed_json
+
+    extracted: dict = {}
+    for out in config.get("outputs", []):
+        extracted[out["name"]] = (
+            jmespath.search(out["path"], parsed_json) if parsed_json is not None else None
+        )
+
+    primary = extracted.get(output_var, fields.get(output_var, body_out))
+    return {output_var: primary, **fields, **extracted, "outputs": extracted}
+
+
+def _execute_transform_step(node_def: dict, variables: dict) -> dict:
+    """Execute a Transform workflow step: pure JSON reshaping via JMESPath
+    against the full `variables` dict (every prior node's output plus
+    `input`). A JMESPath error on one output leaves that output as None
+    without failing the step; only a step where every output fails raises."""
+    config = node_def.get("transform_config") or {}
+    output_var = node_def.get("output_var", "output")
+    declared = config.get("outputs", [])
+
+    extracted: dict = {}
+    failures = 0
+    for out in declared:
+        try:
+            extracted[out["name"]] = jmespath.search(out["path"], variables)
+        except Exception:
+            extracted[out["name"]] = None
+            failures += 1
+
+    if declared and failures == len(declared):
+        raise ValueError("Transform step: every declared output failed to evaluate")
+
+    if output_var in extracted:
+        primary = extracted[output_var]
+    else:
+        primary = next(iter(extracted.values()), None)
+
+    return {output_var: primary, **extracted, "outputs": extracted}
+
+
+async def _execute_agent_step(
     node_def: dict,
     variables: dict,
     step_id: str,
     step_graph,
-) -> tuple[str, dict]:
-    """Execute a single workflow node through the real per-agent execution
-    path (tools, retrieval, skills) and return (step_id, step_values).
+) -> dict:
+    """Execute a single agent-invocation workflow node through the real
+    per-agent execution path (tools, retrieval, skills) and return its
+    step_values.
 
     step_graph is a compiled, checkpointer=None LangGraph built once per
     workflow run (see _execute_workflow) -- reusing the exact same
@@ -322,6 +557,24 @@ async def _execute_single_step(
     step_values["outputs"] = resolved_outputs
 
     logger.info("Workflow step=%s output_len=%d", step_id, len(result_text))
+    return step_values
+
+
+async def _execute_single_step(
+    node_def: dict,
+    variables: dict,
+    step_id: str,
+    step_graph,
+) -> tuple[str, dict]:
+    """Dispatch a workflow node to its type-specific executor and return
+    (step_id, step_values). step_graph is only used by the agent path."""
+    node_type = node_def.get("type", "agent")
+    if node_type == "http":
+        step_values = await _execute_http_step(node_def, variables)
+    elif node_type == "transform":
+        step_values = _execute_transform_step(node_def, variables)
+    else:
+        step_values = await _execute_agent_step(node_def, variables, step_id, step_graph)
     return step_id, step_values
 
 
@@ -378,9 +631,9 @@ async def _execute_workflow(
         if user_message:
             variables["input"]["query"] = user_message
         if input_schema and user_message:
-            variables["input"][input_schema[0]] = user_message
-            for name in input_schema[1:]:
-                variables["input"].setdefault(name, "")
+            variables["input"][input_schema[0]["name"]] = user_message
+            for entry in input_schema[1:]:
+                variables["input"].setdefault(entry["name"], "")
 
     step_graph = build_graph(checkpointer=None, agent_registry=registry, agent_settings=settings_map, workflows={})
 
@@ -454,11 +707,13 @@ async def _execute_workflow(
     return _render_template(final_template, variables), step_trace
 
 
-async def _persist_workflow_run_result(owner_agent_slug: str, skipped_steps: list[dict]) -> None:
+async def _persist_workflow_run_result(owner_agent_slug: str, workflow_slug: str, skipped_steps: list[dict]) -> None:
     """Record the outcome of a workflow run for the "last run" admin panel.
 
     Fire-and-forget (see _spawn_background) -- never raises, never blocks
-    the chat response.
+    the chat response. Filters on workflow_slug too, since an agent can now
+    own several workflows -- owner_agent_slug alone no longer identifies a
+    single row.
     """
     from datetime import UTC, datetime
 
@@ -478,6 +733,7 @@ async def _persist_workflow_run_result(owner_agent_slug: str, skipped_steps: lis
                 select(AgentWorkflow).where(
                     AgentWorkflow.tenant_id == tenant_id,
                     AgentWorkflow.owner_agent_slug == owner_agent_slug,
+                    AgentWorkflow.slug == workflow_slug,
                 )
             )
             if row is None:
@@ -798,7 +1054,7 @@ async def _check_response_consistency(
         'Return ONLY JSON: {"conflict": true|false, "reason": "..."}'
     )
     try:
-        llm = get_chat_model(DEFAULT_MODEL, temperature=0.0)
+        llm = get_chat_model(await resolve_internal_model(), temperature=0.0)
         response = await llm.ainvoke([SystemMessage(content=prompt)])
         text = as_text(getattr(response, "content", response)).strip()
         parsed = json.loads(strip_json_fence(text))
@@ -876,7 +1132,7 @@ def make_agent_node(
     system_prompt: str | None = None,
     retrieval_top_k: int = 5,
     registry: dict[str, AgentSpec] | None = None,
-    workflow_def: dict | None = None,
+    workflow_tools: list[StructuredTool] | None = None,
     settings_map: dict[str, dict] | None = None,
     agent_type: str = "standard",
     research_config: dict | None = None,
@@ -890,7 +1146,12 @@ def make_agent_node(
         model: Model to use, or None for default
         system_prompt: System prompt to use, or None for default
         retrieval_top_k: Number of chunks to retrieve (unused here, passed to tools_node)
-        workflow_def: Optional workflow definition to execute instead of normal reasoning
+        workflow_tools: This agent's enabled workflows, pre-built into callable
+            tools by build_graph (see make_workflow_tool) rather than hijacking
+            every turn. Built once in build_graph rather than here so the
+            tools node (which actually executes a tool call) can share the
+            exact same tool objects via its own agent-keyed lookup, instead
+            of only being known to the LLM's bind_tools schema.
         settings_map: Agent settings map for sub-agent invocation in workflows
 
     Returns:
@@ -988,6 +1249,9 @@ def make_agent_node(
     if skills:
         agent_tools.append(_TOOL_REGISTRY["read_skill"])
 
+    for wt in workflow_tools or []:
+        agent_tools.append(wt)
+
     llm_with_tools = llm.bind_tools(agent_tools) if agent_tools else llm
 
     _tool_names = {getattr(t, "name", "") for t in agent_tools}
@@ -995,43 +1259,6 @@ def make_agent_node(
         prompt = prompt + _TOOL_CONTENT_GUARD
 
     async def node(state: AgentState) -> dict:
-
-        if workflow_def and workflow_def.get("enabled"):
-            last_user_msg = ""
-            for m in reversed(state["messages"]):
-                if getattr(m, "type", None) == "human" or getattr(m, "role", None) == "user":
-                    last_user_msg = as_text(getattr(m, "content", ""))
-                    break
-            try:
-                result_text, step_trace = await _execute_workflow(
-                    workflow_def=workflow_def,
-                    user_message=last_user_msg,
-                    registry=registry or {},
-                    settings_map=settings_map or {},
-                )
-                skipped_steps = [
-                    {"node_id": s["node_id"], "label": s["label"], "reason": s["reason"]}
-                    for s in step_trace if s["status"] != "ok"
-                ]
-                _spawn_background(_persist_workflow_run_result(spec.slug, skipped_steps))
-                return {
-                    "messages": [AIMessage(content=result_text)],
-                    "response_text": result_text,
-                    "sources": state.get("sources"),
-                    "step_count": (state.get("step_count") or 0) + 1,
-                    "mode": state.get("mode") or "auto",
-                }
-            except Exception:
-                logger.exception("Workflow execution failed for agent=%s", spec.slug)
-                err_text = "Workflow execution failed. Please check the workflow configuration."
-                return {
-                    "messages": [AIMessage(content=err_text)],
-                    "response_text": err_text,
-                    "sources": state.get("sources"),
-                    "step_count": (state.get("step_count") or 0) + 1,
-                    "mode": state.get("mode") or "auto",
-                }
-
         mode = state.get("mode") or "auto"
         profile = get_mode_profile(mode)
 
@@ -1289,7 +1516,7 @@ async def _llm_route(user_msg: str, current_agent: str, registry: dict[str, Agen
         "slug:"
     )
 
-    llm = get_chat_model(DEFAULT_MODEL, temperature=0.0)
+    llm = get_chat_model(await resolve_internal_model(), temperature=0.0)
     response = await llm.ainvoke([SystemMessage(content=prompt)])
     text = as_text(getattr(response, "content", response)).strip().lower()
 
@@ -1332,7 +1559,7 @@ async def _orchestrator_delegate(
         f"3. If the query is simple enough to answer directly, return 'SYNTHESIZE'.\n\n"
         f"Return ONLY the agent slug or the word SYNTHESIZE. No explanation."
     )
-    llm = get_chat_model(DEFAULT_MODEL, temperature=0.1)
+    llm = get_chat_model(await resolve_internal_model(), temperature=0.1)
     response = await llm.ainvoke([SystemMessage(content=prompt)])
     text = as_text(getattr(response, "content", response)).strip().lower()
     if text == "synthesize":
@@ -1470,11 +1697,22 @@ async def run_schema_inspect(attachments: list[dict]) -> str:
     return summary
 
 
-def make_tools_node(agent_settings: dict[str, dict]):
+def make_tools_node(
+    agent_settings: dict[str, dict],
+    workflow_tool_lookup: dict[str, dict[str, StructuredTool]] | None = None,
+):
     """Build the shared tools executor node.
 
     Executes tool calls from the last AI message and returns tool results.
     For retrieve, uses per-agent source_ids from agent_settings.
+
+    workflow_tool_lookup maps agent slug -> {tool name -> StructuredTool},
+    the same tool objects make_agent_node bound to that agent's LLM via
+    bind_tools. Static tools are dispatched by the explicit if/elif chain
+    below; a workflow tool's name never matches any of those, so it falls
+    through to the `else` branch, which checks this lookup (keyed by the
+    *current* agent, since two agents' workflows could share a slug/tool
+    name) before giving up with "unknown tool".
     """
     async def node(state: AgentState) -> dict:
         last_msg = state["messages"][-1]
@@ -1616,7 +1854,12 @@ def make_tools_node(agent_settings: dict[str, dict]):
                         results.append(f"Execution failed: {exc}")
 
             else:
-                results.append(f"Error: unknown tool '{name}'")
+                workflow_tool = (workflow_tool_lookup or {}).get(current_agent, {}).get(name)
+                if workflow_tool is not None:
+                    result = await workflow_tool.ainvoke(args)
+                    results.append(str(result))
+                else:
+                    results.append(f"Error: unknown tool '{name}'")
 
         tool_messages = []
         for i, tc in enumerate(tool_calls):
@@ -1675,7 +1918,7 @@ def make_reflect_node():
             Return ONLY one word: SATISFACTORY or INCOMPLETE.
         """
 
-        llm = get_chat_model(DEFAULT_MODEL, temperature=0.1)
+        llm = get_chat_model(await resolve_internal_model(), temperature=0.1)
         verdict = await llm.ainvoke([SystemMessage(content=prompt)])
         text = as_text(getattr(verdict, "content", verdict)).strip().upper()
 
@@ -1725,7 +1968,7 @@ def build_graph(
     checkpointer=None,
     agent_registry: dict[str, AgentSpec] | None = None,
     agent_settings: dict[str, dict] | None = None,
-    workflows: dict[str, dict] | None = None,
+    workflows: dict[str, list[dict]] | None = None,
 ):
     """
     Build the graph.
@@ -1734,7 +1977,8 @@ def build_graph(
         checkpointer: Checkpointer for state management
         agent_registry: Dictionary of agent specs (slug -> AgentSpec)
         agent_settings: Dictionary of agent runtime settings (slug -> config dict)
-        workflows: Dictionary of agent slug -> workflow definition dict
+        workflows: Dictionary of agent slug -> list of that agent's enabled
+            workflow rows, each exposed as a callable tool
 
     Returns:
         Compiled graph
@@ -1756,7 +2000,17 @@ def build_graph(
     builder.add_node("router", make_router_node(registry, routes_map=routes_map, orchestrator_slugs=orchestrator_slugs, default_agent=default_agent))
     builder.add_edge(START, "router")
 
-    builder.add_node("tools", make_tools_node(settings_map))
+    # Built once, ahead of the tools node, since the tools node's dispatcher
+    # (which actually executes a tool call) needs the exact same tool
+    # objects make_agent_node below binds to each agent's LLM -- keyed by
+    # agent slug since two agents' workflows could share a slug/tool name.
+    workflow_tool_lookup: dict[str, dict[str, StructuredTool]] = {}
+    for slug in registry:
+        for workflow_row in workflow_map.get(slug, []):
+            tool = make_workflow_tool(slug, workflow_row, registry, settings_map)
+            workflow_tool_lookup.setdefault(slug, {})[tool.name] = tool
+
+    builder.add_node("tools", make_tools_node(settings_map, workflow_tool_lookup))
     builder.add_node("reflect", make_reflect_node())
 
     memory_agents: set[str] = set()
@@ -1786,7 +2040,7 @@ def build_graph(
                 system_prompt=system_prompt,
                 retrieval_top_k=retrieval_top_k,
                 registry=registry,
-                workflow_def=workflow_map.get(slug),
+                workflow_tools=list(workflow_tool_lookup.get(slug, {}).values()),
                 settings_map=settings_map,
                 agent_type=agent_type,
                 research_config=research_config,

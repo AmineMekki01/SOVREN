@@ -35,7 +35,7 @@ def test_topological_levels_raises_on_a_cycle():
 
 def _definition(nodes: list[WorkflowNode], edges: list[WorkflowEdge] | None = None) -> WorkflowDefinition:
     return WorkflowDefinition(
-        input_schema=["query"], nodes=nodes, edges=edges or [], output="{{a.output}}",
+        input_schema=[{"name": "query"}], nodes=nodes, edges=edges or [], output="{{a.output}}",
     )
 
 
@@ -101,3 +101,21 @@ def test_validate_workflow_definition_rejects_input_referencing_a_nonexistent_no
     definition.nodes[0].inputs = [WorkflowInput(name="ctx", source="ghost_step.output")]
     with pytest.raises(ValueError, match="ghost_step"):
         validate_workflow_definition(definition, accessible_agent_slugs={"agent-a"})
+
+
+def test_non_agent_nodes_skip_the_agent_accessibility_check():
+    from app.domains.agents.schemas.workflows import WorkflowHttpConfig
+
+    definition = WorkflowDefinition(
+        input_schema=[{"name": "query"}],
+        nodes=[
+            WorkflowNode(
+                id="fetch", type="http",
+                http_config=WorkflowHttpConfig(url="https://api.example.com/x"),
+            ),
+        ],
+        edges=[],
+        output="{{fetch.body}}",
+    )
+    # No accessible agents at all -- must not raise, since this node isn't an agent step.
+    validate_workflow_definition(definition, accessible_agent_slugs=set())

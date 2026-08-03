@@ -21,6 +21,7 @@ from app.models.knowledge_source import KnowledgeSource
 from app.models.llm_settings import LLMSettings
 from app.models.message import Message
 from app.models.message_feedback import MessageFeedback
+from app.models.platform_llm_settings import PlatformLLMSettings
 from app.models.secret import Secret
 from app.models.skill import Skill
 from app.models.slack_conversation import SlackConversation
@@ -55,6 +56,7 @@ __all__ = [
     "LLMSettings",
     "Message",
     "MessageFeedback",
+    "PlatformLLMSettings",
     "Secret",
     "Skill",
     "SlackConversation",

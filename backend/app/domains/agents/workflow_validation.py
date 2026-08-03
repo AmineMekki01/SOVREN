@@ -5,6 +5,7 @@ backstop, to order execution (graph.py's _execute_workflow)."""
 from app.domains.agents.schemas.workflows import WorkflowDefinition
 
 MAX_WORKFLOW_NODES = 15
+MAX_WORKFLOWS_PER_AGENT = 10
 
 
 def topological_levels(nodes: dict[str, dict], edges: list[dict]) -> list[list[str]]:
@@ -52,7 +53,7 @@ def validate_workflow_definition(
             raise ValueError(f"Edge '{edge.id}' references unknown target node '{edge.target}'")
 
     for node in definition.nodes:
-        if node.agent_slug not in accessible_agent_slugs:
+        if node.type == "agent" and node.agent_slug not in accessible_agent_slugs:
             raise ValueError(f"Node '{node.id}' references unknown or inaccessible agent '{node.agent_slug}'")
 
     nodes_by_id = {n.id: n.model_dump() for n in definition.nodes}

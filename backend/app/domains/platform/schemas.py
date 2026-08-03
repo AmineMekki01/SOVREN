@@ -7,6 +7,38 @@ from pydantic import BaseModel, ConfigDict, Field
 TenantStatus = Literal["active", "suspended"]
 
 
+class PlatformLLMSettingsOut(BaseModel):
+    """Platform-wide config for the internal/infra LLM calls (query routing,
+    memory checks, RAG query expansion, orchestrator delegation, reflection)
+    that aren't exposed through any per-tenant or per-agent settings screen."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    internal_model_eu_sovereign: str
+    internal_model_frontier: str | None
+    updated_at: datetime
+
+
+class PlatformLLMSettingsUpdate(BaseModel):
+    internal_model_eu_sovereign: str = Field(min_length=1)
+    internal_model_frontier: str | None = None
+
+
+class PlatformModelOption(BaseModel):
+    """A selectable model, scoped to one of the two sovereignty profiles."""
+
+    name: str
+    provider: str
+    label: str
+    jurisdiction: str = ""
+
+
+class PlatformModelOptions(BaseModel):
+    eu_sovereign: list[PlatformModelOption]
+    frontier: list[PlatformModelOption]
+
+
 class TenantMetrics(BaseModel):
     """Tenant metrics: users, conversations, messages, documents, tokens, cost, last activity."""
     users: int = 0

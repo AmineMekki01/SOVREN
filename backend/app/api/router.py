@@ -7,6 +7,7 @@ from app.domains.platform.routers.access_requests_staff import router as platfor
 from app.domains.platform.routers.tenants import router as platform_tenants_router
 from app.domains.platform.routers.usage import router as platform_usage_router
 from app.domains.platform.routers.status import router as platform_status_router
+from app.domains.platform.routers.llm_settings import router as platform_llm_settings_router
 from app.domains.support.routers.issue_reports_staff import router as platform_issue_reports_router
 from app.domains.support.routers.issue_reports import router as issue_reports_router
 from app.domains.identity.routers.auth import router as auth_router
@@ -41,6 +42,7 @@ api_router = APIRouter()
 for _r in (
     health_router, access_requests_router, platform_access_requests_router,
     platform_tenants_router, platform_usage_router, platform_status_router, platform_issue_reports_router,
+    platform_llm_settings_router,
     issue_reports_router, auth_router, conversations_router,
     conversation_folders_router, users_me_router, chat_router,
     chat_upload_router, chat_ws_router, agent_memory_router,

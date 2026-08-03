@@ -1,6 +1,9 @@
+import uuid
+from unittest.mock import AsyncMock
+
 import pytest
 
-from app.domains.agents.llm import get_chat_model
+from app.domains.agents.llm import get_chat_model, resolve_internal_model
 
 
 def _unwrap(model):
@@ -104,3 +107,100 @@ def test_get_num_tokens_never_raises_on_an_unknown_tokenizer():
 
     wrapper = _ConcurrencyLimitedChatModel(object(), _api_semaphore, "nonsense/not-a-model")
     assert wrapper.get_num_tokens("x" * 400) > 0
+
+
+def test_openai_models_disable_reasoning_effort_so_tools_still_work():
+    """OpenAI's classic /v1/chat/completions endpoint rejects function tools
+    combined with reasoning_effort on some models (verified live against
+    gpt-5.6-luna: 'Function tools with reasoning_effort are not supported...
+    set reasoning_effort to none'). ChatLiteLLM's model_kwargs is a genuine
+    passthrough into the completion() call, so this disables it there rather
+    than needing OpenAI's separate /v1/responses API."""
+    m = _unwrap(get_chat_model("gpt-5.6-luna"))
+    assert m.model_kwargs.get("reasoning_effort") == "none"
+
+
+def test_non_openai_models_do_not_get_reasoning_effort():
+    """Scaleway/Anthropic/Mistral don't have this constraint -- only set the
+    param where it's actually needed."""
+    m = _unwrap(get_chat_model("glm-5.2"))
+    assert "reasoning_effort" not in m.model_kwargs
+
+    a = _unwrap(get_chat_model("claude-opus-4-8"))
+    assert "reasoning_effort" not in a.model_kwargs
+
+
+class _NullSession:
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+def _patch_resolve_internal_model(
+    monkeypatch, *, tenant_id, tenant_profile, platform_eu_sovereign, platform_frontier
+):
+    from app.core.tenant_settings_cache import PlatformRuntime, TenantRuntime
+
+    monkeypatch.setattr(
+        "app.core.tenant_context.get_current_tenant", lambda: tenant_id,
+    )
+    monkeypatch.setattr(
+        "app.db.session.async_session_factory", lambda: _NullSession(),
+    )
+    monkeypatch.setattr(
+        "app.core.tenant_settings_cache.get_platform_llm_runtime",
+        AsyncMock(return_value=PlatformRuntime(
+            internal_model_eu_sovereign=platform_eu_sovereign,
+            internal_model_frontier=platform_frontier,
+        )),
+    )
+    monkeypatch.setattr(
+        "app.core.tenant_settings_cache.get_tenant_runtime",
+        AsyncMock(return_value=TenantRuntime(sovereignty_profile=tenant_profile)),
+    )
+
+
+@pytest.mark.asyncio
+async def test_resolve_internal_model_with_no_tenant_uses_eu_sovereign(monkeypatch):
+    """No tenant in context (e.g. a background task) -- stay on the safe,
+    strictest-jurisdiction default rather than guessing."""
+    _patch_resolve_internal_model(
+        monkeypatch, tenant_id=None, tenant_profile="eu_sovereign",
+        platform_eu_sovereign="glm-5.2", platform_frontier="gpt-5.6-luna",
+    )
+    assert await resolve_internal_model() == "glm-5.2"
+
+
+@pytest.mark.asyncio
+async def test_resolve_internal_model_never_gives_a_eu_sovereign_tenant_the_frontier_model(monkeypatch):
+    """The whole point of this feature: an eu_sovereign tenant's internal
+    calls must never leak to a US-jurisdiction model, no matter what the
+    platform admin configured for other tenants."""
+    _patch_resolve_internal_model(
+        monkeypatch, tenant_id=uuid.uuid4(), tenant_profile="eu_sovereign",
+        platform_eu_sovereign="glm-5.2", platform_frontier="gpt-5.6-luna",
+    )
+    assert await resolve_internal_model() == "glm-5.2"
+
+
+@pytest.mark.asyncio
+async def test_resolve_internal_model_uses_frontier_for_a_frontier_tenant(monkeypatch):
+    _patch_resolve_internal_model(
+        monkeypatch, tenant_id=uuid.uuid4(), tenant_profile="frontier_eu_resident",
+        platform_eu_sovereign="glm-5.2", platform_frontier="gpt-5.6-luna",
+    )
+    assert await resolve_internal_model() == "gpt-5.6-luna"
+
+
+@pytest.mark.asyncio
+async def test_resolve_internal_model_falls_back_when_no_frontier_model_configured(monkeypatch):
+    """A frontier tenant is still safe on the eu_sovereign model if the
+    platform admin never set a frontier one -- it's the stricter option, so
+    falling back to it is never a compliance problem."""
+    _patch_resolve_internal_model(
+        monkeypatch, tenant_id=uuid.uuid4(), tenant_profile="frontier_eu_resident",
+        platform_eu_sovereign="glm-5.2", platform_frontier=None,
+    )
+    assert await resolve_internal_model() == "glm-5.2"

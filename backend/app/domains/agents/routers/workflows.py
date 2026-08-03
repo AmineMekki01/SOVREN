@@ -1,12 +1,12 @@
-"""Agent workflow API. One workflow per agent -- draft/publish/version
-lifecycle, mirroring the AgentSettings draft-publish pattern in
-routers/admin.py."""
+"""Agent workflow API. An agent can own several workflows -- draft/publish/
+version lifecycle per workflow, mirroring the AgentSettings draft-publish
+pattern in routers/admin.py."""
 
 import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Path, Request
 from sqlalchemy import func, select
 
 from app.api.deps import AIAdminUser, DbSession
@@ -17,6 +17,7 @@ from app.models import AgentSettings, AgentWorkflow, AgentWorkflowVersion
 from app.domains.agents.schemas.workflows import (
     AgentWorkflowOut,
     AgentWorkflowPublishRequest,
+    AgentWorkflowSummaryOut,
     AgentWorkflowUpsert,
     AgentWorkflowVersionDetail,
     AgentWorkflowVersionOut,
@@ -24,19 +25,33 @@ from app.domains.agents.schemas.workflows import (
     WorkflowTestRunRequest,
     WorkflowTestRunResult,
 )
-from app.domains.agents.workflow_validation import validate_workflow_definition
+from app.domains.agents.workflow_validation import MAX_WORKFLOWS_PER_AGENT, validate_workflow_definition
 
 router = APIRouter(prefix="/admin/agents", tags=["admin"])
 
+_WORKFLOW_SLUG_PATH = Path(..., pattern=r"^[a-z][a-z0-9_-]*$")
 
-async def _get_row(db, slug: str) -> AgentWorkflow | None:
+
+async def _get_row(db, agent_slug: str, workflow_slug: str) -> AgentWorkflow | None:
     tenant_id = get_current_tenant()
     return await db.scalar(
         select(AgentWorkflow).where(
-            AgentWorkflow.owner_agent_slug == slug,
+            AgentWorkflow.owner_agent_slug == agent_slug,
+            AgentWorkflow.slug == workflow_slug,
             AgentWorkflow.tenant_id == tenant_id,
         )
     )
+
+
+async def _list_rows(db, agent_slug: str) -> list[AgentWorkflow]:
+    tenant_id = get_current_tenant()
+    result = await db.scalars(
+        select(AgentWorkflow).where(
+            AgentWorkflow.owner_agent_slug == agent_slug,
+            AgentWorkflow.tenant_id == tenant_id,
+        ).order_by(AgentWorkflow.created_at)
+    )
+    return list(result.all())
 
 
 async def _accessible_agent_slugs(db) -> set[str]:
@@ -69,6 +84,7 @@ def _snapshot(row: AgentWorkflow) -> dict[str, Any]:
     return {
         "name": row.name,
         "description": row.description,
+        "trigger_description": row.trigger_description,
         "enabled": row.enabled,
         "definition": row.definition,
     }
@@ -81,23 +97,37 @@ def _parse_version_id(version_id: str) -> uuid.UUID:
         raise HTTPException(status_code=404, detail="Version not found") from exc
 
 
-@router.get("/{slug}/workflow", response_model=AgentWorkflowOut | None)
-async def get_agent_workflow(slug: str, user: AIAdminUser, db: DbSession) -> AgentWorkflowOut | None:
-    """Get the agent's workflow (live + draft + publish state), or null."""
-    row = await _get_row(db, slug)
-    return AgentWorkflowOut.model_validate(row) if row else None
+@router.get("/{agent_slug}/workflows", response_model=list[AgentWorkflowSummaryOut])
+async def list_agent_workflows(agent_slug: str, user: AIAdminUser, db: DbSession) -> list[AgentWorkflowSummaryOut]:
+    """List all workflows owned by this agent (summary rows, no definition blobs)."""
+    rows = await _list_rows(db, agent_slug)
+    return [AgentWorkflowSummaryOut.model_validate(r) for r in rows]
 
 
-@router.post("/{slug}/workflow/draft", response_model=AgentWorkflowOut)
+@router.get("/{agent_slug}/workflows/{workflow_slug}", response_model=AgentWorkflowOut)
+async def get_agent_workflow(
+    agent_slug: str, user: AIAdminUser, db: DbSession, workflow_slug: str = _WORKFLOW_SLUG_PATH,
+) -> AgentWorkflowOut:
+    """Get one workflow's full state (live + draft + publish state)."""
+    row = await _get_row(db, agent_slug, workflow_slug)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Workflow not found")
+    return AgentWorkflowOut.model_validate(row)
+
+
+@router.post("/{agent_slug}/workflows/{workflow_slug}/draft", response_model=AgentWorkflowOut)
 async def save_agent_workflow_draft(
-    slug: str,
+    agent_slug: str,
     user: AIAdminUser,
     db: DbSession,
     body: AgentWorkflowUpsert,
+    workflow_slug: str = _WORKFLOW_SLUG_PATH,
 ) -> AgentWorkflowOut:
-    """Save pending workflow edits as a draft. Never affects the live
-    workflow or the running graph until /publish is called."""
-    agent = await db.scalar(select(AgentSettings).where(AgentSettings.slug == slug))
+    """Save pending workflow edits as a draft. Creates the row if this
+    (agent_slug, workflow_slug) pair doesn't exist yet -- this doubles as
+    "create a new workflow." Never affects the live workflow or the
+    running graph until /publish is called."""
+    agent = await db.scalar(select(AgentSettings).where(AgentSettings.slug == agent_slug))
     if agent is None:
         raise HTTPException(status_code=404, detail="Agent not found")
 
@@ -108,14 +138,21 @@ async def save_agent_workflow_draft(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    row = await _get_row(db, slug)
+    row = await _get_row(db, agent_slug, workflow_slug)
     if row is None:
-        row = AgentWorkflow(owner_agent_slug=slug, tenant_id=get_current_tenant())
+        existing = await _list_rows(db, agent_slug)
+        if len(existing) >= MAX_WORKFLOWS_PER_AGENT:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Agent already has {MAX_WORKFLOWS_PER_AGENT} workflows, which is the maximum.",
+            )
+        row = AgentWorkflow(owner_agent_slug=agent_slug, slug=workflow_slug, tenant_id=get_current_tenant())
         db.add(row)
 
     row.draft_definition = {
         "name": body.name,
         "description": body.description,
+        "trigger_description": body.trigger_description,
         "enabled": body.enabled,
         "definition": body.definition.model_dump(),
     }
@@ -124,16 +161,17 @@ async def save_agent_workflow_draft(
     return AgentWorkflowOut.model_validate(row)
 
 
-@router.post("/{slug}/workflow/publish", response_model=AgentWorkflowOut)
+@router.post("/{agent_slug}/workflows/{workflow_slug}/publish", response_model=AgentWorkflowOut)
 async def publish_agent_workflow(
-    slug: str,
+    agent_slug: str,
     user: AIAdminUser,
     db: DbSession,
     request: Request,
     body: AgentWorkflowPublishRequest,
+    workflow_slug: str = _WORKFLOW_SLUG_PATH,
 ) -> AgentWorkflowOut:
     """
-    Publish the agent's workflow draft.
+    Publish this workflow's draft.
 
     - If a draft exists, copies it onto the live fields.
     - Snapshots the resulting live state as a new version, so each version
@@ -142,11 +180,11 @@ async def publish_agent_workflow(
       pre-draft snapshot for a brand-new workflow).
     - Sets is_published = true and refreshes the running graph.
     """
-    row = await _get_row(db, slug)
+    row = await _get_row(db, agent_slug, workflow_slug)
     if row is None or (row.draft_definition is None and row.definition is None):
         raise HTTPException(status_code=422, detail="Nothing to publish yet -- save a draft first.")
 
-    agent = await db.scalar(select(AgentSettings).where(AgentSettings.slug == slug))
+    agent = await db.scalar(select(AgentSettings).where(AgentSettings.slug == agent_slug))
     if agent is None:
         raise HTTPException(status_code=404, detail="Agent not found")
 
@@ -162,6 +200,7 @@ async def publish_agent_workflow(
 
         row.name = draft["name"]
         row.description = draft["description"]
+        row.trigger_description = draft.get("trigger_description")
         row.enabled = draft["enabled"]
         row.definition = draft["definition"]
         row.draft_definition = None
@@ -191,10 +230,12 @@ async def publish_agent_workflow(
     return AgentWorkflowOut.model_validate(row)
 
 
-@router.post("/{slug}/workflow/discard-draft", response_model=AgentWorkflowOut)
-async def discard_agent_workflow_draft(slug: str, user: AIAdminUser, db: DbSession) -> AgentWorkflowOut:
+@router.post("/{agent_slug}/workflows/{workflow_slug}/discard-draft", response_model=AgentWorkflowOut)
+async def discard_agent_workflow_draft(
+    agent_slug: str, user: AIAdminUser, db: DbSession, workflow_slug: str = _WORKFLOW_SLUG_PATH,
+) -> AgentWorkflowOut:
     """Discard the pending draft and revert to the currently published state."""
-    row = await _get_row(db, slug)
+    row = await _get_row(db, agent_slug, workflow_slug)
     if row is None:
         raise HTTPException(status_code=404, detail="Workflow not found")
     row.draft_definition = None
@@ -203,12 +244,13 @@ async def discard_agent_workflow_draft(slug: str, user: AIAdminUser, db: DbSessi
     return AgentWorkflowOut.model_validate(row)
 
 
-@router.post("/{slug}/workflow/test-run", response_model=WorkflowTestRunResult)
+@router.post("/{agent_slug}/workflows/{workflow_slug}/test-run", response_model=WorkflowTestRunResult)
 async def test_run_agent_workflow(
-    slug: str,
+    agent_slug: str,
     user: AIAdminUser,
     db: DbSession,
     body: WorkflowTestRunRequest,
+    workflow_slug: str = _WORKFLOW_SLUG_PATH,
 ) -> WorkflowTestRunResult:
     """
     Execute the posted workflow definition directly -- typically the
@@ -219,7 +261,7 @@ async def test_run_agent_workflow(
     row is read or written, and last_run_at is untouched -- test runs are
     explicitly separate from production "last run" data.
     """
-    agent = await db.scalar(select(AgentSettings).where(AgentSettings.slug == slug))
+    agent = await db.scalar(select(AgentSettings).where(AgentSettings.slug == agent_slug))
     if agent is None:
         raise HTTPException(status_code=404, detail="Agent not found")
 
@@ -240,10 +282,12 @@ async def test_run_agent_workflow(
     return WorkflowTestRunResult(output=output, steps=step_trace)
 
 
-@router.get("/{slug}/workflow/versions", response_model=list[AgentWorkflowVersionOut])
-async def list_agent_workflow_versions(slug: str, user: AIAdminUser, db: DbSession) -> list[AgentWorkflowVersionOut]:
-    """List version history for the agent's workflow (newest first)."""
-    row = await _get_row(db, slug)
+@router.get("/{agent_slug}/workflows/{workflow_slug}/versions", response_model=list[AgentWorkflowVersionOut])
+async def list_agent_workflow_versions(
+    agent_slug: str, user: AIAdminUser, db: DbSession, workflow_slug: str = _WORKFLOW_SLUG_PATH,
+) -> list[AgentWorkflowVersionOut]:
+    """List version history for this workflow (newest first)."""
+    row = await _get_row(db, agent_slug, workflow_slug)
     if row is None:
         raise HTTPException(status_code=404, detail="Workflow not found")
     result = await db.scalars(
@@ -254,12 +298,15 @@ async def list_agent_workflow_versions(slug: str, user: AIAdminUser, db: DbSessi
     return [AgentWorkflowVersionOut.model_validate(v) for v in result.all()]
 
 
-@router.get("/{slug}/workflow/versions/{version_id}", response_model=AgentWorkflowVersionDetail)
+@router.get(
+    "/{agent_slug}/workflows/{workflow_slug}/versions/{version_id}",
+    response_model=AgentWorkflowVersionDetail,
+)
 async def get_agent_workflow_version(
-    slug: str, version_id: str, user: AIAdminUser, db: DbSession,
+    agent_slug: str, version_id: str, user: AIAdminUser, db: DbSession, workflow_slug: str = _WORKFLOW_SLUG_PATH,
 ) -> AgentWorkflowVersionDetail:
     """Full snapshot for a single workflow version (view/diff)."""
-    row = await _get_row(db, slug)
+    row = await _get_row(db, agent_slug, workflow_slug)
     if row is None:
         raise HTTPException(status_code=404, detail="Workflow not found")
     version = await db.scalar(
@@ -273,21 +320,22 @@ async def get_agent_workflow_version(
     return AgentWorkflowVersionDetail.model_validate(version)
 
 
-@router.post("/{slug}/workflow/restore/{version_id}", response_model=AgentWorkflowOut)
+@router.post("/{agent_slug}/workflows/{workflow_slug}/restore/{version_id}", response_model=AgentWorkflowOut)
 async def restore_agent_workflow_version(
-    slug: str,
+    agent_slug: str,
     version_id: str,
     user: AIAdminUser,
     db: DbSession,
     request: Request,
+    workflow_slug: str = _WORKFLOW_SLUG_PATH,
 ) -> AgentWorkflowOut:
     """
-    Roll back the agent's workflow to a previous version.
+    Roll back this workflow to a previous version.
 
     Archives the current live state as a new version (same as publish),
     then applies the target version's snapshot to the live row.
     """
-    row = await _get_row(db, slug)
+    row = await _get_row(db, agent_slug, workflow_slug)
     if row is None:
         raise HTTPException(status_code=404, detail="Workflow not found")
 
@@ -315,6 +363,7 @@ async def restore_agent_workflow_version(
     snapshot = target.definition
     row.name = snapshot["name"]
     row.description = snapshot["description"]
+    row.trigger_description = snapshot.get("trigger_description")
     row.enabled = snapshot["enabled"]
     row.definition = snapshot["definition"]
     row.draft_definition = None
@@ -330,10 +379,12 @@ async def restore_agent_workflow_version(
     return AgentWorkflowOut.model_validate(row)
 
 
-@router.delete("/{slug}/workflow", status_code=204)
-async def delete_agent_workflow(slug: str, user: AIAdminUser, db: DbSession, request: Request) -> None:
-    """Delete the agent's workflow, if it has one. Cascades to its versions."""
-    row = await _get_row(db, slug)
+@router.delete("/{agent_slug}/workflows/{workflow_slug}", status_code=204)
+async def delete_agent_workflow(
+    agent_slug: str, user: AIAdminUser, db: DbSession, request: Request, workflow_slug: str = _WORKFLOW_SLUG_PATH,
+) -> None:
+    """Delete this workflow. Cascades to its versions."""
+    row = await _get_row(db, agent_slug, workflow_slug)
     if row is None:
         raise HTTPException(status_code=404, detail="Workflow not found")
     await db.delete(row)

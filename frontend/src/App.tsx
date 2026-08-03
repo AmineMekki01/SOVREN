@@ -12,6 +12,7 @@ import PlatformAccessRequests from "@/pages/platform/access-requests/PlatformAcc
 import PlatformHealth from "@/pages/platform/health/PlatformHealthPage";
 import PlatformIssueReports from "@/pages/platform/issue-reports/PlatformIssueReportsPage";
 import PlatformUsage from "@/pages/platform/usage/PlatformUsagePage";
+import PlatformLlmSettings from "@/pages/platform/llm-settings/PlatformLlmSettingsPage";
 import AdminAgents from "@/pages/admin/agents/AdminAgentsPage";
 import AdminSkills from "@/pages/admin/skills/AdminSkillsPage";
 import AdminConnectors from "@/pages/admin/connectors/AdminConnectorsPage";
@@ -88,6 +89,7 @@ export default function App() {
         <Route path="usage" element={<PlatformUsage />} />
         <Route path="health" element={<PlatformHealth />} />
         <Route path="issue-reports" element={<PlatformIssueReports />} />
+        <Route path="llm-settings" element={<PlatformLlmSettings />} />
       </Route>
       <Route path="/admin" element={<AdminLayout />}>
         <Route index element={<Navigate to="/admin/agents" replace />} />

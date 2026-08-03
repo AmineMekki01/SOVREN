@@ -198,7 +198,7 @@ class AgentRuntime:
 
         agent_registry: dict[str, AgentSpec] = {}
         agent_settings: dict[str, dict] = {}
-        workflows: dict[str, dict] = {}
+        workflows: dict[str, list[dict]] = {}
         try:
             async with async_session_factory() as session:
                 agent_registry, agent_settings, workflows = await build_graph_config(session)
@@ -218,7 +218,7 @@ class AgentRuntime:
         """Rebuild this process's local registry/graph from the DB."""
         agent_registry: dict[str, AgentSpec] = {}
         agent_settings: dict[str, dict] = {}
-        workflows: dict[str, dict] = {}
+        workflows: dict[str, list[dict]] = {}
         try:
             async with async_session_factory() as session:
                 agent_registry, agent_settings, workflows = await build_graph_config(session)
@@ -270,9 +270,12 @@ class AgentRuntime:
 async def build_graph_config(
     session,
     slug: str | None = None,
-) -> tuple[dict[str, AgentSpec], dict[str, dict], dict[str, dict]]:
+) -> tuple[dict[str, AgentSpec], dict[str, dict], dict[str, list[dict]]]:
     """
-    Build (registry, settings_map, workflows) from the DB.
+    Build (registry, settings_map, workflows) from the DB. workflows maps
+    agent slug -> list of that agent's enabled workflow rows (an agent can
+    own several), each exposed as a callable tool rather than a single
+    hijacking definition.
     """
     from app.models import AgentSettings as _AS
 
@@ -291,12 +294,17 @@ async def build_graph_config(
         draft_skill_ids=draft_skill_ids,
     )
 
-    workflows: dict[str, dict] = {}
+    workflows: dict[str, list[dict]] = {}
     wf_result = await session.scalars(select(AgentWorkflow).where(AgentWorkflow.enabled == True))
     for wf in wf_result.all():
         definition = dict(wf.definition)
         definition["enabled"] = wf.enabled
-        workflows[wf.owner_agent_slug] = definition
+        workflows.setdefault(wf.owner_agent_slug, []).append({
+            "slug": wf.slug,
+            "trigger_description": wf.trigger_description,
+            "description": wf.description,
+            "definition": definition,
+        })
 
     registry: dict[str, AgentSpec] = {}
     settings_map: dict[str, dict] = {}
