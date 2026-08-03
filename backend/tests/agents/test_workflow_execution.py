@@ -100,6 +100,35 @@ async def test_instructions_field_renders_variable_placeholders():
 
 
 @pytest.mark.asyncio
+async def test_step_trace_output_is_always_a_string_even_for_numeric_step_outputs():
+    """Regression: WorkflowStepTrace.output is typed `str | None`, but an
+    HTTP or transform step's output_var can resolve to a raw JMESPath value
+    (float, bool, ...). Before this fix, a numeric primary output (e.g. an
+    HTTP step extracting a price) crashed the whole test-run endpoint with a
+    500 at response-model validation, after every step had already run and
+    been billed."""
+    from app.domains.agents.graph import _execute_workflow
+
+    workflow_def = {
+        "enabled": True,
+        "input_schema": [],
+        "nodes": [
+            {"id": "price", "type": "transform", "output_var": "amount",
+             "transform_config": {"outputs": [{"name": "amount", "path": "`139.93`"}]}},
+        ],
+        "edges": [],
+        "output": "{{price.amount}}",
+    }
+
+    _, step_trace = await _execute_workflow(workflow_def, "hello", {}, {})
+
+    price_step = next(s for s in step_trace if s["node_id"] == "price")
+    assert price_step["status"] == "ok"
+    assert price_step["output"] == "139.93"
+    assert isinstance(price_step["output"], str)
+
+
+@pytest.mark.asyncio
 async def test_execute_workflow_runs_independent_nodes_in_parallel():
     from app.domains.agents.graph import _execute_workflow
 

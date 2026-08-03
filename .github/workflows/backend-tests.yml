@@ -41,7 +41,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
-      TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
+      TErecoST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
       REDIS_URL: ${{ secrets.REDIS_URL }}
       FERNET_KEY: ${{ secrets.FERNET_KEY }}
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}

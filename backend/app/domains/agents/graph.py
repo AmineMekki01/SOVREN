@@ -678,9 +678,12 @@ async def _execute_workflow(
             if ok:
                 variables[sid] = step_values
                 output_var = nodes[sid].get("output_var", "output")
+                raw_output = step_values.get(output_var)
                 step_trace.append({
                     "node_id": sid, "label": label, "status": "ok",
-                    "prompt": prompts[sid], "output": step_values.get(output_var), "reason": None,
+                    "prompt": prompts[sid],
+                    "output": raw_output if raw_output is None or isinstance(raw_output, str) else str(raw_output),
+                    "reason": None,
                     "duration_ms": round(elapsed * 1000, 1),
                 })
             else:
