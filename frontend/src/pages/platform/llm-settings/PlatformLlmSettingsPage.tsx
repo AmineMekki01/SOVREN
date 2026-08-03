@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, Cpu, Loader2, Save } from "lucide-react";
-import { api, type PlatformModelOptions } from "@/lib/api";
+import { api, type PlatformModelOption, type PlatformModelOptions } from "@/lib/api";
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
 
 export default function PlatformLlmSettingsPage() {
@@ -87,7 +87,7 @@ export default function PlatformLlmSettingsPage() {
             onChange={(e) => setEuSovereignModel(e.target.value)}
             className="w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary"
           >
-            {options?.eu_sovereign.map((m) => (
+            {options?.eu_sovereign.map((m: PlatformModelOption) => (
               <option key={m.name} value={m.name}>
                 {m.label} ({m.jurisdiction})
               </option>
@@ -107,7 +107,7 @@ export default function PlatformLlmSettingsPage() {
             className="w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary"
           >
             <option value="">{t("llmSettings.frontierNone")}</option>
-            {options?.frontier.map((m) => (
+            {options?.frontier.map((m: PlatformModelOption) => (
               <option key={m.name} value={m.name}>
                 {m.label} ({m.jurisdiction})
               </option>

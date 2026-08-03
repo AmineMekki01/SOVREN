@@ -77,6 +77,7 @@ export * from "@/pages/chat/api";
 export * from "@/pages/platform/access-requests/api";
 export * from "@/pages/platform/health/api";
 export * from "@/pages/platform/issue-reports/api";
+export * from "@/pages/platform/llm-settings/api";
 export * from "@/pages/platform/tenants/api";
 export * from "@/pages/platform/usage/api";
 export * from "@/pages/public/api";
