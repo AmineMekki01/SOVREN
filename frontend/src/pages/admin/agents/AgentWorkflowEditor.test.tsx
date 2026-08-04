@@ -144,6 +144,27 @@ describe("AgentWorkflowEditor", () => {
     expect(screen.getByTestId("workflow-diagram-editor")).toBeInTheDocument();
   });
 
+  it("shows the Workflow tab by default and reveals Overview fields only when that tab is active, without unmounting either", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getAgentWorkflow).mockResolvedValue(makeWorkflow());
+    render(<AgentWorkflowEditor agentSlug="hr" workflowSlug="offboarding" agents={agents} />);
+
+    await user.click(await screen.findByText("Onboarding Flow"));
+
+    // Workflow tab active by default: canvas visible, Overview fields present but hidden.
+    expect(screen.getByTestId("workflow-diagram-editor")).toBeVisible();
+    expect(screen.getByDisplayValue("Guides new hires")).not.toBeVisible();
+
+    await user.click(screen.getByText("workflowEditor.overviewTabLabel"));
+
+    // Overview tab active: fields visible, canvas hidden (but still mounted).
+    expect(screen.getByDisplayValue("Guides new hires")).toBeVisible();
+    expect(screen.getByTestId("workflow-diagram-editor")).not.toBeVisible();
+
+    await user.click(screen.getByText("workflowEditor.workflowTabLabel"));
+    expect(screen.getByTestId("workflow-diagram-editor")).toBeVisible();
+  });
+
   it("deleting a workflow calls api.deleteAgentWorkflow and returns to the empty state", async () => {
     const user = userEvent.setup();
     vi.mocked(api.getAgentWorkflow).mockResolvedValue(makeWorkflow());

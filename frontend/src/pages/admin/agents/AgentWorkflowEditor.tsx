@@ -118,6 +118,7 @@ export default function AgentWorkflowEditor({ agentSlug, workflowSlug, agents }:
   const [showVersions, setShowVersions] = useState(false);
   const [versions, setVersions] = useState<AgentWorkflowVersion[]>([]);
   const [restoring, setRestoring] = useState(false);
+  const [editorTab, setEditorTab] = useState<"overview" | "workflow">("workflow");
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -152,6 +153,7 @@ export default function AgentWorkflowEditor({ agentSlug, workflowSlug, agents }:
   const startCreate = () => {
     setEditing(makeEmptyWorkflow(t));
     setIsEditing(true);
+    setEditorTab("workflow");
   };
 
   const startEdit = () => {
@@ -159,6 +161,7 @@ export default function AgentWorkflowEditor({ agentSlug, workflowSlug, agents }:
     const base = draftFromWorkflow(workflow, t);
     setEditing({ ...base, definition: { ...base.definition, nodes: [...base.definition.nodes], edges: [...base.definition.edges] } });
     setIsEditing(true);
+    setEditorTab("workflow");
   };
 
   const handleWorkflowChange = useCallback((next: AgentWorkflow | AgentWorkflowUpsert) => {
@@ -488,65 +491,19 @@ export default function AgentWorkflowEditor({ agentSlug, workflowSlug, agents }:
             </button>
           </div>
 
-          <div className="flex items-center gap-3 border-b border-line/60 px-6 py-3 bg-canvas">
-            <span className="text-xs font-medium text-tertiary shrink-0">{t("workflowEditor.descriptionLabel")}</span>
-            <input
-              value={editing.description || ""}
-              onChange={(e) => updateMeta("description", e.target.value)}
-              placeholder={t("workflowEditor.descriptionPlaceholder")}
-              className="flex-1 rounded-xl border border-line/60 bg-card px-3 py-1.5 text-sm text-secondary outline-none transition focus:border-brand/40 focus:ring-2 focus:ring-brand/10"
-            />
-          </div>
-
-          <div className="border-b border-line/60 px-6 py-3 bg-canvas">
-            <label className="block">
-              <span className="text-xs font-medium text-secondary">{t("workflowEditor.triggerDescriptionField")}</span>
-              <p className="text-[11px] text-tertiary mb-1">{t("workflowEditor.triggerDescriptionHint")}</p>
-              <textarea
-                aria-label={t("workflowEditor.triggerDescriptionField")}
-                value={editing.trigger_description || ""}
-                onChange={(e) => updateMeta("trigger_description", e.target.value)}
-                rows={2}
-                className="w-full resize-y rounded-xl border border-line/60 bg-card px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50"
-              />
-            </label>
-          </div>
-
-          <div className="border-b border-line/60 px-6 py-3 bg-canvas">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-secondary">{t("workflowEditor.inputSchemaLabel")}</span>
-              <button
-                onClick={addInputSchemaEntry}
-                className="flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-secondary transition hover:bg-hover"
-              >
-                <Plus className="h-3 w-3" />
-                {t("workflowEditor.add")}
-              </button>
-            </div>
-            <div className="mt-2 space-y-2">
-              {editing.definition.input_schema.map((entry, index) => (
-                <div key={index} className="flex gap-2">
-                  <input
-                    value={entry.name}
-                    onChange={(e) => updateInputSchemaEntry(index, "name", e.target.value)}
-                    placeholder={t("workflowEditor.inputSchemaNamePlaceholder")}
-                    className="w-1/3 rounded-lg border border-line bg-card px-2 py-1.5 text-xs text-primary outline-none"
-                  />
-                  <input
-                    value={entry.description || ""}
-                    onChange={(e) => updateInputSchemaEntry(index, "description", e.target.value)}
-                    placeholder={t("workflowEditor.inputSchemaDescriptionPlaceholder")}
-                    className="flex-1 rounded-lg border border-line bg-card px-2 py-1.5 text-xs text-primary outline-none"
-                  />
-                  <button
-                    onClick={() => removeInputSchemaEntry(index)}
-                    className="shrink-0 rounded-lg border border-line bg-card px-2 text-tertiary transition hover:bg-hover hover:text-danger"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              ))}
-            </div>
+          <div className="flex items-center gap-1 border-b border-line/60 bg-canvas px-6 pt-2">
+            <button
+              onClick={() => setEditorTab("overview")}
+              className={"rounded-t-lg px-3 py-2 text-sm font-medium transition " + (editorTab === "overview" ? "border-b-2 border-brand text-primary" : "text-tertiary hover:text-secondary")}
+            >
+              {t("workflowEditor.overviewTabLabel")}
+            </button>
+            <button
+              onClick={() => setEditorTab("workflow")}
+              className={"rounded-t-lg px-3 py-2 text-sm font-medium transition " + (editorTab === "workflow" ? "border-b-2 border-brand text-primary" : "text-tertiary hover:text-secondary")}
+            >
+              {t("workflowEditor.workflowTabLabel")}
+            </button>
           </div>
 
           {error && (
@@ -556,7 +513,70 @@ export default function AgentWorkflowEditor({ agentSlug, workflowSlug, agents }:
             </div>
           )}
 
-          <div className="flex-1 min-h-0 p-4">
+          <div hidden={editorTab !== "overview"}>
+            <div className="flex items-center gap-3 border-b border-line/60 px-6 py-3 bg-canvas">
+              <span className="text-xs font-medium text-tertiary shrink-0">{t("workflowEditor.descriptionLabel")}</span>
+              <input
+                value={editing.description || ""}
+                onChange={(e) => updateMeta("description", e.target.value)}
+                placeholder={t("workflowEditor.descriptionPlaceholder")}
+                className="flex-1 rounded-xl border border-line/60 bg-card px-3 py-1.5 text-sm text-secondary outline-none transition focus:border-brand/40 focus:ring-2 focus:ring-brand/10"
+              />
+            </div>
+
+            <div className="border-b border-line/60 px-6 py-3 bg-canvas">
+              <label className="block">
+                <span className="text-xs font-medium text-secondary">{t("workflowEditor.triggerDescriptionField")}</span>
+                <p className="text-[11px] text-tertiary mb-1">{t("workflowEditor.triggerDescriptionHint")}</p>
+                <textarea
+                  aria-label={t("workflowEditor.triggerDescriptionField")}
+                  value={editing.trigger_description || ""}
+                  onChange={(e) => updateMeta("trigger_description", e.target.value)}
+                  rows={2}
+                  className="w-full resize-y rounded-xl border border-line/60 bg-card px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50"
+                />
+              </label>
+            </div>
+
+            <div className="border-b border-line/60 px-6 py-3 bg-canvas">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-secondary">{t("workflowEditor.inputSchemaLabel")}</span>
+                <button
+                  onClick={addInputSchemaEntry}
+                  className="flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-secondary transition hover:bg-hover"
+                >
+                  <Plus className="h-3 w-3" />
+                  {t("workflowEditor.add")}
+                </button>
+              </div>
+              <div className="mt-2 space-y-2">
+                {editing.definition.input_schema.map((entry, index) => (
+                  <div key={index} className="flex gap-2">
+                    <input
+                      value={entry.name}
+                      onChange={(e) => updateInputSchemaEntry(index, "name", e.target.value)}
+                      placeholder={t("workflowEditor.inputSchemaNamePlaceholder")}
+                      className="w-1/3 rounded-lg border border-line bg-card px-2 py-1.5 text-xs text-primary outline-none"
+                    />
+                    <input
+                      value={entry.description || ""}
+                      onChange={(e) => updateInputSchemaEntry(index, "description", e.target.value)}
+                      placeholder={t("workflowEditor.inputSchemaDescriptionPlaceholder")}
+                      className="flex-1 rounded-lg border border-line bg-card px-2 py-1.5 text-xs text-primary outline-none"
+                    />
+                    <button
+                      onClick={() => removeInputSchemaEntry(index)}
+                      className="shrink-0 rounded-lg border border-line bg-card px-2 text-tertiary transition hover:bg-hover hover:text-danger"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex-1 min-h-0 p-4" hidden={editorTab !== "workflow"}>
             <WorkflowDiagramEditor
               workflowKey={agentSlug}
               agentSlug={agentSlug}

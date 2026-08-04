@@ -8,6 +8,15 @@ vi.mock("@/lib/api", () => ({
   },
 }));
 
+vi.mock("./YamlEditorPanel", () => ({
+  default: ({ value, onChange, error }: { value: string; onChange: (next: string) => void; error?: string | null }) => (
+    <div>
+      {error && <div>{error}</div>}
+      <textarea aria-label="yaml editor" value={value} onChange={(e) => onChange(e.target.value)} />
+    </div>
+  ),
+}));
+
 import WorkflowDiagramEditor from "./WorkflowDiagramEditor";
 import { api } from "@/lib/api";
 import type { AgentSetting, AgentWorkflowUpsert, WorkflowEdge, WorkflowNode } from "@/lib/api";
@@ -930,5 +939,74 @@ describe("WorkflowDiagramEditor test mode", () => {
 
     const last = onChange.mock.calls.at(-1)?.[0];
     expect(last.definition.nodes[0]).not.toHaveProperty("traceStatus");
+  });
+});
+
+describe("YAML mode", () => {
+  it("switching to YAML mode shows the current graph as text", async () => {
+    const user = userEvent.setup();
+    const workflow = makeWorkflow([makeNode({ id: "step_1", agent_slug: "support" })]);
+    render(
+      <WorkflowDiagramEditor workflowKey="hr" agentSlug="hr" agents={agents} workflow={workflow} onChange={vi.fn()} onTestRun={vi.fn()} />
+    );
+
+    await user.click(screen.getByText("workflowEditor.yamlModeLabel"));
+
+    const textbox = screen.getByRole("textbox") as HTMLTextAreaElement;
+    expect(textbox.value).toContain("support");
+    expect(textbox.value).toContain("step_1.result");
+  });
+
+  it("editing YAML and switching to Canvas applies the change", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const workflow = makeWorkflow([makeNode({ id: "step_1", agent_slug: "support", label: "Original Label" })]);
+    render(
+      <WorkflowDiagramEditor workflowKey="hr" agentSlug="hr" agents={agents} workflow={workflow} onChange={onChange} onTestRun={vi.fn()} />
+    );
+
+    await user.click(screen.getByText("workflowEditor.yamlModeLabel"));
+    const textbox = screen.getByRole("textbox");
+    fireEvent.change(textbox, {
+      target: {
+        value: "nodes:\n  - id: step_1\n    type: agent\n    agent_slug: support\n    label: Renamed\noutput: ''\nedges: []",
+      },
+    });
+    await user.click(screen.getByText("workflowEditor.editModeLabel"));
+
+    const lastCall = onChange.mock.calls[onChange.mock.calls.length - 1][0];
+    expect(lastCall.definition.nodes[0].label).toBe("Renamed");
+  });
+
+  it("invalid YAML blocks switching back to Canvas and shows an error", async () => {
+    const user = userEvent.setup();
+    const workflow = makeWorkflow([]);
+    render(
+      <WorkflowDiagramEditor workflowKey="hr" agentSlug="hr" agents={agents} workflow={workflow} onChange={vi.fn()} onTestRun={vi.fn()} />
+    );
+
+    await user.click(screen.getByText("workflowEditor.yamlModeLabel"));
+    const textbox = screen.getByRole("textbox");
+    fireEvent.change(textbox, { target: { value: "nodes: [" } });
+    await user.click(screen.getByText("workflowEditor.editModeLabel"));
+
+    expect(await screen.findByText(/Invalid YAML/)).toBeInTheDocument();
+    // still in YAML mode -- the Add Node button (edit-mode only) must not be present
+    expect(screen.queryByText("workflowEditor.addNode")).not.toBeInTheDocument();
+  });
+
+  it("a node's canvas position survives round-tripping through YAML unchanged", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const workflow = makeWorkflow([makeNode({ id: "step_1", agent_slug: "support", position: { x: 777, y: 888 } })]);
+    render(
+      <WorkflowDiagramEditor workflowKey="hr" agentSlug="hr" agents={agents} workflow={workflow} onChange={onChange} onTestRun={vi.fn()} />
+    );
+
+    await user.click(screen.getByText("workflowEditor.yamlModeLabel"));
+    await user.click(screen.getByText("workflowEditor.editModeLabel"));
+
+    const lastCall = onChange.mock.calls[onChange.mock.calls.length - 1][0];
+    expect(lastCall.definition.nodes[0].position).toEqual({ x: 777, y: 888 });
   });
 });

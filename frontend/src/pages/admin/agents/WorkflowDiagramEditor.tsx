@@ -30,6 +30,7 @@ import {
   ArrowRight,
   Bot,
   CheckCircle2,
+  FileCode,
   Globe,
   Loader2,
   Maximize2,
@@ -63,11 +64,9 @@ import {
   type WorkflowTransformConfig,
 } from "@/lib/api";
 import "@xyflow/react/dist/style.css";
+import YamlEditorPanel from "./YamlEditorPanel";
+import { createDefaultPosition, graphToYaml, mergeNodePositions, WorkflowYamlError, yamlToGraph } from "./workflowYaml";
 
-// The editor's editing state is always a full AgentWorkflowUpsert (see
-// AgentWorkflowEditor's EditingDraft) -- never a raw AgentWorkflow, whose
-// live definition/name can be null pre-publish -- so the canvas never has
-// to handle a workflow with no definition at all.
 export type WorkflowDraft = AgentWorkflowUpsert;
 
 // Must match backend/app/domains/agents/workflow_validation.py's MAX_WORKFLOW_NODES.
@@ -104,11 +103,6 @@ const DEFAULT_HTTP_CONFIG: WorkflowHttpConfig = {
 const DEFAULT_TRANSFORM_CONFIG: WorkflowTransformConfig = {
   outputs: [{ name: "result", path: "" }],
 };
-
-const createDefaultPosition = (index: number): WorkflowPosition => ({
-  x: 100 + index * 340,
-  y: 120 + (index % 2) * 170,
-});
 
 const makeDefaultNode = (
   t: TFunction,
@@ -173,12 +167,12 @@ const makeDefaultTransformNode = (t: TFunction, index: number): WorkflowNode => 
   position: createDefaultPosition(index),
 });
 
-const normalizePosition = (position: WorkflowPosition | null | undefined, index: number): XYPosition => ({
+export const normalizePosition = (position: WorkflowPosition | null | undefined, index: number): XYPosition => ({
   x: position?.x ?? createDefaultPosition(index).x,
   y: position?.y ?? createDefaultPosition(index).y,
 });
 
-const serializeNode = (node: Node<CanvasNodeData>): WorkflowNode => ({
+export const serializeNode = (node: Node<CanvasNodeData>): WorkflowNode => ({
   id: node.id,
   type: node.data.nodeType,
   agent_slug: node.data.nodeType === "agent" ? node.data.agentSlug : null,
@@ -193,11 +187,48 @@ const serializeNode = (node: Node<CanvasNodeData>): WorkflowNode => ({
   position: node.position,
 });
 
-const serializeEdge = (edge: Edge): WorkflowEdge => ({
+export const serializeEdge = (edge: Edge): WorkflowEdge => ({
   id: edge.id,
   source: edge.source,
   target: edge.target,
   condition: (edge.data?.condition as WorkflowCondition | undefined) ?? null,
+});
+
+export const toCanvasNode = (
+  node: WorkflowNode,
+  index: number,
+  availableAgents: AgentSetting[],
+  t: TFunction,
+): Node<CanvasNodeData> => {
+  const outputVar = node.output_var || node.outputs?.[0]?.name || "output";
+  const label = node.label || availableAgents.find((a) => a.slug === node.agent_slug)?.name || node.agent_slug || node.id;
+  return {
+    id: node.id,
+    type: "workflowStep",
+    position: normalizePosition(node.position, index),
+    data: {
+      nodeType: node.type || "agent",
+      label,
+      agentSlug: node.agent_slug || "",
+      agentName: availableAgents.find((a) => a.slug === node.agent_slug)?.name || node.agent_slug || t("workflowEditor.chooseAgent"),
+      instructions: node.instructions || "",
+      inputs: node.inputs || [],
+      outputs: node.outputs || [],
+      outputVar,
+      httpConfig: node.http_config || DEFAULT_HTTP_CONFIG,
+      transformConfig: node.transform_config || DEFAULT_TRANSFORM_CONFIG,
+    },
+  } satisfies Node<CanvasNodeData>;
+};
+
+export const toCanvasEdge = (edge: WorkflowEdge, onDelete: (id: string) => void): Edge => ({
+  id: edge.id,
+  source: edge.source,
+  target: edge.target,
+  type: "workflowEdge",
+  animated: true,
+  markerEnd: { type: MarkerType.ArrowClosed },
+  data: { onDelete, condition: edge.condition ?? null },
 });
 
 export function computeTopologicalLevels(
@@ -497,7 +528,9 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
   const [canvasNodes, setCanvasNodes] = useState<Node<CanvasNodeData>[]>([]);
   const [canvasEdges, setCanvasEdges] = useState<Edge[]>([]);
   const [fullscreen, setFullscreen] = useState(false);
-  const [mode, setMode] = useState<"edit" | "test">("edit");
+  const [mode, setMode] = useState<"edit" | "yaml" | "test">("edit");
+  const [yamlText, setYamlText] = useState("");
+  const [yamlError, setYamlError] = useState<string | null>(null);
   const [testInputValues, setTestInputValues] = useState<Record<string, string>>({});
   const [testRunning, setTestRunning] = useState(false);
   const [testError, setTestError] = useState<string | null>(null);
@@ -536,7 +569,47 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
     );
   }, []);
 
-  const switchMode = (next: "edit" | "test") => {
+  const switchMode = (next: "edit" | "yaml" | "test") => {
+    if (mode === "yaml" && next !== "yaml") {
+      // Leaving YAML: apply the edited text back into the canvas state.
+      // Blocked while the text doesn't parse -- there is nothing valid to
+      // switch the canvas to.
+      let graph;
+      try {
+        graph = yamlToGraph(yamlText);
+      } catch (e) {
+        setYamlError(e instanceof WorkflowYamlError ? e.message : String(e));
+        return;
+      }
+      const currentWorkflow = workflowRef.current;
+      const previousNodes = canvasNodes.map(serializeNode);
+      const mergedNodes = mergeNodePositions(graph.nodes, previousNodes);
+      const nextCanvasNodes = mergedNodes.map((node, index) => toCanvasNode(node, index, availableAgents, t));
+      const nextCanvasEdges = graph.edges.map((edge) => toCanvasEdge(edge, removeEdge));
+      setCanvasNodes(nextCanvasNodes);
+      setCanvasEdges(nextCanvasEdges);
+      setYamlError(null);
+      if (currentWorkflow) {
+        onChange({
+          ...currentWorkflow,
+          definition: { ...currentWorkflow.definition, nodes: mergedNodes, edges: graph.edges, output: graph.output },
+        });
+      }
+    }
+
+    if (next === "yaml" && mode !== "yaml") {
+      // Entering YAML: serialize the current canvas state to text.
+      const currentWorkflow = workflowRef.current;
+      setYamlText(
+        graphToYaml({
+          nodes: canvasNodes.map(serializeNode),
+          edges: canvasEdges.map(serializeEdge),
+          output: currentWorkflow?.definition.output ?? "",
+        })
+      );
+      setYamlError(null);
+    }
+
     setMode(next);
     setSelectedNodeId(null);
     setSelectedEdgeId(null);
@@ -638,37 +711,11 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
       return;
     }
 
-    const nodes = currentWorkflow.definition.nodes.map((node, index) => {
-      const outputVar = node.output_var || node.outputs?.[0]?.name || "output";
-      const label = node.label || availableAgents.find((a) => a.slug === node.agent_slug)?.name || node.agent_slug || node.id;
-      return {
-        id: node.id,
-        type: "workflowStep",
-        position: normalizePosition(node.position, index),
-        data: {
-          nodeType: node.type || "agent",
-          label,
-          agentSlug: node.agent_slug || "",
-          agentName: availableAgents.find((a) => a.slug === node.agent_slug)?.name || node.agent_slug || t("workflowEditor.chooseAgent"),
-          instructions: node.instructions || "",
-          inputs: node.inputs || [],
-          outputs: node.outputs || [],
-          outputVar,
-          httpConfig: node.http_config || DEFAULT_HTTP_CONFIG,
-          transformConfig: node.transform_config || DEFAULT_TRANSFORM_CONFIG,
-        },
-      } satisfies Node<CanvasNodeData>;
-    });
+    const nodes = currentWorkflow.definition.nodes.map((node, index) =>
+      toCanvasNode(node, index, availableAgents, t)
+    );
 
-    const edges: Edge[] = currentWorkflow.definition.edges.map((edge) => ({
-      id: edge.id,
-      source: edge.source,
-      target: edge.target,
-      type: "workflowEdge",
-      animated: true,
-      markerEnd: { type: MarkerType.ArrowClosed },
-      data: { onDelete: removeEdge, condition: edge.condition ?? null },
-    }));
+    const edges: Edge[] = currentWorkflow.definition.edges.map((edge) => toCanvasEdge(edge, removeEdge));
 
     setCanvasNodes(nodes);
     setCanvasEdges(edges);
@@ -937,6 +984,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
     <>
       <div className={fullscreen ? "grid h-full grid-cols-[minmax(0,1fr)_400px] gap-4" : "grid h-full grid-cols-[minmax(0,1fr)_360px] gap-4"}>
         <div className={fullscreen ? "relative h-full overflow-hidden rounded-2xl border border-line bg-canvas" : "relative h-full overflow-hidden rounded-2xl border border-line bg-canvas"}>
+        {mode !== "yaml" && (
         <Panel position="top-left" className="pointer-events-none z-10">
           <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-line bg-canvas/95 px-3 py-2 shadow-lg backdrop-blur">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand/10 text-brand">
@@ -948,6 +996,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
             </div>
           </div>
         </Panel>
+        )}
 
         <Panel position="top-right" className="pointer-events-none z-10">
           <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-line bg-canvas/95 px-2 py-2 shadow-lg backdrop-blur">
@@ -958,6 +1007,13 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
               >
                 <Pencil className="h-3.5 w-3.5" />
                 {t("workflowEditor.editModeLabel")}
+              </button>
+              <button
+                onClick={() => switchMode("yaml")}
+                className={"flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition " + (mode === "yaml" ? "bg-brand text-white" : "text-secondary hover:bg-hover")}
+              >
+                <FileCode className="h-3.5 w-3.5" />
+                {t("workflowEditor.yamlModeLabel")}
               </button>
               <button
                 onClick={() => switchMode("test")}
@@ -1081,6 +1137,12 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
           />
         </ReactFlow>
 
+        {mode === "yaml" && (
+          <div className="absolute inset-0 bg-canvas">
+            <YamlEditorPanel value={yamlText} onChange={setYamlText} error={yamlError} />
+          </div>
+        )}
+
         {mode === "edit" && (
           <div className="absolute bottom-4 right-4 rounded-xl border border-line bg-canvas/95 px-3 py-2 text-xs text-tertiary shadow-lg backdrop-blur">
             {t("workflowEditor.connectArrowsHint")}
@@ -1088,6 +1150,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
         )}
         </div>
 
+        {mode !== "yaml" && (
         <aside className="rounded-2xl border border-line bg-canvas p-4 shadow-xl shadow-black/20 overflow-y-auto min-h-0">
         <div className="flex items-start justify-between gap-3 border-b border-line pb-3">
           <div>
@@ -1870,6 +1933,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
           </div>
         )}
         </aside>
+        )}
       </div>
     </>
   );
