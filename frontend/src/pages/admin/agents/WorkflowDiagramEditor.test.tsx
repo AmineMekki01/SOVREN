@@ -19,7 +19,7 @@ vi.mock("./YamlEditorPanel", () => ({
 
 import WorkflowDiagramEditor from "./WorkflowDiagramEditor";
 import { api } from "@/lib/api";
-import type { AgentSetting, AgentWorkflowUpsert, WorkflowEdge, WorkflowNode } from "@/lib/api";
+import type { AgentSetting, AgentWorkflowUpsert, WorkflowEdge, WorkflowInputDeclaration, WorkflowNode } from "@/lib/api";
 
 // @xyflow/react measures its pane via ResizeObserver, which jsdom doesn't
 // implement. A no-op stub is enough for nodes/edges to render normally.
@@ -94,17 +94,21 @@ function makeNode(overrides: Partial<WorkflowNode> = {}): WorkflowNode {
   };
 }
 
-function makeWorkflow(nodes: WorkflowNode[], edges: WorkflowEdge[] = []): AgentWorkflowUpsert {
+function makeWorkflow(
+  nodes: WorkflowNode[],
+  edges: WorkflowEdge[] = [],
+  inputFields: WorkflowInputDeclaration[] = [{ name: "query", description: "" }],
+): AgentWorkflowUpsert {
+  const inputNode: WorkflowNode = {
+    id: "input",
+    type: "input",
+    input_config: { fields: inputFields },
+  };
   return {
     name: "Test Workflow",
     description: "",
     enabled: false,
-    definition: {
-      input_schema: [{ name: "query", description: "" }],
-      nodes,
-      edges,
-      output: "{{step_1.result}}",
-    },
+    definition: { nodes: [...nodes, inputNode], edges },
   };
 }
 
@@ -309,10 +313,10 @@ describe("WorkflowDiagramEditor", () => {
     await user.click(screen.getByText("workflowEditor.nodeTypeAgent"));
 
     const last = onChange.mock.calls.at(-1)?.[0];
-    expect(last.definition.nodes).toHaveLength(2);
-    expect(last.definition.edges).toHaveLength(1);
-    expect(last.definition.edges[0]).toMatchObject({ source: "step_1", target: "step_2" });
-    expect(last.definition.nodes[1].agent_slug).toBe("support");
+    expect(last.definition.nodes).toHaveLength(4);
+    const newNode = last.definition.nodes[last.definition.nodes.length - 1];
+    expect(newNode.agent_slug).toBe("support");
+    expect(last.definition.edges.find((e: WorkflowEdge) => e.target === newNode.id)).toMatchObject({ source: "step_1", target: newNode.id });
   });
 
   it("Add Node menu creates an http node with default config", async () => {
@@ -495,8 +499,10 @@ describe("WorkflowDiagramEditor", () => {
     await user.click(screen.getByTitle("workflowEditor.addBranchTooltip"));
 
     const last = onChange.mock.calls.at(-1)?.[0];
-    expect(last.definition.nodes).toHaveLength(2);
-    expect(last.definition.edges[0]).toMatchObject({ source: "step_1", target: "step_2" });
+    expect(last.definition.nodes).toHaveLength(4);
+    const branchEdge = last.definition.edges.find((e: WorkflowEdge) => e.source === "step_1" && e.target !== "output");
+    expect(branchEdge).toBeDefined();
+    expect(last.definition.nodes.find((n: WorkflowNode) => n.id === branchEdge!.target)?.agent_slug).toBe("support");
   });
 
   it("deleting the selected node removes it and its edges, and moves selection elsewhere", async () => {
@@ -525,8 +531,99 @@ describe("WorkflowDiagramEditor", () => {
     expect(screen.queryByText("Step 2")).not.toBeInTheDocument();
     expect(screen.getByText("Step 1")).toBeInTheDocument();
     const last = onChange.mock.calls.at(-1)?.[0];
-    expect(last.definition.nodes).toHaveLength(1);
+    expect(last.definition.nodes).toHaveLength(3);
     expect(last.definition.edges).toHaveLength(0);
+  });
+
+  it("does not offer a delete button for the Input node", () => {
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr" agentSlug="hr" agents={agents}
+        workflow={makeWorkflow([makeNode()])}
+        onChange={vi.fn()} onTestRun={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByText("workflowEditor.inputNodeTitle"));
+    expect(screen.queryByTitle("workflowEditor.deleteNodeTooltip")).not.toBeInTheDocument();
+  });
+
+  it("editing an Input node field's name and description updates it and calls onChange", async () => {
+    const onChange = vi.fn();
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr" agentSlug="hr" agents={agents}
+        workflow={makeWorkflow([makeNode()])}
+        onChange={onChange} onTestRun={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByText("workflowEditor.inputNodeTitle"));
+    fireEvent.change(screen.getByPlaceholderText("workflowEditor.inputSchemaNamePlaceholder"), {
+      target: { value: "employee_id" },
+    });
+
+    const last = onChange.mock.calls.at(-1)?.[0];
+    const inputNode = last.definition.nodes.find((n: WorkflowNode) => n.id === "input");
+    expect(inputNode.input_config.fields[0].name).toBe("employee_id");
+  });
+
+  it("does not offer a delete button for the Output node, and picking a source updates output_config", async () => {
+    const onChange = vi.fn();
+    const outputNode: WorkflowNode = {
+      id: "output", type: "output",
+      output_config: { source: "" },
+      position: { x: 700, y: 100 },
+    };
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr" agentSlug="hr" agents={agents}
+        workflow={{
+          name: "Test Workflow", description: "", enabled: false,
+          definition: {
+            nodes: [makeNode(), outputNode],
+            edges: [{ id: "e1", source: "step_1", target: "output" }],
+          },
+        }}
+        onChange={onChange} onTestRun={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByText("workflowEditor.outputNodeTitle"));
+    expect(screen.queryByTitle("workflowEditor.deleteNodeTooltip")).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("workflowEditor.outputSourceLabel"), {
+      target: { value: "step_1.result" },
+    });
+
+    const last = onChange.mock.calls.at(-1)?.[0];
+    const outNode = last.definition.nodes.find((n: WorkflowNode) => n.id === "output");
+    expect(outNode.output_config).toEqual({ source: "step_1.result" });
+  });
+
+  it("editing a Summarize node's instructions updates it and calls onChange", () => {
+    const onChange = vi.fn();
+    const summarizeNode: WorkflowNode = {
+      id: "s1", type: "summarize",
+      summarize_config: { instructions: "" },
+      position: { x: 400, y: 100 },
+    };
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr" agentSlug="hr" agents={agents}
+        workflow={makeWorkflow([makeNode(), summarizeNode])}
+        onChange={onChange} onTestRun={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByText("workflowEditor.nodeTypeSummarize"));
+    fireEvent.change(screen.getByLabelText("workflowEditor.summarizeInstructionsLabel"), {
+      target: { value: "Summarize {{step_1.result}} for the user." },
+    });
+
+    const last = onChange.mock.calls.at(-1)?.[0];
+    const node = last.definition.nodes.find((n: WorkflowNode) => n.id === "s1");
+    expect(node.summarize_config).toEqual({ instructions: "Summarize {{step_1.result}} for the user." });
   });
 
   it("removing an upstream node makes a downstream node's input source show as invalid", async () => {
@@ -728,8 +825,7 @@ describe("WorkflowDiagramEditor test mode", () => {
 
   it("shows the input's description as a hint under the field", async () => {
     const user = userEvent.setup();
-    const workflowWithHint = makeWorkflow([makeNode()], []);
-    workflowWithHint.definition.input_schema = [{ name: "query", description: "the topic to research" }];
+    const workflowWithHint = makeWorkflow([makeNode()], [], [{ name: "query", description: "the topic to research" }]);
     render(
       <WorkflowDiagramEditor
         workflowKey="hr" agentSlug="hr" agents={agents}

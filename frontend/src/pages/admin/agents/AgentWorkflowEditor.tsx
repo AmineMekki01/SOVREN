@@ -28,6 +28,7 @@ import {
 import WorkflowDiagramEditor from "@/pages/admin/agents/WorkflowDiagramEditor";
 import WorkflowVersionsPanel from "@/pages/admin/agents/WorkflowVersionsPanel";
 import { formatDateTime } from "./agentUtils";
+import { synthesizeInputOutputNodes } from "@/pages/admin/agents/workflowYaml";
 
 interface Props {
   agentSlug: string;
@@ -40,12 +41,12 @@ const makeEmptyWorkflow = (t: TFunction): AgentWorkflowUpsert => ({
   description: "",
   trigger_description: "",
   enabled: false,
-  definition: {
-    input_schema: [{ name: "query", description: "" }],
+  definition: synthesizeInputOutputNodes({
     nodes: [makeStep(t, 0)],
     edges: [],
+    input_schema: [{ name: "query", description: "" }],
     output: "{{step_1.output}}",
-  },
+  }),
 });
 
 const makeStep = (t: TFunction, index: number, prevOutputVar?: string): WorkflowNode => ({
@@ -265,50 +266,6 @@ export default function AgentWorkflowEditor({ agentSlug, workflowSlug, agents }:
 
   const toggleWorkflowEnabled = () => {
     setEditing((prev) => (prev ? { ...prev, enabled: !prev.enabled } : prev));
-  };
-
-  const addInputSchemaEntry = () => {
-    setEditing((prev) =>
-      prev
-        ? {
-            ...prev,
-            definition: {
-              ...prev.definition,
-              input_schema: [...prev.definition.input_schema, { name: "", description: "" }],
-            },
-          }
-        : prev
-    );
-  };
-
-  const updateInputSchemaEntry = (index: number, field: "name" | "description", value: string) => {
-    setEditing((prev) =>
-      prev
-        ? {
-            ...prev,
-            definition: {
-              ...prev.definition,
-              input_schema: prev.definition.input_schema.map((entry, i) =>
-                i === index ? { ...entry, [field]: value } : entry
-              ),
-            },
-          }
-        : prev
-    );
-  };
-
-  const removeInputSchemaEntry = (index: number) => {
-    setEditing((prev) =>
-      prev
-        ? {
-            ...prev,
-            definition: {
-              ...prev.definition,
-              input_schema: prev.definition.input_schema.filter((_, i) => i !== index),
-            },
-          }
-        : prev
-    );
   };
 
   if (loading) {
@@ -536,43 +493,6 @@ export default function AgentWorkflowEditor({ agentSlug, workflowSlug, agents }:
                   className="w-full resize-y rounded-xl border border-line/60 bg-card px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50"
                 />
               </label>
-            </div>
-
-            <div className="border-b border-line/60 px-6 py-3 bg-canvas">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-secondary">{t("workflowEditor.inputSchemaLabel")}</span>
-                <button
-                  onClick={addInputSchemaEntry}
-                  className="flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-secondary transition hover:bg-hover"
-                >
-                  <Plus className="h-3 w-3" />
-                  {t("workflowEditor.add")}
-                </button>
-              </div>
-              <div className="mt-2 space-y-2">
-                {editing.definition.input_schema.map((entry, index) => (
-                  <div key={index} className="flex gap-2">
-                    <input
-                      value={entry.name}
-                      onChange={(e) => updateInputSchemaEntry(index, "name", e.target.value)}
-                      placeholder={t("workflowEditor.inputSchemaNamePlaceholder")}
-                      className="w-1/3 rounded-lg border border-line bg-card px-2 py-1.5 text-xs text-primary outline-none"
-                    />
-                    <input
-                      value={entry.description || ""}
-                      onChange={(e) => updateInputSchemaEntry(index, "description", e.target.value)}
-                      placeholder={t("workflowEditor.inputSchemaDescriptionPlaceholder")}
-                      className="flex-1 rounded-lg border border-line bg-card px-2 py-1.5 text-xs text-primary outline-none"
-                    />
-                    <button
-                      onClick={() => removeInputSchemaEntry(index)}
-                      className="shrink-0 rounded-lg border border-line bg-card px-2 text-tertiary transition hover:bg-hover hover:text-danger"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                ))}
-              </div>
             </div>
           </div>
 

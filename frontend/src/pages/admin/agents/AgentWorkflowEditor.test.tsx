@@ -57,7 +57,6 @@ function makeWorkflow(overrides: Partial<AgentWorkflow> = {}): AgentWorkflow {
     last_run_at: null,
     last_run_skipped_steps: null,
     definition: {
-      input_schema: [{ name: "query", description: "" }],
       nodes: [
         {
           id: "step_1",
@@ -70,9 +69,16 @@ function makeWorkflow(overrides: Partial<AgentWorkflow> = {}): AgentWorkflow {
           output_var: "result",
           position: { x: 120, y: 120 },
         },
+        {
+          id: "input", type: "input",
+          input_config: { fields: [{ name: "query", description: "" }] },
+        },
+        {
+          id: "output", type: "output",
+          output_config: { source: "step_1.result" },
+        },
       ],
       edges: [],
-      output: "{{step_1.output}}",
     },
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
@@ -217,28 +223,6 @@ describe("AgentWorkflowEditor", () => {
     expect(api.saveAgentWorkflowDraft).toHaveBeenCalledWith(
       "hr", "offboarding",
       expect.objectContaining({ trigger_description: "Use this when the user asks to offboard someone." }),
-    );
-  });
-
-  it("adding and editing an input_schema entry's name and description", async () => {
-    const user = userEvent.setup();
-    render(<AgentWorkflowEditor agentSlug="hr" workflowSlug="offboarding" agents={agents} />);
-    await screen.findByTestId("workflow-diagram-editor");
-
-    const nameInputs = screen.getAllByPlaceholderText("workflowEditor.inputSchemaNamePlaceholder");
-    fireEvent.change(nameInputs[0], { target: { value: "employee_id" } });
-    const descInputs = screen.getAllByPlaceholderText("workflowEditor.inputSchemaDescriptionPlaceholder");
-    fireEvent.change(descInputs[0], { target: { value: "the employee's numeric id" } });
-
-    await user.click(screen.getByText("workflowEditor.saveDraft"));
-
-    expect(api.saveAgentWorkflowDraft).toHaveBeenCalledWith(
-      "hr", "offboarding",
-      expect.objectContaining({
-        definition: expect.objectContaining({
-          input_schema: [{ name: "employee_id", description: "the employee's numeric id" }],
-        }),
-      }),
     );
   });
 

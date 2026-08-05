@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeTopologicalLevels } from "./WorkflowDiagramEditor";
+import { computeTopologicalLevels } from "./workflowYaml";
 
 describe("computeTopologicalLevels", () => {
   it("orders a simple linear chain", () => {

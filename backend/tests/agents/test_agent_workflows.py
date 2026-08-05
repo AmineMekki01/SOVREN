@@ -1,19 +1,25 @@
 import pytest
 
 
+_INPUT_NODE = {"id": "input", "type": "input", "input_config": {"fields": [{"name": "query"}]}}
+_OUTPUT_NODE = {
+    "id": "output", "type": "output",
+    "output_config": {"source": "step_1.result"},
+}
+
 WORKFLOW_BODY = {
     "name": "Research then summarize",
     "description": "test workflow",
     "enabled": False,
     "definition": {
-        "input_schema": [{"name": "query"}],
         "nodes": [
+            _INPUT_NODE,
             {"id": "step_1", "agent_slug": "helper", "output_var": "result",
              "inputs": [{"name": "query", "source": "input.query"}],
              "outputs": [{"name": "result"}]},
+            _OUTPUT_NODE,
         ],
         "edges": [],
-        "output": "{{step_1.result}}",
     },
 }
 
@@ -213,7 +219,9 @@ async def test_rejects_edge_to_unknown_node(client, admin_headers, owner_agent, 
 
 @pytest.mark.asyncio
 async def test_rejects_unknown_agent_slug(client, admin_headers, owner_agent):
-    body = {**WORKFLOW_BODY, "definition": {**WORKFLOW_BODY["definition"], "nodes": [{"id": "step_1", "agent_slug": "does-not-exist", "output_var": "result"}]}}
+    body = {**WORKFLOW_BODY, "definition": {**WORKFLOW_BODY["definition"], "nodes": [
+        _INPUT_NODE, {"id": "step_1", "agent_slug": "does-not-exist", "output_var": "result"}, _OUTPUT_NODE,
+    ]}}
     r = await _draft(client, admin_headers, owner_agent, body)
     assert r.status_code == 422
     assert "does-not-exist" in r.json()["detail"]
@@ -222,8 +230,10 @@ async def test_rejects_unknown_agent_slug(client, admin_headers, owner_agent):
 @pytest.mark.asyncio
 async def test_rejects_a_cycle(client, admin_headers, owner_agent, helper_agent):
     nodes = [
+        _INPUT_NODE,
         {"id": "a", "agent_slug": "helper", "output_var": "out"},
         {"id": "b", "agent_slug": "helper", "output_var": "out"},
+        _OUTPUT_NODE,
     ]
     edges = [{"id": "e1", "source": "a", "target": "b"}, {"id": "e2", "source": "b", "target": "a"}]
     body = {**WORKFLOW_BODY, "definition": {**WORKFLOW_BODY["definition"], "nodes": nodes, "edges": edges}}
@@ -236,7 +246,9 @@ async def test_rejects_a_cycle(client, admin_headers, owner_agent, helper_agent)
 async def test_rejects_over_node_cap(client, admin_headers, owner_agent, helper_agent):
     from app.domains.agents.workflow_validation import MAX_WORKFLOW_NODES
 
-    nodes = [{"id": f"n{i}", "agent_slug": "helper", "output_var": "out"} for i in range(MAX_WORKFLOW_NODES + 1)]
+    nodes = [_INPUT_NODE] + [
+        {"id": f"n{i}", "agent_slug": "helper", "output_var": "out"} for i in range(MAX_WORKFLOW_NODES + 1)
+    ] + [_OUTPUT_NODE]
     body = {**WORKFLOW_BODY, "definition": {**WORKFLOW_BODY["definition"], "nodes": nodes, "edges": []}}
     r = await _draft(client, admin_headers, owner_agent, body)
     assert r.status_code == 422
@@ -318,14 +330,14 @@ async def test_versions_are_tenant_isolated(client, admin_headers, owner_agent, 
 
 TEST_RUN_WORKFLOW_BODY = {
     "definition": {
-        "input_schema": [{"name": "query"}],
         "nodes": [
+            _INPUT_NODE,
             {"id": "step_1", "agent_slug": "helper", "output_var": "result",
              "inputs": [{"name": "query", "source": "input.query"}],
              "outputs": [{"name": "result"}]},
+            _OUTPUT_NODE,
         ],
         "edges": [],
-        "output": "{{step_1.result}}",
     },
     "input": {"query": "hello"},
 }
@@ -369,7 +381,7 @@ async def test_test_run_executes_the_posted_definition_without_saving_anything(
 async def test_test_run_validates_the_posted_definition(client, admin_headers, owner_agent):
     bad_body = {**TEST_RUN_WORKFLOW_BODY, "definition": {
         **TEST_RUN_WORKFLOW_BODY["definition"],
-        "nodes": [{"id": "step_1", "agent_slug": "does-not-exist", "output_var": "result"}],
+        "nodes": [_INPUT_NODE, {"id": "step_1", "agent_slug": "does-not-exist", "output_var": "result"}, _OUTPUT_NODE],
     }}
     r = await client.post(
         f"/api/admin/agents/{owner_agent}/workflows/main/test-run", headers=admin_headers, json=bad_body,

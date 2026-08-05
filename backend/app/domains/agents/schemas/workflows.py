@@ -36,6 +36,29 @@ class WorkflowInputDeclaration(BaseModel):
     description: str = ""
 
 
+class WorkflowInputConfig(BaseModel):
+    """Config for the workflow's single Input node."""
+    fields: list[WorkflowInputDeclaration] = Field(default_factory=list)
+
+
+class WorkflowOutputConfig(BaseModel):
+    """Config for the workflow's single Output node. It does no computation
+    of its own -- `source` is a "node_id.var" reference (same shape as
+    WorkflowInput.source) naming which upstream node's value becomes the
+    workflow's return value. To compose or summarize several nodes' outputs
+    first, wire a transform or summarize node upstream and point `source`
+    at it."""
+    source: str
+
+
+class WorkflowSummarizeConfig(BaseModel):
+    """Config for a "summarize" workflow node: sends the rendered
+    `instructions` to a single lightweight internal-model call (see
+    resolve_internal_model in app.domains.agents.llm) -- no tools, no agent
+    persona, unlike an "agent" node."""
+    instructions: str
+
+
 class WorkflowCondition(BaseModel):
     """A condition gating a workflow edge, tested against the source node's
     output. `output` names which of the source node's outputs to test
@@ -110,7 +133,7 @@ class WorkflowTransformConfig(BaseModel):
 class WorkflowNode(BaseModel):
     """A single node in a workflow DAG."""
     id: str
-    type: Literal["agent", "http", "transform"] = "agent"
+    type: Literal["agent", "http", "transform", "input", "output", "summarize"] = "agent"
     agent_slug: str | None = None
     label: str | None = None
     instructions: str | None = None
@@ -121,6 +144,9 @@ class WorkflowNode(BaseModel):
     position: WorkflowPosition | None = None
     http_config: WorkflowHttpConfig | None = None
     transform_config: WorkflowTransformConfig | None = None
+    input_config: WorkflowInputConfig | None = None
+    output_config: WorkflowOutputConfig | None = None
+    summarize_config: WorkflowSummarizeConfig | None = None
 
     @model_validator(mode="after")
     def _check_type_config(self) -> "WorkflowNode":
@@ -130,6 +156,12 @@ class WorkflowNode(BaseModel):
             raise ValueError(f"node '{self.id}' has type=http but no http_config")
         if self.type == "transform" and self.transform_config is None:
             raise ValueError(f"node '{self.id}' has type=transform but no transform_config")
+        if self.type == "input" and self.input_config is None:
+            raise ValueError(f"node '{self.id}' has type=input but no input_config")
+        if self.type == "output" and self.output_config is None:
+            raise ValueError(f"node '{self.id}' has type=output but no output_config")
+        if self.type == "summarize" and self.summarize_config is None:
+            raise ValueError(f"node '{self.id}' has type=summarize but no summarize_config")
         return self
 
 
@@ -143,11 +175,12 @@ class WorkflowEdge(BaseModel):
 
 
 class WorkflowDefinition(BaseModel):
-    """The full workflow DAG definition."""
-    input_schema: list[WorkflowInputDeclaration]
+    """The full workflow DAG definition. A valid definition has exactly one
+    node of type "input" (id "input") and one of type "output" (id
+    "output") -- enforced by validate_workflow_definition, not here, since
+    that check needs the full node list plus edges to give a useful error."""
     nodes: list[WorkflowNode]
     edges: list[WorkflowEdge]
-    output: str
 
 
 class AgentWorkflowOut(BaseModel):

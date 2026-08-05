@@ -61,10 +61,11 @@ def make_workflow_tool(
     signature. `run_` prefixes the tool name so it can never collide with
     a static _TOOL_REGISTRY entry, since workflow slugs are already
     unique per agent."""
-    definition = workflow_row["definition"]
+    definition = _synthesize_input_output_nodes(workflow_row["definition"])
+    input_node = next(n for n in definition["nodes"] if n["id"] == "input")
     input_fields = {
         f["name"]: (str, PydanticField(description=f.get("description") or f["name"]))
-        for f in definition["input_schema"]
+        for f in input_node["input_config"]["fields"]
     }
     args_model = create_model(f"{workflow_row['slug']}_args", **input_fields)
 
@@ -311,6 +312,14 @@ def _build_step_prompt(node_def: dict, variables: dict, step_id: str) -> str:
         config = node_def.get("transform_config") or {}
         names = ", ".join(o["name"] for o in config.get("outputs", []))
         return f"Transform: {names}" if names else "Transform"
+    if node_type == "input":
+        return "Workflow input"
+    if node_type == "output":
+        config = node_def.get("output_config") or {}
+        return f"Return {config.get('source', '')}"
+    if node_type == "summarize":
+        config = node_def.get("summarize_config") or {}
+        return _render_template(config.get("instructions", ""), variables)
 
     prompt_template = node_def.get("prompt_template")
     if prompt_template:
@@ -560,6 +569,117 @@ async def _execute_agent_step(
     return step_values
 
 
+async def _execute_output_step(node_def: dict, variables: dict) -> dict:
+    """Execute the workflow's single Output node: it does no computation of
+    its own, just resolves the "node_id.var" reference named by `source`
+    -- same mechanism WorkflowInput.source already uses. To compose or
+    summarize several upstream outputs, wire a transform or summarize node
+    upstream and point `source` at it."""
+    config = node_def.get("output_config") or {}
+    return {"output": _resolve_source_expression(config.get("source"), variables)}
+
+
+async def _execute_summarize_step(node_def: dict, variables: dict) -> dict:
+    """Execute a "summarize" workflow node: a single lightweight LLM call
+    using the same internal-model primitives as other infra LLM calls (RAG
+    query expansion, routing) -- no tool binding, no agent persona, unlike
+    _execute_agent_step."""
+    config = node_def.get("summarize_config") or {}
+    rendered = _render_template(config.get("instructions", ""), variables)
+    llm = get_chat_model(await resolve_internal_model(), temperature=0.3)
+    response = await llm.ainvoke([HumanMessage(content=rendered)])
+    return {"output": as_text(getattr(response, "content", response))}
+
+
+def _jinja_template_to_jmespath(template: str) -> str | None:
+    """Convert a legacy {{node.var}} Jinja-style template string into an
+    equivalent JMESPath expression, for use as a synthesized transform
+    node's `path`: literal text becomes a backtick JSON string literal,
+    each {{path}} placeholder becomes a bare field reference, and the
+    segments are concatenated via join(''). Returns None when the template
+    is exactly one placeholder and nothing else -- that case needs no
+    transform node at all, since Output.source can reference the path
+    directly."""
+    pattern = re.compile(r"\{\{\s*([\w.]+)\s*\}\}")
+    parts: list[str] = []
+    pos = 0
+    for m in pattern.finditer(template):
+        if m.start() > pos:
+            parts.append(f"`{json.dumps(template[pos:m.start()])}`")
+        parts.append(m.group(1))
+        pos = m.end()
+    if pos < len(template):
+        parts.append(f"`{json.dumps(template[pos:])}`")
+
+    if len(parts) == 1 and not parts[0].startswith("`"):
+        return None
+    if not parts:
+        parts = [f"`{json.dumps(template)}`"]
+    return f"join('', [{', '.join(parts)}])"
+
+
+def _synthesize_input_output_nodes(workflow_def: dict) -> dict:
+    """Upgrade a pre-Input/Output-node definition (input_schema + output
+    template string) to the current shape, in memory, so a workflow that's
+    never been resaved through the editor keeps executing identically to
+    before. Mirrors the TypeScript synthesis in
+    frontend/src/pages/admin/agents/workflowYaml.ts -- keep both in sync.
+    A no-op (returns workflow_def unchanged) once both nodes are present."""
+    nodes = list(workflow_def.get("nodes", []))
+    node_ids = {n["id"] for n in nodes}
+    if "input" in node_ids and "output" in node_ids:
+        return workflow_def
+
+    from app.domains.agents.workflow_validation import topological_levels
+
+    edges = list(workflow_def.get("edges", []))
+
+    if "input" not in node_ids:
+        nodes = [{
+            "id": "input", "type": "input",
+            "input_config": {"fields": workflow_def.get("input_schema", [])},
+        }, *nodes]
+
+    if "output" not in node_ids:
+        real_nodes = {n["id"]: n for n in nodes if n["id"] != "input"}
+        template = workflow_def.get("output") or ""
+        if not template:
+            levels = topological_levels(real_nodes, edges)
+            last_level = levels[-1] if levels else []
+            template = "\n\n".join(
+                f"{{{{{sid}.{real_nodes[sid].get('output_var', 'output')}}}}}" for sid in last_level
+            )
+        sources_with_outgoing = {e["source"] for e in edges}
+        leaf_ids = [sid for sid in real_nodes if sid not in sources_with_outgoing]
+
+        jmespath_expr = _jinja_template_to_jmespath(template)
+        if jmespath_expr is None:
+            single_match = re.fullmatch(r"\{\{\s*([\w.]+)\s*\}\}", template)
+            source = single_match.group(1) if single_match else ""
+            new_nodes = [{"id": "output", "type": "output", "output_config": {"source": source}}]
+            new_edges = [
+                {"id": f"e_synth_{sid}_output", "source": sid, "target": "output"} for sid in leaf_ids
+            ]
+        else:
+            new_nodes = [
+                {
+                    "id": "output_compose", "type": "transform",
+                    "transform_config": {"outputs": [{"name": "result", "path": jmespath_expr}]},
+                    "output_var": "result",
+                },
+                {"id": "output", "type": "output", "output_config": {"source": "output_compose.result"}},
+            ]
+            new_edges = [
+                *({"id": f"e_synth_{sid}_compose", "source": sid, "target": "output_compose"} for sid in leaf_ids),
+                {"id": "e_synth_compose_output", "source": "output_compose", "target": "output"},
+            ]
+
+        nodes = [*nodes, *new_nodes]
+        edges = [*edges, *new_edges]
+
+    return {**workflow_def, "nodes": nodes, "edges": edges}
+
+
 async def _execute_single_step(
     node_def: dict,
     variables: dict,
@@ -573,6 +693,12 @@ async def _execute_single_step(
         step_values = await _execute_http_step(node_def, variables)
     elif node_type == "transform":
         step_values = _execute_transform_step(node_def, variables)
+    elif node_type == "input":
+        step_values = {}
+    elif node_type == "output":
+        step_values = await _execute_output_step(node_def, variables)
+    elif node_type == "summarize":
+        step_values = await _execute_summarize_step(node_def, variables)
     else:
         step_values = await _execute_agent_step(node_def, variables, step_id, step_graph)
     return step_id, step_values
@@ -614,9 +740,11 @@ async def _execute_workflow(
     """
     from app.domains.agents.workflow_validation import topological_levels
 
+    workflow_def = _synthesize_input_output_nodes(workflow_def)
+
     nodes = {n["id"]: n for n in workflow_def.get("nodes", [])}
     edges = workflow_def.get("edges", [])
-    input_schema = workflow_def.get("input_schema", [])
+    input_schema = nodes.get("input", {}).get("input_config", {}).get("fields", [])
 
     levels = topological_levels(nodes, edges)
 
@@ -694,20 +822,8 @@ async def _execute_workflow(
                     "duration_ms": round(elapsed * 1000, 1),
                 })
 
-    final_template = workflow_def.get("output", "")
-    if not final_template and levels:
-        last_level = [sid for sid in levels[-1] if sid not in skipped]
-        if len(last_level) == 1:
-            last_step = nodes[last_level[0]]
-            final_template = f"{{{{{last_level[0]}.{last_step.get('output_var', 'output')}}}}}"
-        elif len(last_level) > 1:
-            parts = [
-                f"{{{{{sid}.{nodes[sid].get('output_var', 'output')}}}}}"
-                for sid in last_level
-            ]
-            final_template = "\n\n".join(parts)
-
-    return _render_template(final_template, variables), step_trace
+    output_values = variables.get("output", {})
+    return output_values.get("output", ""), step_trace
 
 
 async def _persist_workflow_run_result(owner_agent_slug: str, workflow_slug: str, skipped_steps: list[dict]) -> None:

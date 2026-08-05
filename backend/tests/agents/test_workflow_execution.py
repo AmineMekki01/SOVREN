@@ -50,7 +50,7 @@ async def test_execute_workflow_runs_a_two_step_chain_and_renders_output():
 
     assert result == "final answer"
     assert _abnormal(step_trace) == []
-    assert {s["node_id"] for s in step_trace} == {"step_1", "step_2"}
+    assert {s["node_id"] for s in step_trace} == {"input", "step_1", "step_2", "output"}
     assert all(s["status"] == "ok" for s in step_trace)
     step_1 = next(s for s in step_trace if s["node_id"] == "step_1")
     assert step_1["output"] == "final answer"
@@ -227,12 +227,13 @@ async def test_unsatisfied_condition_skips_the_node_and_records_a_reason():
         result, step_trace = await _execute_workflow(workflow_def, "hi", registry, {"a": {}, "b": {}})
 
     assert mock_graph.ainvoke.call_count == 1  # only "a" ran
-    skipped = [s for s in step_trace if s["status"] == "skipped"]
-    assert len(skipped) == 1
-    assert skipped[0]["node_id"] == "b"
-    assert "not met" in skipped[0]["reason"]
-    assert skipped[0]["prompt"] is None
-    assert skipped[0]["output"] is None
+    skipped_by_id = {s["node_id"]: s for s in step_trace if s["status"] == "skipped"}
+    # "output" is only wired from leaf node "b" (see _synthesize_input_output_nodes),
+    # so it cascades to skipped along with "b".
+    assert set(skipped_by_id) == {"b", "output"}
+    assert "not met" in skipped_by_id["b"]["reason"]
+    assert skipped_by_id["b"]["prompt"] is None
+    assert skipped_by_id["b"]["output"] is None
 
 
 @pytest.mark.asyncio
@@ -292,7 +293,9 @@ async def test_skip_cascades_to_a_node_only_reachable_through_a_skipped_node():
 
     assert mock_graph.ainvoke.call_count == 1  # only "a" ran
     skipped_ids = {s["node_id"] for s in step_trace if s["status"] == "skipped"}
-    assert skipped_ids == {"b", "c"}
+    # "output" is only wired from leaf node "c" (see _synthesize_input_output_nodes),
+    # so it cascades to skipped along with "c".
+    assert skipped_ids == {"b", "c", "output"}
     c_skip = next(s for s in step_trace if s["node_id"] == "c")
     assert "was skipped" in c_skip["reason"]
 
@@ -414,8 +417,9 @@ async def test_input_values_seed_variables_directly_when_provided():
             workflow_def, "", registry, {"a": {}}, input_values={"topic": "onboarding", "tone": "friendly"},
         )
 
-    assert "onboarding" in step_trace[0]["prompt"]
-    assert "friendly" in step_trace[0]["prompt"]
+    step_1 = next(s for s in step_trace if s["node_id"] == "step_1")
+    assert "onboarding" in step_1["prompt"]
+    assert "friendly" in step_1["prompt"]
 
 
 class _FakeStreamResponse:
@@ -622,3 +626,224 @@ async def test_persist_workflow_run_result_only_updates_the_matching_slug(monkey
         by_slug = {r.slug: r for r in rows}
         assert by_slug["offboarding"].last_run_at is not None
         assert by_slug["onboarding"].last_run_at is None
+
+
+@pytest.mark.asyncio
+async def test_synthesize_input_output_nodes_upgrades_a_legacy_definition():
+    from app.domains.agents.graph import _synthesize_input_output_nodes
+
+    workflow_def = {
+        "input_schema": [{"name": "employee_id", "description": "numeric id"}],
+        "nodes": [
+            {"id": "step_1", "agent_slug": "a", "output_var": "out1"},
+            {"id": "step_2", "agent_slug": "b", "output_var": "out2"},
+        ],
+        "edges": [{"id": "e1", "source": "step_1", "target": "step_2"}],
+        "output": "",
+    }
+
+    upgraded = _synthesize_input_output_nodes(workflow_def)
+
+    ids = {n["id"] for n in upgraded["nodes"]}
+    assert ids == {"input", "step_1", "step_2", "output"}
+    input_node = next(n for n in upgraded["nodes"] if n["id"] == "input")
+    assert input_node["input_config"]["fields"] == workflow_def["input_schema"]
+    output_node = next(n for n in upgraded["nodes"] if n["id"] == "output")
+    # A single bare {{node.var}} placeholder needs no synthesized transform
+    # node -- Output.source references it directly.
+    assert output_node["output_config"]["source"] == "step_2.out2"
+    # step_2 has no outgoing edges -- it's the only leaf, so it's the only
+    # node wired into the synthesized Output node.
+    output_edges = [e for e in upgraded["edges"] if e["target"] == "output"]
+    assert [e["source"] for e in output_edges] == ["step_2"]
+
+
+@pytest.mark.asyncio
+async def test_synthesize_input_output_nodes_composes_a_multi_ref_legacy_template():
+    from app.domains.agents.graph import _synthesize_input_output_nodes
+
+    workflow_def = {
+        "input_schema": [],
+        "nodes": [
+            {"id": "a", "agent_slug": "x", "output_var": "out"},
+            {"id": "b", "agent_slug": "y", "output_var": "out"},
+        ],
+        "edges": [],
+        "output": "HR: {{a.out}}\n\nIT: {{b.out}}",
+    }
+
+    upgraded = _synthesize_input_output_nodes(workflow_def)
+
+    ids = {n["id"] for n in upgraded["nodes"]}
+    assert ids == {"input", "a", "b", "output_compose", "output"}
+    compose_node = next(n for n in upgraded["nodes"] if n["id"] == "output_compose")
+    assert compose_node["type"] == "transform"
+    output_node = next(n for n in upgraded["nodes"] if n["id"] == "output")
+    assert output_node["output_config"]["source"] == "output_compose.result"
+    # both leaves (a, b -- neither has an outgoing edge) feed the compose node,
+    # which alone feeds the output node.
+    compose_edges = {e["source"] for e in upgraded["edges"] if e["target"] == "output_compose"}
+    assert compose_edges == {"a", "b"}
+    output_edges = [e for e in upgraded["edges"] if e["target"] == "output"]
+    assert [e["source"] for e in output_edges] == ["output_compose"]
+
+
+@pytest.mark.asyncio
+async def test_synthesize_input_output_nodes_is_a_no_op_on_the_new_shape():
+    from app.domains.agents.graph import _synthesize_input_output_nodes
+
+    workflow_def = {
+        "nodes": [
+            {"id": "input", "type": "input", "input_config": {"fields": []}},
+            {"id": "output", "type": "output", "output_config": {"source": "a.out"}},
+        ],
+        "edges": [],
+    }
+    assert _synthesize_input_output_nodes(workflow_def) is workflow_def
+
+
+@pytest.mark.asyncio
+async def test_execute_workflow_output_node_resolves_its_source_reference():
+    from app.domains.agents.graph import _execute_workflow
+
+    workflow_def = {
+        "nodes": [
+            {"id": "input", "type": "input", "input_config": {"fields": [{"name": "query"}]}},
+            {"id": "step_1", "agent_slug": "a", "output_var": "out1",
+             "inputs": [{"name": "query", "source": "input.query"}]},
+            {"id": "output", "type": "output", "output_config": {"source": "step_1.out1"}},
+        ],
+        "edges": [{"id": "e1", "source": "step_1", "target": "output"}],
+    }
+    registry = {"a": _spec("a")}
+    settings_map = {"a": {}}
+
+    fake_final_state = {"response_text": "step one result"}
+    with patch("app.domains.agents.graph.build_graph") as mock_build:
+        mock_graph = AsyncMock()
+        mock_graph.ainvoke.return_value = fake_final_state
+        mock_build.return_value = mock_graph
+
+        result, step_trace = await _execute_workflow(workflow_def, "hello", registry, settings_map)
+
+    assert result == "step one result"
+    output_step = next(s for s in step_trace if s["node_id"] == "output")
+    assert output_step["status"] == "ok"
+    assert output_step["output"] == "step one result"
+
+
+@pytest.mark.asyncio
+async def test_execute_workflow_summarize_node_calls_the_internal_model():
+    from app.domains.agents.graph import _execute_workflow
+
+    workflow_def = {
+        "nodes": [
+            {"id": "input", "type": "input", "input_config": {"fields": [{"name": "query"}]}},
+            {"id": "step_1", "agent_slug": "a", "output_var": "out1",
+             "inputs": [{"name": "query", "source": "input.query"}]},
+            {"id": "summary", "type": "summarize",
+             "summarize_config": {"instructions": "Summarize: {{step_1.out1}}"}, "output_var": "output"},
+            {"id": "output", "type": "output", "output_config": {"source": "summary.output"}},
+        ],
+        "edges": [
+            {"id": "e1", "source": "step_1", "target": "summary"},
+            {"id": "e2", "source": "summary", "target": "output"},
+        ],
+    }
+    registry = {"a": _spec("a")}
+    settings_map = {"a": {}}
+
+    fake_final_state = {"response_text": "step one result"}
+    fake_summary_response = AsyncMock(return_value=type("R", (), {"content": "a tidy summary"})())
+    with patch("app.domains.agents.graph.build_graph") as mock_build, \
+         patch("app.domains.agents.graph.resolve_internal_model", new=AsyncMock(return_value="test-model")), \
+         patch("app.domains.agents.graph.get_chat_model") as mock_get_chat_model:
+        mock_graph = AsyncMock()
+        mock_graph.ainvoke.return_value = fake_final_state
+        mock_build.return_value = mock_graph
+        mock_llm = AsyncMock()
+        mock_llm.ainvoke = fake_summary_response
+        mock_get_chat_model.return_value = mock_llm
+
+        result, step_trace = await _execute_workflow(workflow_def, "hello", registry, settings_map)
+
+    assert result == "a tidy summary"
+    summary_step = next(s for s in step_trace if s["node_id"] == "summary")
+    assert summary_step["status"] == "ok"
+    assert summary_step["output"] == "a tidy summary"
+    assert "step one result" in summary_step["prompt"]
+
+
+@pytest.mark.asyncio
+async def test_execute_workflow_summarize_node_failure_is_isolated():
+    from app.domains.agents.graph import _execute_workflow
+
+    workflow_def = {
+        "nodes": [
+            {"id": "input", "type": "input", "input_config": {"fields": []}},
+            {"id": "step_1", "agent_slug": "a", "output_var": "out1"},
+            {"id": "summary", "type": "summarize",
+             "summarize_config": {"instructions": "Summarize: {{step_1.out1}}"}, "output_var": "output"},
+            {"id": "output", "type": "output", "output_config": {"source": "summary.output"}},
+        ],
+        "edges": [
+            {"id": "e1", "source": "step_1", "target": "summary"},
+            {"id": "e2", "source": "summary", "target": "output"},
+        ],
+    }
+    registry = {"a": _spec("a")}
+    settings_map = {"a": {}}
+
+    fake_final_state = {"response_text": "step one result"}
+    with patch("app.domains.agents.graph.build_graph") as mock_build, \
+         patch("app.domains.agents.graph.resolve_internal_model", new=AsyncMock(return_value="test-model")), \
+         patch("app.domains.agents.graph.get_chat_model") as mock_get_chat_model:
+        mock_graph = AsyncMock()
+        mock_graph.ainvoke.return_value = fake_final_state
+        mock_build.return_value = mock_graph
+        mock_llm = AsyncMock()
+        mock_llm.ainvoke.side_effect = RuntimeError("provider down")
+        mock_get_chat_model.return_value = mock_llm
+
+        result, step_trace = await _execute_workflow(workflow_def, "hello", registry, settings_map)
+
+    assert result == ""
+    summary_step = next(s for s in step_trace if s["node_id"] == "summary")
+    assert summary_step["status"] == "failed"
+    assert "provider down" in summary_step["reason"]
+    output_step = next(s for s in step_trace if s["node_id"] == "output")
+    assert output_step["status"] == "skipped"
+
+
+@pytest.mark.asyncio
+async def test_jinja_template_to_jmespath_round_trips_through_a_transform_node():
+    """The migration-synthesized transform node's JMESPath expression must
+    actually reconstruct the original template's text when executed, not
+    just look plausible."""
+    from app.domains.agents.graph import _execute_workflow
+
+    workflow_def = {
+        "nodes": [
+            {"id": "input", "type": "input", "input_config": {"fields": []}},
+            {"id": "a", "agent_slug": "x", "output_var": "out"},
+            {"id": "b", "agent_slug": "y", "output_var": "out"},
+        ],
+        "edges": [],
+        "output": "HR: {{a.out}}\n\nIT: {{b.out}}",
+    }
+    registry = {"x": _spec("x"), "y": _spec("y")}
+    settings_map = {"x": {}, "y": {}}
+
+    async def fake_ainvoke(state, **kwargs):
+        agent = state["forced_agent"]
+        return {"response_text": "hr steps" if agent == "x" else "it steps"}
+
+    with patch("app.domains.agents.graph.build_graph") as mock_build:
+        mock_graph = AsyncMock()
+        mock_graph.ainvoke = fake_ainvoke
+        mock_build.return_value = mock_graph
+
+        result, step_trace = await _execute_workflow(workflow_def, "hello", registry, settings_map)
+
+    assert result == "HR: hr steps\n\nIT: it steps"
+    assert _abnormal(step_trace) == []

@@ -39,9 +39,17 @@ def validate_workflow_definition(
     """Raise ValueError with a specific, admin-facing message on the first
     problem found. Called at save time so a broken workflow never reaches
     a real chat turn."""
-    if len(definition.nodes) > MAX_WORKFLOW_NODES:
+    input_nodes = [n for n in definition.nodes if n.type == "input"]
+    output_nodes = [n for n in definition.nodes if n.type == "output"]
+    if len(input_nodes) != 1 or input_nodes[0].id != "input":
+        raise ValueError("Workflow must have exactly one Input node, with id 'input'.")
+    if len(output_nodes) != 1 or output_nodes[0].id != "output":
+        raise ValueError("Workflow must have exactly one Output node, with id 'output'.")
+
+    work_node_count = len([n for n in definition.nodes if n.type not in ("input", "output")])
+    if work_node_count > MAX_WORKFLOW_NODES:
         raise ValueError(
-            f"Workflow has {len(definition.nodes)} nodes, which exceeds the "
+            f"Workflow has {work_node_count} nodes, which exceeds the "
             f"limit of {MAX_WORKFLOW_NODES}."
         )
 
