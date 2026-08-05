@@ -489,6 +489,7 @@
     "conditionOperatorIsEmpty": "is empty",
     "conditionOperatorIsNotEmpty": "is not empty",
     "conditionChipPrefix": "if",
+    "orderingOnlyEdgeTooltip": "Ordering only: the target step doesn't actually read a value from this one, this edge just forces it to run first.",
     "overviewTabLabel": "Overview",
     "workflowTabLabel": "Workflow",
     "editModeLabel": "Edit",

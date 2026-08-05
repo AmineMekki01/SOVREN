@@ -87,7 +87,7 @@ interface Props {
   onTestRun: (input: Record<string, string>) => Promise<WorkflowTestRunResult>;
 }
 
-type CanvasNodeData = {
+export type CanvasNodeData = {
   nodeType: "agent" | "http" | "transform" | "input" | "output" | "summarize";
   label: string;
   agentSlug: string;
@@ -445,6 +445,55 @@ function WorkflowCanvasNode(props: any) {
   );
 }
 
+// Same reference syntax the backend's _config_refs (workflow_validation.py)
+// scans for at save time: a {{node.var}} template, or a bare "node.var"
+// string field. Used here only to decide edge rendering (solid vs muted),
+// so unlike the backend check it never needs to raise -- a false positive
+// or miss just makes one edge's styling slightly less accurate.
+const TEMPLATE_REF_RE = /\{\{\s*([\w]+)(?:\.[\w.]+)?\s*\}\}/g;
+const BARE_REF_RE = /\b([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z0-9_.]+/g;
+
+function addTemplateRefs(text: string | null | undefined, ids: Set<string>) {
+  if (!text) return;
+  for (const match of text.matchAll(TEMPLATE_REF_RE)) ids.add(match[1]);
+}
+
+function addBareRef(text: string | null | undefined, ids: Set<string>) {
+  if (!text) return;
+  const nodeId = text.split(".", 1)[0];
+  if (nodeId) ids.add(nodeId);
+}
+
+// Every node id a node's active config actually reads from -- i.e. the
+// real data dependencies, as opposed to whatever edges happen to be drawn
+// into it. Edges only control execution order/skip-cascading (see
+// _eval_condition in graph.py); a node can reference any earlier node
+// regardless of whether an edge connects them, and conversely an edge
+// doesn't imply the target reads anything from the source (see Output
+// nodes wired from every leaf for ordering, even though `source` only
+// ever names one of them).
+export function referencedNodeIds(data: CanvasNodeData): Set<string> {
+  const ids = new Set<string>();
+  if (data.nodeType === "agent") {
+    addTemplateRefs(data.instructions, ids);
+    data.inputs.forEach((input) => addBareRef(input.source, ids));
+  } else if (data.nodeType === "http") {
+    addTemplateRefs(data.httpConfig.url, ids);
+    addTemplateRefs(data.httpConfig.body, ids);
+    data.httpConfig.headers.forEach((kv) => addTemplateRefs(kv.value, ids));
+    data.httpConfig.query_params.forEach((kv) => addTemplateRefs(kv.value, ids));
+  } else if (data.nodeType === "transform") {
+    data.transformConfig.outputs.forEach((out) => {
+      for (const match of (out.path || "").matchAll(BARE_REF_RE)) ids.add(match[1]);
+    });
+  } else if (data.nodeType === "output") {
+    addBareRef(data.outputConfig.source, ids);
+  } else if (data.nodeType === "summarize") {
+    addTemplateRefs(data.summarizeConfig.instructions, ids);
+  }
+  return ids;
+}
+
 function WorkflowCanvasEdge(props: EdgeProps) {
   const { id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, markerEnd, style, data } = props;
   const { t } = useTranslation("adminAgents");
@@ -455,11 +504,21 @@ function WorkflowCanvasEdge(props: EdgeProps) {
   const onDelete = data?.onDelete as ((edgeId: string) => void) | undefined;
   const condition = data?.condition as WorkflowCondition | null | undefined;
   const targetTraceStatus = data?.targetTraceStatus as "ok" | "skipped" | "failed" | null | undefined;
+  const dataCarrying = data?.dataCarrying as boolean | undefined;
 
   // Raw hex values, not Tailwind classes -- BaseEdge renders a plain SVG
   // path, and this file already hardcodes colors the same way for
   // React Flow's Background/MiniMap below. Approximate the app's
   // success/danger design tokens.
+  //
+  // A condition always makes an edge meaningful (it deterministically
+  // gates whether the target runs) even when the target never literally
+  // references the source's value, so condition styling always wins over
+  // the ordering-only mute -- only mute when there's no condition AND
+  // nothing in the target's config actually reads from this source (see
+  // referencedNodeIds above).
+  const orderingOnlyStyle: CSSProperties =
+    !condition && dataCarrying === false ? { opacity: 0.4, stroke: "#94a3b8", strokeDasharray: "2 4" } : {};
   const traceEdgeStyle: CSSProperties =
     targetTraceStatus === "ok" ? { stroke: "#4ade80" }
     : targetTraceStatus === "failed" ? { stroke: "#f87171" }
@@ -494,8 +553,10 @@ function WorkflowCanvasEdge(props: EdgeProps) {
         id={id}
         path={edgePath}
         markerEnd={markerEnd}
-        style={{ ...style, ...(condition ? { strokeDasharray: "6 4" } : {}), ...traceEdgeStyle }}
-      />
+        style={{ ...style, ...orderingOnlyStyle, ...(condition ? { strokeDasharray: "6 4" } : {}), ...traceEdgeStyle }}
+      >
+        {!condition && dataCarrying === false && <title>{t("workflowEditor.orderingOnlyEdgeTooltip")}</title>}
+      </BaseEdge>
       {conditionLabel && (
         <EdgeLabelRenderer>
           <div
@@ -655,13 +716,29 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
     }));
   }, [canvasNodes, mode, testResult, traceByNodeId]);
 
+  // Whether each edge's target actually reads a value from its source, as
+  // opposed to the edge existing purely to force execution order (e.g. the
+  // Output node commonly has several incoming edges from every leaf node,
+  // to guarantee it runs last, even though its `source` only ever names
+  // one of them). Always computed, independent of test mode, so the
+  // canvas reflects the real data-flow graph rather than just the edges.
+  const edgesWithDataCarrying = useMemo(() => {
+    const nodeDataById = new Map<string, CanvasNodeData>();
+    canvasNodes.forEach((node) => nodeDataById.set(node.id, node.data as CanvasNodeData));
+    return canvasEdges.map((edge) => {
+      const targetData = nodeDataById.get(edge.target);
+      const dataCarrying = targetData ? referencedNodeIds(targetData).has(edge.source) : true;
+      return { ...edge, data: { ...edge.data, dataCarrying } };
+    });
+  }, [canvasNodes, canvasEdges]);
+
   const renderEdges = useMemo(() => {
-    if (mode !== "test" || !testResult) return canvasEdges;
-    return canvasEdges.map((edge) => ({
+    if (mode !== "test" || !testResult) return edgesWithDataCarrying;
+    return edgesWithDataCarrying.map((edge) => ({
       ...edge,
       data: { ...edge.data, targetTraceStatus: traceByNodeId.get(edge.target)?.status ?? null },
     }));
-  }, [canvasEdges, mode, testResult, traceByNodeId]);
+  }, [edgesWithDataCarrying, mode, testResult, traceByNodeId]);
 
   const availableVariablesForActiveNode = useMemo(() => {
     const refs: Array<{ label: string; value: string }> = [
