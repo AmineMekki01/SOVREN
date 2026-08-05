@@ -203,6 +203,47 @@ def test_output_node_accepts_a_source_reference():
     assert node.output_config.source == "finance_review.reconciliation_plan"
 
 
+def test_agent_node_defaults_to_text_response_format():
+    from app.domains.agents.schemas.workflows import WorkflowNode
+
+    node = WorkflowNode(id="a", agent_slug="agent-a")
+    assert node.response_format == "text"
+
+
+def test_agent_node_accepts_json_response_format_with_declared_outputs():
+    from app.domains.agents.schemas.workflows import WorkflowNode
+
+    node = WorkflowNode(
+        id="a", agent_slug="agent-a", response_format="json",
+        outputs=[{"name": "summary"}, {"name": "risk_level", "path": "risk.level"}],
+    )
+    assert node.response_format == "json"
+    assert node.outputs[1].path == "risk.level"
+
+
+def test_json_response_format_requires_at_least_one_declared_output():
+    from app.domains.agents.schemas.workflows import WorkflowNode
+
+    with pytest.raises(ValidationError):
+        WorkflowNode(id="a", agent_slug="agent-a", response_format="json")
+
+
+def test_json_response_format_is_rejected_on_non_agent_nodes():
+    from app.domains.agents.schemas.workflows import WorkflowNode, WorkflowTransformConfig
+
+    with pytest.raises(ValidationError):
+        WorkflowNode(
+            id="a", type="transform", response_format="json",
+            transform_config=WorkflowTransformConfig(outputs=[{"name": "x", "path": "a.b"}]),
+        )
+
+
+def test_workflow_output_path_defaults_to_none():
+    from app.domains.agents.schemas.workflows import WorkflowOutput
+
+    assert WorkflowOutput(name="summary").path is None
+
+
 def test_summarize_node_requires_summarize_config():
     from app.domains.agents.schemas.workflows import WorkflowNode
 

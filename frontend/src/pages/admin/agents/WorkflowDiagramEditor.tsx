@@ -96,6 +96,7 @@ type CanvasNodeData = {
   inputs: WorkflowInput[];
   outputs: WorkflowOutput[];
   outputVar: string;
+  responseFormat: "text" | "json";
   httpConfig: WorkflowHttpConfig;
   transformConfig: WorkflowTransformConfig;
   inputConfig: WorkflowInputConfig;
@@ -158,6 +159,7 @@ const makeDefaultNode = (
     ],
     prompt_template: null,
     output_var: outputVar,
+    response_format: "text",
     position: createDefaultPosition(index),
   };
 };
@@ -204,6 +206,7 @@ export const serializeNode = (node: Node<CanvasNodeData>): WorkflowNode => ({
   outputs: node.data.nodeType === "agent" ? node.data.outputs : [],
   prompt_template: null,
   output_var: node.data.outputVar || "output",
+  response_format: node.data.nodeType === "agent" ? node.data.responseFormat || "text" : "text",
   http_config: node.data.nodeType === "http" ? node.data.httpConfig : null,
   transform_config: node.data.nodeType === "transform" ? node.data.transformConfig : null,
   input_config: node.data.nodeType === "input" ? node.data.inputConfig : null,
@@ -243,6 +246,7 @@ export const toCanvasNode = (
       inputs: node.inputs || [],
       outputs: node.outputs || [],
       outputVar,
+      responseFormat: node.response_format || "text",
       httpConfig: node.http_config || DEFAULT_HTTP_CONFIG,
       transformConfig: node.transform_config || DEFAULT_TRANSFORM_CONFIG,
       inputConfig: node.input_config || DEFAULT_INPUT_CONFIG,
@@ -675,12 +679,26 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
 
     canvasNodes.forEach((node) => {
       const nodeLevel = levelIndex.get(node.id) ?? Infinity;
-      if (nodeLevel < activeLevel) {
-        refs.push({
-          label: node.data.label || node.id,
-          value: `${node.id}.${node.data.outputVar || "output"}`,
-        });
-      }
+      if (nodeLevel >= activeLevel) return;
+
+      const label = node.data.label || node.id;
+      refs.push({ label, value: `${node.id}.${node.data.outputVar || "output"}` });
+
+      // Nodes that independently compute more than one named output (http,
+      // transform, or an agent step with response_format=json) expose each
+      // one as its own real reference, not just an alias of the primary
+      // output_var -- offer them too, so they're reachable without hand-
+      // editing YAML.
+      const namedOutputs =
+        node.data.nodeType === "http" ? node.data.httpConfig.outputs :
+        node.data.nodeType === "transform" ? node.data.transformConfig.outputs :
+        node.data.nodeType === "agent" && node.data.responseFormat === "json" ? node.data.outputs :
+        [];
+      namedOutputs.forEach((output) => {
+        if (output.name && output.name !== (node.data.outputVar || "output")) {
+          refs.push({ label: `${label} — ${output.name}`, value: `${node.id}.${output.name}` });
+        }
+      });
     });
     return refs;
   }, [canvasNodes, canvasEdges, activeNode, t]);
@@ -776,6 +794,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
           inputs: newNode.inputs || [],
           outputs: newNode.outputs || [],
           outputVar: newNode.output_var || "output",
+          responseFormat: newNode.response_format || "text",
           httpConfig: newNode.http_config || DEFAULT_HTTP_CONFIG,
           transformConfig: newNode.transform_config || DEFAULT_TRANSFORM_CONFIG,
           inputConfig: DEFAULT_INPUT_CONFIG,
@@ -838,6 +857,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
           ],
           outputs: newNode.outputs || [],
           outputVar: newNode.output_var || "output",
+          responseFormat: newNode.response_format || "text",
           httpConfig: DEFAULT_HTTP_CONFIG,
           transformConfig: DEFAULT_TRANSFORM_CONFIG,
           inputConfig: DEFAULT_INPUT_CONFIG,
@@ -1981,6 +2001,29 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                   {t("workflowEditor.add")}
                 </button>
               </div>
+
+              <label className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-line bg-canvas px-3 py-2">
+                <span className="text-xs text-secondary">{t("workflowEditor.responseFormatLabel")}</span>
+                <select
+                  value={activeNode.data.responseFormat}
+                  onChange={(e) =>
+                    updateNode(activeNode.id, (node) => ({
+                      ...node,
+                      responseFormat: e.target.value as "text" | "json",
+                    }))
+                  }
+                  className="rounded-md border border-line bg-card px-2 py-1 text-xs text-primary outline-none"
+                >
+                  <option value="text">{t("workflowEditor.responseFormatText")}</option>
+                  <option value="json">{t("workflowEditor.responseFormatJson")}</option>
+                </select>
+              </label>
+              <p className="mt-1 text-[11px] text-tertiary">
+                {activeNode.data.responseFormat === "json"
+                  ? t("workflowEditor.responseFormatJsonHint")
+                  : t("workflowEditor.responseFormatTextHint")}
+              </p>
+
               <div className="mt-3 space-y-2">
                 {activeNode.data.outputs.length === 0 && (
                   <div className="rounded-lg border border-dashed border-line px-3 py-2 text-xs text-tertiary">
@@ -2003,6 +2046,14 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                           className="rounded-md border border-line bg-card px-2 py-1 text-xs text-primary outline-none"
                           placeholder={t("workflowEditor.descriptionFieldPlaceholder")}
                         />
+                        {activeNode.data.responseFormat === "json" && (
+                          <input
+                            value={output.path || ""}
+                            onChange={(e) => updateOutput(activeNode.id, index, { path: e.target.value || null })}
+                            className="rounded-md border border-line bg-card px-2 py-1 text-xs text-primary outline-none font-mono"
+                            placeholder={t("workflowEditor.outputJsonPathPlaceholder", { name: output.name || "output" })}
+                          />
+                        )}
                       </div>
                       <button
                         onClick={() => removeOutput(activeNode.id, index)}

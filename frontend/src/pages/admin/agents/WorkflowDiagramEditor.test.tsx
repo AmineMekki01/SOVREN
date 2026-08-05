@@ -295,6 +295,35 @@ describe("WorkflowDiagramEditor", () => {
     expect(last.definition.nodes[0].outputs).toHaveLength(0);
   });
 
+  it("switching an agent node to JSON response format reveals per-output JSON path fields and serializes them", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr"
+        agentSlug="hr"
+        agents={agents}
+        workflow={makeWorkflow([makeNode({ outputs: [{ name: "summary", description: "" }, { name: "risk_level", description: "" }] })])}
+        onChange={onChange}
+        onTestRun={vi.fn()}
+      />
+    );
+
+    expect(screen.queryByPlaceholderText("workflowEditor.outputJsonPathPlaceholder")).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("workflowEditor.responseFormatLabel"), "json");
+
+    let last = onChange.mock.calls.at(-1)?.[0];
+    expect(last.definition.nodes[0].response_format).toBe("json");
+
+    const pathInputs = screen.getAllByPlaceholderText("workflowEditor.outputJsonPathPlaceholder");
+    expect(pathInputs).toHaveLength(2);
+    fireEvent.change(pathInputs[1], { target: { value: "risk.level" } });
+
+    last = onChange.mock.calls.at(-1)?.[0];
+    expect(last.definition.nodes[0].outputs[1]).toMatchObject({ name: "risk_level", path: "risk.level" });
+  });
+
   it("clicking 'Add Node' opens a type menu, and choosing Agent appends a new connected agent node", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
@@ -599,6 +628,39 @@ describe("WorkflowDiagramEditor", () => {
     const last = onChange.mock.calls.at(-1)?.[0];
     const outNode = last.definition.nodes.find((n: WorkflowNode) => n.id === "output");
     expect(outNode.output_config).toEqual({ source: "step_1.result" });
+  });
+
+  it("the Output picker offers a JSON-mode agent node's independently-extracted outputs, not just its primary output_var", () => {
+    const outputNode: WorkflowNode = {
+      id: "output", type: "output",
+      output_config: { source: "" },
+      position: { x: 700, y: 100 },
+    };
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr" agentSlug="hr" agents={agents}
+        workflow={{
+          name: "Test Workflow", description: "", enabled: false,
+          definition: {
+            nodes: [
+              makeNode({
+                response_format: "json",
+                outputs: [{ name: "summary", description: "" }, { name: "risk_level", description: "" }],
+              }),
+              outputNode,
+            ],
+            edges: [{ id: "e1", source: "step_1", target: "output" }],
+          },
+        }}
+        onChange={vi.fn()} onTestRun={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByText("workflowEditor.outputNodeTitle"));
+    const options = screen.getByLabelText("workflowEditor.outputSourceLabel").querySelectorAll("option");
+    const values = Array.from(options).map((o) => (o as HTMLOptionElement).value);
+    expect(values).toContain("step_1.risk_level");
+    expect(values).toContain("step_1.summary");
   });
 
   it("editing a Summarize node's instructions updates it and calls onChange", () => {

@@ -1,6 +1,7 @@
 import pytest
 
 from app.domains.agents.schemas.workflows import (
+    WorkflowCondition,
     WorkflowDefinition,
     WorkflowEdge,
     WorkflowInput,
@@ -265,6 +266,54 @@ def test_validate_workflow_definition_rejects_summarize_referencing_a_same_level
     )
     with pytest.raises(ValueError, match="summarize_config.instructions"):
         validate_workflow_definition(definition, accessible_agent_slugs={"agent-a"})
+
+
+def test_validate_workflow_definition_accepts_condition_matching_default_output_var():
+    definition = _definition(
+        [_node("a"), _node("b")],
+        [WorkflowEdge(
+            id="e1", source="a", target="b",
+            condition=WorkflowCondition(output="output", operator="equals", value="yes"),
+        )],
+    )
+    validate_workflow_definition(definition, accessible_agent_slugs={"agent-a"})  # must not raise
+
+
+def test_validate_workflow_definition_rejects_condition_defaulting_against_a_custom_output_var():
+    """The exact footgun: a's real output_var is "result", but the edge's
+    condition doesn't override the "output" default -- it would always
+    resolve empty and the branch would never fire."""
+    a = WorkflowNode(id="a", agent_slug="agent-a", output_var="result")
+    definition = _definition(
+        [a, _node("b")],
+        [WorkflowEdge(id="e1", source="a", target="b", condition=WorkflowCondition(operator="equals", value="yes"))],
+    )
+    with pytest.raises(ValueError, match="'a'"):
+        validate_workflow_definition(definition, accessible_agent_slugs={"agent-a"})
+
+
+def test_validate_workflow_definition_accepts_condition_matching_a_custom_output_var():
+    a = WorkflowNode(id="a", agent_slug="agent-a", output_var="result")
+    definition = _definition(
+        [a, _node("b")],
+        [WorkflowEdge(
+            id="e1", source="a", target="b",
+            condition=WorkflowCondition(output="result", operator="equals", value="yes"),
+        )],
+    )
+    validate_workflow_definition(definition, accessible_agent_slugs={"agent-a"})  # must not raise
+
+
+def test_validate_workflow_definition_accepts_condition_matching_a_declared_agent_output_name():
+    a = WorkflowNode(id="a", agent_slug="agent-a", outputs=[{"name": "risk_level"}])
+    definition = _definition(
+        [a, _node("b")],
+        [WorkflowEdge(
+            id="e1", source="a", target="b",
+            condition=WorkflowCondition(output="risk_level", operator="equals", value="high"),
+        )],
+    )
+    validate_workflow_definition(definition, accessible_agent_slugs={"agent-a"})  # must not raise
 
 
 def test_non_agent_nodes_skip_the_agent_accessibility_check():

@@ -66,6 +66,24 @@ def _config_refs(node: dict) -> list[tuple[str, str, bool]]:
     return refs
 
 
+def _declared_output_names(node: dict) -> set[str]:
+    """The set of keys a node's step_values may actually contain once it
+    runs -- i.e. every value a `condition.output` or a `{{node.var}}` /
+    `source` reference could validly name. Always includes `output_var`
+    (every node type's primary value, see graph.py's _execute_*_step
+    functions); agent/http/transform nodes additionally expose each
+    independently-computed declared output under its own name."""
+    names = {node.get("output_var") or "output"}
+    node_type = node.get("type", "agent")
+    if node_type == "agent":
+        names |= {o["name"] for o in node.get("outputs", []) if o.get("name")}
+    elif node_type == "http":
+        names |= {o["name"] for o in (node.get("http_config") or {}).get("outputs", []) if o.get("name")}
+    elif node_type == "transform":
+        names |= {o["name"] for o in (node.get("transform_config") or {}).get("outputs", []) if o.get("name")}
+    return names
+
+
 def topological_levels(nodes: dict[str, dict], edges: list[dict]) -> list[list[str]]:
     """Group node ids into levels safe to execute in parallel, in dependency
     order. Raises ValueError if the graph contains a cycle."""
@@ -112,17 +130,26 @@ def validate_workflow_definition(
         )
 
     node_ids = {n.id for n in definition.nodes}
+    nodes_by_id = {n.id: n.model_dump() for n in definition.nodes}
     for edge in definition.edges:
         if edge.source not in node_ids:
             raise ValueError(f"Edge '{edge.id}' references unknown source node '{edge.source}'")
         if edge.target not in node_ids:
             raise ValueError(f"Edge '{edge.id}' references unknown target node '{edge.target}'")
+        if edge.condition is not None:
+            valid_outputs = _declared_output_names(nodes_by_id[edge.source])
+            if edge.condition.output not in valid_outputs:
+                raise ValueError(
+                    f"Edge '{edge.id}' condition tests output '{edge.condition.output}' on node "
+                    f"'{edge.source}', but that node only produces {sorted(valid_outputs)} -- set "
+                    f"condition.output to one of those, or it will always resolve empty and this "
+                    f"branch will never fire."
+                )
 
     for node in definition.nodes:
         if node.type == "agent" and node.agent_slug not in accessible_agent_slugs:
             raise ValueError(f"Node '{node.id}' references unknown or inaccessible agent '{node.agent_slug}'")
 
-    nodes_by_id = {n.id: n.model_dump() for n in definition.nodes}
     edges_as_dicts = [e.model_dump() for e in definition.edges]
     levels = topological_levels(nodes_by_id, edges_as_dicts)
 

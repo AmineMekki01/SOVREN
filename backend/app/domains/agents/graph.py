@@ -361,7 +361,14 @@ def _build_step_prompt(node_def: dict, variables: dict, step_id: str) -> str:
     else:
         lines.append(f"Expected output: {output_var}")
 
-    lines.append("Respond with the most useful result for this step.")
+    if outputs and node_def.get("response_format") == "json":
+        keys = ", ".join(str(item.get("name") or "output") for item in outputs)
+        lines.append(
+            f"Respond with ONLY a single JSON object with exactly these keys: {keys}. "
+            f"No prose, no markdown fence, no text before or after the JSON."
+        )
+    else:
+        lines.append("Respond with the most useful result for this step.")
     return "\n\n".join(lines)
 
 
@@ -559,14 +566,53 @@ async def _execute_agent_step(
     if resolved_inputs:
         step_values["inputs"] = resolved_inputs
 
-    resolved_outputs: dict[str, str] = {output_var: result_text}
-    for item in outputs:
-        name = str(item.get("name") or "output")
-        resolved_outputs[name] = result_text
+    if node_def.get("response_format") == "json" and outputs:
+        resolved_outputs = _extract_json_outputs(result_text, outputs)
+    else:
+        # No structured extraction requested: every declared output is the
+        # identical raw response text, same as `output_var`.
+        resolved_outputs = {str(item.get("name") or "output"): result_text for item in outputs}
+    step_values.update(resolved_outputs)
     step_values["outputs"] = resolved_outputs
 
     logger.info("Workflow step=%s output_len=%d", step_id, len(result_text))
     return step_values
+
+
+def _extract_json_outputs(result_text: str, outputs: list[dict]) -> dict:
+    """Parse an agent step's raw response as JSON (response_format=json)
+    and independently JMESPath-extract each declared output -- the same
+    per-field mechanism _execute_transform_step uses against its `path`,
+    so declaring outputs: [summary, risk_level] yields two real,
+    independently-computed values instead of the same text aliased twice.
+
+    A single output's extraction failure (bad path, missing key) leaves
+    that output None without failing the step; only a response that's
+    unparseable JSON, or where every declared output fails, raises."""
+    try:
+        parsed = json.loads(strip_json_fence(result_text))
+    except Exception:
+        parsed = None
+
+    extracted: dict = {}
+    failures = 0
+    for item in outputs:
+        name = str(item.get("name") or "output")
+        path = item.get("path") or name
+        try:
+            if parsed is None:
+                raise ValueError("response was not valid JSON")
+            extracted[name] = jmespath.search(path, parsed)
+        except Exception:
+            extracted[name] = None
+            failures += 1
+
+    if failures == len(outputs):
+        raise ValueError(
+            "Agent step: response_format=json but the response wasn't valid JSON, or no "
+            "declared output could be extracted from it"
+        )
+    return extracted
 
 
 async def _execute_output_step(node_def: dict, variables: dict) -> dict:

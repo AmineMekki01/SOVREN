@@ -21,10 +21,16 @@ class WorkflowInput(BaseModel):
 
 
 class WorkflowOutput(BaseModel):
-    """Declared output for a workflow node."""
+    """Declared output for a workflow node. `path` is only consulted when
+    the owning agent node's response_format is "json": it's a JMESPath
+    expression evaluated against the parsed response (same mechanism as
+    WorkflowTransformOutput.path), defaulting to `name` so the common case
+    -- a top-level JSON key matching the output's own name -- needs no
+    extra configuration."""
 
     name: str
     description: str | None = None
+    path: str | None = None
 
 
 class WorkflowInputDeclaration(BaseModel):
@@ -141,6 +147,7 @@ class WorkflowNode(BaseModel):
     outputs: list[WorkflowOutput] = Field(default_factory=list)
     prompt_template: str | None = None
     output_var: str = "output"
+    response_format: Literal["text", "json"] = "text"
     position: WorkflowPosition | None = None
     http_config: WorkflowHttpConfig | None = None
     transform_config: WorkflowTransformConfig | None = None
@@ -162,6 +169,13 @@ class WorkflowNode(BaseModel):
             raise ValueError(f"node '{self.id}' has type=output but no output_config")
         if self.type == "summarize" and self.summarize_config is None:
             raise ValueError(f"node '{self.id}' has type=summarize but no summarize_config")
+        if self.response_format == "json":
+            if self.type != "agent":
+                raise ValueError(f"node '{self.id}' sets response_format=json but is not an agent node")
+            if not self.outputs:
+                raise ValueError(
+                    f"node '{self.id}' sets response_format=json but declares no outputs to extract"
+                )
         return self
 
 

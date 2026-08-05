@@ -847,3 +847,182 @@ async def test_jinja_template_to_jmespath_round_trips_through_a_transform_node()
 
     assert result == "HR: hr steps\n\nIT: it steps"
     assert _abnormal(step_trace) == []
+
+
+@pytest.mark.asyncio
+async def test_agent_declared_output_is_reachable_by_name_in_text_mode():
+    """Regression: a declared WorkflowOutput's aliased value used to be
+    nested only under step_values["outputs"], not spread to the top level
+    the way http/transform outputs are -- so referencing "step_1.summary"
+    from elsewhere silently resolved empty even though the (aliased) value
+    existed."""
+    from app.domains.agents.graph import _execute_workflow
+
+    workflow_def = {
+        "enabled": True,
+        "input_schema": [],
+        "nodes": [
+            {"id": "step_1", "agent_slug": "a", "output_var": "raw", "outputs": [{"name": "summary"}]},
+        ],
+        "edges": [],
+        "output": "{{step_1.summary}}",
+    }
+    registry = {"a": _spec("a")}
+    settings_map = {"a": {}}
+
+    with patch("app.domains.agents.graph.build_graph") as mock_build:
+        mock_graph = AsyncMock()
+        mock_graph.ainvoke.return_value = {"response_text": "the final answer"}
+        mock_build.return_value = mock_graph
+
+        output, _ = await _execute_workflow(workflow_def, "hi", registry, settings_map)
+
+    assert output == "the final answer"
+
+
+@pytest.mark.asyncio
+async def test_agent_json_response_format_extracts_independent_outputs():
+    """response_format=json gives each declared output a real,
+    independently-extracted value -- unlike the default text mode, where
+    every declared output aliases the identical raw response."""
+    from app.domains.agents.graph import _execute_workflow
+
+    workflow_def = {
+        "enabled": True,
+        "input_schema": [],
+        "nodes": [
+            {"id": "step_1", "agent_slug": "a", "output_var": "raw", "response_format": "json",
+             "outputs": [{"name": "summary"}, {"name": "risk_level"}]},
+        ],
+        "edges": [],
+        "output": "{{step_1.risk_level}}",
+    }
+    registry = {"a": _spec("a")}
+    settings_map = {"a": {}}
+
+    with patch("app.domains.agents.graph.build_graph") as mock_build:
+        mock_graph = AsyncMock()
+        mock_graph.ainvoke.return_value = {"response_text": '{"summary": "all good", "risk_level": "low"}'}
+        mock_build.return_value = mock_graph
+
+        output, step_trace = await _execute_workflow(workflow_def, "hi", registry, settings_map)
+
+    assert output == "low"
+    step_1 = next(s for s in step_trace if s["node_id"] == "step_1")
+    assert step_1["status"] == "ok"
+    # the primary output_var still shows the raw response text, for debugging
+    assert step_1["output"] == '{"summary": "all good", "risk_level": "low"}'
+
+
+@pytest.mark.asyncio
+async def test_agent_json_response_format_uses_a_declared_outputs_custom_path():
+    from app.domains.agents.graph import _execute_workflow
+
+    workflow_def = {
+        "enabled": True,
+        "input_schema": [],
+        "nodes": [
+            {"id": "step_1", "agent_slug": "a", "output_var": "raw", "response_format": "json",
+             "outputs": [{"name": "risk_level", "path": "risk.level"}]},
+        ],
+        "edges": [],
+        "output": "{{step_1.risk_level}}",
+    }
+    registry = {"a": _spec("a")}
+    settings_map = {"a": {}}
+
+    with patch("app.domains.agents.graph.build_graph") as mock_build:
+        mock_graph = AsyncMock()
+        mock_graph.ainvoke.return_value = {"response_text": '{"risk": {"level": "high"}}'}
+        mock_build.return_value = mock_graph
+
+        output, _ = await _execute_workflow(workflow_def, "hi", registry, settings_map)
+
+    assert output == "high"
+
+
+@pytest.mark.asyncio
+async def test_agent_json_response_format_tolerates_a_json_code_fence():
+    """Some models wrap "return ONLY JSON" responses in a ```json fence
+    despite being told not to -- strip_json_fence must be applied before
+    parsing, the same as the internal-model JSON call sites already do."""
+    from app.domains.agents.graph import _execute_workflow
+
+    workflow_def = {
+        "enabled": True,
+        "input_schema": [],
+        "nodes": [
+            {"id": "step_1", "agent_slug": "a", "output_var": "raw", "response_format": "json",
+             "outputs": [{"name": "summary"}]},
+        ],
+        "edges": [],
+        "output": "{{step_1.summary}}",
+    }
+    registry = {"a": _spec("a")}
+    settings_map = {"a": {}}
+
+    with patch("app.domains.agents.graph.build_graph") as mock_build:
+        mock_graph = AsyncMock()
+        mock_graph.ainvoke.return_value = {"response_text": '```json\n{"summary": "fenced"}\n```'}
+        mock_build.return_value = mock_graph
+
+        output, _ = await _execute_workflow(workflow_def, "hi", registry, settings_map)
+
+    assert output == "fenced"
+
+
+@pytest.mark.asyncio
+async def test_agent_json_response_format_fails_the_step_on_unparseable_json():
+    from app.domains.agents.graph import _execute_workflow
+
+    workflow_def = {
+        "enabled": True,
+        "input_schema": [],
+        "nodes": [
+            {"id": "step_1", "agent_slug": "a", "output_var": "raw", "response_format": "json",
+             "outputs": [{"name": "summary"}]},
+        ],
+        "edges": [],
+        "output": "{{step_1.summary}}",
+    }
+    registry = {"a": _spec("a")}
+    settings_map = {"a": {}}
+
+    with patch("app.domains.agents.graph.build_graph") as mock_build:
+        mock_graph = AsyncMock()
+        mock_graph.ainvoke.return_value = {"response_text": "not json at all"}
+        mock_build.return_value = mock_graph
+
+        _, step_trace = await _execute_workflow(workflow_def, "hi", registry, settings_map)
+
+    step_1 = next(s for s in step_trace if s["node_id"] == "step_1")
+    assert step_1["status"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_agent_json_response_format_tolerates_one_missing_field_among_several():
+    from app.domains.agents.graph import _execute_workflow
+
+    workflow_def = {
+        "enabled": True,
+        "input_schema": [],
+        "nodes": [
+            {"id": "step_1", "agent_slug": "a", "output_var": "raw", "response_format": "json",
+             "outputs": [{"name": "summary"}, {"name": "risk_level"}]},
+        ],
+        "edges": [],
+        "output": "{{step_1.summary}}",
+    }
+    registry = {"a": _spec("a")}
+    settings_map = {"a": {}}
+
+    with patch("app.domains.agents.graph.build_graph") as mock_build:
+        mock_graph = AsyncMock()
+        mock_graph.ainvoke.return_value = {"response_text": '{"summary": "all good"}'}
+        mock_build.return_value = mock_graph
+
+        output, step_trace = await _execute_workflow(workflow_def, "hi", registry, settings_map)
+
+    assert output == "all good"
+    step_1 = next(s for s in step_trace if s["node_id"] == "step_1")
+    assert step_1["status"] == "ok"

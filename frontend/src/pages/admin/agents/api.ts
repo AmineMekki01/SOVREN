@@ -144,6 +144,7 @@ export interface WorkflowInput {
 export interface WorkflowOutput {
   name: string;
   description?: string | null;
+  path?: string | null;
 }
 
 export interface WorkflowKeyValue {
@@ -189,6 +190,7 @@ export interface WorkflowNode {
   outputs?: WorkflowOutput[];
   prompt_template?: string | null;
   output_var?: string;
+  response_format?: "text" | "json";
   position?: WorkflowPosition | null;
   http_config?: WorkflowHttpConfig | null;
   transform_config?: WorkflowTransformConfig | null;
