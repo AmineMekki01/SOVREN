@@ -2,10 +2,68 @@
 definition at save time (routers/workflows.py) and, as a defense-in-depth
 backstop, to order execution (graph.py's _execute_workflow)."""
 
+import re
+
 from app.domains.agents.schemas.workflows import WorkflowDefinition
 
 MAX_WORKFLOW_NODES = 15
 MAX_WORKFLOWS_PER_AGENT = 10
+
+# Matches a {{node.var}} template reference the same way graph.py's
+# _render_template does, used for http/summarize config, which are
+# rendered through that exact mechanism at execution time.
+_TEMPLATE_REF = re.compile(r"\{\{\s*([\w]+(?:\.[\w]+)*)\s*\}\}")
+
+# Matches a bare `node_id.field...` token anywhere in a JMESPath expression
+# (transform outputs) or a direct reference string (output source). This is
+# a heuristic over free form JMESPath text, so callers that use it must
+# tolerate false-positive matches (numbers, function names) by checking the
+# extracted id against known node ids before treating it as a real reference.
+_BARE_REF = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)\b")
+
+
+def _config_refs(node: dict) -> list[tuple[str, str, bool]]:
+    """Every `node_id.field...` reference embedded in a node's active
+    type-specific config -- the http/summarize {{node.var}} templates
+    _render_template resolves, the output node's direct `source`, and the
+    bare JMESPath paths a transform node's outputs evaluate against the
+    full variables dict.
+
+    Returns (field_label, reference, strict) tuples. `strict` marks
+    references extracted from explicit, unambiguous fields (safe to raise
+    "unknown node" on); non-strict references come from the JMESPath
+    heuristic and are only checked when they happen to match a real node id,
+    since arbitrary JMESPath text can contain false-positive matches."""
+    node_type = node.get("type", "agent")
+    refs: list[tuple[str, str, bool]] = []
+
+    if node_type == "http":
+        config = node.get("http_config") or {}
+        fields = [("http_config.url", config.get("url")), ("http_config.body", config.get("body"))]
+        fields += [(f"http_config.headers[{i}]", kv.get("value")) for i, kv in enumerate(config.get("headers", []))]
+        fields += [
+            (f"http_config.query_params[{i}]", kv.get("value")) for i, kv in enumerate(config.get("query_params", []))
+        ]
+        for label, text in fields:
+            if text:
+                refs += [(label, m.group(1), True) for m in _TEMPLATE_REF.finditer(text)]
+    elif node_type == "summarize":
+        config = node.get("summarize_config") or {}
+        text = config.get("instructions") or ""
+        refs += [("summarize_config.instructions", m.group(1), True) for m in _TEMPLATE_REF.finditer(text)]
+    elif node_type == "output":
+        config = node.get("output_config") or {}
+        source = config.get("source")
+        if source:
+            refs.append(("output_config.source", source, True))
+    elif node_type == "transform":
+        config = node.get("transform_config") or {}
+        for i, out in enumerate(config.get("outputs", [])):
+            label = f"transform_config.outputs[{i}].path"
+            path = out.get("path") or ""
+            refs += [(label, m.group(1), False) for m in _BARE_REF.finditer(path)]
+
+    return refs
 
 
 def topological_levels(nodes: dict[str, dict], edges: list[dict]) -> list[list[str]]:
@@ -82,6 +140,24 @@ def validate_workflow_definition(
             if level_index[ref_node_id] >= level_index[node.id]:
                 raise ValueError(
                     f"Node '{node.id}' input '{inp.name}' references '{inp.source}', "
+                    f"but '{ref_node_id}' does not execute before it -- connect it with "
+                    f"an edge (directly or indirectly) so it runs first."
+                )
+
+        for field_label, ref, strict in _config_refs(nodes_by_id[node.id]):
+            if ref.startswith("input."):
+                continue
+            ref_node_id = ref.split(".", 1)[0]
+            if ref_node_id not in level_index:
+                if not strict:
+                    continue
+                raise ValueError(
+                    f"Node '{node.id}' {field_label} references '{ref}', "
+                    f"but no node '{ref_node_id}' exists in this workflow."
+                )
+            if level_index[ref_node_id] >= level_index[node.id]:
+                raise ValueError(
+                    f"Node '{node.id}' {field_label} references '{ref}', "
                     f"but '{ref_node_id}' does not execute before it -- connect it with "
                     f"an edge (directly or indirectly) so it runs first."
                 )

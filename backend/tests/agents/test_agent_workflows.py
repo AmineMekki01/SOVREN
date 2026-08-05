@@ -19,7 +19,7 @@ WORKFLOW_BODY = {
              "outputs": [{"name": "result"}]},
             _OUTPUT_NODE,
         ],
-        "edges": [],
+        "edges": [{"id": "e1", "source": "step_1", "target": "output"}],
     },
 }
 
@@ -337,7 +337,7 @@ TEST_RUN_WORKFLOW_BODY = {
              "outputs": [{"name": "result"}]},
             _OUTPUT_NODE,
         ],
-        "edges": [],
+        "edges": [{"id": "e1", "source": "step_1", "target": "output"}],
     },
     "input": {"query": "hello"},
 }

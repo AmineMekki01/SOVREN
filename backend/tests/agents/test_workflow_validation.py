@@ -23,10 +23,10 @@ def _input_node() -> WorkflowNode:
     return WorkflowNode(id="input", type="input", input_config=WorkflowInputConfig(fields=[{"name": "query"}]))
 
 
-def _output_node() -> WorkflowNode:
+def _output_node(source: str = "a.output") -> WorkflowNode:
     return WorkflowNode(
         id="output", type="output",
-        output_config=WorkflowOutputConfig(source="a.output"),
+        output_config=WorkflowOutputConfig(source=source),
     )
 
 
@@ -52,7 +52,18 @@ def test_topological_levels_raises_on_a_cycle():
 
 
 def _definition(nodes: list[WorkflowNode], edges: list[WorkflowEdge] | None = None) -> WorkflowDefinition:
-    return WorkflowDefinition(nodes=[_input_node(), *nodes, _output_node()], edges=edges or [])
+    """Wires every node with no outgoing edge (i.e. every leaf of the given
+    work graph) into "output", mirroring how a real workflow -- authored on
+    canvas or migrated from a legacy definition -- always guarantees Output
+    runs last. Output's source defaults to the last given node's output,
+    which is now safe to reference since it's guaranteed to run first."""
+    edges = list(edges or [])
+    sources_with_outgoing = {e.source for e in edges}
+    for n in nodes:
+        if n.id not in sources_with_outgoing:
+            edges.append(WorkflowEdge(id=f"{n.id}-to-output", source=n.id, target="output"))
+    output_source = f"{nodes[-1].id}.output" if nodes else "input.query"
+    return WorkflowDefinition(nodes=[_input_node(), *nodes, _output_node(output_source)], edges=edges)
 
 
 def test_validate_workflow_definition_accepts_a_valid_dag():
@@ -119,6 +130,143 @@ def test_validate_workflow_definition_rejects_input_referencing_a_nonexistent_no
         validate_workflow_definition(definition, accessible_agent_slugs={"agent-a"})
 
 
+def test_validate_workflow_definition_accepts_http_config_referencing_earlier_node():
+    from app.domains.agents.schemas.workflows import WorkflowHttpConfig
+
+    definition = WorkflowDefinition(
+        nodes=[
+            _input_node(),
+            _node("a"),
+            WorkflowNode(
+                id="fetch", type="http",
+                http_config=WorkflowHttpConfig(url="https://api.example.com/{{a.output}}"),
+            ),
+            _output_node("fetch.output"),
+        ],
+        edges=[
+            WorkflowEdge(id="e1", source="a", target="fetch"),
+            WorkflowEdge(id="e2", source="fetch", target="output"),
+        ],
+    )
+    validate_workflow_definition(definition, accessible_agent_slugs={"agent-a"})  # must not raise
+
+
+def test_validate_workflow_definition_rejects_http_config_referencing_a_same_level_node():
+    from app.domains.agents.schemas.workflows import WorkflowHttpConfig
+
+    definition = WorkflowDefinition(
+        nodes=[
+            _input_node(),
+            _node("a"),
+            WorkflowNode(
+                id="fetch", type="http",
+                http_config=WorkflowHttpConfig(url="https://api.example.com/{{a.output}}"),
+            ),
+            _output_node("fetch.output"),
+        ],
+        # No edge from a to fetch -- they're both level 0, so fetch can't
+        # reference a's output yet.
+        edges=[WorkflowEdge(id="e1", source="fetch", target="output")],
+    )
+    with pytest.raises(ValueError, match="http_config.url"):
+        validate_workflow_definition(definition, accessible_agent_slugs={"agent-a"})
+
+
+def test_validate_workflow_definition_accepts_transform_referencing_earlier_node():
+    from app.domains.agents.schemas.workflows import WorkflowTransformConfig, WorkflowTransformOutput
+
+    definition = WorkflowDefinition(
+        nodes=[
+            _input_node(),
+            _node("a"),
+            WorkflowNode(
+                id="reshape", type="transform",
+                transform_config=WorkflowTransformConfig(outputs=[WorkflowTransformOutput(name="x", path="a.output")]),
+            ),
+            _output_node("reshape.x"),
+        ],
+        edges=[
+            WorkflowEdge(id="e1", source="a", target="reshape"),
+            WorkflowEdge(id="e2", source="reshape", target="output"),
+        ],
+    )
+    validate_workflow_definition(definition, accessible_agent_slugs={"agent-a"})  # must not raise
+
+
+def test_validate_workflow_definition_rejects_transform_referencing_a_same_level_node():
+    from app.domains.agents.schemas.workflows import WorkflowTransformConfig, WorkflowTransformOutput
+
+    definition = WorkflowDefinition(
+        nodes=[
+            _input_node(),
+            _node("a"),
+            WorkflowNode(
+                id="reshape", type="transform",
+                transform_config=WorkflowTransformConfig(outputs=[WorkflowTransformOutput(name="x", path="a.output")]),
+            ),
+            _output_node("reshape.x"),
+        ],
+        edges=[WorkflowEdge(id="e1", source="reshape", target="output")],
+    )
+    with pytest.raises(ValueError, match="transform_config.outputs"):
+        validate_workflow_definition(definition, accessible_agent_slugs={"agent-a"})
+
+
+def test_validate_workflow_definition_tolerates_unknown_bare_ref_in_transform_path():
+    """Transform paths are raw JMESPath, scanned with a best-effort regex --
+    a token that merely looks like `node_id.field` but doesn't match any
+    real node (function args, literals, coincidental dots) must not be
+    treated as a broken reference the way an explicit {{...}} template or
+    an output/agent-input `source` field would be."""
+    from app.domains.agents.schemas.workflows import WorkflowTransformConfig, WorkflowTransformOutput
+
+    definition = WorkflowDefinition(
+        nodes=[
+            _input_node(),
+            WorkflowNode(
+                id="reshape", type="transform",
+                transform_config=WorkflowTransformConfig(
+                    outputs=[WorkflowTransformOutput(name="x", path="not_a_real_node.field")],
+                ),
+            ),
+            _output_node("reshape.x"),
+        ],
+        edges=[WorkflowEdge(id="e1", source="reshape", target="output")],
+    )
+    validate_workflow_definition(definition, accessible_agent_slugs=set())  # must not raise
+
+
+def test_validate_workflow_definition_rejects_output_source_referencing_a_nonexistent_node():
+    definition = _definition([_node("a")])
+    next(n for n in definition.nodes if n.id == "output").output_config.source = "ghost_step.output"
+    with pytest.raises(ValueError, match="ghost_step"):
+        validate_workflow_definition(definition, accessible_agent_slugs={"agent-a"})
+
+
+def test_validate_workflow_definition_rejects_summarize_referencing_a_same_level_node():
+    from app.domains.agents.schemas.workflows import WorkflowSummarizeConfig
+
+    definition = WorkflowDefinition(
+        nodes=[
+            _input_node(),
+            WorkflowNode(
+                id="summarize", type="summarize",
+                summarize_config=WorkflowSummarizeConfig(instructions="Summarize {{a.output}}"),
+            ),
+            _node("a"),
+            _output_node("summarize.output"),
+        ],
+        # No edge from a to summarize -- both are level 0, so this is a
+        # same-level (not guaranteed-earlier) reference.
+        edges=[
+            WorkflowEdge(id="e1", source="summarize", target="output"),
+            WorkflowEdge(id="e2", source="a", target="output"),
+        ],
+    )
+    with pytest.raises(ValueError, match="summarize_config.instructions"):
+        validate_workflow_definition(definition, accessible_agent_slugs={"agent-a"})
+
+
 def test_non_agent_nodes_skip_the_agent_accessibility_check():
     from app.domains.agents.schemas.workflows import WorkflowHttpConfig
 
@@ -129,9 +277,9 @@ def test_non_agent_nodes_skip_the_agent_accessibility_check():
                 id="fetch", type="http",
                 http_config=WorkflowHttpConfig(url="https://api.example.com/x"),
             ),
-            _output_node(),
+            _output_node("fetch.output"),
         ],
-        edges=[],
+        edges=[WorkflowEdge(id="e1", source="fetch", target="output")],
     )
     # No accessible agents at all -- must not raise, since this node isn't an agent step.
     validate_workflow_definition(definition, accessible_agent_slugs=set())
