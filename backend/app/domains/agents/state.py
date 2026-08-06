@@ -37,4 +37,5 @@ class AgentState(TypedDict):
     _memory_revised: bool | None
     pending_attachments: list[dict] | None
     pending_charts: dict[str, dict] | None
+    pending_workflow_runs: list[dict] | None
     _execute_code_calls: int | None

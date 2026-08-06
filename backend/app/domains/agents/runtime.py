@@ -301,6 +301,7 @@ async def build_graph_config(
         definition["enabled"] = wf.enabled
         workflows.setdefault(wf.owner_agent_slug, []).append({
             "slug": wf.slug,
+            "name": wf.name,
             "trigger_description": wf.trigger_description,
             "description": wf.description,
             "definition": definition,

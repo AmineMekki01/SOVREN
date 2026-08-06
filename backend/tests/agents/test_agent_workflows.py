@@ -391,6 +391,43 @@ async def test_test_run_validates_the_posted_definition(client, admin_headers, o
 
 
 @pytest.mark.asyncio
+async def test_get_workflow_migrates_a_never_resaved_legacy_definition(client, admin_headers, owner_agent, helper_agent, session_factory):
+    """Test that a legacy workflow definition is migrated to the new format"""
+    from app.models import AgentWorkflow
+
+    legacy_definition = {
+        "input_schema": [{"name": "employee_id", "description": "the numeric id"}],
+        "nodes": [
+            {"id": "a", "agent_slug": "helper", "output_var": "out"},
+            {"id": "b", "agent_slug": "helper", "output_var": "out"},
+        ],
+        "edges": [],
+        "output": "HR: {{a.out}}\n\nIT: {{b.out}}",
+    }
+    async with session_factory() as session:
+        session.add(AgentWorkflow(
+            owner_agent_slug=owner_agent, slug="legacy", name="Legacy",
+            enabled=True, is_published=True, definition=legacy_definition,
+        ))
+        await session.commit()
+
+    r = await client.get(f"/api/admin/agents/{owner_agent}/workflows/legacy", headers=admin_headers)
+    assert r.status_code == 200
+    definition = r.json()["definition"]
+
+    node_ids = {n["id"] for n in definition["nodes"]}
+    assert node_ids == {"input", "a", "b", "output_compose", "output"}
+    input_node = next(n for n in definition["nodes"] if n["id"] == "input")
+    assert input_node["input_config"]["fields"] == [{"name": "employee_id", "description": "the numeric id"}]
+    output_node = next(n for n in definition["nodes"] if n["id"] == "output")
+    assert output_node["output_config"]["source"] == "output_compose.result"
+    compose_node = next(n for n in definition["nodes"] if n["id"] == "output_compose")
+    path = compose_node["transform_config"]["outputs"][0]["path"]
+    assert "not_null(a.out" in path
+    assert "not_null(b.out" in path
+
+
+@pytest.mark.asyncio
 async def test_test_run_does_not_touch_last_run_fields(client, admin_headers, owner_agent, helper_agent, monkeypatch):
     from unittest.mock import AsyncMock
 

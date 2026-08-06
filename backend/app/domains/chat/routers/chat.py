@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime
 
 from fastapi import APIRouter, HTTPException, Request, status
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from sqlalchemy import func, select, update
 from sse_starlette.sse import EventSourceResponse
 
@@ -157,12 +157,6 @@ def _make_stream_response(
         collected: list[str] = []
         try:
             message_id = str(uuid.uuid4())
-            # This turn's memory-extraction step runs as a detached background
-            # task that can still be emitting its own Langfuse spans around the
-            # time this generator finishes - reading the trace id back off the
-            # handler afterward is a race against that. Pin the root run to a
-            # trace id we already know (derived from message_id) instead, and
-            # build the "view trace" link from that same known id below.
             trace_id = message_id.replace("-", "")
             langfuse_handler = new_langfuse_handler(trace_id=trace_id)
             config = {"configurable": {"thread_id": str(conversation_id)}}
@@ -238,6 +232,7 @@ def _make_stream_response(
             routed_agent = agent
             sources: list[dict] = []
             charts: dict = {}
+            workflow_runs: list[dict] = []
             title: str | None = None
             agent_slugs = set(draft_registry.keys())
             tool_calls_log: list[dict] = []
@@ -274,6 +269,8 @@ def _make_stream_response(
                     tool_name = event.get("name") or ""
                     tool_input = data.get("input", {}) if isinstance(data, dict) else {}
                     tool_output = data.get("output") if isinstance(data, dict) else None
+                    if isinstance(tool_output, ToolMessage):
+                        tool_output = tool_output.content
                     tool_calls_log.append({
                         "tool": tool_name,
                         "args": tool_input,
@@ -299,6 +296,8 @@ def _make_stream_response(
                             sources = output["sources"]
                         if output.get("pending_charts"):
                             charts = output["pending_charts"]
+                        if output.get("pending_workflow_runs"):
+                            workflow_runs = output["pending_workflow_runs"]
 
                         if name == "tools":
                             node_messages = output.get("messages", [])
@@ -388,6 +387,8 @@ def _make_stream_response(
             if user_message_id:
                 done_data["user_message_id"] = user_message_id
             done_data["has_trace"] = trace_url is not None
+            if workflow_runs:
+                done_data["workflow_runs"] = workflow_runs
             yield {
                 "event": "done",
                 "data": json.dumps(done_data),
@@ -404,6 +405,7 @@ def _make_stream_response(
                             agent_id=routed_agent,
                             citations=sources,
                             tool_calls_log=tool_calls_log if tool_calls_log else None,
+                            workflow_runs=workflow_runs if workflow_runs else None,
                             trace_url=trace_url,
                             chart_data=charts if charts else None,
                         )

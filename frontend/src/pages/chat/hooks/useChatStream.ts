@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 
 import { getToken } from "@/lib/api";
+import type { WorkflowRunTrace } from "@/pages/chat/api";
 
 export interface SourceInfo {
   rank: number;
@@ -16,7 +17,10 @@ export interface StreamCallbacks {
   onChart?: (charts: Record<string, unknown>) => void;
   onStep?: (step: string) => void;
   onTitle?: (title: string) => void;
-  onDone?: (payload: { message_id: string; title: string | null; user_message_id?: string; has_trace?: boolean }) => void;
+  onDone?: (payload: {
+    message_id: string; title: string | null; user_message_id?: string;
+    has_trace?: boolean; workflow_runs?: WorkflowRunTrace[];
+  }) => void;
   onError?: (detail: string) => void;
   onBudgetWarning?: (message: string) => void;
 }

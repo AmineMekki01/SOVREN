@@ -95,3 +95,22 @@ async def test_build_graph_config_handles_agent_with_no_llm_model(session_factor
 
     assert "no-model-agent" in registry
     assert registry["no-model-agent"].default_model == DEFAULT_MODEL
+
+
+@pytest.mark.asyncio
+async def test_build_graph_config_includes_workflow_name(session_factory):
+    """Test that workflow name is included in the workflow dict"""
+    from app.domains.agents.runtime import build_graph_config
+    from app.models import AgentSettings, AgentWorkflow
+
+    async with session_factory() as session:
+        session.add(AgentSettings(slug="hr-runtime-test", name="HR", agent_type="standard"))
+        session.add(AgentWorkflow(
+            owner_agent_slug="hr-runtime-test", slug="offboarding", name="Employee Offboarding",
+            enabled=True, definition={"nodes": [], "edges": []},
+        ))
+        await session.commit()
+
+        _registry, _settings_map, workflows = await build_graph_config(session)
+
+    assert workflows["hr-runtime-test"][0]["name"] == "Employee Offboarding"

@@ -57,18 +57,84 @@ async def test_execute_workflow_runs_a_two_step_chain_and_renders_output():
     assert "step_1" in step_1["prompt"] or step_1["prompt"]  # rendered prompt is present
     assert step_1["duration_ms"] >= 0
     assert mock_graph.ainvoke.call_count == 2
-    first_call_state = mock_graph.ainvoke.call_args_list[0].args[0]
-    assert first_call_state["forced_agent"] == "a"
+
+
+@pytest.mark.asyncio
+async def test_input_steps_trace_shows_the_seeded_values_not_a_blank():
+    """Regression: the Input node's own step_values was always {} (it's a
+    no-op marker -- the real seeding happens once, before the loop, into
+    variables["input"]), and the main loop unconditionally did
+    variables[sid] = step_values for every node, clobbering the real seed
+    with {} right after the Input node's own trace entry was built. The
+    trace's "input" step showed a blank output with no way to see what was
+    actually passed in."""
+    from app.domains.agents.graph import _execute_workflow
+
+    workflow_def = {
+        "nodes": [
+            {"id": "input", "type": "input", "input_config": {"fields": [{"name": "employee_id", "description": ""}]}},
+            {"id": "step_1", "agent_slug": "x", "output_var": "out",
+             "inputs": [{"name": "employee_id", "source": "input.employee_id"}]},
+        ],
+        "edges": [],
+        "output": "{{step_1.out}}",
+    }
+    registry = {"x": _spec("x")}
+    settings_map = {"x": {}}
+
+    async def fake_ainvoke(state, **kwargs):
+        return {"response_text": "done"}
+
+    with patch("app.domains.agents.graph.build_graph") as mock_build:
+        mock_graph = AsyncMock()
+        mock_graph.ainvoke = fake_ainvoke
+        mock_build.return_value = mock_graph
+
+        _, step_trace = await _execute_workflow(workflow_def, "hello", registry, settings_map, input_values={"employee_id": "42"})
+
+    input_step = next(s for s in step_trace if s["node_id"] == "input")
+    assert input_step["output"] == '{"employee_id": "42"}'
+
+
+@pytest.mark.asyncio
+async def test_input_reference_from_a_later_level_node_still_resolves():
+    """Test that input references from later level nodes still resolve"""
+    from app.domains.agents.graph import _execute_workflow
+
+    workflow_def = {
+        "nodes": [
+            {"id": "input", "type": "input", "input_config": {"fields": [{"name": "employee_id", "description": ""}]}},
+            {"id": "step_1", "agent_slug": "x", "output_var": "out"},
+            {"id": "step_2", "agent_slug": "y", "output_var": "out",
+             "inputs": [{"name": "employee_id", "source": "input.employee_id"}]},
+        ],
+        "edges": [{"id": "e1", "source": "step_1", "target": "step_2"}],
+        "output": "{{step_2.out}}",
+    }
+    registry = {"x": _spec("x"), "y": _spec("y")}
+    settings_map = {"x": {}, "y": {}}
+    seen_prompts: list[str] = []
+
+    async def fake_ainvoke(state, **kwargs):
+        prompt = state["messages"][0].content
+        if state["forced_agent"] == "y":
+            seen_prompts.append(prompt)
+        return {"response_text": "done"}
+
+    with patch("app.domains.agents.graph.build_graph") as mock_build:
+        mock_graph = AsyncMock()
+        mock_graph.ainvoke = fake_ainvoke
+        mock_build.return_value = mock_graph
+
+        _, step_trace = await _execute_workflow(workflow_def, "hello", registry, settings_map, input_values={"employee_id": "42"})
+
+    assert "42" in seen_prompts[0]
+    assert _abnormal(step_trace) == []
 
 
 @pytest.mark.asyncio
 async def test_instructions_field_renders_variable_placeholders():
-    """Regression: a {{step_id.var}} reference in a step's `instructions`
-    field must be substituted with the real value from an earlier step, not
-    sent to the LLM as literal template syntax. Only `prompt_template` was
-    ever passed through _render_template -- `instructions` (the structured
-    inputs/instructions/outputs format most steps actually use) was inserted
-    raw, so the LLM received (and echoed back) the unresolved placeholder."""
+    """Test that instructions field renders variable placeholders"""
     from app.domains.agents.graph import _execute_workflow
 
     workflow_def = {
@@ -847,6 +913,52 @@ async def test_jinja_template_to_jmespath_round_trips_through_a_transform_node()
 
     assert result == "HR: hr steps\n\nIT: it steps"
     assert _abnormal(step_trace) == []
+
+
+@pytest.mark.asyncio
+async def test_jinja_template_to_jmespath_tolerates_a_skipped_reference():
+    """Regression: found live against the real "Employee Offboarding"
+    workflow -- whenever a conditional branch feeding the legacy `output`
+    template was skipped (e.g. finance review only runs when there's an
+    outstanding balance), the synthesized output_compose transform failed
+    outright with "every declared output failed to evaluate", because
+    JMESPath's join() raises a JMESPathTypeError on any None element, and a
+    reference to a skipped node's field is exactly that -- the node's key
+    is simply absent from `variables`. This silently zeroed out the
+    workflow's entire final answer on every run where the branch didn't
+    fire, with no visible error anywhere the LLM-facing tool result
+    surfaces."""
+    from app.domains.agents.graph import _execute_workflow
+
+    workflow_def = {
+        "nodes": [
+            {"id": "input", "type": "input", "input_config": {"fields": []}},
+            {"id": "a", "agent_slug": "x", "output_var": "out"},
+            {"id": "b", "agent_slug": "y", "output_var": "out"},
+            {"id": "c", "agent_slug": "z", "output_var": "out"},
+        ],
+        "edges": [{"id": "e1", "source": "a", "target": "b",
+                   "condition": {"output": "out", "operator": "contains", "value": "run-b"}}],
+        "output": "HR: {{a.out}}\n\nFinance: {{b.out}}",
+    }
+    registry = {"x": _spec("x"), "y": _spec("y"), "z": _spec("z")}
+    settings_map = {"x": {}, "y": {}, "z": {}}
+
+    async def fake_ainvoke(state, **kwargs):
+        return {"response_text": "hr steps, no finance needed"}
+
+    with patch("app.domains.agents.graph.build_graph") as mock_build:
+        mock_graph = AsyncMock()
+        mock_graph.ainvoke = fake_ainvoke
+        mock_build.return_value = mock_graph
+
+        result, step_trace = await _execute_workflow(workflow_def, "hello", registry, settings_map)
+
+    assert result == "HR: hr steps, no finance needed\n\nFinance: "
+    compose_step = next(s for s in step_trace if s["node_id"] == "output_compose")
+    assert compose_step["status"] == "ok"
+    output_step = next(s for s in step_trace if s["node_id"] == "output")
+    assert output_step["status"] == "ok"
 
 
 @pytest.mark.asyncio

@@ -130,12 +130,17 @@ const PLACEHOLDER_PATTERN = /\{\{\s*([\w.]+)\s*\}\}/g;
  * Convert a legacy {{node.var}} Jinja-style template string into an
  * equivalent JMESPath expression, for use as a synthesized transform
  * node's `path`: literal text becomes a backtick JSON string literal, each
- * {{path}} placeholder becomes a bare field reference, and the segments
- * are concatenated via join(''). Returns null when the template is
- * exactly one placeholder and nothing else -- that case needs no
+ * {{path}} placeholder becomes a not_null(path, ``) reference, and the
+ * segments are concatenated via join(''). Returns null when the template
+ * is exactly one placeholder and nothing else -- that case needs no
  * transform node at all, since Output.source can reference the path
  * directly. Mirrors _jinja_template_to_jmespath in
  * backend/app/domains/agents/graph.py -- keep both in sync.
+ *
+ * Each placeholder is wrapped in not_null(..., ``) because join() raises
+ * on any null element, and a reference to a node a conditional edge
+ * skipped resolves to exactly that. See _jinja_template_to_jmespath's own
+ * docstring for the live production bug this guards against.
  */
 function jinjaTemplateToJmespath(template: string): string | null {
   const parts: string[] = [];
@@ -146,7 +151,7 @@ function jinjaTemplateToJmespath(template: string): string | null {
     if (match.index > pos) {
       parts.push(`\`${JSON.stringify(template.slice(pos, match.index))}\``);
     }
-    parts.push(match[1]);
+    parts.push(`not_null(${match[1]}, \`""\`)`);
     pos = match.index + match[0].length;
   }
   if (pos < template.length) {

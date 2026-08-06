@@ -69,7 +69,7 @@ def make_workflow_tool(
     }
     args_model = create_model(f"{workflow_row['slug']}_args", **input_fields)
 
-    async def _run(**kwargs: str) -> str:
+    async def _run(**kwargs: str) -> tuple[str, dict]:
         result_text, step_trace = await _execute_workflow(
             workflow_def=definition,
             user_message="",
@@ -82,13 +82,20 @@ def make_workflow_tool(
             for s in step_trace if s["status"] != "ok"
         ]
         _spawn_background(_persist_workflow_run_result(agent_slug, workflow_row["slug"], skipped_steps))
-        return result_text
+        artifact = {
+            "workflow_slug": workflow_row["slug"],
+            "workflow_name": workflow_row.get("name") or workflow_row["slug"],
+            "output": result_text,
+            "steps": step_trace,
+        }
+        return result_text, artifact
 
     return StructuredTool.from_function(
         coroutine=_run,
         name=f"run_{workflow_row['slug']}",
         description=workflow_row.get("trigger_description") or workflow_row.get("description") or "",
         args_schema=args_model,
+        response_format="content_and_artifact",
     )
 
 
@@ -638,21 +645,14 @@ async def _execute_summarize_step(node_def: dict, variables: dict) -> dict:
 
 
 def _jinja_template_to_jmespath(template: str) -> str | None:
-    """Convert a legacy {{node.var}} Jinja-style template string into an
-    equivalent JMESPath expression, for use as a synthesized transform
-    node's `path`: literal text becomes a backtick JSON string literal,
-    each {{path}} placeholder becomes a bare field reference, and the
-    segments are concatenated via join(''). Returns None when the template
-    is exactly one placeholder and nothing else -- that case needs no
-    transform node at all, since Output.source can reference the path
-    directly."""
+    """Convert a Jinja template string to a JMESPath expression."""
     pattern = re.compile(r"\{\{\s*([\w.]+)\s*\}\}")
     parts: list[str] = []
     pos = 0
     for m in pattern.finditer(template):
         if m.start() > pos:
             parts.append(f"`{json.dumps(template[pos:m.start()])}`")
-        parts.append(m.group(1))
+        parts.append(f'not_null({m.group(1)}, `""`)')
         pos = m.end()
     if pos < len(template):
         parts.append(f"`{json.dumps(template[pos:])}`")
@@ -665,12 +665,14 @@ def _jinja_template_to_jmespath(template: str) -> str | None:
 
 
 def _synthesize_input_output_nodes(workflow_def: dict) -> dict:
-    """Upgrade a pre-Input/Output-node definition (input_schema + output
+    """
+    Upgrade a pre-Input/Output-node definition (input_schema + output
     template string) to the current shape, in memory, so a workflow that's
     never been resaved through the editor keeps executing identically to
     before. Mirrors the TypeScript synthesis in
-    frontend/src/pages/admin/agents/workflowYaml.ts -- keep both in sync.
-    A no-op (returns workflow_def unchanged) once both nodes are present."""
+    frontend/src/pages/admin/agents/workflowYaml.ts keep both in sync.
+    A no-op (returns workflow_def unchanged) once both nodes are present.
+    """
     nodes = list(workflow_def.get("nodes", []))
     node_ids = {n["id"] for n in nodes}
     if "input" in node_ids and "output" in node_ids:
@@ -850,9 +852,12 @@ async def _execute_workflow(
         for sid, ok, step_values, error, elapsed in results:
             label = nodes[sid].get("label") or sid
             if ok:
-                variables[sid] = step_values
-                output_var = nodes[sid].get("output_var", "output")
-                raw_output = step_values.get(output_var)
+                if nodes[sid].get("type") == "input":
+                    raw_output = json.dumps(variables.get("input") or {})
+                else:
+                    variables[sid] = step_values
+                    output_var = nodes[sid].get("output_var", "output")
+                    raw_output = step_values.get(output_var)
                 step_trace.append({
                     "node_id": sid, "label": label, "status": "ok",
                     "prompt": prompts[sid],
@@ -1895,6 +1900,7 @@ def make_tools_node(
         results: list[str] = []
         new_sources = list(state.get("sources") or [])
         new_charts = dict(state.get("pending_charts") or {})
+        new_workflow_runs: list[dict] = []
         execute_calls = (state.get("_execute_code_calls") or 0) + (
             1 if any(tc.get("name") == "execute_code" for tc in tool_calls) else 0
         )
@@ -2021,8 +2027,10 @@ def make_tools_node(
             else:
                 workflow_tool = (workflow_tool_lookup or {}).get(current_agent, {}).get(name)
                 if workflow_tool is not None:
-                    result = await workflow_tool.ainvoke(args)
-                    results.append(str(result))
+                    tool_message = await workflow_tool.ainvoke(tc)
+                    results.append(str(tool_message.content))
+                    if tool_message.artifact:
+                        new_workflow_runs.append(tool_message.artifact)
                 else:
                     results.append(f"Error: unknown tool '{name}'")
 
@@ -2046,6 +2054,7 @@ def make_tools_node(
             "messages": tool_messages,
             "sources": deduped,
             "pending_charts": new_charts,
+            "pending_workflow_runs": new_workflow_runs,
             "_execute_code_calls": execute_calls,
         }
 
@@ -2165,10 +2174,6 @@ def build_graph(
     builder.add_node("router", make_router_node(registry, routes_map=routes_map, orchestrator_slugs=orchestrator_slugs, default_agent=default_agent))
     builder.add_edge(START, "router")
 
-    # Built once, ahead of the tools node, since the tools node's dispatcher
-    # (which actually executes a tool call) needs the exact same tool
-    # objects make_agent_node below binds to each agent's LLM -- keyed by
-    # agent slug since two agents' workflows could share a slug/tool name.
     workflow_tool_lookup: dict[str, dict[str, StructuredTool]] = {}
     for slug in registry:
         for workflow_row in workflow_map.get(slug, []):
