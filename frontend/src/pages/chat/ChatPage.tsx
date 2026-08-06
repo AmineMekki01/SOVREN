@@ -114,6 +114,7 @@ export default function ChatPage() {
             content: m.content,
             agent_id: m.agent_id,
             has_trace: m.has_trace,
+            workflow_runs: m.workflow_runs,
             chart_data: m.chart_data,
             sources: (m.citations as SourceInfo[] | undefined) ?? undefined,
             attachments: m.attachments?.map((att) => ({
@@ -350,10 +351,10 @@ export default function ChatPage() {
             m.id === placeholderId ? { ...m, chart_data: charts } : m
           )
         ),
-      onDone: ({ message_id, title, user_message_id, has_trace }) => {
+      onDone: ({ message_id, title, user_message_id, has_trace, workflow_runs }) => {
         setMessages((ms) =>
           ms.map((m) => {
-            if (m.id === placeholderId) return { ...m, serverId: message_id, streaming: false, step: undefined, has_trace };
+            if (m.id === placeholderId) return { ...m, serverId: message_id, streaming: false, step: undefined, has_trace, workflow_runs };
             if (user_message_id && m.id === userMsg.id) return { ...m, serverId: user_message_id };
             return m;
           })
@@ -431,10 +432,10 @@ export default function ChatPage() {
             m.id === placeholderId ? { ...m, chart_data: charts } : m
           )
         ),
-      onDone: ({ message_id, title, has_trace }) => {
+      onDone: ({ message_id, title, has_trace, workflow_runs }) => {
         setMessages((ms) =>
           ms.map((m) =>
-            m.id === placeholderId ? { ...m, serverId: message_id, streaming: false, step: undefined, has_trace } : m
+            m.id === placeholderId ? { ...m, serverId: message_id, streaming: false, step: undefined, has_trace, workflow_runs } : m
           )
         );
         if (title) {
@@ -512,10 +513,10 @@ export default function ChatPage() {
             m.id === placeholderId ? { ...m, chart_data: charts } : m
           )
         ),
-      onDone: ({ message_id, title, has_trace }) => {
+      onDone: ({ message_id, title, has_trace, workflow_runs }) => {
         setMessages((ms) =>
           ms.map((m) =>
-            m.id === placeholderId ? { ...m, serverId: message_id, streaming: false, step: undefined, has_trace } : m
+            m.id === placeholderId ? { ...m, serverId: message_id, streaming: false, step: undefined, has_trace, workflow_runs } : m
           )
         );
         if (title) {

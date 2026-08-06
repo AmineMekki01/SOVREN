@@ -146,6 +146,7 @@
       "thumbsDown": "Pouce baissé",
       "regenerateResponse": "Régénérer la réponse",
       "viewTrace": "Voir la trace",
+      "ranWorkflow": "Workflow exécuté : {{name}}",
       "handedOffTo": "Transmis à {{agent}}",
       "you": "Vous",
       "editMessage": "Modifier le message",

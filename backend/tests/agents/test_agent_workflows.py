@@ -1,19 +1,25 @@
 import pytest
 
 
+_INPUT_NODE = {"id": "input", "type": "input", "input_config": {"fields": [{"name": "query"}]}}
+_OUTPUT_NODE = {
+    "id": "output", "type": "output",
+    "output_config": {"source": "step_1.result"},
+}
+
 WORKFLOW_BODY = {
     "name": "Research then summarize",
     "description": "test workflow",
     "enabled": False,
     "definition": {
-        "input_schema": [{"name": "query"}],
         "nodes": [
+            _INPUT_NODE,
             {"id": "step_1", "agent_slug": "helper", "output_var": "result",
              "inputs": [{"name": "query", "source": "input.query"}],
              "outputs": [{"name": "result"}]},
+            _OUTPUT_NODE,
         ],
-        "edges": [],
-        "output": "{{step_1.result}}",
+        "edges": [{"id": "e1", "source": "step_1", "target": "output"}],
     },
 }
 
@@ -213,7 +219,9 @@ async def test_rejects_edge_to_unknown_node(client, admin_headers, owner_agent, 
 
 @pytest.mark.asyncio
 async def test_rejects_unknown_agent_slug(client, admin_headers, owner_agent):
-    body = {**WORKFLOW_BODY, "definition": {**WORKFLOW_BODY["definition"], "nodes": [{"id": "step_1", "agent_slug": "does-not-exist", "output_var": "result"}]}}
+    body = {**WORKFLOW_BODY, "definition": {**WORKFLOW_BODY["definition"], "nodes": [
+        _INPUT_NODE, {"id": "step_1", "agent_slug": "does-not-exist", "output_var": "result"}, _OUTPUT_NODE,
+    ]}}
     r = await _draft(client, admin_headers, owner_agent, body)
     assert r.status_code == 422
     assert "does-not-exist" in r.json()["detail"]
@@ -222,8 +230,10 @@ async def test_rejects_unknown_agent_slug(client, admin_headers, owner_agent):
 @pytest.mark.asyncio
 async def test_rejects_a_cycle(client, admin_headers, owner_agent, helper_agent):
     nodes = [
+        _INPUT_NODE,
         {"id": "a", "agent_slug": "helper", "output_var": "out"},
         {"id": "b", "agent_slug": "helper", "output_var": "out"},
+        _OUTPUT_NODE,
     ]
     edges = [{"id": "e1", "source": "a", "target": "b"}, {"id": "e2", "source": "b", "target": "a"}]
     body = {**WORKFLOW_BODY, "definition": {**WORKFLOW_BODY["definition"], "nodes": nodes, "edges": edges}}
@@ -236,7 +246,9 @@ async def test_rejects_a_cycle(client, admin_headers, owner_agent, helper_agent)
 async def test_rejects_over_node_cap(client, admin_headers, owner_agent, helper_agent):
     from app.domains.agents.workflow_validation import MAX_WORKFLOW_NODES
 
-    nodes = [{"id": f"n{i}", "agent_slug": "helper", "output_var": "out"} for i in range(MAX_WORKFLOW_NODES + 1)]
+    nodes = [_INPUT_NODE] + [
+        {"id": f"n{i}", "agent_slug": "helper", "output_var": "out"} for i in range(MAX_WORKFLOW_NODES + 1)
+    ] + [_OUTPUT_NODE]
     body = {**WORKFLOW_BODY, "definition": {**WORKFLOW_BODY["definition"], "nodes": nodes, "edges": []}}
     r = await _draft(client, admin_headers, owner_agent, body)
     assert r.status_code == 422
@@ -318,14 +330,14 @@ async def test_versions_are_tenant_isolated(client, admin_headers, owner_agent, 
 
 TEST_RUN_WORKFLOW_BODY = {
     "definition": {
-        "input_schema": [{"name": "query"}],
         "nodes": [
+            _INPUT_NODE,
             {"id": "step_1", "agent_slug": "helper", "output_var": "result",
              "inputs": [{"name": "query", "source": "input.query"}],
              "outputs": [{"name": "result"}]},
+            _OUTPUT_NODE,
         ],
-        "edges": [],
-        "output": "{{step_1.result}}",
+        "edges": [{"id": "e1", "source": "step_1", "target": "output"}],
     },
     "input": {"query": "hello"},
 }
@@ -369,13 +381,50 @@ async def test_test_run_executes_the_posted_definition_without_saving_anything(
 async def test_test_run_validates_the_posted_definition(client, admin_headers, owner_agent):
     bad_body = {**TEST_RUN_WORKFLOW_BODY, "definition": {
         **TEST_RUN_WORKFLOW_BODY["definition"],
-        "nodes": [{"id": "step_1", "agent_slug": "does-not-exist", "output_var": "result"}],
+        "nodes": [_INPUT_NODE, {"id": "step_1", "agent_slug": "does-not-exist", "output_var": "result"}, _OUTPUT_NODE],
     }}
     r = await client.post(
         f"/api/admin/agents/{owner_agent}/workflows/main/test-run", headers=admin_headers, json=bad_body,
     )
     assert r.status_code == 422
     assert "does-not-exist" in r.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_get_workflow_migrates_a_never_resaved_legacy_definition(client, admin_headers, owner_agent, helper_agent, session_factory):
+    """Test that a legacy workflow definition is migrated to the new format"""
+    from app.models import AgentWorkflow
+
+    legacy_definition = {
+        "input_schema": [{"name": "employee_id", "description": "the numeric id"}],
+        "nodes": [
+            {"id": "a", "agent_slug": "helper", "output_var": "out"},
+            {"id": "b", "agent_slug": "helper", "output_var": "out"},
+        ],
+        "edges": [],
+        "output": "HR: {{a.out}}\n\nIT: {{b.out}}",
+    }
+    async with session_factory() as session:
+        session.add(AgentWorkflow(
+            owner_agent_slug=owner_agent, slug="legacy", name="Legacy",
+            enabled=True, is_published=True, definition=legacy_definition,
+        ))
+        await session.commit()
+
+    r = await client.get(f"/api/admin/agents/{owner_agent}/workflows/legacy", headers=admin_headers)
+    assert r.status_code == 200
+    definition = r.json()["definition"]
+
+    node_ids = {n["id"] for n in definition["nodes"]}
+    assert node_ids == {"input", "a", "b", "output_compose", "output"}
+    input_node = next(n for n in definition["nodes"] if n["id"] == "input")
+    assert input_node["input_config"]["fields"] == [{"name": "employee_id", "description": "the numeric id"}]
+    output_node = next(n for n in definition["nodes"] if n["id"] == "output")
+    assert output_node["output_config"]["source"] == "output_compose.result"
+    compose_node = next(n for n in definition["nodes"] if n["id"] == "output_compose")
+    path = compose_node["transform_config"]["outputs"][0]["path"]
+    assert "not_null(a.out" in path
+    assert "not_null(b.out" in path
 
 
 @pytest.mark.asyncio

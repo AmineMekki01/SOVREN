@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { computeTopologicalLevels } from "./WorkflowDiagramEditor";
+import { computeTopologicalLevels } from "./workflowYaml";
+import { referencedNodeIds, type CanvasNodeData } from "./WorkflowDiagramEditor";
 
 describe("computeTopologicalLevels", () => {
   it("orders a simple linear chain", () => {
@@ -34,5 +35,86 @@ describe("computeTopologicalLevels", () => {
       { source: "b", target: "a" },
     ];
     expect(computeTopologicalLevels(nodes, edges)).toEqual([]);
+  });
+});
+
+function baseNodeData(overrides: Partial<CanvasNodeData> = {}): CanvasNodeData {
+  return {
+    nodeType: "agent",
+    label: "",
+    agentSlug: "",
+    agentName: "",
+    instructions: "",
+    inputs: [],
+    outputs: [],
+    outputVar: "output",
+    responseFormat: "text",
+    httpConfig: {
+      method: "GET", url: "", query_params: [], headers: [], body_type: "none", body: null,
+      auth: { type: "none" }, timeout_seconds: 30, outputs: [],
+    },
+    transformConfig: { outputs: [] },
+    inputConfig: { fields: [] },
+    outputConfig: { source: "" },
+    summarizeConfig: { instructions: "" },
+    ...overrides,
+  };
+}
+
+describe("referencedNodeIds", () => {
+  // Mirrors the backend's _config_refs (workflow_validation.py) closely
+  // enough to drive the canvas's solid-vs-muted edge rendering, but this
+  // is a purely cosmetic best-effort scan -- it never needs to reject
+  // anything, unlike the backend's save-time check.
+
+  it("extracts a bare source reference from an agent input", () => {
+    const data = baseNodeData({ nodeType: "agent", inputs: [{ name: "ctx", source: "step_1.result", description: "" }] });
+    expect(referencedNodeIds(data)).toEqual(new Set(["step_1"]));
+  });
+
+  it("extracts a {{node.var}} template reference from agent instructions", () => {
+    const data = baseNodeData({ nodeType: "agent", instructions: "Summarize {{step_1.result}} for the user." });
+    expect(referencedNodeIds(data)).toEqual(new Set(["step_1"]));
+  });
+
+  it("extracts references from http url, body, headers, and query params", () => {
+    const data = baseNodeData({
+      nodeType: "http",
+      httpConfig: {
+        method: "POST",
+        url: "https://api.example.com/{{step_1.id}}",
+        query_params: [{ name: "q", value: "{{step_2.query}}" }],
+        headers: [{ name: "X-Token", value: "{{step_3.token}}" }],
+        body_type: "json",
+        body: '{"x": "{{step_4.value}}"}',
+        auth: { type: "none" },
+        timeout_seconds: 30,
+        outputs: [],
+      },
+    });
+    expect(referencedNodeIds(data)).toEqual(new Set(["step_1", "step_2", "step_3", "step_4"]));
+  });
+
+  it("extracts bare node ids from a transform node's JMESPath output paths", () => {
+    const data = baseNodeData({ nodeType: "transform", transformConfig: { outputs: [{ name: "x", path: "step_1.value" }] } });
+    expect(referencedNodeIds(data)).toEqual(new Set(["step_1"]));
+  });
+
+  it("extracts the single reference from an output node's source", () => {
+    const data = baseNodeData({ nodeType: "output", outputConfig: { source: "step_1.result" } });
+    expect(referencedNodeIds(data)).toEqual(new Set(["step_1"]));
+  });
+
+  it("extracts template references from a summarize node's instructions", () => {
+    const data = baseNodeData({
+      nodeType: "summarize",
+      summarizeConfig: { instructions: "Combine {{step_1.a}} and {{step_2.b}}." },
+    });
+    expect(referencedNodeIds(data)).toEqual(new Set(["step_1", "step_2"]));
+  });
+
+  it("returns no references for a node whose config points nowhere", () => {
+    const data = baseNodeData({ nodeType: "input" });
+    expect(referencedNodeIds(data)).toEqual(new Set());
   });
 });

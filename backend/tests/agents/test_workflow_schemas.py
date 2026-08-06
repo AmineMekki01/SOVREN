@@ -36,7 +36,7 @@ def test_workflow_test_run_request_defaults_input_to_empty_dict():
     from app.domains.agents.schemas.workflows import WorkflowDefinition, WorkflowTestRunRequest
 
     body = WorkflowTestRunRequest(
-        definition=WorkflowDefinition(input_schema=[], nodes=[], edges=[], output=""),
+        definition=WorkflowDefinition(nodes=[], edges=[]),
     )
     assert body.input == {}
 
@@ -159,14 +159,106 @@ def test_workflow_input_declaration_defaults_description_to_empty():
     assert decl.description == ""
 
 
-def test_workflow_definition_input_schema_requires_declarations_not_bare_strings():
-    from app.domains.agents.schemas.workflows import WorkflowDefinition
+def test_workflow_input_config_requires_declarations_not_bare_strings():
+    from app.domains.agents.schemas.workflows import WorkflowInputConfig
 
     with pytest.raises(ValidationError):
-        WorkflowDefinition(input_schema=["employee_id"], nodes=[], edges=[], output="")
+        WorkflowInputConfig(fields=["employee_id"])
 
     # the new shape works fine
-    WorkflowDefinition(
-        input_schema=[{"name": "employee_id", "description": "the employee's numeric id"}],
-        nodes=[], edges=[], output="",
+    WorkflowInputConfig(fields=[{"name": "employee_id", "description": "the employee's numeric id"}])
+
+
+def test_input_node_requires_input_config():
+    from app.domains.agents.schemas.workflows import WorkflowNode
+
+    with pytest.raises(ValidationError):
+        WorkflowNode(id="input", type="input")
+
+
+def test_input_node_accepts_input_config():
+    from app.domains.agents.schemas.workflows import WorkflowInputConfig, WorkflowNode
+
+    node = WorkflowNode(id="input", type="input", input_config=WorkflowInputConfig(fields=[{"name": "query"}]))
+    assert node.input_config.fields[0].name == "query"
+
+
+def test_output_node_requires_output_config():
+    from app.domains.agents.schemas.workflows import WorkflowNode
+
+    with pytest.raises(ValidationError):
+        WorkflowNode(id="output", type="output")
+
+
+def test_output_node_accepts_a_source_reference():
+    from app.domains.agents.schemas.workflows import WorkflowNode, WorkflowOutputConfig
+
+    with pytest.raises(ValidationError):
+        WorkflowOutputConfig()
+
+    node = WorkflowNode(
+        id="output", type="output",
+        output_config=WorkflowOutputConfig(source="finance_review.reconciliation_plan"),
     )
+    assert node.output_config.source == "finance_review.reconciliation_plan"
+
+
+def test_agent_node_defaults_to_text_response_format():
+    from app.domains.agents.schemas.workflows import WorkflowNode
+
+    node = WorkflowNode(id="a", agent_slug="agent-a")
+    assert node.response_format == "text"
+
+
+def test_agent_node_accepts_json_response_format_with_declared_outputs():
+    from app.domains.agents.schemas.workflows import WorkflowNode
+
+    node = WorkflowNode(
+        id="a", agent_slug="agent-a", response_format="json",
+        outputs=[{"name": "summary"}, {"name": "risk_level", "path": "risk.level"}],
+    )
+    assert node.response_format == "json"
+    assert node.outputs[1].path == "risk.level"
+
+
+def test_json_response_format_requires_at_least_one_declared_output():
+    from app.domains.agents.schemas.workflows import WorkflowNode
+
+    with pytest.raises(ValidationError):
+        WorkflowNode(id="a", agent_slug="agent-a", response_format="json")
+
+
+def test_json_response_format_is_rejected_on_non_agent_nodes():
+    from app.domains.agents.schemas.workflows import WorkflowNode, WorkflowTransformConfig
+
+    with pytest.raises(ValidationError):
+        WorkflowNode(
+            id="a", type="transform", response_format="json",
+            transform_config=WorkflowTransformConfig(outputs=[{"name": "x", "path": "a.b"}]),
+        )
+
+
+def test_workflow_output_path_defaults_to_none():
+    from app.domains.agents.schemas.workflows import WorkflowOutput
+
+    assert WorkflowOutput(name="summary").path is None
+
+
+def test_summarize_node_requires_summarize_config():
+    from app.domains.agents.schemas.workflows import WorkflowNode
+
+    with pytest.raises(ValidationError):
+        WorkflowNode(id="s1", type="summarize")
+
+
+def test_summarize_node_accepts_instructions():
+    from app.domains.agents.schemas.workflows import WorkflowNode, WorkflowSummarizeConfig
+
+    with pytest.raises(ValidationError):
+        WorkflowSummarizeConfig()
+
+    node = WorkflowNode(
+        id="s1", type="summarize",
+        summarize_config=WorkflowSummarizeConfig(instructions="Summarize the above."),
+    )
+    assert node.summarize_config.instructions == "Summarize the above."

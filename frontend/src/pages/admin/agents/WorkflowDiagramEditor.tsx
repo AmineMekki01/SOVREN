@@ -30,7 +30,10 @@ import {
   ArrowRight,
   Bot,
   CheckCircle2,
+  FileCode,
   Globe,
+  LogIn,
+  LogOut,
   Loader2,
   Maximize2,
   Minimize2,
@@ -39,6 +42,7 @@ import {
   Plus,
   Shuffle,
   SkipForward,
+  Sparkles,
   Trash2,
   WandSparkles,
   X,
@@ -55,19 +59,21 @@ import {
   type WorkflowHttpAuth,
   type WorkflowHttpConfig,
   type WorkflowInput,
+  type WorkflowInputConfig,
   type WorkflowNode,
   type WorkflowOutput,
+  type WorkflowOutputConfig,
   type WorkflowPosition,
   type WorkflowStepTrace,
+  type WorkflowSummarizeConfig,
   type WorkflowTestRunResult,
   type WorkflowTransformConfig,
 } from "@/lib/api";
 import "@xyflow/react/dist/style.css";
+import YamlEditorPanel from "./YamlEditorPanel";
+import WorkflowStepTraceCard from "./WorkflowStepTraceCard";
+import { computeTopologicalLevels, createDefaultPosition, graphToYaml, mergeNodePositions, synthesizeInputOutputNodes, WorkflowYamlError, yamlToGraph } from "./workflowYaml";
 
-// The editor's editing state is always a full AgentWorkflowUpsert (see
-// AgentWorkflowEditor's EditingDraft) -- never a raw AgentWorkflow, whose
-// live definition/name can be null pre-publish -- so the canvas never has
-// to handle a workflow with no definition at all.
 export type WorkflowDraft = AgentWorkflowUpsert;
 
 // Must match backend/app/domains/agents/workflow_validation.py's MAX_WORKFLOW_NODES.
@@ -82,8 +88,8 @@ interface Props {
   onTestRun: (input: Record<string, string>) => Promise<WorkflowTestRunResult>;
 }
 
-type CanvasNodeData = {
-  nodeType: "agent" | "http" | "transform";
+export type CanvasNodeData = {
+  nodeType: "agent" | "http" | "transform" | "input" | "output" | "summarize";
   label: string;
   agentSlug: string;
   agentName: string;
@@ -91,8 +97,12 @@ type CanvasNodeData = {
   inputs: WorkflowInput[];
   outputs: WorkflowOutput[];
   outputVar: string;
+  responseFormat: "text" | "json";
   httpConfig: WorkflowHttpConfig;
   transformConfig: WorkflowTransformConfig;
+  inputConfig: WorkflowInputConfig;
+  outputConfig: WorkflowOutputConfig;
+  summarizeConfig: WorkflowSummarizeConfig;
   traceStatus?: "ok" | "skipped" | "failed" | null;
 } & Record<string, unknown>;
 
@@ -101,14 +111,13 @@ const DEFAULT_HTTP_CONFIG: WorkflowHttpConfig = {
   auth: { type: "none" }, timeout_seconds: 30, outputs: [],
 };
 
+const DEFAULT_INPUT_CONFIG: WorkflowInputConfig = { fields: [] };
+const DEFAULT_OUTPUT_CONFIG: WorkflowOutputConfig = { source: "" };
+const DEFAULT_SUMMARIZE_CONFIG: WorkflowSummarizeConfig = { instructions: "" };
+
 const DEFAULT_TRANSFORM_CONFIG: WorkflowTransformConfig = {
   outputs: [{ name: "result", path: "" }],
 };
-
-const createDefaultPosition = (index: number): WorkflowPosition => ({
-  x: 100 + index * 340,
-  y: 120 + (index % 2) * 170,
-});
 
 const makeDefaultNode = (
   t: TFunction,
@@ -151,6 +160,7 @@ const makeDefaultNode = (
     ],
     prompt_template: null,
     output_var: outputVar,
+    response_format: "text",
     position: createDefaultPosition(index),
   };
 };
@@ -173,12 +183,21 @@ const makeDefaultTransformNode = (t: TFunction, index: number): WorkflowNode => 
   position: createDefaultPosition(index),
 });
 
-const normalizePosition = (position: WorkflowPosition | null | undefined, index: number): XYPosition => ({
+const makeDefaultSummarizeNode = (t: TFunction, index: number): WorkflowNode => ({
+  id: `step_${index + 1}`,
+  type: "summarize",
+  label: t("workflowEditor.stepLabel", { n: index + 1 }),
+  summarize_config: { instructions: "" },
+  output_var: "output",
+  position: createDefaultPosition(index),
+});
+
+export const normalizePosition = (position: WorkflowPosition | null | undefined, index: number): XYPosition => ({
   x: position?.x ?? createDefaultPosition(index).x,
   y: position?.y ?? createDefaultPosition(index).y,
 });
 
-const serializeNode = (node: Node<CanvasNodeData>): WorkflowNode => ({
+export const serializeNode = (node: Node<CanvasNodeData>): WorkflowNode => ({
   id: node.id,
   type: node.data.nodeType,
   agent_slug: node.data.nodeType === "agent" ? node.data.agentSlug : null,
@@ -188,50 +207,65 @@ const serializeNode = (node: Node<CanvasNodeData>): WorkflowNode => ({
   outputs: node.data.nodeType === "agent" ? node.data.outputs : [],
   prompt_template: null,
   output_var: node.data.outputVar || "output",
+  response_format: node.data.nodeType === "agent" ? node.data.responseFormat || "text" : "text",
   http_config: node.data.nodeType === "http" ? node.data.httpConfig : null,
   transform_config: node.data.nodeType === "transform" ? node.data.transformConfig : null,
+  input_config: node.data.nodeType === "input" ? node.data.inputConfig : null,
+  output_config: node.data.nodeType === "output" ? node.data.outputConfig : null,
+  summarize_config: node.data.nodeType === "summarize" ? node.data.summarizeConfig : null,
   position: node.position,
 });
 
-const serializeEdge = (edge: Edge): WorkflowEdge => ({
+export const serializeEdge = (edge: Edge): WorkflowEdge => ({
   id: edge.id,
   source: edge.source,
   target: edge.target,
   condition: (edge.data?.condition as WorkflowCondition | undefined) ?? null,
 });
 
-export function computeTopologicalLevels(
-  nodes: { id: string }[],
-  edges: { source: string; target: string }[],
-): string[][] {
-  const adj = new Map<string, string[]>();
-  const inDegree = new Map<string, number>();
-  for (const n of nodes) {
-    adj.set(n.id, []);
-    inDegree.set(n.id, 0);
-  }
-  for (const e of edges) {
-    if (adj.has(e.source) && inDegree.has(e.target)) {
-      adj.get(e.source)!.push(e.target);
-      inDegree.set(e.target, (inDegree.get(e.target) ?? 0) + 1);
-    }
-  }
+export const toCanvasNode = (
+  node: WorkflowNode,
+  index: number,
+  availableAgents: AgentSetting[],
+  t: TFunction,
+): Node<CanvasNodeData> => {
+  const outputVar = node.output_var || node.outputs?.[0]?.name || "output";
+  const label =
+    node.id === "input" ? t("workflowEditor.inputNodeTitle") :
+    node.id === "output" ? t("workflowEditor.outputNodeTitle") :
+    node.label || availableAgents.find((a) => a.slug === node.agent_slug)?.name || node.agent_slug || node.id;
+  return {
+    id: node.id,
+    type: "workflowStep",
+    position: normalizePosition(node.position, index),
+    data: {
+      nodeType: node.type || "agent",
+      label,
+      agentSlug: node.agent_slug || "",
+      agentName: availableAgents.find((a) => a.slug === node.agent_slug)?.name || node.agent_slug || t("workflowEditor.chooseAgent"),
+      instructions: node.instructions || "",
+      inputs: node.inputs || [],
+      outputs: node.outputs || [],
+      outputVar,
+      responseFormat: node.response_format || "text",
+      httpConfig: node.http_config || DEFAULT_HTTP_CONFIG,
+      transformConfig: node.transform_config || DEFAULT_TRANSFORM_CONFIG,
+      inputConfig: node.input_config || DEFAULT_INPUT_CONFIG,
+      outputConfig: node.output_config || DEFAULT_OUTPUT_CONFIG,
+      summarizeConfig: node.summarize_config || DEFAULT_SUMMARIZE_CONFIG,
+    },
+  } satisfies Node<CanvasNodeData>;
+};
 
-  const levels: string[][] = [];
-  const remaining = new Set(nodes.map((n) => n.id));
-  while (remaining.size > 0) {
-    const level = [...remaining].filter((id) => (inDegree.get(id) ?? 0) === 0);
-    if (level.length === 0) break; // cycle -- editor stays permissive, save-time validation catches it
-    levels.push(level);
-    for (const id of level) {
-      remaining.delete(id);
-      for (const next of adj.get(id) ?? []) {
-        inDegree.set(next, (inDegree.get(next) ?? 0) - 1);
-      }
-    }
-  }
-  return levels;
-}
+export const toCanvasEdge = (edge: WorkflowEdge, onDelete: (id: string) => void): Edge => ({
+  id: edge.id,
+  source: edge.source,
+  target: edge.target,
+  type: "workflowEdge",
+  animated: true,
+  markerEnd: { type: MarkerType.ArrowClosed },
+  data: { onDelete, condition: edge.condition ?? null },
+});
 
 const statusBadgeStyles: Record<"ok" | "skipped" | "failed", { icon: typeof CheckCircle2; bg: string; ring: string }> = {
   ok: { icon: CheckCircle2, bg: "bg-success", ring: "border-success/60 ring-2 ring-success/20" },
@@ -239,10 +273,13 @@ const statusBadgeStyles: Record<"ok" | "skipped" | "failed", { icon: typeof Chec
   failed: { icon: XCircle, bg: "bg-danger", ring: "border-danger/60 ring-2 ring-danger/20" },
 };
 
-const nodeTypeStyles: Record<"agent" | "http" | "transform", { icon: typeof Bot; wrapBg: string; iconColor: string }> = {
+const nodeTypeStyles: Record<"agent" | "http" | "transform" | "input" | "output" | "summarize", { icon: typeof Bot; wrapBg: string; iconColor: string }> = {
   agent: { icon: Bot, wrapBg: "border-brand/20 bg-brand/10", iconColor: "text-brand" },
   http: { icon: Globe, wrapBg: "border-info/20 bg-info/10", iconColor: "text-info" },
   transform: { icon: Shuffle, wrapBg: "border-warning/20 bg-warning/10", iconColor: "text-warning" },
+  input: { icon: LogIn, wrapBg: "border-success/20 bg-success/10", iconColor: "text-success" },
+  output: { icon: LogOut, wrapBg: "border-success/20 bg-success/10", iconColor: "text-success" },
+  summarize: { icon: Sparkles, wrapBg: "border-brand/20 bg-brand/10", iconColor: "text-brand" },
 };
 
 function WorkflowCanvasNode(props: any) {
@@ -257,7 +294,13 @@ function WorkflowCanvasNode(props: any) {
       ? `${data.httpConfig.method} ${data.httpConfig.url}`.trim()
       : data.nodeType === "transform"
         ? t("workflowEditor.nodeTypeTransform")
-        : `@${data.agentSlug || t("workflowEditor.selectAgentSlugPlaceholder")}`;
+        : data.nodeType === "input"
+          ? t("workflowEditor.nodeTypeInput")
+          : data.nodeType === "output"
+            ? t("workflowEditor.nodeTypeOutput")
+            : data.nodeType === "summarize"
+              ? t("workflowEditor.nodeTypeSummarize")
+              : `@${data.agentSlug || t("workflowEditor.selectAgentSlugPlaceholder")}`;
   return (
     <div
       className={
@@ -403,6 +446,55 @@ function WorkflowCanvasNode(props: any) {
   );
 }
 
+// Same reference syntax the backend's _config_refs (workflow_validation.py)
+// scans for at save time: a {{node.var}} template, or a bare "node.var"
+// string field. Used here only to decide edge rendering (solid vs muted),
+// so unlike the backend check it never needs to raise -- a false positive
+// or miss just makes one edge's styling slightly less accurate.
+const TEMPLATE_REF_RE = /\{\{\s*([\w]+)(?:\.[\w.]+)?\s*\}\}/g;
+const BARE_REF_RE = /\b([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z0-9_.]+/g;
+
+function addTemplateRefs(text: string | null | undefined, ids: Set<string>) {
+  if (!text) return;
+  for (const match of text.matchAll(TEMPLATE_REF_RE)) ids.add(match[1]);
+}
+
+function addBareRef(text: string | null | undefined, ids: Set<string>) {
+  if (!text) return;
+  const nodeId = text.split(".", 1)[0];
+  if (nodeId) ids.add(nodeId);
+}
+
+// Every node id a node's active config actually reads from -- i.e. the
+// real data dependencies, as opposed to whatever edges happen to be drawn
+// into it. Edges only control execution order/skip-cascading (see
+// _eval_condition in graph.py); a node can reference any earlier node
+// regardless of whether an edge connects them, and conversely an edge
+// doesn't imply the target reads anything from the source (see Output
+// nodes wired from every leaf for ordering, even though `source` only
+// ever names one of them).
+export function referencedNodeIds(data: CanvasNodeData): Set<string> {
+  const ids = new Set<string>();
+  if (data.nodeType === "agent") {
+    addTemplateRefs(data.instructions, ids);
+    data.inputs.forEach((input) => addBareRef(input.source, ids));
+  } else if (data.nodeType === "http") {
+    addTemplateRefs(data.httpConfig.url, ids);
+    addTemplateRefs(data.httpConfig.body, ids);
+    data.httpConfig.headers.forEach((kv) => addTemplateRefs(kv.value, ids));
+    data.httpConfig.query_params.forEach((kv) => addTemplateRefs(kv.value, ids));
+  } else if (data.nodeType === "transform") {
+    data.transformConfig.outputs.forEach((out) => {
+      for (const match of (out.path || "").matchAll(BARE_REF_RE)) ids.add(match[1]);
+    });
+  } else if (data.nodeType === "output") {
+    addBareRef(data.outputConfig.source, ids);
+  } else if (data.nodeType === "summarize") {
+    addTemplateRefs(data.summarizeConfig.instructions, ids);
+  }
+  return ids;
+}
+
 function WorkflowCanvasEdge(props: EdgeProps) {
   const { id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, markerEnd, style, data } = props;
   const { t } = useTranslation("adminAgents");
@@ -413,11 +505,21 @@ function WorkflowCanvasEdge(props: EdgeProps) {
   const onDelete = data?.onDelete as ((edgeId: string) => void) | undefined;
   const condition = data?.condition as WorkflowCondition | null | undefined;
   const targetTraceStatus = data?.targetTraceStatus as "ok" | "skipped" | "failed" | null | undefined;
+  const dataCarrying = data?.dataCarrying as boolean | undefined;
 
   // Raw hex values, not Tailwind classes -- BaseEdge renders a plain SVG
   // path, and this file already hardcodes colors the same way for
   // React Flow's Background/MiniMap below. Approximate the app's
   // success/danger design tokens.
+  //
+  // A condition always makes an edge meaningful (it deterministically
+  // gates whether the target runs) even when the target never literally
+  // references the source's value, so condition styling always wins over
+  // the ordering-only mute -- only mute when there's no condition AND
+  // nothing in the target's config actually reads from this source (see
+  // referencedNodeIds above).
+  const orderingOnlyStyle: CSSProperties =
+    !condition && dataCarrying === false ? { opacity: 0.4, stroke: "#94a3b8", strokeDasharray: "2 4" } : {};
   const traceEdgeStyle: CSSProperties =
     targetTraceStatus === "ok" ? { stroke: "#4ade80" }
     : targetTraceStatus === "failed" ? { stroke: "#f87171" }
@@ -452,8 +554,10 @@ function WorkflowCanvasEdge(props: EdgeProps) {
         id={id}
         path={edgePath}
         markerEnd={markerEnd}
-        style={{ ...style, ...(condition ? { strokeDasharray: "6 4" } : {}), ...traceEdgeStyle }}
-      />
+        style={{ ...style, ...orderingOnlyStyle, ...(condition ? { strokeDasharray: "6 4" } : {}), ...traceEdgeStyle }}
+      >
+        {!condition && dataCarrying === false && <title>{t("workflowEditor.orderingOnlyEdgeTooltip")}</title>}
+      </BaseEdge>
       {conditionLabel && (
         <EdgeLabelRenderer>
           <div
@@ -497,7 +601,9 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
   const [canvasNodes, setCanvasNodes] = useState<Node<CanvasNodeData>[]>([]);
   const [canvasEdges, setCanvasEdges] = useState<Edge[]>([]);
   const [fullscreen, setFullscreen] = useState(false);
-  const [mode, setMode] = useState<"edit" | "test">("edit");
+  const [mode, setMode] = useState<"edit" | "yaml" | "test">("edit");
+  const [yamlText, setYamlText] = useState("");
+  const [yamlError, setYamlError] = useState<string | null>(null);
   const [testInputValues, setTestInputValues] = useState<Record<string, string>>({});
   const [testRunning, setTestRunning] = useState(false);
   const [testError, setTestError] = useState<string | null>(null);
@@ -536,7 +642,45 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
     );
   }, []);
 
-  const switchMode = (next: "edit" | "test") => {
+  const switchMode = (next: "edit" | "yaml" | "test") => {
+    if (mode === "yaml" && next !== "yaml") {
+      // Leaving YAML: apply the edited text back into the canvas state.
+      // Blocked while the text doesn't parse -- there is nothing valid to
+      // switch the canvas to.
+      let graph;
+      try {
+        graph = yamlToGraph(yamlText);
+      } catch (e) {
+        setYamlError(e instanceof WorkflowYamlError ? e.message : String(e));
+        return;
+      }
+      const currentWorkflow = workflowRef.current;
+      const previousNodes = canvasNodes.map(serializeNode);
+      const mergedNodes = mergeNodePositions(graph.nodes, previousNodes);
+      const nextCanvasNodes = mergedNodes.map((node, index) => toCanvasNode(node, index, availableAgents, t));
+      const nextCanvasEdges = graph.edges.map((edge) => toCanvasEdge(edge, removeEdge));
+      setCanvasNodes(nextCanvasNodes);
+      setCanvasEdges(nextCanvasEdges);
+      setYamlError(null);
+      if (currentWorkflow) {
+        onChange({
+          ...currentWorkflow,
+          definition: { ...currentWorkflow.definition, nodes: mergedNodes, edges: graph.edges },
+        });
+      }
+    }
+
+    if (next === "yaml" && mode !== "yaml") {
+      // Entering YAML: serialize the current canvas state to text.
+      setYamlText(
+        graphToYaml({
+          nodes: canvasNodes.map(serializeNode),
+          edges: canvasEdges.map(serializeEdge),
+        })
+      );
+      setYamlError(null);
+    }
+
     setMode(next);
     setSelectedNodeId(null);
     setSelectedEdgeId(null);
@@ -573,13 +717,29 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
     }));
   }, [canvasNodes, mode, testResult, traceByNodeId]);
 
+  // Whether each edge's target actually reads a value from its source, as
+  // opposed to the edge existing purely to force execution order (e.g. the
+  // Output node commonly has several incoming edges from every leaf node,
+  // to guarantee it runs last, even though its `source` only ever names
+  // one of them). Always computed, independent of test mode, so the
+  // canvas reflects the real data-flow graph rather than just the edges.
+  const edgesWithDataCarrying = useMemo(() => {
+    const nodeDataById = new Map<string, CanvasNodeData>();
+    canvasNodes.forEach((node) => nodeDataById.set(node.id, node.data as CanvasNodeData));
+    return canvasEdges.map((edge) => {
+      const targetData = nodeDataById.get(edge.target);
+      const dataCarrying = targetData ? referencedNodeIds(targetData).has(edge.source) : true;
+      return { ...edge, data: { ...edge.data, dataCarrying } };
+    });
+  }, [canvasNodes, canvasEdges]);
+
   const renderEdges = useMemo(() => {
-    if (mode !== "test" || !testResult) return canvasEdges;
-    return canvasEdges.map((edge) => ({
+    if (mode !== "test" || !testResult) return edgesWithDataCarrying;
+    return edgesWithDataCarrying.map((edge) => ({
       ...edge,
       data: { ...edge.data, targetTraceStatus: traceByNodeId.get(edge.target)?.status ?? null },
     }));
-  }, [canvasEdges, mode, testResult, traceByNodeId]);
+  }, [edgesWithDataCarrying, mode, testResult, traceByNodeId]);
 
   const availableVariablesForActiveNode = useMemo(() => {
     const refs: Array<{ label: string; value: string }> = [
@@ -597,12 +757,26 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
 
     canvasNodes.forEach((node) => {
       const nodeLevel = levelIndex.get(node.id) ?? Infinity;
-      if (nodeLevel < activeLevel) {
-        refs.push({
-          label: node.data.label || node.id,
-          value: `${node.id}.${node.data.outputVar || "output"}`,
-        });
-      }
+      if (nodeLevel >= activeLevel) return;
+
+      const label = node.data.label || node.id;
+      refs.push({ label, value: `${node.id}.${node.data.outputVar || "output"}` });
+
+      // Nodes that independently compute more than one named output (http,
+      // transform, or an agent step with response_format=json) expose each
+      // one as its own real reference, not just an alias of the primary
+      // output_var -- offer them too, so they're reachable without hand-
+      // editing YAML.
+      const namedOutputs =
+        node.data.nodeType === "http" ? node.data.httpConfig.outputs :
+        node.data.nodeType === "transform" ? node.data.transformConfig.outputs :
+        node.data.nodeType === "agent" && node.data.responseFormat === "json" ? node.data.outputs :
+        [];
+      namedOutputs.forEach((output) => {
+        if (output.name && output.name !== (node.data.outputVar || "output")) {
+          refs.push({ label: `${label} — ${output.name}`, value: `${node.id}.${output.name}` });
+        }
+      });
     });
     return refs;
   }, [canvasNodes, canvasEdges, activeNode, t]);
@@ -638,41 +812,18 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
       return;
     }
 
-    const nodes = currentWorkflow.definition.nodes.map((node, index) => {
-      const outputVar = node.output_var || node.outputs?.[0]?.name || "output";
-      const label = node.label || availableAgents.find((a) => a.slug === node.agent_slug)?.name || node.agent_slug || node.id;
-      return {
-        id: node.id,
-        type: "workflowStep",
-        position: normalizePosition(node.position, index),
-        data: {
-          nodeType: node.type || "agent",
-          label,
-          agentSlug: node.agent_slug || "",
-          agentName: availableAgents.find((a) => a.slug === node.agent_slug)?.name || node.agent_slug || t("workflowEditor.chooseAgent"),
-          instructions: node.instructions || "",
-          inputs: node.inputs || [],
-          outputs: node.outputs || [],
-          outputVar,
-          httpConfig: node.http_config || DEFAULT_HTTP_CONFIG,
-          transformConfig: node.transform_config || DEFAULT_TRANSFORM_CONFIG,
-        },
-      } satisfies Node<CanvasNodeData>;
-    });
+    const { nodes: migratedNodes, edges: migratedEdges } = synthesizeInputOutputNodes(currentWorkflow.definition);
+    if (migratedNodes !== currentWorkflow.definition.nodes) {
+      onChange({ ...currentWorkflow, definition: { nodes: migratedNodes, edges: migratedEdges } });
+    }
 
-    const edges: Edge[] = currentWorkflow.definition.edges.map((edge) => ({
-      id: edge.id,
-      source: edge.source,
-      target: edge.target,
-      type: "workflowEdge",
-      animated: true,
-      markerEnd: { type: MarkerType.ArrowClosed },
-      data: { onDelete: removeEdge, condition: edge.condition ?? null },
-    }));
+    const nodes = migratedNodes.map((node, index) => toCanvasNode(node, index, availableAgents, t));
+    const edges: Edge[] = migratedEdges.map((edge) => toCanvasEdge(edge, removeEdge));
 
     setCanvasNodes(nodes);
     setCanvasEdges(edges);
     setSelectedNodeId(nodes[0]?.id ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workflowKey, availableAgents, removeEdge]);
 
   useEffect(() => {
@@ -690,16 +841,19 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
     []
   );
 
-  const addStep = (nodeType: "agent" | "http" | "transform") => {
+  const addStep = (nodeType: "agent" | "http" | "transform" | "summarize") => {
     const nextIndex = canvasNodes.length;
+    const workNodes = canvasNodes.filter((n) => n.data.nodeType !== "input" && n.data.nodeType !== "output");
     let newNode: WorkflowNode;
     if (nodeType === "http") {
       newNode = makeDefaultHttpNode(t, nextIndex);
     } else if (nodeType === "transform") {
       newNode = makeDefaultTransformNode(t, nextIndex);
+    } else if (nodeType === "summarize") {
+      newNode = makeDefaultSummarizeNode(t, nextIndex);
     } else {
-      const previousNode = workflow?.definition?.nodes[nextIndex - 1];
-      const previousOutputVar = previousNode?.output_var || previousNode?.outputs?.[0]?.name || "result";
+      const previousNode = workNodes[workNodes.length - 1];
+      const previousOutputVar = previousNode?.data.outputVar || previousNode?.data.outputs?.[0]?.name || "result";
       newNode = makeDefaultNode(t, nextIndex, agents, agentSlug, previousOutputVar);
     }
 
@@ -718,15 +872,19 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
           inputs: newNode.inputs || [],
           outputs: newNode.outputs || [],
           outputVar: newNode.output_var || "output",
+          responseFormat: newNode.response_format || "text",
           httpConfig: newNode.http_config || DEFAULT_HTTP_CONFIG,
           transformConfig: newNode.transform_config || DEFAULT_TRANSFORM_CONFIG,
+          inputConfig: DEFAULT_INPUT_CONFIG,
+          outputConfig: DEFAULT_OUTPUT_CONFIG,
+          summarizeConfig: newNode.summarize_config || DEFAULT_SUMMARIZE_CONFIG,
         },
       } satisfies Node<CanvasNodeData>,
     ];
 
     const nextEdges = [...canvasEdges];
-    if (canvasNodes.length > 0) {
-      const prev = canvasNodes[canvasNodes.length - 1];
+    if (workNodes.length > 0) {
+      const prev = workNodes[workNodes.length - 1];
       nextEdges.push({
         id: `e_${prev.id}_${newNode.id}`,
         source: prev.id,
@@ -777,8 +935,12 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
           ],
           outputs: newNode.outputs || [],
           outputVar: newNode.output_var || "output",
+          responseFormat: newNode.response_format || "text",
           httpConfig: DEFAULT_HTTP_CONFIG,
           transformConfig: DEFAULT_TRANSFORM_CONFIG,
+          inputConfig: DEFAULT_INPUT_CONFIG,
+          outputConfig: DEFAULT_OUTPUT_CONFIG,
+          summarizeConfig: DEFAULT_SUMMARIZE_CONFIG,
         },
       } satisfies Node<CanvasNodeData>,
     ];
@@ -802,6 +964,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
   };
 
   const removeStep = (nodeId: string) => {
+    if (nodeId === "input" || nodeId === "output") return;
     const nextNodes = canvasNodes.filter((node) => node.id !== nodeId);
     const nextEdges = canvasEdges.filter((edge) => edge.source !== nodeId && edge.target !== nodeId);
     setCanvasNodes(nextNodes);
@@ -923,6 +1086,8 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
 
   const toggleFullscreen = () => setFullscreen((prev) => !prev);
 
+  const workNodeCount = canvasNodes.filter((n) => n.data.nodeType !== "input" && n.data.nodeType !== "output").length;
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && fullscreen) {
@@ -937,6 +1102,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
     <>
       <div className={fullscreen ? "grid h-full grid-cols-[minmax(0,1fr)_400px] gap-4" : "grid h-full grid-cols-[minmax(0,1fr)_360px] gap-4"}>
         <div className={fullscreen ? "relative h-full overflow-hidden rounded-2xl border border-line bg-canvas" : "relative h-full overflow-hidden rounded-2xl border border-line bg-canvas"}>
+        {mode !== "yaml" && (
         <Panel position="top-left" className="pointer-events-none z-10">
           <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-line bg-canvas/95 px-3 py-2 shadow-lg backdrop-blur">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand/10 text-brand">
@@ -948,6 +1114,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
             </div>
           </div>
         </Panel>
+        )}
 
         <Panel position="top-right" className="pointer-events-none z-10">
           <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-line bg-canvas/95 px-2 py-2 shadow-lg backdrop-blur">
@@ -958,6 +1125,13 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
               >
                 <Pencil className="h-3.5 w-3.5" />
                 {t("workflowEditor.editModeLabel")}
+              </button>
+              <button
+                onClick={() => switchMode("yaml")}
+                className={"flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition " + (mode === "yaml" ? "bg-brand text-white" : "text-secondary hover:bg-hover")}
+              >
+                <FileCode className="h-3.5 w-3.5" />
+                {t("workflowEditor.yamlModeLabel")}
               </button>
               <button
                 onClick={() => switchMode("test")}
@@ -974,8 +1148,8 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
             <div className="relative">
               <button
                 onClick={() => setAddMenuOpen((open) => !open)}
-                disabled={canvasNodes.length >= MAX_WORKFLOW_NODES}
-                title={canvasNodes.length >= MAX_WORKFLOW_NODES ? t("workflowEditor.nodeCapReached", { max: MAX_WORKFLOW_NODES }) : undefined}
+                disabled={workNodeCount >= MAX_WORKFLOW_NODES}
+                title={workNodeCount >= MAX_WORKFLOW_NODES ? t("workflowEditor.nodeCapReached", { max: MAX_WORKFLOW_NODES }) : undefined}
                 className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-2 text-xs font-medium text-white transition hover:bg-brand-hover disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -983,7 +1157,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
               </button>
               {addMenuOpen && (
                 <div className="absolute right-0 top-full z-20 mt-1 w-44 rounded-lg border border-line bg-canvas shadow-lg">
-                  {(["agent", "http", "transform"] as const).map((nodeType) => (
+                  {(["agent", "http", "transform", "summarize"] as const).map((nodeType) => (
                     <button
                       key={nodeType}
                       onClick={() => {
@@ -1002,8 +1176,8 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
             {mode === "edit" && (
             <button
               onClick={addBranch}
-              disabled={!activeNode || canvasNodes.length >= MAX_WORKFLOW_NODES}
-              title={canvasNodes.length >= MAX_WORKFLOW_NODES ? t("workflowEditor.nodeCapReached", { max: MAX_WORKFLOW_NODES }) : undefined}
+              disabled={!activeNode || workNodeCount >= MAX_WORKFLOW_NODES}
+              title={workNodeCount >= MAX_WORKFLOW_NODES ? t("workflowEditor.nodeCapReached", { max: MAX_WORKFLOW_NODES }) : undefined}
               className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-3 py-2 text-xs font-medium text-secondary transition hover:bg-hover disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <Plus className="h-3.5 w-3.5" />
@@ -1081,6 +1255,12 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
           />
         </ReactFlow>
 
+        {mode === "yaml" && (
+          <div className="absolute inset-0 bg-canvas">
+            <YamlEditorPanel value={yamlText} onChange={setYamlText} error={yamlError} />
+          </div>
+        )}
+
         {mode === "edit" && (
           <div className="absolute bottom-4 right-4 rounded-xl border border-line bg-canvas/95 px-3 py-2 text-xs text-tertiary shadow-lg backdrop-blur">
             {t("workflowEditor.connectArrowsHint")}
@@ -1088,6 +1268,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
         )}
         </div>
 
+        {mode !== "yaml" && (
         <aside className="rounded-2xl border border-line bg-canvas p-4 shadow-xl shadow-black/20 overflow-y-auto min-h-0">
         <div className="flex items-start justify-between gap-3 border-b border-line pb-3">
           <div>
@@ -1103,10 +1284,16 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                     ? t("workflowEditor.selectedHttpNodeHint")
                     : activeNode?.data.nodeType === "transform"
                       ? t("workflowEditor.selectedTransformNodeHint")
-                      : t("workflowEditor.selectedNodeHint")}
+                      : activeNode?.data.nodeType === "input"
+                        ? t("workflowEditor.selectedInputNodeHint")
+                        : activeNode?.data.nodeType === "output"
+                          ? t("workflowEditor.selectedOutputNodeHint")
+                          : activeNode?.data.nodeType === "summarize"
+                            ? t("workflowEditor.selectedSummarizeNodeHint")
+                            : t("workflowEditor.selectedNodeHint")}
             </div>
           </div>
-          {mode === "edit" && selectedNodeId && !activeEdge ? (
+          {mode === "edit" && selectedNodeId && !activeEdge && selectedNodeId !== "input" && selectedNodeId !== "output" ? (
             <div className="flex items-center gap-2">
               <button
                 onClick={addBranch}
@@ -1134,7 +1321,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                 <div className="rounded-xl border border-line bg-card p-3">
                   <div className="text-xs font-semibold uppercase tracking-wide text-secondary">{t("workflowEditor.testRunInputsTitle")}</div>
                   <div className="mt-2 space-y-2">
-                    {workflow.definition.input_schema.map((entry) => (
+                    {(canvasNodes.find((n) => n.id === "input")?.data.inputConfig.fields ?? []).map((entry) => (
                       <label key={entry.name} className="block">
                         <span className="text-[11px] font-medium text-secondary">{entry.name}</span>
                         {entry.description && (
@@ -1174,42 +1361,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                 </div>
 
                 {activeNode && traceByNodeId.get(activeNode.id) ? (
-                  (() => {
-                    const step = traceByNodeId.get(activeNode.id)!;
-                    const statusLabel = {
-                      ok: t("workflowEditor.testRunStatusOk"),
-                      skipped: t("workflowEditor.testRunStatusSkipped"),
-                      failed: t("workflowEditor.testRunStatusFailed"),
-                    }[step.status];
-                    return (
-                      <div className="rounded-xl border border-line bg-card p-3">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-medium text-primary">{step.label}</span>
-                          <div className="flex items-center gap-2 text-[10px] uppercase tracking-wide text-tertiary">
-                            <span>{statusLabel}</span>
-                            <span>{t("workflowEditor.testRunDurationLabel", { ms: step.duration_ms })}</span>
-                          </div>
-                        </div>
-                        {step.status === "ok" ? (
-                          <div className="mt-2 space-y-2 text-xs">
-                            <div>
-                              <div className="font-medium text-tertiary">{t("workflowEditor.testRunPromptLabel")}</div>
-                              <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap rounded-lg bg-canvas p-2 text-secondary">{step.prompt}</pre>
-                            </div>
-                            <div>
-                              <div className="font-medium text-tertiary">{t("workflowEditor.testRunOutputLabel")}</div>
-                              <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap rounded-lg bg-canvas p-2 text-secondary">{step.output}</pre>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="mt-2 text-xs">
-                            <div className="font-medium text-tertiary">{t("workflowEditor.testRunReasonLabel")}</div>
-                            <p className="mt-1 text-secondary">{step.reason}</p>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })()
+                  <WorkflowStepTraceCard step={traceByNodeId.get(activeNode.id)!} />
                 ) : (
                   <p className="text-xs text-tertiary">{t("workflowEditor.testRunClickNodeHint")}</p>
                 )}
@@ -1304,6 +1456,114 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
           <div className="flex h-full flex-col items-center justify-center py-16 text-center text-tertiary">
             <AlertCircle className="mb-3 h-8 w-8 text-tertiary" />
             <p className="text-sm">{t("workflowEditor.clickNodeHint")}</p>
+          </div>
+        ) : activeNode.data.nodeType === "input" ? (
+          <div className="mt-4 space-y-4 overflow-y-auto pr-1">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-secondary">{t("workflowEditor.inputSchemaLabel")}</span>
+              <button
+                onClick={() =>
+                  updateNode(activeNode.id, (node) => ({
+                    ...node,
+                    inputConfig: {
+                      fields: [...node.inputConfig.fields, { name: "", description: "" }],
+                    },
+                  }))
+                }
+                className="flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-secondary transition hover:bg-hover"
+              >
+                <Plus className="h-3 w-3" />
+                {t("workflowEditor.add")}
+              </button>
+            </div>
+            <div className="space-y-2">
+              {activeNode.data.inputConfig.fields.map((entry, index) => (
+                <div key={index} className="flex gap-2">
+                  <input
+                    value={entry.name}
+                    onChange={(e) =>
+                      updateNode(activeNode.id, (node) => ({
+                        ...node,
+                        inputConfig: {
+                          fields: node.inputConfig.fields.map((f, i) => (i === index ? { ...f, name: e.target.value } : f)),
+                        },
+                      }))
+                    }
+                    placeholder={t("workflowEditor.inputSchemaNamePlaceholder")}
+                    className="w-1/3 rounded-lg border border-line bg-card px-2 py-1.5 text-xs text-primary outline-none"
+                  />
+                  <input
+                    value={entry.description || ""}
+                    onChange={(e) =>
+                      updateNode(activeNode.id, (node) => ({
+                        ...node,
+                        inputConfig: {
+                          fields: node.inputConfig.fields.map((f, i) => (i === index ? { ...f, description: e.target.value } : f)),
+                        },
+                      }))
+                    }
+                    placeholder={t("workflowEditor.inputSchemaDescriptionPlaceholder")}
+                    className="flex-1 rounded-lg border border-line bg-card px-2 py-1.5 text-xs text-primary outline-none"
+                  />
+                  <button
+                    onClick={() =>
+                      updateNode(activeNode.id, (node) => ({
+                        ...node,
+                        inputConfig: { fields: node.inputConfig.fields.filter((_, i) => i !== index) },
+                      }))
+                    }
+                    className="shrink-0 rounded-lg border border-line bg-card px-2 text-tertiary transition hover:bg-hover hover:text-danger"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : activeNode.data.nodeType === "output" ? (
+          <div className="mt-4 space-y-4 overflow-y-auto pr-1">
+            <label className="block">
+              <span className="text-xs font-medium text-secondary">{t("workflowEditor.outputSourceLabel")}</span>
+              <p className="text-[11px] text-tertiary mb-1">{t("workflowEditor.outputSourceHint")}</p>
+              <select
+                aria-label={t("workflowEditor.outputSourceLabel")}
+                value={activeNode.data.outputConfig.source}
+                onChange={(e) =>
+                  updateNode(activeNode.id, (node) => ({
+                    ...node,
+                    outputConfig: { source: e.target.value },
+                  }))
+                }
+                className="mt-1 w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50"
+              >
+                <option value="">{t("workflowEditor.outputSourcePlaceholder")}</option>
+                {availableVariablesForActiveNode.map((v) => (
+                  <option key={v.value} value={v.value}>{v.label} ({v.value})</option>
+                ))}
+              </select>
+            </label>
+          </div>
+        ) : activeNode.data.nodeType === "summarize" ? (
+          <div className="mt-4 space-y-4 overflow-y-auto pr-1">
+            <label className="block">
+              <span className="text-xs font-medium text-secondary">{t("workflowEditor.summarizeInstructionsLabel")}</span>
+              <p className="text-[11px] text-tertiary mb-1">{t("workflowEditor.summarizeInstructionsHint")}</p>
+              <textarea
+                aria-label={t("workflowEditor.summarizeInstructionsLabel")}
+                value={activeNode.data.summarizeConfig.instructions}
+                onChange={(e) =>
+                  updateNode(activeNode.id, (node) => ({
+                    ...node,
+                    summarizeConfig: { instructions: e.target.value },
+                  }))
+                }
+                rows={6}
+                className="mt-1 w-full resize-y rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50"
+              />
+              <p className="mt-2 text-[11px] text-tertiary">
+                {t("workflowEditor.transformAvailableVarsHint")}: {availableVariablesForActiveNode.map((v) => v.value).join(", ")}
+              </p>
+            </label>
           </div>
         ) : activeNode.data.nodeType === "http" ? (
           <div className="mt-4 space-y-4 overflow-y-auto pr-1">
@@ -1784,6 +2044,29 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                   {t("workflowEditor.add")}
                 </button>
               </div>
+
+              <label className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-line bg-canvas px-3 py-2">
+                <span className="text-xs text-secondary">{t("workflowEditor.responseFormatLabel")}</span>
+                <select
+                  value={activeNode.data.responseFormat}
+                  onChange={(e) =>
+                    updateNode(activeNode.id, (node) => ({
+                      ...node,
+                      responseFormat: e.target.value as "text" | "json",
+                    }))
+                  }
+                  className="rounded-md border border-line bg-card px-2 py-1 text-xs text-primary outline-none"
+                >
+                  <option value="text">{t("workflowEditor.responseFormatText")}</option>
+                  <option value="json">{t("workflowEditor.responseFormatJson")}</option>
+                </select>
+              </label>
+              <p className="mt-1 text-[11px] text-tertiary">
+                {activeNode.data.responseFormat === "json"
+                  ? t("workflowEditor.responseFormatJsonHint")
+                  : t("workflowEditor.responseFormatTextHint")}
+              </p>
+
               <div className="mt-3 space-y-2">
                 {activeNode.data.outputs.length === 0 && (
                   <div className="rounded-lg border border-dashed border-line px-3 py-2 text-xs text-tertiary">
@@ -1806,6 +2089,14 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                           className="rounded-md border border-line bg-card px-2 py-1 text-xs text-primary outline-none"
                           placeholder={t("workflowEditor.descriptionFieldPlaceholder")}
                         />
+                        {activeNode.data.responseFormat === "json" && (
+                          <input
+                            value={output.path || ""}
+                            onChange={(e) => updateOutput(activeNode.id, index, { path: e.target.value || null })}
+                            className="rounded-md border border-line bg-card px-2 py-1 text-xs text-primary outline-none font-mono"
+                            placeholder={t("workflowEditor.outputJsonPathPlaceholder", { name: output.name || "output" })}
+                          />
+                        )}
                       </div>
                       <button
                         onClick={() => removeOutput(activeNode.id, index)}
@@ -1870,6 +2161,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
           </div>
         )}
         </aside>
+        )}
       </div>
     </>
   );

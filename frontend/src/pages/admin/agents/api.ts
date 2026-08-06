@@ -144,6 +144,7 @@ export interface WorkflowInput {
 export interface WorkflowOutput {
   name: string;
   description?: string | null;
+  path?: string | null;
 }
 
 export interface WorkflowKeyValue {
@@ -181,7 +182,7 @@ export interface WorkflowTransformConfig {
 
 export interface WorkflowNode {
   id: string;
-  type?: "agent" | "http" | "transform";
+  type?: "agent" | "http" | "transform" | "input" | "output" | "summarize";
   agent_slug?: string | null;
   label?: string | null;
   instructions?: string | null;
@@ -189,9 +190,13 @@ export interface WorkflowNode {
   outputs?: WorkflowOutput[];
   prompt_template?: string | null;
   output_var?: string;
+  response_format?: "text" | "json";
   position?: WorkflowPosition | null;
   http_config?: WorkflowHttpConfig | null;
   transform_config?: WorkflowTransformConfig | null;
+  input_config?: WorkflowInputConfig | null;
+  output_config?: WorkflowOutputConfig | null;
+  summarize_config?: WorkflowSummarizeConfig | null;
 }
 
 export interface WorkflowCondition {
@@ -212,11 +217,21 @@ export interface WorkflowInputDeclaration {
   description?: string;
 }
 
+export interface WorkflowInputConfig {
+  fields: WorkflowInputDeclaration[];
+}
+
+export interface WorkflowOutputConfig {
+  source: string;
+}
+
+export interface WorkflowSummarizeConfig {
+  instructions: string;
+}
+
 export interface WorkflowDefinition {
-  input_schema: WorkflowInputDeclaration[];
   nodes: WorkflowNode[];
   edges: WorkflowEdge[];
-  output: string;
 }
 
 export interface AgentWorkflow {

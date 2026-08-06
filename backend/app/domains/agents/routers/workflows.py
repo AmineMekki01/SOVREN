@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 
 from app.api.deps import AIAdminUser, DbSession
 from app.core.tenant_context import get_current_tenant
-from app.domains.agents.graph import _execute_workflow
+from app.domains.agents.graph import _execute_workflow, _synthesize_input_output_nodes
 from app.domains.agents.runtime import build_graph_config
 from app.models import AgentSettings, AgentWorkflow, AgentWorkflowVersion
 from app.domains.agents.schemas.workflows import (
@@ -52,6 +52,18 @@ async def _list_rows(db, agent_slug: str) -> list[AgentWorkflow]:
         ).order_by(AgentWorkflow.created_at)
     )
     return list(result.all())
+
+
+def _to_workflow_out(row: AgentWorkflow) -> AgentWorkflowOut:
+    """
+    Build the response schema from a row, migrating a never-yet-resaved
+    legacy-shaped `definition` (input_schema/output top-level fields, no
+    real input/output nodes) to the current node-based shape first.
+    """
+    out = AgentWorkflowOut.model_validate(row)
+    if row.definition:
+        out.definition = WorkflowDefinition.model_validate(_synthesize_input_output_nodes(dict(row.definition)))
+    return out
 
 
 async def _accessible_agent_slugs(db) -> set[str]:
@@ -112,7 +124,7 @@ async def get_agent_workflow(
     row = await _get_row(db, agent_slug, workflow_slug)
     if row is None:
         raise HTTPException(status_code=404, detail="Workflow not found")
-    return AgentWorkflowOut.model_validate(row)
+    return _to_workflow_out(row)
 
 
 @router.post("/{agent_slug}/workflows/{workflow_slug}/draft", response_model=AgentWorkflowOut)
@@ -158,7 +170,7 @@ async def save_agent_workflow_draft(
     }
     await db.commit()
     await db.refresh(row)
-    return AgentWorkflowOut.model_validate(row)
+    return _to_workflow_out(row)
 
 
 @router.post("/{agent_slug}/workflows/{workflow_slug}/publish", response_model=AgentWorkflowOut)
@@ -227,7 +239,7 @@ async def publish_agent_workflow(
     if runtime:
         await runtime.refresh_graph()
 
-    return AgentWorkflowOut.model_validate(row)
+    return _to_workflow_out(row)
 
 
 @router.post("/{agent_slug}/workflows/{workflow_slug}/discard-draft", response_model=AgentWorkflowOut)
@@ -241,7 +253,7 @@ async def discard_agent_workflow_draft(
     row.draft_definition = None
     await db.commit()
     await db.refresh(row)
-    return AgentWorkflowOut.model_validate(row)
+    return _to_workflow_out(row)
 
 
 @router.post("/{agent_slug}/workflows/{workflow_slug}/test-run", response_model=WorkflowTestRunResult)
@@ -376,7 +388,7 @@ async def restore_agent_workflow_version(
     if runtime:
         await runtime.refresh_graph()
 
-    return AgentWorkflowOut.model_validate(row)
+    return _to_workflow_out(row)
 
 
 @router.delete("/{agent_slug}/workflows/{workflow_slug}", status_code=204)

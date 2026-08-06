@@ -1,5 +1,12 @@
 import { request } from "@/lib/api-client";
-import type { MessageFeedback } from "@/pages/admin/agents/api";
+import type { MessageFeedback, WorkflowStepTrace } from "@/pages/admin/agents/api";
+
+export interface WorkflowRunTrace {
+  workflow_slug: string;
+  workflow_name: string;
+  output: string;
+  steps: WorkflowStepTrace[];
+}
 
 export interface Conversation {
   id: string;
@@ -44,6 +51,7 @@ export interface Message {
   agent_id: string | null;
   citations: unknown[] | null;
   chart_data?: Record<string, unknown> | null;
+  workflow_runs?: WorkflowRunTrace[] | null;
   has_trace: boolean;
   attachments: ChatAttachment[];
   created_at: string;

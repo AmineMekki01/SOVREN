@@ -116,6 +116,7 @@ def upgrade() -> None:
         sa.Column("agent_id", sa.String(length=50), nullable=True),
         sa.Column("citations", sa.JSON(), nullable=True),
         sa.Column("tool_calls_log", sa.JSON(), nullable=True),
+        sa.Column("workflow_runs", sa.JSON(), nullable=True),
         sa.Column("trace_url", sa.String(length=500), nullable=True),
         sa.Column("chart_data", sa.JSON(), nullable=True),
         sa.Column(

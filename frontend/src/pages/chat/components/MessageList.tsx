@@ -4,10 +4,12 @@ import { useTranslation } from "react-i18next";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import Plot from "react-plotly.js";
 import remarkGfm from "remark-gfm";
-import { Bot, ChevronDown, ChevronRight, ExternalLink, FileText, Loader2, Paperclip, Pencil, RotateCcw, ThumbsUp, ThumbsDown, User as UserIcon, ArrowRight, X, SendHorizonal } from "lucide-react";
+import { Bot, ChevronDown, ChevronRight, ExternalLink, FileText, Loader2, Paperclip, Pencil, RotateCcw, ThumbsUp, ThumbsDown, User as UserIcon, ArrowRight, Workflow, X, SendHorizonal } from "lucide-react";
 
 import type { Agent } from "@/lib/api";
+import type { WorkflowRunTrace } from "@/pages/chat/api";
 import i18n from "@/lib/i18n";
+import WorkflowStepTraceCard from "@/pages/admin/agents/WorkflowStepTraceCard";
 import FeedbackModal from "./FeedbackModal";
 
 export interface SourceInfo {
@@ -35,6 +37,7 @@ export interface DisplayMessage {
   draft?: boolean;
   awaitingClarification?: boolean;
   has_trace?: boolean;
+  workflow_runs?: WorkflowRunTrace[] | null;
   chart_data?: Record<string, unknown> | null;
 }
 
@@ -94,6 +97,7 @@ function AssistantMessage({
   const [showModal, setShowModal] = useState(false);
   const [modalInitialUp, setModalInitialUp] = useState(true);
   const [sourcesExpanded, setSourcesExpanded] = useState(false);
+  const [workflowRunsExpanded, setWorkflowRunsExpanded] = useState<Record<string, boolean>>({});
   const sourceListRef = useRef<HTMLUListElement>(null);
   const sourceItemRefs = useRef<Map<number, HTMLLIElement>>(new Map());
 
@@ -243,6 +247,28 @@ function AssistantMessage({
           )}
         </div>
       )}
+      {isAdmin && m.workflow_runs?.map((run) => {
+        const expanded = workflowRunsExpanded[run.workflow_slug] ?? false;
+        return (
+          <div key={run.workflow_slug} className="mt-3">
+            <button
+              onClick={() => setWorkflowRunsExpanded((prev) => ({ ...prev, [run.workflow_slug]: !expanded }))}
+              className="flex items-center gap-1.5 rounded-lg border border-line/60 bg-hover/70 px-2.5 py-1.5 text-[11px] font-medium text-secondary transition hover:bg-hover/70 hover:text-primary"
+            >
+              <Workflow className="h-3.5 w-3.5" />
+              {t("chat.messages.ranWorkflow", { name: run.workflow_name })}
+              {expanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+            </button>
+            {expanded && (
+              <div className="mt-2 space-y-2">
+                {run.steps.map((step) => (
+                  <WorkflowStepTraceCard key={step.node_id} step={step} />
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
       {renderAction && !m.streaming && (
         <div className="mt-3">{renderAction(m)}</div>
       )}

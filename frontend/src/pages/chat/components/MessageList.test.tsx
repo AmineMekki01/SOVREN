@@ -168,6 +168,40 @@ describe("MessageList", () => {
     expect(mockNavigate).toHaveBeenCalledWith("/admin/traces/server-1");
   });
 
+  it("shows an admin-only 'ran workflow' disclosure with step detail when a message has workflow_runs", async () => {
+    const user = userEvent.setup();
+    const messages: DisplayMessage[] = [
+      {
+        id: "m1", serverId: "server-1", role: "assistant", content: "Answer", agent_id: "hr",
+        workflow_runs: [{
+          workflow_slug: "offboarding", workflow_name: "Employee Offboarding", output: "Done.",
+          steps: [{ node_id: "step_1", label: "Step 1", status: "ok", prompt: "p", output: "Done.", reason: null, duration_ms: 5 }],
+        }],
+      },
+    ];
+
+    renderList({ messages, conversationId: "conv-1", isAdmin: true });
+    await user.click(screen.getByText("chat.messages.ranWorkflow"));
+
+    expect(screen.getByText("Step 1")).toBeInTheDocument();
+  });
+
+  it("does not show the 'ran workflow' disclosure for a non-admin user", () => {
+    const messages: DisplayMessage[] = [
+      {
+        id: "m1", serverId: "server-1", role: "assistant", content: "Answer", agent_id: "hr",
+        workflow_runs: [{
+          workflow_slug: "offboarding", workflow_name: "Employee Offboarding", output: "Done.",
+          steps: [{ node_id: "step_1", label: "Step 1", status: "ok", prompt: "p", output: "Done.", reason: null, duration_ms: 5 }],
+        }],
+      },
+    ];
+
+    renderList({ messages, conversationId: "conv-1", isAdmin: false });
+
+    expect(screen.queryByText("chat.messages.ranWorkflow")).not.toBeInTheDocument();
+  });
+
   it("clicking edit on a user message reveals a textarea, and Enter submits the edit", async () => {
     const user = userEvent.setup();
     const onEditMessage = vi.fn();
