@@ -154,7 +154,7 @@ describe("ChatPage", () => {
     ]);
     renderAt("/");
 
-    expect(await screen.findByText("Chat")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Chat" })).toBeInTheDocument();
   });
 
   it("selects the preset agent from router state and enables test draft when requested", async () => {
@@ -165,7 +165,7 @@ describe("ChatPage", () => {
     ]);
     renderAt("/", { presetAgentSlug: "hr", presetTestDraft: true });
 
-    expect(await screen.findByText("HR")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "HR" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "" })).toHaveAttribute("aria-pressed", "true");
   });
 
@@ -186,7 +186,7 @@ describe("ChatPage", () => {
     await user.click(screen.getByText("Existing conversation"));
     await waitFor(() => expect(api.getConversation).toHaveBeenCalledWith("conv-1"));
 
-    await user.click(screen.getByText("Chat"));
+    await user.click(screen.getByRole("button", { name: "Chat" }));
     await user.click(screen.getByText("HR"));
 
     expect(screen.getByText("chat.page.newChat")).toBeInTheDocument();
@@ -252,7 +252,7 @@ describe("ChatPage", () => {
     vi.mocked(api.createConversation).mockResolvedValue(makeConversation({ id: "new-conv" }));
     renderAt("/");
 
-    await screen.findByText("chat.page.emptyStateTitle");
+    await screen.findByText("chat.page.eyebrowAgent");
     await user.type(screen.getByPlaceholderText("chat.composer.messagePlaceholder"), "Hello there");
     await user.click(screen.getByRole("button", { name: "chat.composer.sendMessage" }));
 
@@ -289,7 +289,7 @@ describe("ChatPage", () => {
     vi.mocked(api.createConversation).mockResolvedValue(makeConversation({ id: "new-conv" }));
     renderAt("/");
 
-    await screen.findByText("Researcher");
+    await screen.findByRole("button", { name: "Researcher" });
     await user.type(screen.getByPlaceholderText("chat.composer.messagePlaceholder"), "Research this topic");
     await user.click(screen.getByRole("button", { name: "chat.composer.sendMessage" }));
 
@@ -308,7 +308,7 @@ describe("ChatPage", () => {
     useAuth.setState({ user: makeUser({ role: "user" }) });
     renderAt("/");
 
-    await screen.findByText("chat.page.emptyStateTitle");
+    await screen.findByText("chat.page.eyebrowAgent");
     expect(screen.queryByText("chat.page.testDraft")).not.toBeInTheDocument();
   });
 });

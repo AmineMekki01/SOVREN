@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Loader2, Sparkles, AlertTriangle, Brain, FlaskConical } from "lucide-react";
+import { Loader2, AlertTriangle, Brain, FlaskConical } from "lucide-react";
 
 import AgentSwitcher from "@/pages/chat/components/AgentSwitcher";
 import Composer from "@/pages/chat/components/Composer";
@@ -645,7 +645,7 @@ export default function ChatPage() {
         onSearch={(q) => api.searchConversations(q)}
       />
 
-      <main className="flex min-w-0 flex-1 flex-col bg-card/70">
+      <main className="flex min-w-0 flex-1 flex-col bg-card">
         {noAgents ? (
           <div className="flex flex-1 items-center justify-center px-4 text-center">
             <div>
@@ -658,14 +658,14 @@ export default function ChatPage() {
         ) : (
           <>
             <header
-              className={`flex items-center justify-between px-4 py-2.5 backdrop-blur-sm z-10 transition-colors ${
+              className={`flex items-center justify-between px-4 py-2.5 z-10 transition-colors ${
                 testDraft
-                  ? "border-b border-accent-gold/30 bg-accent-gold-soft"
-                  : "border-b border-line/60 bg-canvas"
+                  ? "border-b-2 border-accent-gold/30 bg-accent-gold-soft"
+                  : "border-b-2 border-line bg-canvas"
               }`}
             >
               {/* Left: Agent + Mode */}
-              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <div className="flex shrink-0 items-center gap-2.5">
                 <AgentSwitcher
                   agents={agents}
                   selected={selectedAgent}
@@ -683,7 +683,7 @@ export default function ChatPage() {
                   <button
                     onClick={() => setShowMemoryPanel(true)}
                     title={t("chat.page.memoryTooltip")}
-                    className="flex items-center gap-1.5 rounded-xl border border-line/80 bg-card px-2.5 py-1.5 text-xs text-secondary transition hover:bg-hover hover:border-line hover:text-primary shrink-0"
+                    className="flex items-center gap-1.5 border border-line bg-card px-2.5 py-1.5 text-xs text-secondary transition hover:border-brand/40 hover:text-primary shrink-0"
                   >
                     <Brain className="h-3.5 w-3.5 text-brand" />
                     <span className="hidden sm:inline">{t("chat.page.memory")}</span>
@@ -692,10 +692,10 @@ export default function ChatPage() {
               </div>
 
               {/* Center: Conversation title */}
-              <div className="flex-1 flex justify-center min-w-0 px-4">
-                <div className="flex items-center gap-2 max-w-md">
-                  <div className={`h-1.5 w-1.5 rounded-full ${activeId ? "bg-success" : "bg-tertiary"}`} />
-                  <h1 className="truncate text-sm font-medium text-secondary">
+              <div className="flex min-w-0 flex-1 justify-center px-4">
+                <div className="flex min-w-0 items-center gap-2">
+                  <div className={`h-1.5 w-1.5 shrink-0 rounded-full ${activeId ? "bg-success" : "bg-tertiary"}`} />
+                  <h1 className="min-w-0 truncate text-sm font-medium text-secondary">
                     {activeId
                       ? (conversations.find((c) => c.id === activeId)?.title ?? t("chat.page.untitledConversation"))
                       : t("chat.page.newChat")}
@@ -704,7 +704,7 @@ export default function ChatPage() {
               </div>
 
               {/* Right: Admin controls + Streaming */}
-              <div className="flex items-center gap-3 flex-1 justify-end min-w-0">
+              <div className="flex shrink-0 items-center gap-3">
                 {(isAdmin() || isAIAdmin()) && (
                   <div className="group relative shrink-0">
                     <button
@@ -724,7 +724,7 @@ export default function ChatPage() {
                   </div>
                 )}
                 {streaming && (
-                  <div className="flex items-center gap-2 rounded-full bg-brand/10 border border-brand/20 px-3 py-1.5 shrink-0">
+                  <div className="flex items-center gap-2 border border-brand-border bg-brand-soft px-3 py-1.5 shrink-0">
                     <span className="relative flex h-2 w-2">
                       <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand opacity-75" />
                       <span className="relative inline-flex h-2 w-2 rounded-full bg-brand" />
@@ -774,40 +774,73 @@ export default function ChatPage() {
                 }
                 return <JiraTicketButton conversationId={activeId} />;
               }}
-              emptyState={
-                <div className="animate-fade-in-up flex flex-col items-center justify-center h-full px-4">
-                  <div className="relative mb-6">
-                    <div className="absolute inset-0 bg-brand/20 rounded-3xl blur-xl" />
-                    <div className="relative flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-brand/20 to-violet-500/20 ring-1 ring-white/10">
-                      <Sparkles className="h-8 w-8 text-brand" />
-                    </div>
-                  </div>
-                  <h2 className="text-lg font-semibold text-primary">{t("chat.page.emptyStateTitle")}</h2>
-                  <p className="mt-2 max-w-sm text-sm text-tertiary text-center leading-relaxed">
-                    {t("chat.page.askAnythingPrefix")} <span className="font-mono text-brand bg-brand/10 px-1 py-0.5 rounded">@agent-name</span> {t("chat.page.askAnythingSuffix")}
-                  </p>
+              emptyState={(() => {
+                const activeAgent = agents.find((a) => a.slug === selectedAgent);
+                const effectiveTools = testDraft && draftAgentPreview !== null ? draftAgentPreview.tools : activeAgent?.tools;
+                const capability = effectiveTools?.includes("create_jira_ticket")
+                  ? { label: t("chat.page.capabilityJira"), hint: t("chat.page.capabilityJiraHint") }
+                  : effectiveTools?.includes("execute_code")
+                  ? { label: t("chat.page.capabilityCode"), hint: t("chat.page.capabilityCodeHint") }
+                  : effectiveTools?.includes("web_search")
+                  ? { label: t("chat.page.capabilityWebSearch"), hint: t("chat.page.capabilityWebSearchHint") }
+                  : { label: t("chat.page.capabilityDefault"), hint: t("chat.page.capabilityDefaultHint") };
+                const memoryOn = activeAgent?.memory_enabled;
 
-                  {/* Agent-scoped suggested prompt chips -- draft-aware while Test Draft is on */}
-                  {(() => {
-                    const livePrompts = agents.find((a) => a.slug === selectedAgent)?.suggested_prompts ?? [];
-                    const visiblePrompts = testDraft && draftAgentPreview !== null ? draftAgentPreview.suggested_prompts : livePrompts;
-                    if (visiblePrompts.length === 0) return null;
-                    return (
-                      <div className="mt-8 flex flex-wrap justify-center gap-2 max-w-md">
-                        {visiblePrompts.map((s) => (
-                          <button
-                            key={s}
-                            onClick={() => handleSend(s, null)}
-                            className="rounded-full border border-line bg-card px-3.5 py-1.5 text-xs text-secondary transition hover:border-line hover:text-primary hover:bg-hover"
-                          >
-                            {s}
-                          </button>
-                        ))}
+                const livePrompts = activeAgent?.suggested_prompts ?? [];
+                const visiblePrompts = testDraft && draftAgentPreview !== null ? draftAgentPreview.suggested_prompts : livePrompts;
+
+                return (
+                  <div className="animate-fade-in-up">
+                    <p className="eyebrow mb-2">{t("chat.page.eyebrowAgent")}</p>
+                    <h2 className="text-3xl font-extrabold tracking-tight text-primary">
+                      {activeAgent?.name ?? t("chat.page.emptyStateTitle")}
+                    </h2>
+                    <p className="mt-2 max-w-lg text-sm leading-relaxed text-tertiary">
+                      {activeAgent?.description || (
+                        <>
+                          {t("chat.page.askAnythingPrefix")} <span className="text-brand">@agent-name</span> {t("chat.page.askAnythingSuffix")}
+                        </>
+                      )}
+                    </p>
+
+                    {activeAgent && (
+                      <div className="mt-6 grid grid-cols-2 divide-x divide-line border-y border-line">
+                        <div className="py-4 pr-4">
+                          <p className="eyebrow">{t("chat.page.whatItCanDo")}</p>
+                          <p className="mt-1 text-lg font-extrabold tracking-tight text-primary">{capability.label}</p>
+                          <p className="mt-0.5 text-xs text-tertiary">{capability.hint}</p>
+                        </div>
+                        <div className="py-4 pl-4">
+                          <p className="eyebrow">{t("chat.page.memory")}</p>
+                          <p className="mt-1 text-lg font-extrabold tracking-tight text-primary">
+                            {memoryOn ? t("chat.page.memoryOnHint") : t("chat.page.memoryOffHint")}
+                          </p>
+                        </div>
                       </div>
-                    );
-                  })()}
-                </div>
-              }
+                    )}
+
+                    {visiblePrompts.length > 0 && (
+                      <div className="mt-8">
+                        <p className="eyebrow mb-3">{t("chat.page.startHere")}</p>
+                        <div className="flex flex-col gap-2">
+                          {visiblePrompts.map((s, i) => (
+                            <button
+                              key={s}
+                              onClick={() => handleSend(s, null)}
+                              className="flex items-center gap-3 border border-line bg-soft px-3 py-3 text-left text-sm text-secondary transition hover:border-brand/50 hover:text-primary"
+                            >
+                              <span className="w-5 shrink-0 text-[10px] tracking-widest text-brand">
+                                {String(i + 1).padStart(2, "0")}
+                              </span>
+                              {s}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             />
 
             <Composer

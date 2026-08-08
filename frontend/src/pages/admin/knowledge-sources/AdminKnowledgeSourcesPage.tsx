@@ -14,38 +14,27 @@ import {
 } from "@/lib/api";
 import ServiceIcon from "@/pages/admin/shared/ServiceIcon";
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
+import Tag from "@/components/ui/Tag";
+
+const KS_STATUS_VARIANT: Record<string, "success" | "warning" | "neutral" | "danger"> = {
+  ready: "success",
+  syncing: "warning",
+  pending: "neutral",
+  error: "danger",
+};
 
 function StatusBadge({ status, t }: { status: string; t: TFunction }) {
-  const styles: Record<string, string> = {
-    ready: "bg-success-soft text-success border-success/20",
-    syncing: "bg-warning-soft text-warning border-warning/20",
-    pending: "bg-hover text-secondary border-line/60",
-    error: "bg-danger-soft text-danger border-danger/20",
-  };
   const labels: Record<string, string> = {
     ready: t("knowledgeSources.statusReady"),
     syncing: t("knowledgeSources.statusSyncing"),
     pending: t("knowledgeSources.statusPending"),
     error: t("knowledgeSources.statusError"),
   };
-  return (
-    <span className={`text-[10px] uppercase font-semibold tracking-wide rounded-md px-2 py-0.5 border ${styles[status] || styles.pending}`}>
-      {labels[status] || status}
-    </span>
-  );
+  return <Tag variant={KS_STATUS_VARIANT[status] || "neutral"}>{labels[status] || status}</Tag>;
 }
 
 function SourceBadge({ type }: { type: string }) {
-  const styles: Record<string, string> = {
-    notion: "bg-brand/10 text-brand border-brand/20",
-    s3: "bg-sky-500/10 text-sky-400 border-sky-500/20",
-    gdrive: "bg-green-500/10 text-green-400 border-green-500/20",
-  };
-  return (
-    <span className={`text-[10px] uppercase font-semibold tracking-wide rounded-md px-2 py-0.5 border ${styles[type] || "bg-hover text-secondary border-line"}`}>
-      {type}
-    </span>
-  );
+  return <Tag variant={type === "notion" || type === "gdrive" ? "accent" : "neutral"}>{type}</Tag>;
 }
 
 export default function AdminKnowledgeSources() {
@@ -326,14 +315,14 @@ export default function AdminKnowledgeSources() {
       >
         <button
           onClick={() => setShowForm((s) => !s)}
-          className="flex items-center gap-1.5 text-sm bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 px-3 py-2 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
+          className="flex items-center gap-1.5 text-sm bg-brand hover:bg-brand-hover px-3 py-2 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
         >
           <Plus className="h-3.5 w-3.5" />
           {showForm ? t("knowledgeSources.cancel") : t("knowledgeSources.addSource")}
         </button>
         <button
           onClick={refresh}
-          className="flex items-center gap-1.5 text-sm bg-card hover:bg-hover border border-line/60 px-3 py-2 rounded-lg transition"
+          className="flex items-center gap-1.5 text-sm bg-card hover:bg-hover border border-line px-3 py-2 rounded-lg transition"
         >
           <RefreshCw className="h-3.5 w-3.5" />
           {t("knowledgeSources.refresh")}
@@ -341,7 +330,7 @@ export default function AdminKnowledgeSources() {
       </AdminPageHeader>
 
       {showForm && (
-        <div className="rounded-2xl border border-line/60 bg-card p-5 mb-6 space-y-3 max-w-lg shadow-sm backdrop-blur-sm transition hover:border-line/60">
+        <div className="rounded-2xl border border-line bg-card p-5 mb-6 space-y-3 max-w-lg shadow-sm backdrop-blur-sm transition hover:border-line">
           <h2 className="font-medium text-primary">{t("knowledgeSources.newSource")}</h2>
           <input
             value={form.slug}
@@ -422,7 +411,7 @@ export default function AdminKnowledgeSources() {
                 <button
                   onClick={browseNotion}
                   disabled={browseLoading}
-                  className="text-sm bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 disabled:opacity-50 px-3 py-1.5 rounded-lg text-white transition"
+                  className="text-sm bg-brand hover:bg-brand-hover disabled:opacity-50 px-3 py-1.5 rounded-lg text-white transition"
                 >
                   {browseLoading ? t("knowledgeSources.browsing") : t("knowledgeSources.browseNotion")}
                 </button>
@@ -489,7 +478,7 @@ export default function AdminKnowledgeSources() {
                 <button
                   onClick={browseS3}
                   disabled={s3BrowseLoading}
-                  className="text-sm bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 disabled:opacity-50 px-3 py-1.5 rounded-lg text-white transition"
+                  className="text-sm bg-brand hover:bg-brand-hover disabled:opacity-50 px-3 py-1.5 rounded-lg text-white transition"
                 >
                   {s3BrowseLoading ? t("knowledgeSources.loadingShort") : t("knowledgeSources.listBuckets")}
                 </button>
@@ -544,7 +533,7 @@ export default function AdminKnowledgeSources() {
                 <button
                   onClick={() => browseGdrive()}
                   disabled={gdriveBrowseLoading}
-                  className="text-sm bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 disabled:opacity-50 px-3 py-1.5 rounded-lg text-white transition"
+                  className="text-sm bg-brand hover:bg-brand-hover disabled:opacity-50 px-3 py-1.5 rounded-lg text-white transition"
                 >
                   {gdriveBrowseLoading ? t("knowledgeSources.loadingShort") : t("knowledgeSources.browseDrive")}
                 </button>
@@ -760,7 +749,7 @@ export default function AdminKnowledgeSources() {
                   )}
                   <button
                     onClick={() => toggleSyncStatus(s.slug)}
-                    className="flex items-center gap-1 text-sm bg-card hover:bg-hover border border-line/60 px-3 py-1.5 rounded-lg transition"
+                    className="flex items-center gap-1 text-sm bg-card hover:bg-hover border border-line px-3 py-1.5 rounded-lg transition"
                   >
                     {expandedSync === s.slug ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
                     {t("knowledgeSources.details")}
@@ -768,7 +757,7 @@ export default function AdminKnowledgeSources() {
                   <button
                     onClick={() => triggerSync(s.slug)}
                     disabled={syncingSlugs.has(s.slug)}
-                    className="flex items-center gap-1.5 text-sm bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 disabled:opacity-50 disabled:cursor-not-allowed px-3 py-1.5 rounded-lg text-white transition"
+                    className="flex items-center gap-1.5 text-sm bg-brand hover:bg-brand-hover disabled:opacity-50 disabled:cursor-not-allowed px-3 py-1.5 rounded-lg text-white transition"
                   >
                     <RefreshCw className={`h-3.5 w-3.5 ${syncingSlugs.has(s.slug) ? "animate-spin" : ""}`} />
                     {syncingSlugs.has(s.slug) ? t("knowledgeSources.syncingLabel") : t("knowledgeSources.sync")}
@@ -784,7 +773,7 @@ export default function AdminKnowledgeSources() {
               </div>
 
               {expandedSync === s.slug && (
-                <div className="border-t border-line/60 bg-canvas/50 px-4 py-3">
+                <div className="border-t border-line bg-canvas/50 px-4 py-3">
                   {syncStatusLoading === s.slug ? (
                     <div className="flex items-center gap-2 text-tertiary text-sm py-4">
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -818,7 +807,7 @@ export default function AdminKnowledgeSources() {
                           </div>
 
                           {status.documents.length > 0 ? (
-                            <div className="border border-line/60 rounded-lg overflow-hidden max-h-64 overflow-y-auto">
+                            <div className="border border-line rounded-lg overflow-hidden max-h-64 overflow-y-auto">
                               <table className="w-full text-xs">
                                 <thead className="sticky top-0">
                                   <tr className="bg-hover text-tertiary">

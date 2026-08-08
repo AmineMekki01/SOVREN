@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Plus, RefreshCw, Bot } from "lucide-react";
+import Button from "@/components/ui/Button";
 import { api, ApiError, type AgentSetting, type AgentSettingCreate, type KnowledgeSource, type DbUser, type AgentVersion, type AgentVersionDetail, type MessageFeedback, type AgentFeedbackSummary, type AgentEvalTestSetDetail, type AgentEvalRun, type AgentEvalRunDetail, type AgentEvalSchedule, type UploadSettings, type ModelOption, type Skill, type SkillCreate, type EvalGateFailureDetail } from "@/lib/api";
 import AgentListTable from "@/pages/admin/agents/AgentListTable";
 import CreateAgentPanel from "@/pages/admin/agents/CreateAgentPanel";
@@ -9,7 +10,7 @@ import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
 import AgentDetailPanel from "@/pages/admin/agents/AgentDetailPanel";
 import { DeleteConfirmModal } from "@/pages/admin/agents/modals/SimpleModals";
 import { useAuth } from "@/stores/auth";
-import { mergeAgentDraft, makeDefaultNewAgent, hasUnsavedEdits, type TabKey } from "@/pages/admin/agents/agentUtils";
+import { mergeAgentDraft, makeDefaultNewAgent, hasUnsavedEdits, hasDraftChanges, type TabKey } from "@/pages/admin/agents/agentUtils";
 
 export default function AdminAgents() {
   const { t } = useTranslation("adminAgents");
@@ -465,34 +466,39 @@ export default function AdminAgents() {
     }
   };
 
+  const publishedCount = agents.filter((a) => a.is_published).length;
+  const draftCount = agents.filter((a) => hasDraftChanges(a)).length;
+
   return (
     <div className="flex flex-col h-[calc(100vh-4rem)]">
       {!selected && (
         <AdminPageHeader
+          eyebrow={t("page.eyebrow")}
           title={t("page.title")}
-          description={t("page.description")}
+          description={
+            agents.length > 0
+              ? t("page.statsSummary", { total: agents.length, published: publishedCount, draft: draftCount })
+              : t("page.description")
+          }
           icon={Bot}
         >
-          <button
+          <Button
+            variant="primary"
             onClick={() => { setShowCreate(true); setError(null); setNewAgent(makeDefaultNewAgent(currentUser?.email || "")); }}
-            className="flex items-center gap-1.5 text-sm bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 px-3 py-2 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
           >
             <Plus className="h-3.5 w-3.5" />
             {t("page.createAgent")}
-          </button>
-          <button
-            onClick={refresh}
-            className="flex items-center gap-1.5 text-sm bg-card hover:bg-hover border border-line/60 px-3 py-2 rounded-lg transition"
-          >
+          </Button>
+          <Button variant="secondary" onClick={refresh}>
             <RefreshCw className="h-3.5 w-3.5" />
             {t("page.refresh")}
-          </button>
+          </Button>
         </AdminPageHeader>
       )}
 
       {error && (
-        <div className="mb-4 bg-danger-soft border border-danger/30 text-danger text-sm px-4 py-3 rounded-xl flex items-center gap-2">
-          <span className="h-1.5 w-1.5 rounded-full bg-danger shrink-0" />
+        <div className="mb-4 flex items-center gap-2 border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger">
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-danger" />
           {error}
         </div>
       )}

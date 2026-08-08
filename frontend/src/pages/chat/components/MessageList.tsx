@@ -4,12 +4,13 @@ import { useTranslation } from "react-i18next";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import Plot from "react-plotly.js";
 import remarkGfm from "remark-gfm";
-import { Bot, ChevronDown, ChevronRight, ExternalLink, FileText, Loader2, Paperclip, Pencil, RotateCcw, ThumbsUp, ThumbsDown, User as UserIcon, ArrowRight, Workflow, X, SendHorizonal } from "lucide-react";
+import { ChevronDown, ChevronRight, ExternalLink, Loader2, Paperclip, Pencil, RotateCcw, ThumbsUp, ThumbsDown, ArrowRight, Workflow, X, SendHorizonal } from "lucide-react";
 
 import type { Agent } from "@/lib/api";
 import type { WorkflowRunTrace } from "@/pages/chat/api";
 import i18n from "@/lib/i18n";
 import WorkflowStepTraceCard from "@/pages/admin/agents/WorkflowStepTraceCard";
+import Tag from "@/components/ui/Tag";
 import FeedbackModal from "./FeedbackModal";
 
 export interface SourceInfo {
@@ -70,6 +71,31 @@ function linkifyCitations(content: string, rankMap: Map<number, number>): string
   });
 }
 
+/**
+ * Some agents write out a trailing "Sources\n[1] ...\n[2] ..." block as part
+ * of their answer text, on top of the structured citation metadata we
+ * already render as source cards. When both are present, the prose block
+ * becomes a duplicate rather than useful content, so strip it — sources
+ * belong only in the sources section.
+ */
+function stripTrailingSourcesBlock(content: string, hasSources: boolean): string {
+  if (!hasSources) return content;
+  const lines = content.split("\n");
+  let i = lines.length - 1;
+  while (i >= 0 && lines[i].trim() === "") i--;
+  let citationLines = 0;
+  while (i >= 0 && /^\[\d+\]/.test(lines[i].trim())) {
+    citationLines++;
+    i--;
+  }
+  if (citationLines === 0) return content;
+  while (i >= 0 && lines[i].trim() === "") i--;
+  if (i >= 0 && /^(#{1,6}\s*)?(\*\*)?sources:?(\*\*)?$/i.test(lines[i].trim())) {
+    return lines.slice(0, i).join("\n").trimEnd();
+  }
+  return content;
+}
+
 function AssistantMessage({
   m,
   renderAction,
@@ -98,8 +124,8 @@ function AssistantMessage({
   const [modalInitialUp, setModalInitialUp] = useState(true);
   const [sourcesExpanded, setSourcesExpanded] = useState(false);
   const [workflowRunsExpanded, setWorkflowRunsExpanded] = useState<Record<string, boolean>>({});
-  const sourceListRef = useRef<HTMLUListElement>(null);
-  const sourceItemRefs = useRef<Map<number, HTMLLIElement>>(new Map());
+  const sourceListRef = useRef<HTMLDivElement>(null);
+  const sourceItemRefs = useRef<Map<number, HTMLAnchorElement | HTMLDivElement>>(new Map());
 
   const handleCitationClick = (rank: number) => {
     setHighlightedRank(rank);
@@ -113,8 +139,8 @@ function AssistantMessage({
 
   const seenTitles = new Set<string>();
   const dedupedSources: SourceInfo[] = [];
-  const rankMap = new Map<number, number>(); 
-  
+  const rankMap = new Map<number, number>();
+
   for (const s of m.sources ?? []) {
     if (!seenTitles.has(s.title)) {
       seenTitles.add(s.title);
@@ -129,7 +155,8 @@ function AssistantMessage({
     }
   }
 
-  const processed = linkifyCitations(m.content, rankMap);
+  const trimmedContent = stripTrailingSourcesBlock(m.content, dedupedSources.length > 0);
+  const processed = linkifyCitations(trimmedContent, rankMap);
 
   return (
     <div className="prose-chat text-sm leading-relaxed text-primary">
@@ -176,7 +203,7 @@ function AssistantMessage({
         {processed || (m.streaming ? "…" : "")}
       </ReactMarkdown>
       {m.streaming && (
-        <span className="ml-1 inline-flex items-center gap-1.5 rounded-full bg-brand/10 px-2.5 py-1 text-[11px] font-medium text-brand border border-brand/20">
+        <span className="ml-1 inline-flex items-center gap-1.5 border border-brand-border bg-brand-soft px-2.5 py-1 text-[11px] font-medium text-brand">
           <Loader2 className="h-3 w-3 animate-spin" />
           {m.step === "routing" && t("chat.messages.stepRouting")}
           {m.step === "clarifying" && t("chat.messages.stepClarifying")}
@@ -192,58 +219,61 @@ function AssistantMessage({
         </span>
       )}
       {dedupedSources.length > 0 && (
-        <div className="mt-3">
-          <button
-            onClick={() => setSourcesExpanded((v) => !v)}
-            className="flex items-center gap-1.5 rounded-lg border border-line/60 bg-hover/70 px-2.5 py-1.5 text-[11px] font-medium text-secondary transition hover:bg-hover/70 hover:text-primary"
-          >
-            <FileText className="h-3.5 w-3.5" />
-            {t(sourcesExpanded ? "chat.messages.hideSources" : "chat.messages.showSources", { count: dedupedSources.length })}
-            {sourcesExpanded ? (
-              <ChevronDown className="h-3 w-3" />
-            ) : (
-              <ChevronRight className="h-3 w-3" />
-            )}
-          </button>
+        <div className="mt-4 border-t border-line pt-3">
+          <div className="flex items-center gap-3">
+            <p className="eyebrow shrink-0">
+              {t("chat.messages.showSources", { count: dedupedSources.length })}
+            </p>
+            <button
+              onClick={() => setSourcesExpanded((v) => !v)}
+              className="flex items-center gap-1 text-[11px] font-medium text-secondary transition hover:text-primary"
+            >
+              {t(sourcesExpanded ? "chat.messages.hideSources" : "chat.messages.showSources", { count: dedupedSources.length })}
+              {sourcesExpanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+            </button>
+          </div>
           {sourcesExpanded && (
-            <ul ref={sourceListRef} className="mt-2 space-y-0.5 rounded-xl border border-line/60 bg-hover/70 px-3 py-2.5">
+            <div ref={sourceListRef} className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
               {dedupedSources.map((s) => {
-                const content = (
+                const isHighlighted = highlightedRank === s.rank;
+                const inner = (
                   <>
-                    <span className="mr-1 text-brand">[{s.rank}]</span>
-                    {s.title}
+                    <span className="text-[10px] tracking-[0.1em] text-brand">[{s.rank}]</span>
+                    <span className="line-clamp-2 text-xs font-medium leading-tight text-primary">{s.title}</span>
                   </>
                 );
-                return (
-                  <li
+                const className = `flex flex-col gap-1 border px-3 py-2 transition ${
+                  isHighlighted ? "border-brand bg-brand-soft" : "border-line bg-soft hover:border-brand/50"
+                }`;
+                return s.url ? (
+                  <a
                     key={s.id}
                     ref={(el) => {
                       if (el) sourceItemRefs.current.set(s.rank, el);
                       else sourceItemRefs.current.delete(s.rank);
                     }}
-                    className={`text-xs rounded-md px-2 py-1 transition ${
-                      highlightedRank === s.rank
-                        ? "bg-brand/10 text-brand border border-brand/20"
-                        : "text-tertiary border border-transparent hover:bg-hover/70"
-                    }`}
+                    href={s.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={s.url}
+                    className={className}
                   >
-                    {s.url ? (
-                      <a
-                        href={s.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="hover:text-brand hover:underline"
-                        title={s.url}
-                      >
-                        {content}
-                      </a>
-                    ) : (
-                      <span>{content}</span>
-                    )}
-                  </li>
+                    {inner}
+                  </a>
+                ) : (
+                  <div
+                    key={s.id}
+                    ref={(el) => {
+                      if (el) sourceItemRefs.current.set(s.rank, el);
+                      else sourceItemRefs.current.delete(s.rank);
+                    }}
+                    className={className}
+                  >
+                    {inner}
+                  </div>
                 );
               })}
-            </ul>
+            </div>
           )}
         </div>
       )}
@@ -253,7 +283,7 @@ function AssistantMessage({
           <div key={run.workflow_slug} className="mt-3">
             <button
               onClick={() => setWorkflowRunsExpanded((prev) => ({ ...prev, [run.workflow_slug]: !expanded }))}
-              className="flex items-center gap-1.5 rounded-lg border border-line/60 bg-hover/70 px-2.5 py-1.5 text-[11px] font-medium text-secondary transition hover:bg-hover/70 hover:text-primary"
+              className="flex items-center gap-1.5 border border-line bg-soft px-2.5 py-1.5 text-[11px] font-medium text-secondary transition hover:text-primary"
             >
               <Workflow className="h-3.5 w-3.5" />
               {t("chat.messages.ranWorkflow", { name: run.workflow_name })}
@@ -279,10 +309,10 @@ function AssistantMessage({
               setModalInitialUp(true);
               setShowModal(true);
             }}
-            className={`rounded-lg p-1.5 transition ${
+            className={`p-1.5 transition ${
               hasFeedback && feedbackUp
-                ? "text-success bg-success-soft"
-                : "text-tertiary opacity-40 hover:opacity-100 hover:text-secondary hover:bg-hover"
+                ? "bg-success-soft text-success"
+                : "text-tertiary opacity-40 hover:bg-hover hover:text-secondary hover:opacity-100"
             }`}
             title={t("chat.messages.thumbsUp")}
           >
@@ -293,10 +323,10 @@ function AssistantMessage({
               setModalInitialUp(false);
               setShowModal(true);
             }}
-            className={`rounded-lg p-1.5 transition ${
+            className={`p-1.5 transition ${
               hasFeedback && !feedbackUp
-                ? "text-danger bg-danger-soft"
-                : "text-tertiary opacity-40 hover:opacity-100 hover:text-secondary hover:bg-hover"
+                ? "bg-danger-soft text-danger"
+                : "text-tertiary opacity-40 hover:bg-hover hover:text-secondary hover:opacity-100"
             }`}
             title={t("chat.messages.thumbsDown")}
           >
@@ -305,7 +335,7 @@ function AssistantMessage({
           {isLastAssistant && onRegenerate && (
             <button
               onClick={onRegenerate}
-              className="rounded-lg p-1.5 text-tertiary opacity-40 transition hover:opacity-100 hover:text-secondary hover:bg-hover"
+              className="p-1.5 text-tertiary opacity-40 transition hover:bg-hover hover:text-secondary hover:opacity-100"
               title={t("chat.messages.regenerateResponse")}
             >
               <RotateCcw className="h-4 w-4" />
@@ -314,7 +344,7 @@ function AssistantMessage({
           {isAdmin && m.has_trace && (
             <button
               onClick={() => navigate(`/admin/traces/${m.serverId || m.id}`)}
-              className="flex items-center gap-1 rounded-lg p-1.5 text-tertiary opacity-40 transition hover:opacity-100 hover:text-secondary hover:bg-hover"
+              className="flex items-center gap-1 p-1.5 text-tertiary opacity-40 transition hover:bg-hover hover:text-secondary hover:opacity-100"
               title={t("chat.messages.viewTrace")}
             >
               <ExternalLink className="h-4 w-4" />
@@ -362,7 +392,11 @@ export default function MessageList({
   }, [messages]);
 
   if (messages.length === 0) {
-    return <div className="flex flex-1 items-center justify-center">{emptyState}</div>;
+    return (
+      <div className="flex-1 overflow-y-auto">
+        <div className="mx-auto max-w-[940px] px-8 py-8">{emptyState}</div>
+      </div>
+    );
   }
 
   let lastAssistantIdx = -1;
@@ -403,142 +437,127 @@ export default function MessageList({
 
   return (
     <div className="flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-2xl space-y-6 px-4 py-8">
+      <div className="mx-auto max-w-[940px] space-y-7 px-8 py-8">
         {messages.map((m, idx) => {
           const prevAgent = prevAssistantAgents[idx];
           const isHandoff = m.role === "assistant" && !!m.agent_id && prevAgent !== null && prevAgent !== m.agent_id;
           return (
             <div key={m.id} className="group animate-fade-in-up">
               {isHandoff && (
-                <div className="mb-3 flex w-full items-center gap-2">
-                  <div className="h-px flex-1 bg-gradient-to-r from-transparent via-line to-transparent" />
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-card border border-line/60 px-3 py-1 text-[10px] font-medium uppercase tracking-wide text-tertiary backdrop-blur-sm">
+                <div className="mb-4 flex w-full items-center gap-3">
+                  <div className="h-px flex-1 bg-line" />
+                  <span className="eyebrow flex shrink-0 items-center gap-1.5">
                     <ArrowRight className="h-3 w-3 text-brand" />
                     {t("chat.messages.handedOffTo", { agent: agentName(agents, m.agent_id) })}
                   </span>
-                  <div className="h-px flex-1 bg-gradient-to-r from-transparent via-line to-transparent" />
+                  <div className="h-px flex-1 bg-line" />
                 </div>
               )}
               {m.role === "user" ? (
-                <div className="flex flex-row-reverse gap-3">
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-brand/15 ring-1 ring-brand/20">
-                    <UserIcon className="h-4 w-4 text-secondary" />
+                <div className="flex flex-col items-end gap-1.5">
+                  <div className="flex items-center gap-2">
+                    {!m.streaming && onEditMessage && editingId !== m.id && (
+                      <button
+                        onClick={() => startEdit(m)}
+                        className="p-0.5 text-tertiary opacity-0 transition group-hover:opacity-100 hover:bg-hover hover:text-secondary"
+                        title={t("chat.messages.editMessage")}
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                    <span className="eyebrow">{t("chat.messages.you")}</span>
                   </div>
-                  <div className={"min-w-0 pt-0.5 " + (editingId === m.id ? "w-full max-w-full" : "max-w-[80%]")}>
-                    <div className="mb-1.5 flex items-baseline justify-end gap-2">
-                      <span className="text-xs font-semibold text-secondary">{t("chat.messages.you")}</span>
-                      {!m.streaming && onEditMessage && editingId !== m.id && (
-                        <button
-                          onClick={() => startEdit(m)}
-                          className="rounded p-0.5 text-tertiary opacity-0 transition group-hover:opacity-100 hover:text-secondary hover:bg-hover"
-                          title={t("chat.messages.editMessage")}
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
-                    {editingId === m.id ? (
-                      <div className="rounded-2xl rounded-tr-md border border-brand/40 bg-card shadow-sm">
-                        <textarea
-                          ref={editTextareaRef}
-                          value={editContent}
-                          onChange={(e) => setEditContent(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" && !e.shiftKey) {
-                              e.preventDefault();
-                              submitEdit(m);
-                            }
-                            if (e.key === "Escape") {
-                              e.preventDefault();
-                              cancelEdit();
-                            }
-                          }}
-                          className="max-h-40 min-h-[60px] w-full resize-none bg-transparent px-4 py-3 text-sm leading-relaxed text-primary outline-none"
-                          style={{ height: "auto" }}
-                          onInput={(e) => {
-                            const el = e.currentTarget;
-                            el.style.height = "auto";
-                            el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
-                          }}
-                        />
-                        <div className="flex items-center justify-between gap-2 border-t border-line/60 px-3 py-2">
-                          <span className="text-[11px] text-tertiary">{t("chat.messages.enterToSendEscToCancel")}</span>
-                          <div className="flex items-center gap-1">
-                            <button
-                              onClick={cancelEdit}
-                              className="flex h-7 w-7 items-center justify-center rounded-lg text-tertiary transition hover:bg-hover hover:text-secondary"
-                              title={t("chat.messages.cancel")}
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              onClick={() => submitEdit(m)}
-                              disabled={!editContent.trim()}
-                              className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand text-white transition hover:bg-brand-hover disabled:opacity-40"
-                              title={t("chat.messages.sendEditedMessage")}
-                            >
-                              <SendHorizonal className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
+                  {editingId === m.id ? (
+                    <div className="w-full max-w-full border border-brand/50 bg-card">
+                      <textarea
+                        ref={editTextareaRef}
+                        value={editContent}
+                        onChange={(e) => setEditContent(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && !e.shiftKey) {
+                            e.preventDefault();
+                            submitEdit(m);
+                          }
+                          if (e.key === "Escape") {
+                            e.preventDefault();
+                            cancelEdit();
+                          }
+                        }}
+                        className="max-h-40 min-h-[60px] w-full resize-none bg-transparent px-4 py-3 text-sm leading-relaxed text-primary outline-none"
+                        style={{ height: "auto" }}
+                        onInput={(e) => {
+                          const el = e.currentTarget;
+                          el.style.height = "auto";
+                          el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+                        }}
+                      />
+                      <div className="flex items-center justify-between gap-2 border-t border-line px-3 py-2">
+                        <span className="text-[11px] text-tertiary">{t("chat.messages.enterToSendEscToCancel")}</span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            onClick={cancelEdit}
+                            className="flex h-7 w-7 items-center justify-center text-tertiary transition hover:bg-hover hover:text-secondary"
+                            title={t("chat.messages.cancel")}
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            onClick={() => submitEdit(m)}
+                            disabled={!editContent.trim()}
+                            className="flex h-7 w-7 items-center justify-center bg-brand text-white transition hover:bg-brand-hover disabled:opacity-40"
+                            title={t("chat.messages.sendEditedMessage")}
+                          >
+                            <SendHorizonal className="h-3.5 w-3.5" />
+                          </button>
                         </div>
                       </div>
-                    ) : (
-                      <div className="rounded-2xl rounded-tr-md bg-brand/10 border border-brand/20 px-4 py-3 shadow-sm">
-                        {m.attachments && m.attachments.length > 0 && (
-                          <div className="mb-2 flex flex-wrap gap-2">
-                            {m.attachments.map((att, i) => (
-                              <span
-                                key={i}
-                                className="inline-flex items-center gap-1.5 rounded-md border border-brand/20 bg-brand/15 px-2 py-1 text-xs text-secondary"
-                              >
-                                <Paperclip className="h-3 w-3 text-tertiary" />
-                                {att.filename}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                        <p className="whitespace-pre-wrap text-sm leading-relaxed text-primary">
-                          {m.content}
-                        </p>
-                      </div>
-                    )}
-                  </div>
+                    </div>
+                  ) : (
+                    <div className="max-w-[80%] border-r-2 border-brand py-0.5 pr-3 text-right">
+                      {m.attachments && m.attachments.length > 0 && (
+                        <div className="mb-2 flex flex-wrap justify-end gap-2">
+                          {m.attachments.map((att, i) => (
+                            <span
+                              key={i}
+                              className="inline-flex items-center gap-1.5 border border-line bg-soft px-2 py-1 text-xs text-secondary"
+                            >
+                              <Paperclip className="h-3 w-3 text-tertiary" />
+                              {att.filename}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      <p className="whitespace-pre-wrap text-sm leading-relaxed text-primary">
+                        {m.content}
+                      </p>
+                    </div>
+                  )}
                 </div>
               ) : (
-                <div className="flex gap-3">
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 shadow-lg shadow-indigo-500/15 ring-1 ring-white/5">
-                    <Bot className="h-4 w-4 text-white" />
+                <div className="flex flex-col gap-2.5">
+                  <div className="flex items-center gap-2.5">
+                    <span className="text-xs font-semibold uppercase tracking-wide text-secondary">
+                      {agentName(agents, m.agent_id)}
+                    </span>
+                    {m.agent_id && <span className="text-[11px] text-tertiary">@{m.agent_id}</span>}
+                    {m.draft && (
+                      <Tag variant="warning" className="uppercase tracking-wide">
+                        {t("chat.messages.draft")}
+                      </Tag>
+                    )}
+                    <span className="h-px flex-1 bg-line" />
                   </div>
-                  <div className="min-w-0 flex-1 pt-0.5">
-                    <div className="mb-1.5 flex items-baseline gap-2">
-                      <span className="text-xs font-semibold text-secondary">
-                        {agentName(agents, m.agent_id)}
-                      </span>
-                      {m.agent_id && (
-                        <span className="rounded-md bg-brand/10 border border-brand/20 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-brand">
-                          @{m.agent_id}
-                        </span>
-                      )}
-                      {m.draft && (
-                        <span className="rounded-md bg-warning/10 border border-warning/20 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-warning">
-                          {t("chat.messages.draft")}
-                        </span>
-                      )}
-                    </div>
-                    <div className="rounded-2xl rounded-tl-md bg-card border border-line px-4 py-3 shadow-sm">
-                      <AssistantMessage
-                        m={m}
-                        renderAction={renderAction}
-                        conversationId={conversationId}
-                        hasFeedback={!!feedbackMap?.[m.serverId || m.id]}
-                        feedbackUp={feedbackMap?.[m.serverId || m.id]?.thumbs_up}
-                        onFeedbackSubmitted={onFeedbackSubmitted}
-                        onRegenerate={onRegenerate}
-                        isLastAssistant={idx === lastAssistantIdx && canRegenerate}
-                        isAdmin={isAdmin}
-                      />
-                    </div>
-                  </div>
+                  <AssistantMessage
+                    m={m}
+                    renderAction={renderAction}
+                    conversationId={conversationId}
+                    hasFeedback={!!feedbackMap?.[m.serverId || m.id]}
+                    feedbackUp={feedbackMap?.[m.serverId || m.id]?.thumbs_up}
+                    onFeedbackSubmitted={onFeedbackSubmitted}
+                    onRegenerate={onRegenerate}
+                    isLastAssistant={idx === lastAssistantIdx && canRegenerate}
+                    isAdmin={isAdmin}
+                  />
                 </div>
               )}
             </div>

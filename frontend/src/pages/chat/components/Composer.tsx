@@ -156,8 +156,8 @@ export default function Composer({
   }
 
   return (
-    <div className="border-t border-line bg-canvas px-4 py-4">
-      <div className="relative mx-auto max-w-3xl">
+    <div className="border-t-2 border-line bg-canvas px-8 py-4">
+      <div className="relative mx-auto max-w-[940px]">
         {mentionQuery !== null && suggestions.length > 0 && (
           <div className="absolute bottom-full left-0 mb-2 w-72 overflow-hidden rounded-xl border border-line bg-popover shadow-2xl">
             {suggestions.map((a, i) => (
@@ -187,7 +187,7 @@ export default function Composer({
           </div>
         )}
 
-        <div className="rounded-2xl border border-line/80 bg-card shadow-sm backdrop-blur-sm transition focus-within:border-brand/50 focus-within:ring-2 focus-within:ring-brand/10">
+        <div className="border-2 border-line bg-card transition focus-within:border-brand/60">
           {forcedAgent && (
             <div className="flex items-center gap-1 px-3 pt-2.5">
               <span className="flex items-center gap-1 rounded-md bg-brand/20 px-2 py-0.5 text-xs font-medium text-brand">
@@ -262,10 +262,23 @@ export default function Composer({
                 el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
               }}
             />
+            <button
+              onClick={() => {
+                setValue((v) => (v && !v.endsWith(" ") ? `${v} @` : `${v}@`));
+                setMentionQuery("");
+                requestAnimationFrame(() => textareaRef.current?.focus());
+              }}
+              disabled={disabled}
+              className="flex h-8 w-8 shrink-0 items-center justify-center text-secondary transition hover:bg-hover hover:text-primary disabled:opacity-40"
+              aria-label={t("chat.composer.callAgent")}
+              title={t("chat.composer.callAgent")}
+            >
+              <AtSign className="h-4 w-4" />
+            </button>
             {streaming ? (
               <button
                 onClick={onStop}
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-hover text-primary transition hover:bg-tertiary active:scale-95"
+                className="flex h-8 w-8 shrink-0 items-center justify-center bg-hover text-primary transition hover:bg-tertiary/40"
                 aria-label={t("chat.composer.stopStreaming")}
               >
                 <Square className="h-3.5 w-3.5" />
@@ -274,10 +287,8 @@ export default function Composer({
               <button
                 onClick={submit}
                 disabled={disabled || (!value.trim() && !awaitingClarification)}
-                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-white shadow-lg transition-all active:scale-95 disabled:opacity-40 disabled:active:scale-100 disabled:shadow-none ${
-                  awaitingClarification
-                    ? "bg-gradient-to-br from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 shadow-emerald-500/20"
-                    : "bg-gradient-to-br from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 shadow-indigo-500/20"
+                className={`flex h-8 w-8 shrink-0 items-center justify-center text-white transition disabled:opacity-40 ${
+                  awaitingClarification ? "bg-success hover:bg-success-hover" : "bg-brand hover:bg-brand-hover"
                 }`}
                 aria-label={awaitingClarification ? t("chat.composer.sendClarification") : t("chat.composer.sendMessage")}
               >

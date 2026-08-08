@@ -1,7 +1,15 @@
 {
   "tenants": {
+    "eyebrow": "Multi-tenant management",
     "title": "Tenants",
     "description": "Customer organisations on this deployment",
+    "filterPlaceholder": "Filter tenants",
+    "colTenant": "Tenant",
+    "colPlan": "Plan",
+    "colUsers": "Users",
+    "colConversations": "Conversations",
+    "colMrr": "MRR",
+    "colStatus": "Status",
     "mrr": "MRR",
     "mrrHint": "Recurring revenue across all tenants",
     "providerCost": "Provider cost (30d)",

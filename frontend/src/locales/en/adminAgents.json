@@ -159,10 +159,24 @@
     "colCreated": "Created",
     "colModified": "Modified",
     "colPublished": "Published",
+    "colModel": "Model",
+    "colKnowledge": "Knowledge",
+    "colTools": "Tools",
     "notPublished": "Not published",
+    "published": "Published",
+    "draftAheadOfPublished": "Draft ahead of published",
     "deleteAgent": "Delete agent",
     "noAgentsConfigured": "No agents configured yet",
-    "createAgentHint": "Create an agent to get started"
+    "createAgentHint": "Create an agent to get started",
+    "noMatches": "No agents match your filters.",
+    "filterPlaceholder": "Filter by name, slug or owner",
+    "filterAllStatuses": "All statuses",
+    "filterPublished": "Published",
+    "filterDraft": "Draft edits",
+    "filterUnpublished": "Never published",
+    "filterAllOwners": "All owners",
+    "sourceCount_one": "{{count}} source",
+    "sourceCount_other": "{{count}} sources"
   },
   "simpleModals": {
     "deleteAgentTitle": "Delete Agent?",
@@ -401,8 +415,10 @@
     "createAgent": "Create Agent"
   },
   "page": {
+    "eyebrow": "Agent studio",
     "title": "Agents",
     "description": "Configure and manage AI agents for your workspace",
+    "statsSummary": "{{total}} agents · {{published}} published · {{draft}} with unpublished edits",
     "createAgent": "Create Agent",
     "refresh": "Refresh",
     "selectAgentToConfigure": "Select an agent to configure",

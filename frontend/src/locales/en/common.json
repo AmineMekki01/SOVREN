@@ -114,6 +114,7 @@
       "clearForcedAgent": "Clear forced agent",
       "removeFile": "Remove file",
       "attachFile": "Attach file",
+      "callAgent": "Call a specific agent",
       "clarificationPlaceholder": "Answer the question and press Enter to continue research…",
       "messagePlaceholder": "Message… (use @ to call a specific agent)",
       "stopStreaming": "Stop streaming",
@@ -163,7 +164,8 @@
       "midLabel": "Mid",
       "midDescription": "Balanced depth, standard search",
       "deepLabel": "Deep",
-      "deepDescription": "Deep analysis, multi-search if needed"
+      "deepDescription": "Deep analysis, multi-search if needed",
+      "ariaLabel": "Retrieval depth"
     },
     "feedbackModal": {
       "onlyImagesAllowed": "Only image files are allowed",
@@ -197,12 +199,14 @@
       "issueType": "Issue Type",
       "creating": "Creating...",
       "createTicketButton": "Create Ticket",
-      "cancel": "Cancel"
+      "cancel": "Cancel",
+      "notFiled": "Not filed"
     },
     "memoryPanel": {
       "loadFailed": "Couldn't load what this agent remembers.",
       "deleteFailed": "Couldn't delete that memory. Try again.",
-      "title": "What {{agent}} remembers about you",
+      "eyebrow": "Memory",
+      "title": "What {{agent}} remembers",
       "description": "These are things learned from your conversations. Delete anything that's wrong or you'd rather it not remember.",
       "searchPlaceholder": "Search memories…",
       "loading": "Loading…",
@@ -210,7 +214,13 @@
       "noMatches": "No memories match \"{{query}}\".",
       "pastTag": "past",
       "pastTagTitle": "No longer current, kept as history",
-      "forgetThis": "Forget this"
+      "forgetThis": "Forget this",
+      "currentSection": "Current",
+      "supersededSection": "Superseded",
+      "learned": "Learned {{date}}",
+      "replaced": "Replaced {{date}} · kept as history",
+      "forgetting": "Forgetting…",
+      "forgetEverything": "Forget everything about me"
     },
     "page": {
       "loading": "Loading…",
@@ -225,7 +235,20 @@
       "dismiss": "Dismiss",
       "emptyStateTitle": "How can I help you today?",
       "askAnythingPrefix": "Ask anything, or use",
-      "askAnythingSuffix": "to call a specific agent directly."
+      "askAnythingSuffix": "to call a specific agent directly.",
+      "startHere": "Start here",
+      "eyebrowAgent": "Agent",
+      "whatItCanDo": "What it can do",
+      "capabilityJira": "File Jira tickets",
+      "capabilityJiraHint": "Only after you approve the draft",
+      "capabilityWebSearch": "Search the web",
+      "capabilityWebSearchHint": "Looks things up beyond its documents",
+      "capabilityCode": "Run code",
+      "capabilityCodeHint": "Executes code to answer analytical questions",
+      "capabilityDefault": "Answer from company knowledge",
+      "capabilityDefaultHint": "Cites what it used in every answer",
+      "memoryOnHint": "Remembers what you tell it across chats",
+      "memoryOffHint": "Doesn't retain memory between chats"
     }
   }
 }

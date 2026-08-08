@@ -69,7 +69,7 @@ describe("AdminLayout", () => {
     renderLayout("/admin/agents/hr/overview");
 
     const link = screen.getByText("adminNav.agents").closest("a")!;
-    expect(link.className).toContain("bg-brand/10");
+    expect(link.className).toContain("border-brand");
   });
 
   it("shows the Sovren Console link for platform staff", () => {

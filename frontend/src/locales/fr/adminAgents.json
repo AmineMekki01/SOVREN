@@ -159,10 +159,24 @@
     "colCreated": "Créé",
     "colModified": "Modifié",
     "colPublished": "Publié",
+    "colModel": "Modèle",
+    "colKnowledge": "Connaissances",
+    "colTools": "Outils",
     "notPublished": "Non publié",
+    "published": "Publié",
+    "draftAheadOfPublished": "Brouillon en avance sur la version publiée",
     "deleteAgent": "Supprimer l'agent",
     "noAgentsConfigured": "Aucun agent configuré pour l'instant",
-    "createAgentHint": "Créez un agent pour commencer"
+    "createAgentHint": "Créez un agent pour commencer",
+    "noMatches": "Aucun agent ne correspond à vos filtres.",
+    "filterPlaceholder": "Filtrer par nom, identifiant ou propriétaire",
+    "filterAllStatuses": "Tous les statuts",
+    "filterPublished": "Publié",
+    "filterDraft": "Modifications en brouillon",
+    "filterUnpublished": "Jamais publié",
+    "filterAllOwners": "Tous les propriétaires",
+    "sourceCount_one": "{{count}} source",
+    "sourceCount_other": "{{count}} sources"
   },
   "simpleModals": {
     "deleteAgentTitle": "Supprimer l'agent ?",
@@ -401,8 +415,10 @@
     "createAgent": "Créer l'agent"
   },
   "page": {
+    "eyebrow": "Studio d'agents",
     "title": "Agents",
     "description": "Configurez et gérez les agents IA de votre espace de travail",
+    "statsSummary": "{{total}} agents · {{published}} publiés · {{draft}} avec des modifications non publiées",
     "createAgent": "Créer un agent",
     "refresh": "Actualiser",
     "selectAgentToConfigure": "Sélectionnez un agent à configurer",

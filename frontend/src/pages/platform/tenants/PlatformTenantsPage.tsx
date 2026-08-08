@@ -1,8 +1,7 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import {
-  Building2,
   ChevronDown,
   ChevronUp,
   Euro,
@@ -16,24 +15,21 @@ import {
   Users,
 } from "lucide-react";
 
-import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
 import { api, type TenantOut, type TenantStatus } from "@/lib/api";
+import Button from "@/components/ui/Button";
+import Input from "@/components/ui/Input";
+import Tag from "@/components/ui/Tag";
+import StatCard from "@/components/ui/StatCard";
+import Modal from "@/components/ui/Modal";
+import { Table, THead, TH, TRow, TCell } from "@/components/ui/Table";
 
 const eur = (n: number) =>
   new Intl.NumberFormat(undefined, { style: "currency", currency: "EUR", maximumFractionDigits: 2 }).format(n);
 
-function profileBadge(t: TFunction, profile: string): { label: string; level: string; className: string } | undefined {
-  const badges: Record<string, { label: string; level: string; className: string }> = {
-    eu_sovereign: {
-      label: t("tenants.euSovereignBadgeLabel"),
-      level: "L3",
-      className: "border-emerald-500/30 bg-emerald-500/10 text-emerald-500",
-    },
-    frontier_eu_resident: {
-      label: t("tenants.frontierBadgeLabel"),
-      level: "L2",
-      className: "border-amber-500/30 bg-amber-500/10 text-amber-500",
-    },
+function profileBadge(t: TFunction, profile: string): { label: string; level: string } | undefined {
+  const badges: Record<string, { label: string; level: string }> = {
+    eu_sovereign: { label: t("tenants.euSovereignBadgeLabel"), level: "L3" },
+    frontier_eu_resident: { label: t("tenants.frontierBadgeLabel"), level: "L2" },
   };
   return badges[profile];
 }
@@ -65,6 +61,7 @@ export default function PlatformTenants() {
   const [rows, setRows] = useState<TenantOut[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [filter, setFilter] = useState("");
   const [savingId, setSavingId] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState({
@@ -88,6 +85,12 @@ export default function PlatformTenants() {
       return next;
     });
   }
+
+  const filteredRows = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    if (!q) return rows;
+    return rows.filter((r) => r.name.toLowerCase().includes(q) || r.slug.toLowerCase().includes(q));
+  }, [rows, filter]);
 
   const totals = rows.reduce(
     (a, tenant) => ({
@@ -158,48 +161,38 @@ export default function PlatformTenants() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl">
-      <AdminPageHeader
-        title={t("tenants.title")}
-        description={t("tenants.description")}
-        icon={Building2}
-        iconColor="text-amber-500"
-        iconBg="bg-amber-500/10"
-      />
+    <div>
+      <div className="mb-4 flex items-end gap-4">
+        <div>
+          <p className="eyebrow">{t("tenants.eyebrow")}</p>
+          <h1 className="mt-0.5 text-3xl font-extrabold tracking-tight text-primary">{t("tenants.title")}</h1>
+        </div>
+        <div className="ml-auto flex items-center gap-2">
+          <Input
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder={t("tenants.filterPlaceholder")}
+            className="w-56"
+          />
+          <Button variant="secondary" onClick={load} disabled={loading}>
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            {t("tenants.refresh")}
+          </Button>
+        </div>
+      </div>
 
       {rows.length > 0 && (
-        <div className="mb-5 grid grid-cols-3 gap-3">
-          {[
-            { label: t("tenants.mrr"), value: eur(totals.mrr), hint: t("tenants.mrrHint") },
-            { label: t("tenants.providerCost"), value: eur(totals.cogs), hint: t("tenants.providerCostHint") },
-            { label: t("tenants.grossMargin"), value: eur(totals.margin), hint: t("tenants.grossMarginHint") },
-          ].map((c) => (
-            <div key={c.label} className="rounded-xl border border-line/60 bg-card px-4 py-3" title={c.hint}>
-              <p className="text-[10px] font-medium uppercase tracking-wide text-tertiary">{c.label}</p>
-              <p className="mt-1 text-lg font-semibold tabular-nums text-primary">{c.value}</p>
-            </div>
-          ))}
+        <div className="mb-6 grid grid-cols-3 divide-x divide-line border border-line">
+          <StatCard label={t("tenants.mrr")} value={eur(totals.mrr)} hint={t("tenants.mrrHint")} />
+          <StatCard label={t("tenants.providerCost")} value={eur(totals.cogs)} hint={t("tenants.providerCostHint")} />
+          <StatCard label={t("tenants.grossMargin")} value={eur(totals.margin)} hint={t("tenants.grossMarginHint")} accent />
         </div>
       )}
 
-      <div className="mb-4 flex items-center justify-between">
-        <p className="text-xs text-tertiary">
-          {t("tenants.tenantCount", { count: rows.length })}
-        </p>
-        <button
-          onClick={load}
-          disabled={loading}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-line/60 px-2.5 py-1.5 text-xs text-secondary transition hover:bg-hover hover:text-primary disabled:opacity-50"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-          {t("tenants.refresh")}
-        </button>
-      </div>
+      <p className="mb-3 text-xs text-tertiary">{t("tenants.tenantCount", { count: rows.length })}</p>
 
       {error && (
-        <div className="mb-4 rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger">
-          {error}
-        </div>
+        <div className="mb-4 border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger">{error}</div>
       )}
 
       {loading ? (
@@ -208,342 +201,278 @@ export default function PlatformTenants() {
           {t("tenants.loading")}
         </div>
       ) : rows.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-line/60 py-16 text-center">
-          <Building2 className="mx-auto mb-3 h-6 w-6 text-tertiary" />
+        <div className="border border-dashed border-line py-16 text-center">
           <p className="text-sm text-secondary">{t("tenants.noTenantsYet")}</p>
-          <p className="mt-1 text-xs text-tertiary">
-            {t("tenants.noTenantsHint")}
-          </p>
+          <p className="mt-1 text-xs text-tertiary">{t("tenants.noTenantsHint")}</p>
         </div>
       ) : (
-        <div className="space-y-2">
-          {rows.map((tenant) => {
-            const suspended = tenant.status === "suspended";
-            const badge = profileBadge(t, tenant.sovereignty_profile);
-            return (
-              <div
-                key={tenant.id}
-                className={`rounded-xl border border-line/60 bg-card px-4 py-3 transition ${
-                  suspended ? "opacity-60" : ""
-                }`}
-              >
-                <div className="flex items-center justify-between gap-4">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span className="truncate text-sm font-medium text-primary">{tenant.name}</span>
-                    <code className="rounded bg-soft px-1.5 py-0.5 font-mono text-[10px] text-tertiary">
-                      {tenant.slug}
-                    </code>
-                    {suspended && (
-                      <span className="rounded-full border border-line bg-soft px-2 py-0.5 text-[10px] uppercase tracking-wide text-tertiary">
-                        {t("tenants.suspended")}
-                      </span>
-                    )}
-                    {queuedPurgeIds.has(tenant.id) && (
-                      <span className="rounded-full border border-danger/30 bg-danger-soft px-2 py-0.5 text-[10px] uppercase tracking-wide text-danger">
-                        {t("tenants.deleteQueued")}
-                      </span>
-                    )}
-                    {badge && (
-                      <span
-                        className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${badge.className}`}
-                        title={
-                          badge.level === "L3"
-                            ? t("tenants.euSovereignTooltip")
-                            : t("tenants.frontierTooltip")
-                        }
-                      >
-                        {badge.level} · {badge.label}
-                      </span>
-                    )}
-                    <span className="ml-1 shrink-0 text-xs font-semibold tabular-nums text-primary">
-                      {tenant.billing.mrr_eur > 0
-                        ? `${eur(tenant.billing.mrr_eur)}${t("tenants.perMonth")}`
-                        : t("tenants.noContractShort")}
-                    </span>
-                  </div>
-
-                  <div className="flex shrink-0 items-center gap-2">
-                  <button
-                    onClick={() => {
-                      setEditing(editing === tenant.id ? null : tenant.id);
-                      setDraft({
-                        platform_fee_eur: tenant.billing.platform_fee_eur,
-                        seat_price_eur: tenant.billing.seat_price_eur,
-                        plus_allowance_eur_per_seat: tenant.billing.plus_allowance_eur_per_seat,
-                        pro_allowance_eur_per_seat: tenant.billing.pro_allowance_eur_per_seat,
-                      });
-                      setExpandedIds((ids) => new Set(ids).add(tenant.id));
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-line/60 px-2.5 py-1.5 text-xs text-secondary transition hover:bg-hover hover:text-primary"
-                  >
-                    <Euro className="h-3.5 w-3.5" />
-                    {t("tenants.pricing")}
-                  </button>
-                  <button
-                    onClick={() => setStatus(tenant.id, suspended ? "active" : "suspended")}
-                    disabled={savingId === tenant.id || queuedPurgeIds.has(tenant.id)}
-                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs transition disabled:opacity-50 ${
-                      suspended
-                        ? "border-success/30 text-success hover:bg-success-soft"
-                        : "border-line/60 text-secondary hover:bg-hover hover:text-primary"
-                    }`}
-                  >
-                    {savingId === tenant.id ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : suspended ? (
-                      <Play className="h-3.5 w-3.5" />
-                    ) : (
-                      <Pause className="h-3.5 w-3.5" />
-                    )}
-                    {suspended ? t("tenants.reactivate") : t("tenants.suspend")}
-                  </button>
-                  <button
-                    onClick={() => {
-                      setPurgeTarget(tenant);
-                      setPurgeConfirmText("");
-                      setPurgeError("");
-                    }}
-                    disabled={queuedPurgeIds.has(tenant.id)}
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-danger/30 px-2.5 py-1.5 text-xs text-danger transition hover:bg-danger-soft disabled:opacity-50"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    {t("tenants.delete")}
-                  </button>
-                  <button
-                    onClick={() => toggleExpanded(tenant.id)}
-                    aria-label={t("tenants.detailsToggle")}
-                    aria-expanded={expandedIds.has(tenant.id)}
-                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-tertiary transition hover:bg-hover hover:text-primary"
-                  >
-                    {expandedIds.has(tenant.id) ? (
-                      <ChevronUp className="h-4 w-4" />
-                    ) : (
-                      <ChevronDown className="h-4 w-4" />
-                    )}
-                  </button>
-                  </div>
-                </div>
-
-                {expandedIds.has(tenant.id) && (
-                  <>
-                    <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-line/40 pt-2">
-                      <Metric icon={Users} value={compact(tenant.metrics.users)} label={t("tenants.usersLabel")} />
-                      <Metric
-                        icon={MessageSquare}
-                        value={compact(tenant.metrics.conversations)}
-                        label={t("tenants.conversationsLabel")}
-                      />
-                      <Metric
-                        icon={FileText}
-                        value={compact(tenant.metrics.documents)}
-                        label={t("tenants.knowledgeSourcesLabel")}
-                      />
-                      <span className="text-xs tabular-nums text-secondary" title={t("tenants.tokensTooltip")}>
-                        {t("tenants.tokensLabel", { value: compact(tenant.metrics.tokens_30d) })}
-                      </span>
-                      <span className="text-xs tabular-nums text-secondary" title={t("tenants.costTooltip")}>
-                        ${tenant.metrics.cost_30d_usd.toFixed(2)}
-                      </span>
-                      <span className="text-[11px] text-tertiary">
-                        {t("tenants.activeLabel", { when: relativeDate(t, tenant.metrics.last_activity_at) })}
-                      </span>
-                    </div>
-
-                    {/* Revenue line: what they pay, against what they cost. */}
-                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line/40 pt-2 text-xs">
-                      {tenant.billing.mrr_eur > 0 ? (
-                        <>
-                          <span className="text-tertiary">
-                            {eur(tenant.billing.platform_fee_eur)} + {tenant.billing.seats} ×{" "}
-                            {eur(tenant.billing.seat_price_eur)}
-                          </span>
-                          <span className="text-tertiary">{t("tenants.costSuffix", { amount: eur(tenant.billing.cogs_30d_eur) })}</span>
-                          {tenant.billing.min_margin_pct !== null && (
-                            <span
-                              className="text-tertiary"
-                              title={t("tenants.marginFloorTooltip", { amount: eur(tenant.billing.max_cogs_eur) })}
-                            >
-                              {t("tenants.marginFloor", { pct: tenant.billing.min_margin_pct })}
-                            </span>
-                          )}
-                          <span
-                            className={`font-medium tabular-nums ${
-                              tenant.billing.margin_eur >= 0 ? "text-success" : "text-danger"
-                            }`}
-                          >
-                            {eur(tenant.billing.margin_eur)}
-                            {tenant.billing.margin_pct !== null && t("tenants.marginPct", { pct: tenant.billing.margin_pct })}
-                          </span>
-                        </>
+        <Table>
+          <THead>
+            <TH>{t("tenants.colTenant")}</TH>
+            <TH>{t("tenants.colPlan")}</TH>
+            <TH align="right">{t("tenants.colUsers")}</TH>
+            <TH align="right">{t("tenants.colConversations")}</TH>
+            <TH align="right">{t("tenants.colMrr")}</TH>
+            <TH>{t("tenants.colStatus")}</TH>
+            <TH></TH>
+          </THead>
+          <tbody>
+            {filteredRows.map((tenant) => {
+              const suspended = tenant.status === "suspended";
+              const queued = queuedPurgeIds.has(tenant.id);
+              const badge = profileBadge(t, tenant.sovereignty_profile);
+              const expanded = expandedIds.has(tenant.id);
+              return (
+                <Fragment key={tenant.id}>
+                  <TRow className={suspended ? "opacity-60" : undefined}>
+                    <TCell>
+                      <span className="font-medium text-primary">{tenant.name}</span>{" "}
+                      <code className="bg-soft px-1.5 py-0.5 font-mono text-[10px] text-tertiary">{tenant.slug}</code>
+                    </TCell>
+                    <TCell>
+                      {badge ? (
+                        <span className="text-xs text-secondary">{badge.level} · {badge.label}</span>
                       ) : (
-                        <span className="text-tertiary">
-                          {t("tenants.noContractSet", { amount: eur(tenant.billing.cogs_30d_eur) })}
-                        </span>
+                        <span className="text-xs text-tertiary">—</span>
                       )}
-                    </div>
-                  </>
-                )}
+                    </TCell>
+                    <TCell align="right" numeric>{compact(tenant.metrics.users)}</TCell>
+                    <TCell align="right" numeric>{compact(tenant.metrics.conversations)}</TCell>
+                    <TCell align="right" numeric>
+                      {tenant.billing.mrr_eur > 0 ? `${eur(tenant.billing.mrr_eur)}${t("tenants.perMonth")}` : t("tenants.noContractShort")}
+                    </TCell>
+                    <TCell>
+                      {queued ? (
+                        <Tag variant="danger">{t("tenants.deleteQueued")}</Tag>
+                      ) : suspended ? (
+                        <Tag variant="neutral">{t("tenants.suspended")}</Tag>
+                      ) : (
+                        <Tag variant="success">{t("tenants.today")}</Tag>
+                      )}
+                    </TCell>
+                    <TCell align="right">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => {
+                            setEditing(editing === tenant.id ? null : tenant.id);
+                            setDraft({
+                              platform_fee_eur: tenant.billing.platform_fee_eur,
+                              seat_price_eur: tenant.billing.seat_price_eur,
+                              plus_allowance_eur_per_seat: tenant.billing.plus_allowance_eur_per_seat,
+                              pro_allowance_eur_per_seat: tenant.billing.pro_allowance_eur_per_seat,
+                            });
+                            setExpandedIds((ids) => new Set(ids).add(tenant.id));
+                          }}
+                        >
+                          <Euro className="h-3.5 w-3.5" />
+                          {t("tenants.pricing")}
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setStatus(tenant.id, suspended ? "active" : "suspended")}
+                          disabled={savingId === tenant.id || queued}
+                        >
+                          {savingId === tenant.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : suspended ? (
+                            <Play className="h-3.5 w-3.5" />
+                          ) : (
+                            <Pause className="h-3.5 w-3.5" />
+                          )}
+                          {suspended ? t("tenants.reactivate") : t("tenants.suspend")}
+                        </Button>
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          onClick={() => {
+                            setPurgeTarget(tenant);
+                            setPurgeConfirmText("");
+                            setPurgeError("");
+                          }}
+                          disabled={queued}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          {t("tenants.delete")}
+                        </Button>
+                        <button
+                          onClick={() => toggleExpanded(tenant.id)}
+                          aria-label={t("tenants.detailsToggle")}
+                          aria-expanded={expanded}
+                          className="p-1.5 text-tertiary transition hover:bg-hover hover:text-primary"
+                        >
+                          {expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                        </button>
+                      </div>
+                    </TCell>
+                  </TRow>
 
-                {editing === tenant.id && (
-                  <div className="mt-2 flex flex-wrap items-end gap-3 rounded-lg border border-line/60 bg-canvas px-3 py-2.5">
-                    <label className="block">
-                      <span className="text-[10px] uppercase tracking-wide text-tertiary">
-                        {t("tenants.platformFeeLabel")}
-                      </span>
-                      <input
-                        type="number"
-                        min={0}
-                        step={10}
-                        value={draft.platform_fee_eur}
-                        onChange={(e) =>
-                          setDraft({ ...draft, platform_fee_eur: Number(e.target.value) })
-                        }
-                        className="mt-0.5 w-28 rounded-lg border border-line bg-card px-2 py-1 text-sm tabular-nums text-primary outline-none focus:border-brand/50"
-                      />
-                    </label>
-                    <label className="block">
-                      <span className="text-[10px] uppercase tracking-wide text-tertiary">
-                        {t("tenants.perSeatLabel")}
-                      </span>
-                      <input
-                        type="number"
-                        min={0}
-                        step={5}
-                        value={draft.seat_price_eur}
-                        onChange={(e) =>
-                          setDraft({ ...draft, seat_price_eur: Number(e.target.value) })
-                        }
-                        className="mt-0.5 w-28 rounded-lg border border-line bg-card px-2 py-1 text-sm tabular-nums text-primary outline-none focus:border-brand/50"
-                      />
-                    </label>
-                    <label className="block">
-                      <span className="text-[10px] uppercase tracking-wide text-tertiary">
-                        {t("tenants.plusPerSeatLabel")}
-                      </span>
-                      <input
-                        type="number"
-                        min={0}
-                        step={1}
-                        value={draft.plus_allowance_eur_per_seat}
-                        onChange={(e) =>
-                          setDraft({
-                            ...draft,
-                            plus_allowance_eur_per_seat: Number(e.target.value),
-                          })
-                        }
-                        className="mt-0.5 w-24 rounded-lg border border-line bg-card px-2 py-1 text-sm tabular-nums text-primary outline-none focus:border-brand/50"
-                        title={t("tenants.plusPerSeatTooltip")}
-                      />
-                    </label>
-                    <label className="block">
-                      <span className="text-[10px] uppercase tracking-wide text-tertiary">
-                        {t("tenants.proPerSeatLabel")}
-                      </span>
-                      <input
-                        type="number"
-                        min={0}
-                        step={1}
-                        value={draft.pro_allowance_eur_per_seat}
-                        onChange={(e) =>
-                          setDraft({
-                            ...draft,
-                            pro_allowance_eur_per_seat: Number(e.target.value),
-                          })
-                        }
-                        className="mt-0.5 w-24 rounded-lg border border-line bg-card px-2 py-1 text-sm tabular-nums text-primary outline-none focus:border-brand/50"
-                        title={t("tenants.proPerSeatTooltip")}
-                      />
-                    </label>
-                    {/* Worst case, not expected case: this is the number that
-                        makes the seat price safe to quote. */}
-                    {(() => {
-                      const mrr =
-                        draft.platform_fee_eur + tenant.billing.seats * draft.seat_price_eur;
-                      const worst =
-                        tenant.billing.seats *
-                        (draft.plus_allowance_eur_per_seat + draft.pro_allowance_eur_per_seat);
-                      return (
-                        <span className="pb-1 text-xs text-tertiary">
-                          {t("tenants.worstCaseSummary", { mrr: eur(mrr), worst: eur(worst) })}
-                          {mrr > 0 && t("tenants.worstCaseMargin", { pct: Math.round((100 * (mrr - worst)) / mrr) })}
-                        </span>
-                      );
-                    })()}
-                    <button
-                      onClick={() => saveBilling(tenant.id)}
-                      disabled={savingId === tenant.id}
-                      className="ml-auto rounded-lg bg-brand px-3 py-1.5 text-xs font-medium text-white transition hover:bg-brand-hover disabled:opacity-50"
-                    >
-                      {savingId === tenant.id ? t("tenants.saving") : t("tenants.save")}
-                    </button>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
+                  {expanded && (
+                    <TRow>
+                      <TCell colSpan={7} className="bg-soft">
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                          <Metric icon={Users} value={compact(tenant.metrics.users)} label={t("tenants.usersLabel")} />
+                          <Metric icon={MessageSquare} value={compact(tenant.metrics.conversations)} label={t("tenants.conversationsLabel")} />
+                          <Metric icon={FileText} value={compact(tenant.metrics.documents)} label={t("tenants.knowledgeSourcesLabel")} />
+                          <span className="text-xs tabular-nums text-secondary" title={t("tenants.tokensTooltip")}>
+                            {t("tenants.tokensLabel", { value: compact(tenant.metrics.tokens_30d) })}
+                          </span>
+                          <span className="text-xs tabular-nums text-secondary" title={t("tenants.costTooltip")}>
+                            ${tenant.metrics.cost_30d_usd.toFixed(2)}
+                          </span>
+                          <span className="text-[11px] text-tertiary">
+                            {t("tenants.activeLabel", { when: relativeDate(t, tenant.metrics.last_activity_at) })}
+                          </span>
+                        </div>
+
+                        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line pt-2 text-xs">
+                          {tenant.billing.mrr_eur > 0 ? (
+                            <>
+                              <span className="text-tertiary">
+                                {eur(tenant.billing.platform_fee_eur)} + {tenant.billing.seats} × {eur(tenant.billing.seat_price_eur)}
+                              </span>
+                              <span className="text-tertiary">{t("tenants.costSuffix", { amount: eur(tenant.billing.cogs_30d_eur) })}</span>
+                              {tenant.billing.min_margin_pct !== null && (
+                                <span className="text-tertiary" title={t("tenants.marginFloorTooltip", { amount: eur(tenant.billing.max_cogs_eur) })}>
+                                  {t("tenants.marginFloor", { pct: tenant.billing.min_margin_pct })}
+                                </span>
+                              )}
+                              <span className={`font-medium tabular-nums ${tenant.billing.margin_eur >= 0 ? "text-success" : "text-danger"}`}>
+                                {eur(tenant.billing.margin_eur)}
+                                {tenant.billing.margin_pct !== null && t("tenants.marginPct", { pct: tenant.billing.margin_pct })}
+                              </span>
+                            </>
+                          ) : (
+                            <span className="text-tertiary">{t("tenants.noContractSet", { amount: eur(tenant.billing.cogs_30d_eur) })}</span>
+                          )}
+                        </div>
+
+                        {editing === tenant.id && (
+                          <div className="mt-3 flex flex-wrap items-end gap-3 border border-line bg-card px-3 py-2.5">
+                            <label className="block">
+                              <span className="eyebrow">{t("tenants.platformFeeLabel")}</span>
+                              <Input
+                                type="number"
+                                min={0}
+                                step={10}
+                                value={draft.platform_fee_eur}
+                                onChange={(e) => setDraft({ ...draft, platform_fee_eur: Number(e.target.value) })}
+                                className="mt-1 w-28"
+                              />
+                            </label>
+                            <label className="block">
+                              <span className="eyebrow">{t("tenants.perSeatLabel")}</span>
+                              <Input
+                                type="number"
+                                min={0}
+                                step={5}
+                                value={draft.seat_price_eur}
+                                onChange={(e) => setDraft({ ...draft, seat_price_eur: Number(e.target.value) })}
+                                className="mt-1 w-28"
+                              />
+                            </label>
+                            <label className="block">
+                              <span className="eyebrow">{t("tenants.plusPerSeatLabel")}</span>
+                              <Input
+                                type="number"
+                                min={0}
+                                step={1}
+                                value={draft.plus_allowance_eur_per_seat}
+                                onChange={(e) => setDraft({ ...draft, plus_allowance_eur_per_seat: Number(e.target.value) })}
+                                className="mt-1 w-24"
+                                title={t("tenants.plusPerSeatTooltip")}
+                              />
+                            </label>
+                            <label className="block">
+                              <span className="eyebrow">{t("tenants.proPerSeatLabel")}</span>
+                              <Input
+                                type="number"
+                                min={0}
+                                step={1}
+                                value={draft.pro_allowance_eur_per_seat}
+                                onChange={(e) => setDraft({ ...draft, pro_allowance_eur_per_seat: Number(e.target.value) })}
+                                className="mt-1 w-24"
+                                title={t("tenants.proPerSeatTooltip")}
+                              />
+                            </label>
+                            {(() => {
+                              const mrr = draft.platform_fee_eur + tenant.billing.seats * draft.seat_price_eur;
+                              const worst = tenant.billing.seats * (draft.plus_allowance_eur_per_seat + draft.pro_allowance_eur_per_seat);
+                              return (
+                                <span className="pb-2 text-xs text-tertiary">
+                                  {t("tenants.worstCaseSummary", { mrr: eur(mrr), worst: eur(worst) })}
+                                  {mrr > 0 && t("tenants.worstCaseMargin", { pct: Math.round((100 * (mrr - worst)) / mrr) })}
+                                </span>
+                              );
+                            })()}
+                            <Button variant="primary" size="sm" onClick={() => saveBilling(tenant.id)} disabled={savingId === tenant.id} className="ml-auto">
+                              {savingId === tenant.id ? t("tenants.saving") : t("tenants.save")}
+                            </Button>
+                          </div>
+                        )}
+                      </TCell>
+                    </TRow>
+                  )}
+                </Fragment>
+              );
+            })}
+          </tbody>
+        </Table>
       )}
 
-      <p className="mt-6 text-[11px] leading-relaxed text-tertiary">
-        {t("tenants.footerNote")}
-      </p>
+      <p className="mt-6 text-[11px] leading-relaxed text-tertiary">{t("tenants.footerNote")}</p>
 
-      {purgeTarget && (
-        <div className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="animate-scale-in w-full max-w-sm space-y-4 rounded-2xl border border-line bg-canvas p-6 shadow-2xl">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-danger-soft">
-                <Trash2 className="h-5 w-5 text-danger" />
-              </div>
-              <h2 className="text-lg font-semibold">
-                {t("tenants.deleteModalTitle", { name: purgeTarget.name })}
-              </h2>
-            </div>
+      <Modal
+        open={!!purgeTarget}
+        onClose={() => {
+          setPurgeTarget(null);
+          setPurgeConfirmText("");
+          setPurgeError("");
+        }}
+        title={purgeTarget ? t("tenants.deleteModalTitle", { name: purgeTarget.name }) : undefined}
+        className="w-full max-w-sm"
+      >
+        {purgeTarget && (
+          <div className="space-y-4 p-5">
             <p className="text-sm text-secondary">{t("tenants.deleteModalDescription")}</p>
 
             {purgeError && (
-              <div className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-xs text-danger">
-                {purgeError}
-              </div>
+              <div className="border border-danger/30 bg-danger-soft px-3 py-2 text-xs text-danger">{purgeError}</div>
             )}
 
             <label className="block">
-              <span className="text-xs text-secondary">
-                {t("tenants.deleteModalConfirmLabel", { slug: purgeTarget.slug })}
-              </span>
-              <input
+              <span className="text-xs text-secondary">{t("tenants.deleteModalConfirmLabel", { slug: purgeTarget.slug })}</span>
+              <Input
                 type="text"
                 value={purgeConfirmText}
                 onChange={(e) => setPurgeConfirmText(e.target.value)}
                 placeholder={purgeTarget.slug}
                 autoFocus
-                className="mt-1 w-full rounded-lg border border-line bg-card px-3 py-2 font-mono text-sm text-primary outline-none focus:border-danger/50"
+                className="mt-1 font-mono"
               />
             </label>
 
             <div className="flex justify-end gap-2 pt-2">
-              <button
+              <Button
+                variant="secondary"
                 onClick={() => {
                   setPurgeTarget(null);
                   setPurgeConfirmText("");
                   setPurgeError("");
                 }}
-                className="rounded-lg border border-line/60 bg-card px-4 py-2 text-sm transition hover:bg-hover"
               >
                 {t("tenants.deleteModalCancel")}
-              </button>
-              <button
-                onClick={confirmPurge}
-                disabled={purging || purgeConfirmText !== purgeTarget.slug}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-danger px-4 py-2 text-sm font-medium text-white shadow-lg shadow-danger/15 transition hover:bg-danger-hover disabled:opacity-50"
-              >
+              </Button>
+              <Button variant="danger" onClick={confirmPurge} disabled={purging || purgeConfirmText !== purgeTarget.slug}>
                 {purging && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 {purging ? t("tenants.deleteModalDeleting") : t("tenants.deleteModalConfirmButton")}
-              </button>
+              </Button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
     </div>
   );
 }

@@ -273,7 +273,7 @@ export default function SkillsTab({
                 <button
                   onClick={handleBatchSave}
                   disabled={batchSaving}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 disabled:opacity-50 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-brand from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 disabled:opacity-50 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
                 >
                   {batchSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
                   {batchSaving ? t("skillsTab.saving") : t("skillsTab.saveChanges")}
@@ -333,7 +333,7 @@ export default function SkillsTab({
                 </button>
                 <button
                   onClick={() => openEdit(viewing)}
-                  className="flex items-center gap-1.5 px-3 py-2 text-sm bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
+                  className="flex items-center gap-1.5 px-3 py-2 text-sm bg-brand from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
                 >
                   <Pencil className="h-3.5 w-3.5" />
                   {t("skillsTab.edit")}
@@ -402,7 +402,7 @@ export default function SkillsTab({
               <button
                 onClick={handleSave}
                 disabled={saving || !form.name.trim() || !form.description.trim()}
-                className="flex items-center gap-1.5 px-4 py-2 text-sm bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 disabled:opacity-50 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
+                className="flex items-center gap-1.5 px-4 py-2 text-sm bg-brand from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 disabled:opacity-50 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
               >
                 {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
                 {saving ? t("skillsTab.saving") : t("skillsTab.saveSkill")}

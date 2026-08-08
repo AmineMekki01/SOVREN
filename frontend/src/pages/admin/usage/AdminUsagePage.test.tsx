@@ -76,7 +76,7 @@ describe("AdminUsagePage", () => {
     render(<AdminUsage />);
 
     await screen.findByText("120");
-    await user.click(screen.getByText("usage.byUser"));
+    await user.click(screen.getByRole("button", { name: "usage.byUser" }));
 
     expect(screen.getAllByText("jane@example.com").length).toBeGreaterThan(0);
   });

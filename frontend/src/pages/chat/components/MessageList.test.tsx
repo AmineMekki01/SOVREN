@@ -128,6 +128,57 @@ describe("MessageList", () => {
     expect(screen.getByText("HR Handbook")).toBeInTheDocument();
   });
 
+  it("strips a trailing prose 'Sources' list from the answer when structured sources are also present", () => {
+    const messages: DisplayMessage[] = [
+      {
+        id: "m1",
+        role: "assistant",
+        content: "The cap is $200 [1].\n\nSources\n[1] Policy doc, p.1.\n[1] Policy doc, p.3.",
+        agent_id: "hr",
+        sources: [{ rank: 1, title: "Policy doc", id: "src-1", url: null }],
+      },
+    ];
+    renderList({ messages });
+
+    expect(screen.getByText(/The cap is \$200/)).toBeInTheDocument();
+    expect(screen.queryByText(/Policy doc, p\.1/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Sources")).not.toBeInTheDocument();
+  });
+
+  it("strips a trailing '### Sources' heading block (markdown heading + line breaks)", () => {
+    const messages: DisplayMessage[] = [
+      {
+        id: "m1",
+        role: "assistant",
+        content:
+          "- **Tax ID:** 53987211 [1]  \n\n### Sources\n[1] *Financial Registry*, p. 1.  \n[2] *Financial Registry*, p. 3.",
+        agent_id: "hr",
+        sources: [
+          { rank: 1, title: "Financial Registry", id: "src-1", url: null },
+          { rank: 2, title: "Financial Registry p3", id: "src-2", url: null },
+        ],
+      },
+    ];
+    renderList({ messages });
+
+    expect(screen.getByText(/Tax ID/)).toBeInTheDocument();
+    expect(screen.queryByText(/Financial Registry/)).not.toBeInTheDocument();
+  });
+
+  it("leaves a trailing 'Sources' block alone when there is no structured source metadata", () => {
+    const messages: DisplayMessage[] = [
+      {
+        id: "m1",
+        role: "assistant",
+        content: "Some answer.\n\nSources\n[1] Manually written reference.",
+        agent_id: "hr",
+      },
+    ];
+    renderList({ messages });
+
+    expect(screen.getByText(/Manually written reference/)).toBeInTheDocument();
+  });
+
   it("clicking thumbs up opens the feedback modal for that message", async () => {
     const user = userEvent.setup();
     const messages: DisplayMessage[] = [

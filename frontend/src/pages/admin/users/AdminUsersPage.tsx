@@ -5,6 +5,13 @@ import { Users as UsersIcon, RefreshCw, UserPlus } from "lucide-react";
 import { api, type DbUser } from "@/lib/api";
 import { useAuth } from "@/stores/auth";
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
+import Card from "@/components/ui/Card";
+import Field from "@/components/ui/Field";
+import Input from "@/components/ui/Input";
+import Select from "@/components/ui/Select";
+import Button from "@/components/ui/Button";
+import Tag from "@/components/ui/Tag";
+import { Table, THead, TH, TRow, TCell } from "@/components/ui/Table";
 
 export default function AdminUsers() {
   const { t } = useTranslation("admin");
@@ -106,70 +113,55 @@ export default function AdminUsers() {
         iconColor="text-brand"
         iconBg="bg-brand/10"
       >
-        <button
-          onClick={refresh}
-          className="flex items-center gap-2 rounded-xl border border-line/60 bg-card px-3 py-2 text-sm text-secondary transition hover:bg-hover hover:text-primary"
-        >
+        <Button variant="secondary" onClick={refresh}>
           <RefreshCw className="h-4 w-4" />
           {t("users.refresh")}
-        </button>
+        </Button>
       </AdminPageHeader>
 
-      <div className="mb-6 rounded-2xl border border-line/60 bg-card p-5 shadow-sm">
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-tertiary">
-          {t("users.inviteTitle")}
-        </h2>
+      <Card className="mb-6">
+        <p className="eyebrow mb-3">{t("users.inviteTitle")}</p>
         {inviteError && (
-          <div className="mb-3 rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger">
+          <div className="mb-3 border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger">
             {inviteError}
           </div>
         )}
         {inviteSuccess && (
-          <div className="mb-3 rounded-lg border border-success/30 bg-success-soft px-4 py-3 text-sm text-success">
+          <div className="mb-3 border border-success/30 bg-success-soft px-4 py-3 text-sm text-success">
             {inviteSuccess}
           </div>
         )}
         <form onSubmit={handleInvite} className="flex flex-wrap items-end gap-3">
-          <div className="flex-1 min-w-[220px]">
-            <label className="mb-1.5 block text-xs font-medium text-secondary">
-              {t("users.emailLabel")}
-            </label>
-            <input
-              type="email"
-              value={inviteEmail}
-              onChange={(e) => setInviteEmail(e.target.value)}
-              placeholder="teammate@company.com"
-              required
-              className="w-full rounded-lg border border-line/60 bg-canvas px-3 py-2 text-sm text-primary placeholder:text-tertiary focus:outline-none focus:ring-2 focus:ring-brand/30"
-            />
+          <div className="min-w-[220px] flex-1">
+            <Field label={t("users.emailLabel")}>
+              <Input
+                type="email"
+                value={inviteEmail}
+                onChange={(e) => setInviteEmail(e.target.value)}
+                placeholder="teammate@company.com"
+                required
+              />
+            </Field>
           </div>
-          <div>
-            <label className="mb-1.5 block text-xs font-medium text-secondary">
-              {t("users.roleLabel")}
-            </label>
-            <select
+          <Field label={t("users.roleLabel")}>
+            <Select
               value={inviteRole}
               onChange={(e) => setInviteRole(e.target.value as "user" | "admin" | "ai_admin")}
-              className="rounded-lg border border-line/60 bg-canvas px-3 py-2 text-sm text-secondary focus:outline-none focus:ring-2 focus:ring-brand/30"
             >
               <option value="user">{t("users.roleUser")}</option>
               <option value="admin">{t("users.roleAdmin")}</option>
               <option value="ai_admin">{t("users.roleAiAdmin")}</option>
-            </select>
-          </div>
-          <button
-            type="submit"
-            disabled={inviting || !inviteEmail.trim()}
-            className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white transition hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-50"
-          >
+            </Select>
+          </Field>
+          <Button type="submit" variant="primary" disabled={inviting || !inviteEmail.trim()}>
             <UserPlus className="h-3.5 w-3.5" />
             {t("users.invite")}
-          </button>
+          </Button>
         </form>
-      </div>
+      </Card>
 
       {error && (
-        <div className="mb-4 rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger">
+        <div className="mb-4 border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger">
           {error}
         </div>
       )}
@@ -180,16 +172,14 @@ export default function AdminUsers() {
           {t("users.loading")}
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-line/60 bg-card shadow-sm">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-line/60 text-left text-[10px] font-semibold uppercase tracking-wide text-tertiary">
-                <th className="px-4 py-2.5">{t("users.columnEmail")}</th>
-                <th className="px-4 py-2.5">{t("users.columnRole")}</th>
-                <th className="px-4 py-2.5">{t("users.columnStatus")}</th>
-                <th className="px-4 py-2.5" />
-              </tr>
-            </thead>
+        <div className="overflow-x-auto border border-line bg-card">
+          <Table>
+            <THead>
+              <TH>{t("users.columnEmail")}</TH>
+              <TH>{t("users.columnRole")}</TH>
+              <TH>{t("users.columnStatus")}</TH>
+              <TH></TH>
+            </THead>
             <tbody>
               {users.map((u) => {
                 const isSelf = u.id === currentUser?.id;
@@ -201,66 +191,52 @@ export default function AdminUsers() {
                   : u.is_active === false
                   ? t("users.statusDeactivated")
                   : t("users.statusActive");
-                const statusClass = isPendingInvite
+                const statusVariant = isPendingInvite
                   ? u.invite_status === "pending"
-                    ? "border-brand/20 bg-brand/10 text-brand"
-                    : "border-danger/20 bg-danger-soft text-danger"
+                    ? "accent"
+                    : "danger"
                   : u.is_active === false
-                  ? "border-line bg-hover text-tertiary"
-                  : "border-success/20 bg-success-soft text-success";
+                  ? "neutral"
+                  : "success";
                 return (
-                  <tr key={u.id} className="border-b border-line/40 last:border-0">
-                    <td className="px-4 py-2.5 text-secondary">{u.email}</td>
-                    <td className="px-4 py-2.5">
-                      <select
+                  <TRow key={u.id}>
+                    <TCell className="text-secondary">{u.email}</TCell>
+                    <TCell>
+                      <Select
                         value={u.role}
                         disabled={isSelf}
                         onChange={(e) => handleRoleChange(u, e.target.value as "user" | "admin" | "ai_admin")}
-                        className="rounded-lg border border-line/60 bg-canvas px-2 py-1 text-xs text-secondary disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-brand/30"
+                        className="h-8 w-auto text-xs"
                       >
                         <option value="user">{t("users.roleUser")}</option>
                         <option value="admin">{t("users.roleAdmin")}</option>
                         <option value="ai_admin">{t("users.roleAiAdmin")}</option>
-                      </select>
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <span
-                        className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${statusClass}`}
-                      >
-                        {statusLabel}
-                      </span>
-                    </td>
-                    <td className="px-4 py-2.5 text-right">
+                      </Select>
+                    </TCell>
+                    <TCell>
+                      <Tag variant={statusVariant}>{statusLabel}</Tag>
+                    </TCell>
+                    <TCell align="right">
                       {isPendingInvite ? (
                         <div className="flex justify-end gap-2">
-                          <button
-                            onClick={() => handleResendInvite(u)}
-                            className="rounded-lg border border-line/60 bg-card px-3 py-1 text-xs text-secondary transition hover:bg-hover hover:text-primary"
-                          >
+                          <Button variant="secondary" size="sm" onClick={() => handleResendInvite(u)}>
                             {t("users.resendInvite")}
-                          </button>
-                          <button
-                            onClick={() => handleCancelInvite(u)}
-                            className="rounded-lg border border-danger/30 bg-card px-3 py-1 text-xs text-danger transition hover:bg-danger-soft"
-                          >
+                          </Button>
+                          <Button variant="danger" size="sm" onClick={() => handleCancelInvite(u)}>
                             {t("users.cancelInvite")}
-                          </button>
+                          </Button>
                         </div>
                       ) : (
-                        <button
-                          onClick={() => handleToggleActive(u)}
-                          disabled={isSelf}
-                          className="rounded-lg border border-line/60 bg-card px-3 py-1 text-xs text-secondary transition hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
-                        >
+                        <Button variant="secondary" size="sm" onClick={() => handleToggleActive(u)} disabled={isSelf}>
                           {u.is_active === false ? t("users.activate") : t("users.deactivate")}
-                        </button>
+                        </Button>
                       )}
-                    </td>
-                  </tr>
+                    </TCell>
+                  </TRow>
                 );
               })}
             </tbody>
-          </table>
+          </Table>
         </div>
       )}
     </div>

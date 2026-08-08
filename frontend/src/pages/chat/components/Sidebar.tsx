@@ -197,10 +197,10 @@ export default function Sidebar({
     return (
     <div
       key={c.id}
-      className={`group flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm transition ${
+      className={`group flex cursor-pointer items-center gap-2 border-l-2 py-2 pl-2.5 pr-2 text-sm transition ${
         c.id === activeId
-          ? "bg-hover text-primary"
-          : "text-secondary hover:bg-hover hover:text-primary"
+          ? "border-brand bg-hover text-primary"
+          : "border-transparent text-secondary hover:bg-hover hover:text-primary"
       }`}
       onClick={() => onSelect(c.id)}
     >
@@ -290,7 +290,7 @@ export default function Sidebar({
                 className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-secondary hover:bg-hover"
               >
                 <span
-                  className="h-2.5 w-2.5 rounded-full"
+                  className="h-2.5 w-2.5 shrink-0"
                   style={{ backgroundColor: f.color ?? "#3b82f6" }}
                 />
                 {f.name}
@@ -304,23 +304,23 @@ export default function Sidebar({
   };
 
   return (
-    <aside className="flex h-full w-64 shrink-0 flex-col border-r border-line/70 bg-card backdrop-blur-sm">
-      <div className="flex items-center gap-3 px-4 py-4 border-b border-line/60">
+    <aside className="flex h-full w-64 shrink-0 flex-col border-r-2 border-line bg-canvas">
+      <div className="flex items-center gap-3 px-4 py-4 border-b border-line">
         <SovrenMark className="h-8 w-8 shrink-0" />
         <div>
           <span className="text-sm font-semibold tracking-tight text-primary block leading-tight">
             {user?.tenant_name ?? t("chat.sidebar.workspaceFallback")}
           </span>
-          <span className="text-[10px] text-tertiary leading-none">Sovren</span>
+          <span className="eyebrow leading-none">Sovren</span>
         </div>
       </div>
 
       <div className="px-3">
         <button
           onClick={onNew}
-          className="flex w-full items-center gap-2 rounded-xl border border-line/60 bg-gradient-to-r from-brand/10 to-brand/5 px-3 py-2.5 text-sm font-medium text-secondary transition-all hover:from-brand/15 hover:to-brand/10 hover:text-primary hover:border-brand/30 shadow-sm"
+          className="flex w-full items-center justify-center gap-2 border border-brand bg-brand px-3 py-2.5 text-sm font-medium text-white transition hover:bg-brand-hover"
         >
-          <Plus className="h-4 w-4 text-brand" />
+          <Plus className="h-4 w-4" />
           {t("chat.sidebar.newChat")}
         </button>
       </div>
@@ -358,7 +358,7 @@ export default function Sidebar({
             {t("chat.sidebar.newFolder")}
           </button>
         ) : (
-          <div className="mb-2 rounded-lg border border-line/60 bg-card p-2">
+          <div className="mb-2 rounded-lg border border-line bg-card p-2">
             <div className="flex items-center gap-2">
               <input
                 autoFocus
@@ -390,7 +390,7 @@ export default function Sidebar({
                 <button
                   key={c}
                   onClick={() => setNewFolderColor(c)}
-                  className={`h-5 w-5 rounded-full transition ${newFolderColor === c ? "ring-2 ring-primary" : ""}`}
+                  className={`h-5 w-5 transition ${newFolderColor === c ? "ring-2 ring-primary" : ""}`}
                   style={{ backgroundColor: c }}
                 />
               ))}
@@ -443,11 +443,11 @@ export default function Sidebar({
                         <ChevronRight className="h-3.5 w-3.5" />
                       )}
                       <span
-                        className="h-2.5 w-2.5 rounded-full ring-2 ring-canvas"
+                        className="h-2.5 w-2.5 shrink-0"
                         style={{ backgroundColor: folder.color ?? "#3b82f6" }}
                       />
                       <span className="truncate">{folder.name}</span>
-                      <span className="ml-1 rounded-full bg-hover px-1.5 py-0.5 text-[10px] font-semibold text-tertiary">
+                      <span className="ml-1 text-[10px] font-semibold text-tertiary">
                         {items.length}
                       </span>
                     </button>
@@ -460,7 +460,7 @@ export default function Sidebar({
                     </button>
                   </div>
                   {isExpanded && (
-                    <div className="ml-4 space-y-0.5 border-l border-line/60 pl-2">
+                    <div className="ml-4 space-y-0.5 border-l border-line pl-2">
                       {items.length === 0 && (
                         <p className="px-3 py-2 text-xs text-tertiary">{t("chat.sidebar.emptyFolder")}</p>
                       )}
@@ -508,7 +508,7 @@ export default function Sidebar({
       </nav>
 
       {(isAdmin() || isAIAdmin()) && (
-        <div className="flex items-center gap-2 px-3 py-2 border-t border-line/60">
+        <div className="flex items-center gap-2 px-3 py-2 border-t border-line">
           <Link
             to="/admin"
             className="flex flex-1 items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-secondary hover:bg-hover hover:text-primary transition-all"

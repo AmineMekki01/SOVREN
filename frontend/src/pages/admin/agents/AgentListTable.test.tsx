@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import AgentListTable from "./AgentListTable";
 import type { AgentSetting, DbUser } from "@/lib/api";
@@ -99,7 +99,7 @@ describe("AgentListTable", () => {
       />
     );
 
-    expect(screen.getByText("Jane Doe")).toBeInTheDocument();
+    expect(within(screen.getByRole("table")).getByText("Jane Doe")).toBeInTheDocument();
   });
 
   it("shows 'unassigned' when the agent has no owner", () => {

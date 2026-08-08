@@ -3,6 +3,11 @@ import { useTranslation } from "react-i18next";
 import { BarChart3, Cpu, RefreshCw, AlertTriangle, ChevronLeft, ChevronRight } from "lucide-react";
 import { api, type UsageSummary, type UsageTimeseriesPoint, type RecentUsageItem } from "@/lib/api";
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
+import Button from "@/components/ui/Button";
+import Card from "@/components/ui/Card";
+import Select from "@/components/ui/Select";
+import Segmented from "@/components/ui/Segmented";
+import { Table, THead, TH, TRow, TCell } from "@/components/ui/Table";
 
 type BreakdownTab = "agent" | "user" | "model";
 
@@ -12,19 +17,6 @@ function formatDate(s: string): string {
   const d = new Date(s);
   if (isNaN(d.getTime())) return s;
   return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-}
-
-function SummaryCard({ icon: Icon, label, value, sub }: { icon: typeof BarChart3; label: string; value: string; sub?: string }) {
-  return (
-    <div className="rounded-xl border border-line/60 bg-card p-5">
-      <div className="flex items-center gap-2 text-tertiary mb-2">
-        <Icon className="h-4 w-4" />
-        <span className="text-xs font-medium uppercase tracking-wider">{label}</span>
-      </div>
-      <p className="text-2xl font-semibold text-primary">{value}</p>
-      {sub && <p className="text-xs text-tertiary mt-1">{sub}</p>}
-    </div>
-  );
 }
 
 function MiniBarChart({ data }: { data: UsageTimeseriesPoint[] }) {
@@ -41,11 +33,11 @@ function MiniBarChart({ data }: { data: UsageTimeseriesPoint[] }) {
   return (
     <div className="flex h-52 w-full">
       {/* Y-axis labels */}
-      <div className="flex flex-col justify-between pr-3 text-right w-16 shrink-0">
+      <div className="flex w-16 shrink-0 flex-col justify-between pr-3 text-right">
         {Array.from({ length: gridCount + 1 }).map((_, i) => {
           const val = maxVal * (1 - i / gridCount);
           return (
-            <span key={i} className="text-[10px] text-tertiary leading-none">
+            <span key={i} className="text-[10px] leading-none text-tertiary">
               {Math.round(val)}
             </span>
           );
@@ -53,14 +45,14 @@ function MiniBarChart({ data }: { data: UsageTimeseriesPoint[] }) {
       </div>
 
       {/* Chart area */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex min-w-0 flex-1 flex-col">
         {/* Grid + bars */}
         <div className="relative flex-1">
           {/* Horizontal gridlines */}
           {Array.from({ length: gridCount + 1 }).map((_, i) => (
             <div
               key={i}
-              className="absolute left-0 right-0 border-t border-line/60"
+              className="absolute left-0 right-0 border-t border-line"
               style={{ top: `${(i / gridCount) * 100}%` }}
             />
           ))}
@@ -72,12 +64,12 @@ function MiniBarChart({ data }: { data: UsageTimeseriesPoint[] }) {
               const pct = maxVal > 0 ? (val / maxVal) * 100 : 0;
               const dateLabel = fmtDate(d.date);
               return (
-                <div key={i} className="h-full flex flex-col items-center justify-end flex-1 min-w-0">
+                <div key={i} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end">
                   <div
-                    className="w-full max-w-[24px] bg-brand/80 rounded-t-sm hover:bg-brand-hover transition-all relative group"
+                    className="group relative w-full max-w-[24px] bg-brand transition-all hover:bg-brand-hover"
                     style={{ height: `${Math.max(pct, 3)}%` }}
                   >
-                    <div className="absolute -top-8 left-1/2 -translate-x-1/2 hidden group-hover:block bg-hover text-xs text-primary px-2 py-1 rounded whitespace-nowrap z-10 border border-line">
+                    <div className="absolute -top-8 left-1/2 z-10 hidden -translate-x-1/2 whitespace-nowrap border border-line bg-popover px-2 py-1 text-xs text-primary group-hover:block">
                       {dateLabel}: {val}
                     </div>
                   </div>
@@ -88,10 +80,10 @@ function MiniBarChart({ data }: { data: UsageTimeseriesPoint[] }) {
         </div>
 
         {/* X-axis labels */}
-        <div className="flex justify-around gap-1 px-2 pt-2 border-t border-line/60 mt-1">
+        <div className="mt-1 flex justify-around gap-1 border-t border-line px-2 pt-2">
           {data.map((d, i) => (
-            <div key={i} className="flex-1 min-w-0 text-center">
-              <span className="text-[10px] text-tertiary truncate block">{fmtDate(d.date)}</span>
+            <div key={i} className="min-w-0 flex-1 text-center">
+              <span className="block truncate text-[10px] text-tertiary">{fmtDate(d.date)}</span>
             </div>
           ))}
         </div>
@@ -110,27 +102,27 @@ function BreakdownTable({ tab, summary }: { tab: BreakdownTab; summary: UsageSum
       : summary.by_model.map((r) => ({ id: r.model, label: r.model, requests: r.requests }));
 
   if (rows.length === 0) {
-    return <p className="text-sm text-tertiary py-8 text-center">{t("usage.noDataForPeriod")}</p>;
+    return <p className="py-8 text-center text-sm text-tertiary">{t("usage.noDataForPeriod")}</p>;
   }
 
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="text-left text-xs text-tertiary border-b border-line/60">
-            <th className="pb-2 pr-4 font-medium">{tab === "agent" ? t("usage.colAgent") : tab === "user" ? t("usage.colUser") : t("usage.colModel")}</th>
-            <th className="pb-2 font-medium text-right">{t("usage.colRequests")}</th>
-          </tr>
-        </thead>
+      <Table>
+        <THead>
+          <TH>{tab === "agent" ? t("usage.colAgent") : tab === "user" ? t("usage.colUser") : t("usage.colModel")}</TH>
+          <TH align="right">{t("usage.colRequests")}</TH>
+        </THead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.id} className="border-b border-line/60 hover:bg-hover">
-              <td className="py-2 pr-4 text-primary font-medium">{r.label}</td>
-              <td className="py-2 text-right text-secondary">{r.requests}</td>
-            </tr>
+            <TRow key={r.id} className="hover:bg-hover">
+              <TCell className="font-medium text-primary">{r.label}</TCell>
+              <TCell align="right" numeric className="text-secondary">
+                {r.requests}
+              </TCell>
+            </TRow>
           ))}
         </tbody>
-      </table>
+      </Table>
     </div>
   );
 }
@@ -183,17 +175,14 @@ export default function AdminUsage() {
         title={t("usage.title")}
         description={t("usage.description")}
       >
-        <button
-          onClick={fetchAll}
-          className="flex items-center gap-2 rounded-lg border border-line px-3 py-1.5 text-sm text-secondary hover:bg-hover/70 transition"
-        >
+        <Button variant="secondary" onClick={fetchAll}>
           <RefreshCw className="h-3.5 w-3.5" />
           {t("usage.refresh")}
-        </button>
+        </Button>
       </AdminPageHeader>
 
       {error && (
-        <div className="flex items-center gap-2 rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger">
+        <div className="flex items-center gap-2 border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger">
           <AlertTriangle className="h-4 w-4 shrink-0" />
           {error}
         </div>
@@ -201,105 +190,105 @@ export default function AdminUsage() {
 
       {/* Summary cards */}
       {summary && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <SummaryCard icon={Cpu} label={t("usage.requests")} value={String(summary.total_requests)} sub={t("usage.llmCalls")} />
-          <SummaryCard icon={BarChart3} label={t("usage.activeAgents")} value={String(summary.by_agent.length)} sub={t("usage.usersCount", { count: summary.by_user.length })} />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Card padding="sm">
+            <div className="mb-2 flex items-center gap-2 text-tertiary">
+              <Cpu className="h-4 w-4" />
+              <span className="eyebrow">{t("usage.requests")}</span>
+            </div>
+            <p className="text-2xl font-extrabold tabular-nums tracking-tight text-primary">{summary.total_requests}</p>
+            <p className="mt-1 text-xs text-tertiary">{t("usage.llmCalls")}</p>
+          </Card>
+          <Card padding="sm">
+            <div className="mb-2 flex items-center gap-2 text-tertiary">
+              <BarChart3 className="h-4 w-4" />
+              <span className="eyebrow">{t("usage.activeAgents")}</span>
+            </div>
+            <p className="text-2xl font-extrabold tabular-nums tracking-tight text-primary">{summary.by_agent.length}</p>
+            <p className="mt-1 text-xs text-tertiary">{t("usage.usersCount", { count: summary.by_user.length })}</p>
+          </Card>
         </div>
       )}
 
       {/* Chart */}
-      <div className="rounded-xl border border-line/60 bg-card p-5">
-        <div className="flex items-center justify-between mb-4">
+      <Card padding="sm">
+        <div className="mb-4 flex items-center justify-between">
           <h3 className="text-sm font-semibold text-primary">{t("usage.dailyUsage")}</h3>
-          <select
-            value={chartDays}
-            onChange={(e) => setChartDays(Number(e.target.value))}
-            className="rounded-lg border border-line bg-card px-2 py-1 text-xs text-secondary"
-          >
+          <Select value={chartDays} onChange={(e) => setChartDays(Number(e.target.value))} className="h-8 w-auto text-xs">
             <option value={7}>{t("usage.days7")}</option>
             <option value={14}>{t("usage.days14")}</option>
             <option value={30}>{t("usage.days30")}</option>
             <option value={90}>{t("usage.days90")}</option>
-          </select>
+          </Select>
         </div>
         {timeseries.length > 0 ? (
           <MiniBarChart data={timeseries} />
         ) : (
-          <p className="text-sm text-tertiary py-10 text-center">{t("usage.noUsageDataForPeriod")}</p>
+          <p className="py-10 text-center text-sm text-tertiary">{t("usage.noUsageDataForPeriod")}</p>
         )}
-      </div>
+      </Card>
 
       {/* Breakdown tabs */}
       {summary && (
-        <div className="rounded-xl border border-line/60 bg-card p-5">
-          <div className="flex items-center gap-2 mb-4">
-            {(["agent", "user", "model"] as BreakdownTab[]).map((tab) => (
-              <button
-                key={tab}
-                onClick={() => setBreakdownTab(tab)}
-                className={`rounded-lg px-3 py-1.5 text-sm transition capitalize ${breakdownTab === tab ? "bg-hover text-primary" : "text-secondary hover:text-primary"}`}
-              >
-                {tab === "agent" ? t("usage.byAgent") : tab === "user" ? t("usage.byUser") : t("usage.byModel")}
-              </button>
-            ))}
+        <Card padding="sm">
+          <div className="mb-4">
+            <Segmented
+              options={[
+                { value: "agent", label: t("usage.byAgent") },
+                { value: "user", label: t("usage.byUser") },
+                { value: "model", label: t("usage.byModel") },
+              ]}
+              value={breakdownTab}
+              onChange={(v) => setBreakdownTab(v as BreakdownTab)}
+            />
           </div>
           <BreakdownTable tab={breakdownTab} summary={summary} />
-        </div>
+        </Card>
       )}
 
       {/* Recent requests */}
-      <div className="rounded-xl border border-line/60 bg-card p-5">
-        <h3 className="text-sm font-semibold text-primary mb-4">{t("usage.recentRequests")}</h3>
+      <Card padding="sm">
+        <h3 className="mb-4 text-sm font-semibold text-primary">{t("usage.recentRequests")}</h3>
         {recent.length === 0 ? (
-          <p className="text-sm text-tertiary py-4 text-center">{t("usage.noRecentUsage")}</p>
+          <p className="py-4 text-center text-sm text-tertiary">{t("usage.noRecentUsage")}</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left text-xs text-tertiary border-b border-line/60">
-                  <th className="pb-2 pr-4 font-medium">{t("usage.colTime")}</th>
-                  <th className="pb-2 pr-4 font-medium">{t("usage.colUser")}</th>
-                  <th className="pb-2 pr-4 font-medium">{t("usage.colAgent")}</th>
-                  <th className="pb-2 font-medium">{t("usage.colModel")}</th>
-                </tr>
-              </thead>
+            <Table>
+              <THead>
+                <TH>{t("usage.colTime")}</TH>
+                <TH>{t("usage.colUser")}</TH>
+                <TH>{t("usage.colAgent")}</TH>
+                <TH>{t("usage.colModel")}</TH>
+              </THead>
               <tbody>
                 {recent.map((r) => (
-                  <tr key={r.id} className="border-b border-line/60 hover:bg-hover">
-                    <td className="py-2 pr-4 text-secondary text-xs">{formatDate(r.created_at)}</td>
-                    <td className="py-2 pr-4 text-secondary text-xs">{r.user_email || "—"}</td>
-                    <td className="py-2 pr-4 text-secondary">{r.agent_slug}</td>
-                    <td className="py-2 text-secondary text-xs font-mono">{r.model}</td>
-                  </tr>
+                  <TRow key={r.id} className="hover:bg-hover">
+                    <TCell className="text-xs text-secondary">{formatDate(r.created_at)}</TCell>
+                    <TCell className="text-xs text-secondary">{r.user_email || "—"}</TCell>
+                    <TCell className="text-secondary">{r.agent_slug}</TCell>
+                    <TCell className="font-mono text-xs text-secondary">{r.model}</TCell>
+                  </TRow>
                 ))}
               </tbody>
-            </table>
+            </Table>
           </div>
         )}
         {(recentPage > 0 || recent.length === RECENT_PAGE_SIZE) && (
-          <div className="flex items-center justify-between pt-4 mt-2 border-t border-line/60">
+          <div className="mt-2 flex items-center justify-between border-t border-line pt-4">
             <span className="text-xs text-tertiary">{t("usage.pageLabel", { page: recentPage + 1 })}</span>
             <div className="flex items-center gap-2">
-              <button
-                onClick={() => setRecentPage((p) => Math.max(0, p - 1))}
-                disabled={recentPage === 0}
-                className="flex items-center gap-1 rounded-lg border border-line px-2.5 py-1.5 text-xs text-secondary hover:bg-hover/70 transition disabled:opacity-40 disabled:hover:bg-transparent disabled:cursor-not-allowed"
-              >
+              <Button variant="secondary" size="sm" onClick={() => setRecentPage((p) => Math.max(0, p - 1))} disabled={recentPage === 0}>
                 <ChevronLeft className="h-3.5 w-3.5" />
                 {t("usage.prevPage")}
-              </button>
-              <button
-                onClick={() => setRecentPage((p) => p + 1)}
-                disabled={recent.length < RECENT_PAGE_SIZE}
-                className="flex items-center gap-1 rounded-lg border border-line px-2.5 py-1.5 text-xs text-secondary hover:bg-hover/70 transition disabled:opacity-40 disabled:hover:bg-transparent disabled:cursor-not-allowed"
-              >
+              </Button>
+              <Button variant="secondary" size="sm" onClick={() => setRecentPage((p) => p + 1)} disabled={recent.length < RECENT_PAGE_SIZE}>
                 {t("usage.nextPage")}
                 <ChevronRight className="h-3.5 w-3.5" />
-              </button>
+              </Button>
             </div>
           </div>
         )}
-      </div>
+      </Card>
     </div>
   );
 }

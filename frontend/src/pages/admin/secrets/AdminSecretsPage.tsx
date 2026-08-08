@@ -239,7 +239,7 @@ export default function AdminSecrets() {
             setShowForm((s) => !s);
             setEditingSlug(null);
           }}
-          className="flex items-center gap-1.5 text-sm bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 px-3 py-2 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
+          className="flex items-center gap-1.5 text-sm bg-brand from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 px-3 py-2 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
         >
           <Plus className="h-3.5 w-3.5" />
           {showForm ? t("secrets.cancel") : t("secrets.addSecret")}

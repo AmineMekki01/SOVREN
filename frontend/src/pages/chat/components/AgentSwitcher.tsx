@@ -27,9 +27,9 @@ export default function AgentSwitcher({ agents, selected, onSelect }: AgentSwitc
     <div ref={ref} className="relative">
       <button
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-2 rounded-xl border border-line/80 bg-card px-3 py-1.5 text-sm font-medium transition-all hover:bg-hover hover:border-line"
+        className="flex items-center gap-2 border border-line bg-card px-3 py-1.5 text-sm font-medium transition hover:border-brand/40"
       >
-        <Bot className="h-4 w-4 text-brand" />
+        <span className="h-2 w-2 shrink-0 bg-brand" />
         <span className="truncate max-w-[200px]">{current?.name ?? selected}</span>
         <ChevronDown className={`h-3.5 w-3.5 text-tertiary transition-transform ${open ? "rotate-180" : ""}`} />
       </button>

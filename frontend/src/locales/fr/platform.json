@@ -1,7 +1,15 @@
 {
   "tenants": {
+    "eyebrow": "Gestion multi-locataires",
     "title": "Locataires",
     "description": "Organisations clientes sur ce déploiement",
+    "filterPlaceholder": "Filtrer les locataires",
+    "colTenant": "Locataire",
+    "colPlan": "Offre",
+    "colUsers": "Utilisateurs",
+    "colConversations": "Conversations",
+    "colMrr": "MRR",
+    "colStatus": "Statut",
     "mrr": "MRR",
     "mrrHint": "Revenu récurrent sur l'ensemble des locataires",
     "providerCost": "Coût fournisseur (30j)",

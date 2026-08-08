@@ -11,12 +11,16 @@ import {
 } from "lucide-react";
 import { api, type SystemStatus } from "@/lib/api";
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
+import Button from "@/components/ui/Button";
+import Card from "@/components/ui/Card";
+import Tag from "@/components/ui/Tag";
+import { Table, THead, TH, TRow, TCell } from "@/components/ui/Table";
 
-const KS_STATUS_BADGE: Record<string, string> = {
-  ready: "bg-success-soft text-success border-success/20",
-  syncing: "bg-brand/10 text-brand border-brand/20",
-  pending: "bg-hover text-tertiary border-line",
-  error: "bg-danger-soft text-danger border-danger/20",
+const KS_STATUS_VARIANT: Record<string, "success" | "accent" | "neutral" | "danger"> = {
+  ready: "success",
+  syncing: "accent",
+  pending: "neutral",
+  error: "danger",
 };
 
 function statusLabel(t: TFunction, status: string): string {
@@ -84,28 +88,21 @@ export default function AdminHealth() {
         iconColor="text-brand"
         iconBg="bg-brand/10"
       >
-        <button
+        <Button
+          variant={autoRefresh ? "primary" : "secondary"}
           onClick={() => setAutoRefresh((s) => !s)}
-          className={`flex items-center gap-1.5 text-sm px-3 py-2 rounded-lg border transition ${
-            autoRefresh
-              ? "bg-brand/10 border-brand/20 text-brand"
-              : "bg-card border-line/60 text-secondary hover:bg-hover"
-          }`}
         >
           <RefreshCw className={`h-3.5 w-3.5 ${autoRefresh ? "animate-spin" : ""}`} />
           {autoRefresh ? t("health.live") : t("health.paused")}
-        </button>
-        <button
-          onClick={refresh}
-          className="flex items-center gap-1.5 text-sm bg-card hover:bg-hover border border-line/60 px-3 py-2 rounded-lg transition"
-        >
+        </Button>
+        <Button variant="secondary" onClick={refresh}>
           <RefreshCw className="h-3.5 w-3.5" />
           {t("health.refresh")}
-        </button>
+        </Button>
       </AdminPageHeader>
 
       {error && (
-        <div className="mb-6 rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger">
+        <div className="mb-6 border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger">
           {error}
         </div>
       )}
@@ -119,7 +116,7 @@ export default function AdminHealth() {
         <>
           {/* Overall banner */}
           <div
-            className={`mb-6 flex items-center gap-3 rounded-2xl border px-5 py-4 ${
+            className={`mb-6 flex items-center gap-3 border px-5 py-4 ${
               overallOk
                 ? "border-success/20 bg-success-soft"
                 : "border-warning/20 bg-warning-soft"
@@ -145,80 +142,63 @@ export default function AdminHealth() {
           </div>
 
           {/* Knowledge Sources */}
-          <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-tertiary">
-            {t("health.knowledgeSourcesTitle")}
-          </h2>
+          <p className="eyebrow mb-3">{t("health.knowledgeSourcesTitle")}</p>
           {status.knowledge_sources.length === 0 ? (
-            <div className="rounded-2xl border border-line/60 bg-card p-8 text-center text-sm text-tertiary mb-8">
+            <div className="mb-8 border border-line bg-card p-8 text-center text-sm text-tertiary">
               {t("health.noKnowledgeSources")}
             </div>
           ) : (
-            <div className="overflow-hidden rounded-2xl border border-line/60 bg-card mb-8">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-line/60 bg-hover/50">
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-tertiary">{t("health.colName")}</th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-tertiary">{t("health.colType")}</th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-tertiary">{t("health.colStatus")}</th>
-                    <th className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-tertiary">{t("health.colChunks")}</th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-tertiary">{t("health.colConnector")}</th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-tertiary">{t("health.colLastSync")}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-line/40">
+            <div className="mb-8 overflow-hidden border border-line bg-card">
+              <Table>
+                <THead>
+                  <TH>{t("health.colName")}</TH>
+                  <TH>{t("health.colType")}</TH>
+                  <TH>{t("health.colStatus")}</TH>
+                  <TH align="right">{t("health.colChunks")}</TH>
+                  <TH>{t("health.colConnector")}</TH>
+                  <TH>{t("health.colLastSync")}</TH>
+                </THead>
+                <tbody>
                   {status.knowledge_sources.map((ks) => (
-                    <tr key={ks.id} className="hover:bg-hover/30 transition">
-                      <td className="px-4 py-3">
+                    <TRow key={ks.id} className="hover:bg-hover">
+                      <TCell>
                         <p className="font-medium text-primary">{ks.name}</p>
                         <p className="text-[11px] text-tertiary">{ks.slug}</p>
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className="text-xs text-secondary capitalize">{ks.source_type}</span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={`text-[10px] uppercase font-semibold tracking-wide rounded-md px-2 py-0.5 border ${
-                            KS_STATUS_BADGE[ks.status] || KS_STATUS_BADGE.pending
-                          }`}
-                        >
-                          {statusLabel(t, ks.status)}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right text-secondary tabular-nums">
+                      </TCell>
+                      <TCell className="capitalize text-secondary">{ks.source_type}</TCell>
+                      <TCell>
+                        <Tag variant={KS_STATUS_VARIANT[ks.status] || "neutral"}>{statusLabel(t, ks.status)}</Tag>
+                      </TCell>
+                      <TCell align="right" numeric className="text-secondary">
                         {ks.chunk_count.toLocaleString()}
-                      </td>
-                      <td className="px-4 py-3 text-secondary">
+                      </TCell>
+                      <TCell className="text-secondary">
                         {ks.connector_name || <span className="text-tertiary">—</span>}
-                      </td>
-                      <td className="px-4 py-3 text-tertiary">
+                      </TCell>
+                      <TCell className="text-tertiary">
                         <span className="flex items-center gap-1">
                           <Clock className="h-3 w-3" />
                           {timeAgo(t, ks.last_sync_at)}
                         </span>
-                      </td>
-                    </tr>
+                      </TCell>
+                    </TRow>
                   ))}
                 </tbody>
-              </table>
+              </Table>
             </div>
           )}
 
           {/* Connectors */}
-          <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-tertiary">
-            {t("health.connectorsTitle")}
-          </h2>
+          <p className="eyebrow mb-3">{t("health.connectorsTitle")}</p>
           {status.connectors.length === 0 ? (
-            <div className="rounded-2xl border border-line/60 bg-card p-8 text-center text-sm text-tertiary">
+            <div className="border border-line bg-card p-8 text-center text-sm text-tertiary">
               {t("health.noConnectorsConfigured")}
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {status.connectors.map((c) => (
-                <div
-                  key={c.id}
-                  className="flex items-center gap-3 rounded-xl border border-line/60 bg-card p-4 shadow-sm"
-                >
-                  <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-hover ring-1 ring-line/60">
+                <Card key={c.id} padding="sm" className="flex items-center gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center bg-hover">
                     <Plug className="h-4 w-4 text-secondary" />
                   </div>
                   <div className="min-w-0 flex-1">
@@ -227,8 +207,8 @@ export default function AdminHealth() {
                       {c.connector_type} · {c.slug}
                     </p>
                   </div>
-                  <CheckCircle2 className="h-4 w-4 text-success shrink-0" />
-                </div>
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-success" />
+                </Card>
               ))}
             </div>
           )}

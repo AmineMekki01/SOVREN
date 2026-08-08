@@ -2,6 +2,9 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ThumbsUp, ThumbsDown, X, ImageIcon } from "lucide-react";
 import { api } from "@/lib/api";
+import Modal from "@/components/ui/Modal";
+import Button from "@/components/ui/Button";
+import Textarea from "@/components/ui/Textarea";
 
 interface FeedbackModalProps {
   conversationId: string;
@@ -78,26 +81,16 @@ export default function FeedbackModal({
   };
 
   return (
-    <div className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-      <div className="animate-scale-in w-full max-w-md rounded-2xl border border-line/80 bg-card p-6 shadow-2xl">
-        <div className="mb-4 flex items-center justify-between">
-          <h3 className="text-lg font-semibold text-primary">{t("chat.feedbackModal.title")}</h3>
-          <button
-            onClick={onClose}
-            className="rounded-lg p-1 text-tertiary hover:bg-hover hover:text-secondary"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
+    <Modal open onClose={onClose} title={t("chat.feedbackModal.title")} className="w-full max-w-md">
+      <div className="p-5">
         {/* Thumbs toggle */}
         <div className="mb-4 flex gap-3">
           <button
             onClick={() => setThumbsUp(true)}
-            className={`flex flex-1 items-center justify-center gap-2 rounded-xl border-2 px-4 py-3 transition ${
+            className={`flex flex-1 items-center justify-center gap-2 border-2 px-4 py-3 transition ${
               thumbsUp
                 ? "border-success bg-success-soft text-success"
-                : "border-line bg-card text-secondary hover:bg-hover hover:border-line"
+                : "border-line bg-card text-secondary hover:border-secondary/40"
             }`}
           >
             <ThumbsUp className="h-5 w-5" />
@@ -105,10 +98,10 @@ export default function FeedbackModal({
           </button>
           <button
             onClick={() => setThumbsUp(false)}
-            className={`flex flex-1 items-center justify-center gap-2 rounded-xl border-2 px-4 py-3 transition ${
+            className={`flex flex-1 items-center justify-center gap-2 border-2 px-4 py-3 transition ${
               !thumbsUp
                 ? "border-danger bg-danger-soft text-danger"
-                : "border-line bg-card text-secondary hover:bg-hover hover:border-line"
+                : "border-line bg-card text-secondary hover:border-secondary/40"
             }`}
           >
             <ThumbsDown className="h-5 w-5" />
@@ -118,47 +111,42 @@ export default function FeedbackModal({
 
         {/* Comment */}
         <div className="mb-4">
-          <label className="mb-1.5 block text-sm font-medium text-secondary">
-            {t("chat.feedbackModal.commentLabel")}
-          </label>
-          <textarea
+          <label className="eyebrow mb-1.5 block">{t("chat.feedbackModal.commentLabel")}</label>
+          <Textarea
             value={comment}
             onChange={(e) => setComment(e.target.value)}
             placeholder={t("chat.feedbackModal.commentPlaceholder")}
-            className="w-full rounded-xl border border-line bg-hover/70 px-3 py-2.5 text-sm text-primary placeholder:text-tertiary focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand/20"
             rows={3}
           />
         </div>
 
         {/* Screenshot */}
         <div className="mb-4">
-          <label className="mb-1.5 block text-sm font-medium text-secondary">
-            {t("chat.feedbackModal.screenshotLabel")}
-          </label>
+          <label className="eyebrow mb-1.5 block">{t("chat.feedbackModal.screenshotLabel")}</label>
           {screenshotPreview ? (
-            <div className="relative rounded-xl border border-line bg-hover/70 p-2">
+            <div className="relative border border-line bg-soft p-2">
               <img
                 src={screenshotPreview}
                 alt={t("chat.feedbackModal.screenshotPreviewAlt")}
-                className="max-h-40 w-full rounded-lg object-contain"
+                className="max-h-40 w-full object-contain"
               />
               <button
                 onClick={() => {
                   setScreenshotPreview(null);
                   setScreenshotAttachmentId(null);
                 }}
-                className="absolute right-3 top-3 rounded-full bg-canvas p-1 text-secondary hover:text-primary"
+                className="absolute right-3 top-3 bg-canvas p-1 text-secondary hover:text-primary"
               >
                 <X className="h-4 w-4" />
               </button>
               {uploadingScreenshot && (
-                <div className="absolute inset-0 flex items-center justify-center rounded-xl bg-black/40">
+                <div className="absolute inset-0 flex items-center justify-center bg-black/40">
                   <span className="text-sm text-white">{t("chat.feedbackModal.uploading")}</span>
                 </div>
               )}
             </div>
           ) : (
-            <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-line bg-hover/70 px-4 py-6 transition hover:bg-hover/70">
+            <label className="flex cursor-pointer items-center justify-center gap-2 border border-dashed border-line bg-soft px-4 py-6 transition hover:border-brand/40">
               <ImageIcon className="h-5 w-5 text-tertiary" />
               <span className="text-sm text-secondary">{t("chat.feedbackModal.clickToUploadScreenshot")}</span>
               <input
@@ -172,28 +160,26 @@ export default function FeedbackModal({
         </div>
 
         {error && (
-          <div className="mb-3 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">
+          <div className="mb-3 border border-danger/30 bg-danger-soft px-3 py-2 text-sm text-danger">
             {error}
           </div>
         )}
 
         {/* Submit */}
         <div className="flex gap-2">
-          <button
-            onClick={onClose}
-            className="flex-1 rounded-xl border border-line bg-hover/70 px-4 py-2.5 text-sm font-medium text-secondary transition hover:bg-hover"
-          >
+          <Button variant="secondary" onClick={onClose} className="flex-1 justify-center">
             {t("chat.feedbackModal.cancel")}
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="primary"
             onClick={handleSubmit}
             disabled={submitting || uploadingScreenshot}
-            className="flex-1 rounded-xl bg-brand px-4 py-2.5 text-sm font-medium text-white transition hover:bg-brand-hover disabled:opacity-50"
+            className="flex-1 justify-center"
           >
             {submitting ? t("chat.feedbackModal.submitting") : t("chat.feedbackModal.submitFeedback")}
-          </button>
+          </Button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

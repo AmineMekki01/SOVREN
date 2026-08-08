@@ -18,6 +18,8 @@ const VARIANTS = {
 
 interface AccountMenuProps {
   variant?: keyof typeof VARIANTS;
+  /** Avatar-only trigger with no email/role text, for a horizontal top bar instead of a sidebar footer. */
+  compact?: boolean;
 }
 
 /**
@@ -25,7 +27,7 @@ interface AccountMenuProps {
  * identically by the chat sidebar, the admin panel, and the platform
  * console, so these four things never drift apart between roles again.
  */
-export default function AccountMenu({ variant = "brand" }: AccountMenuProps) {
+export default function AccountMenu({ variant = "brand", compact = false }: AccountMenuProps) {
   const { t } = useTranslation();
   const auth = useAuth();
   const { theme, toggle: toggleTheme } = useTheme();
@@ -45,21 +47,32 @@ export default function AccountMenu({ variant = "brand" }: AccountMenuProps) {
   }, []);
 
   return (
-    <div ref={menuRef} className="relative border-t border-line/60">
+    <div ref={menuRef} className={compact ? "relative" : "relative border-t border-line"}>
       <button
         onClick={() => setMenuOpen((v) => !v)}
-        className="flex w-full items-center gap-2.5 px-4 py-3 text-left transition hover:bg-hover"
+        className={
+          compact
+            ? "flex items-center transition"
+            : "flex w-full items-center gap-2.5 px-4 py-3 text-left transition hover:bg-hover"
+        }
       >
-        <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold uppercase ${colors.avatar}`}>
+        <div className={`flex h-8 w-8 shrink-0 items-center justify-center text-xs font-semibold uppercase ${colors.avatar}`}>
           {auth.user?.email[0] ?? "?"}
         </div>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-xs font-medium text-secondary">{auth.user?.email}</p>
-          <p className="text-[10px] uppercase tracking-wide text-tertiary">{auth.user?.role}</p>
-        </div>
+        {!compact && (
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-xs font-medium text-secondary">{auth.user?.email}</p>
+            <p className="text-[10px] uppercase tracking-wide text-tertiary">{auth.user?.role}</p>
+          </div>
+        )}
       </button>
       {menuOpen && (
-        <div className="animate-scale-in absolute bottom-full left-2 right-2 z-50 mb-1 overflow-hidden rounded-xl border border-line bg-popover py-1 shadow-2xl backdrop-blur-sm">
+        <div
+          className={
+            "animate-scale-in absolute z-50 overflow-hidden border border-line bg-popover py-1 shadow-lg " +
+            (compact ? "right-0 top-full mt-1 w-48" : "bottom-full left-2 right-2 mb-1")
+          }
+        >
           <button
             onClick={() => {
               toggleTheme();

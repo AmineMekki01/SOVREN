@@ -91,13 +91,13 @@ export default function AdminLayout() {
   return (
     <div className="flex h-screen bg-canvas text-primary">
       {/* Sidebar */}
-      <aside className="w-64 border-r border-line/60 bg-card backdrop-blur-sm flex flex-col">
+      <aside className="w-64 border-r-2 border-line bg-canvas flex flex-col">
         {/* Brand header */}
-        <div className="flex items-center gap-3 px-5 py-5 border-b border-line/60">
+        <div className="flex items-center gap-3 px-5 py-5 border-b-2 border-line">
           <SovrenMark className="h-8 w-8 shrink-0" />
           <div>
             <span className="font-semibold text-sm text-primary tracking-tight">{t("adminNav.panelTitle")}</span>
-            <p className="text-[10px] text-tertiary leading-none mt-0.5">{t("adminNav.panelSubtitle")}</p>
+            <p className="eyebrow mt-0.5">{t("adminNav.panelSubtitle")}</p>
           </div>
         </div>
 
@@ -105,7 +105,7 @@ export default function AdminLayout() {
         <nav className="flex-1 px-3 py-4 overflow-y-auto">
           {visibleNavGroups.map((group) => (
             <div key={group.labelKey} className="mb-5">
-              <p className="px-3 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-tertiary">
+              <p className="eyebrow px-3 mb-1.5">
                 {t(group.labelKey)}
               </p>
               <div className="space-y-0.5">
@@ -118,15 +118,12 @@ export default function AdminLayout() {
                       key={l.to}
                       to={l.to}
                       className={
-                        "group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-all duration-200 " +
+                        "group flex items-center gap-3 border-l-2 py-2.5 pl-2.5 pr-3 text-sm transition " +
                         (active
-                          ? "bg-brand/10 font-medium text-primary"
-                          : "text-secondary hover:bg-hover hover:text-primary")
+                          ? "border-brand bg-hover font-medium text-primary"
+                          : "border-transparent text-secondary hover:bg-hover hover:text-primary")
                       }
                     >
-                      {active && (
-                        <span className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-gradient-to-b from-indigo-400 to-violet-400" />
-                      )}
                       <Icon className={`h-[18px] w-[18px] transition-colors ${active ? "text-brand" : "text-tertiary group-hover:text-secondary"}`} />
                       <span className="leading-tight">{t(l.labelKey)}</span>
                     </Link>
@@ -140,7 +137,7 @@ export default function AdminLayout() {
         {/* Sovren staff only: cross over to the platform plane. Customers never
             see this, and PlatformLayout + the API both re-check. */}
         {auth.user?.is_platform_staff && (
-          <div className="px-3 pt-3 border-t border-line/60">
+          <div className="px-3 pt-3 border-t border-line">
             <Link
               to="/platform"
               className="group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-secondary transition-all duration-200 hover:bg-amber-500/10 hover:text-primary"
@@ -152,7 +149,7 @@ export default function AdminLayout() {
         )}
 
         {/* Back to chat */}
-        <div className="flex items-center gap-2 px-3 pb-2 border-t border-line/60 pt-3">
+        <div className="flex items-center gap-2 px-3 pb-2 border-t border-line pt-3">
           <Link
             to="/"
             className="group flex flex-1 items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-secondary hover:bg-hover hover:text-primary transition-all duration-200"
@@ -166,7 +163,7 @@ export default function AdminLayout() {
       </aside>
 
       {/* Main content */}
-      <main className="flex-1 overflow-auto bg-gradient-to-b from-canvas to-canvas/95">
+      <main className="flex-1 overflow-auto bg-card">
         <div className="mx-auto w-full p-8">
           <Breadcrumbs />
           <ErrorBoundary resetKey={location.pathname}>

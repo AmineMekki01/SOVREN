@@ -3,6 +3,12 @@ import { useTranslation } from "react-i18next";
 import { Ticket, ExternalLink, Loader2 } from "lucide-react";
 import type { JiraTicketDraft, JiraTicket } from "@/lib/api";
 import { api } from "@/lib/api";
+import Field from "@/components/ui/Field";
+import Input from "@/components/ui/Input";
+import Textarea from "@/components/ui/Textarea";
+import Select from "@/components/ui/Select";
+import Button from "@/components/ui/Button";
+import Tag from "@/components/ui/Tag";
 
 interface TicketDraftCardProps {
   conversationId: string;
@@ -48,12 +54,12 @@ export default function TicketDraftCard({
 
   if (created) {
     return (
-      <div className="rounded-xl border border-success/40 bg-success-soft p-4 max-w-lg">
-        <div className="flex items-center gap-2 mb-2">
+      <div className="max-w-lg border border-success/40 bg-success-soft p-4">
+        <div className="mb-2 flex items-center gap-2">
           <Ticket className="h-4 w-4 text-success" />
           <span className="font-medium text-success">{t("chat.jira.ticketCreated")}</span>
         </div>
-        <p className="text-sm text-primary mb-2">
+        <p className="mb-2 text-sm text-primary">
           <span className="font-semibold">{created.key}</span>: {created.summary}
         </p>
         <a
@@ -69,85 +75,61 @@ export default function TicketDraftCard({
   }
 
   return (
-    <div className="rounded-xl border border-brand/40 bg-brand-soft p-4 max-w-lg">
-      <div className="flex items-center gap-2 mb-3">
-        <Ticket className="h-4 w-4 text-brand" />
-        <span className="font-medium text-brand">{t("chat.jira.createTicket")}</span>
+    <div className="max-w-lg border border-line bg-card">
+      <div className="flex items-center gap-2 border-b border-line px-3 py-2">
+        <span className="eyebrow text-brand">{t("chat.jira.createTicket")}</span>
+        <Tag variant="neutral" className="ml-auto">
+          {t("chat.jira.notFiled")}
+        </Tag>
       </div>
 
-      <div className="space-y-3">
-        <div>
-          <label className="text-xs text-secondary block mb-1">{t("chat.jira.summary")}</label>
-          <input
-            value={summary}
-            onChange={(e) => setSummary(e.target.value)}
-            className="w-full bg-canvas border border-line rounded-md px-3 py-2 text-sm text-primary"
-          />
-        </div>
+      <div className="flex flex-col gap-3 bg-soft p-3">
+        <Field label={t("chat.jira.summary")}>
+          <Input value={summary} onChange={(e) => setSummary(e.target.value)} />
+        </Field>
 
-        <div>
-          <label className="text-xs text-secondary block mb-1">{t("chat.jira.description")}</label>
-          <textarea
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            rows={4}
-            className="w-full bg-canvas border border-line rounded-md px-3 py-2 text-sm text-primary resize-y"
-          />
-        </div>
+        <Field label={t("chat.jira.description")}>
+          <Textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={4} />
+        </Field>
 
-        <div className="grid grid-cols-2 gap-2">
-          <div>
-            <label className="text-xs text-secondary block mb-1">{t("chat.jira.projectKey")}</label>
-            <input
+        <div className="grid grid-cols-2 gap-3">
+          <Field label={t("chat.jira.projectKey")}>
+            <Input
               value={projectKey}
               onChange={(e) => setProjectKey(e.target.value)}
               placeholder={t("chat.jira.projectKeyPlaceholder")}
-              className="w-full bg-canvas border border-line rounded-md px-3 py-2 text-sm text-primary"
             />
-          </div>
-          <div>
-            <label className="text-xs text-secondary block mb-1">{t("chat.jira.issueType")}</label>
-            <select
-              value={issueType}
-              onChange={(e) => setIssueType(e.target.value)}
-              className="w-full bg-canvas border border-line rounded-md px-3 py-2 text-sm text-primary"
-            >
+          </Field>
+          <Field label={t("chat.jira.issueType")}>
+            <Select value={issueType} onChange={(e) => setIssueType(e.target.value)}>
               <option value="Task">Task</option>
               <option value="Bug">Bug</option>
               <option value="Story">Story</option>
               <option value="Incident">Incident</option>
-            </select>
-          </div>
+            </Select>
+          </Field>
         </div>
-      </div>
 
-      {error && <p className="text-danger text-sm mt-2">{error}</p>}
+        {error && <p className="text-sm text-danger">{error}</p>}
 
-      <div className="flex items-center gap-2 mt-4">
-        <button
-          onClick={handleCreate}
-          disabled={creating}
-          className="flex items-center gap-1.5 bg-brand hover:bg-brand-hover disabled:opacity-50 px-4 py-2 rounded-md text-sm font-medium text-white"
-        >
-          {creating ? (
-            <>
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              {t("chat.jira.creating")}
-            </>
-          ) : (
-            <>
-              <Ticket className="h-3.5 w-3.5" />
-              {t("chat.jira.createTicketButton")}
-            </>
-          )}
-        </button>
-        <button
-          onClick={onDecline}
-          disabled={creating}
-          className="text-sm text-secondary hover:text-primary px-3 py-2"
-        >
-          {t("chat.jira.cancel")}
-        </button>
+        <div className="flex items-center gap-2 border-t border-line pt-3">
+          <Button variant="primary" onClick={handleCreate} disabled={creating}>
+            {creating ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                {t("chat.jira.creating")}
+              </>
+            ) : (
+              <>
+                <Ticket className="h-3.5 w-3.5" />
+                {t("chat.jira.createTicketButton")}
+              </>
+            )}
+          </Button>
+          <Button variant="ghost" onClick={onDecline} disabled={creating} className="ml-auto">
+            {t("chat.jira.cancel")}
+          </Button>
+        </div>
       </div>
     </div>
   );

@@ -90,7 +90,7 @@ describe("MemoryPanel", () => {
     render(<MemoryPanel agentSlug="hr" agentName="HR" onClose={onClose} />);
 
     await screen.findByText("chat.memoryPanel.nothingRemembered");
-    await user.click(screen.getByRole("button", { name: "" }));
+    await user.click(screen.getByRole("button", { name: "Close" }));
 
     expect(onClose).toHaveBeenCalled();
   });

@@ -1,22 +1,17 @@
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Bot, Loader2, Trash2 } from "lucide-react";
+import { Loader2, Trash2 } from "lucide-react";
 import type { AgentSetting, DbUser } from "@/lib/api";
+import { hasDraftChanges } from "@/pages/admin/agents/agentUtils";
+import Input from "@/components/ui/Input";
+import Select from "@/components/ui/Select";
+import Tag from "@/components/ui/Tag";
+import { Table, THead, TH, TRow, TCell } from "@/components/ui/Table";
 
 const formatUserLabel = (u: DbUser) =>
   [u.first_name, u.last_name].filter(Boolean).join(" ") || u.email;
 
-const formatDateTime = (value: string | null | undefined) => {
-  if (!value) return "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(date);
-};
+type StatusFilter = "all" | "published" | "draft" | "unpublished";
 
 interface AgentListTableProps {
   agents: AgentSetting[];
@@ -36,106 +31,141 @@ export default function AgentListTable({
   onDelete,
 }: AgentListTableProps) {
   const { t } = useTranslation("adminAgents");
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState<StatusFilter>("all");
+  const [owner, setOwner] = useState("all");
+
   const formatOwnerLabel = (email: string | null | undefined) => {
     if (!email) return t("listTable.unassigned");
-    const owner = users.find((u) => u.email === email);
-    return owner ? formatUserLabel(owner) : email;
+    const found = users.find((u) => u.email === email);
+    return found ? formatUserLabel(found) : email;
   };
 
+  const owners = useMemo(
+    () => Array.from(new Set(agents.map((a) => a.created_by).filter((v): v is string => !!v))),
+    [agents]
+  );
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return agents.filter((a) => {
+      if (status === "published" && !a.is_published) return false;
+      if (status === "draft" && !hasDraftChanges(a)) return false;
+      if (status === "unpublished" && a.is_published) return false;
+      if (owner !== "all" && a.created_by !== owner) return false;
+      if (!q) return true;
+      return (
+        (a.name ?? "").toLowerCase().includes(q) ||
+        a.slug.toLowerCase().includes(q) ||
+        formatOwnerLabel(a.created_by).toLowerCase().includes(q)
+      );
+    });
+  }, [agents, query, status, owner]);
+
   return (
-    <div className="rounded-2xl border border-line/60 bg-card overflow-hidden shadow-sm backdrop-blur-sm transition hover:border-line">
-      <div className="flex items-center justify-between px-5 py-4 border-b border-line/60">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-brand/10 ring-1 ring-line/60">
-            <Bot className="h-3.5 w-3.5 text-brand" />
-          </div>
-          <div>
-            <h2 className="text-sm font-semibold text-primary">{t("listTable.title")}</h2>
-          </div>
-        </div>
-        {loading && <Loader2 className="h-3.5 w-3.5 animate-spin text-tertiary" />}
+    <div className="border border-line bg-card">
+      {/* add media query for small screens */}
+      <div className="flex items-center gap-2 border-b border-line px-4 py-3 md:flex-row flex-col">
+        <Input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={t("listTable.filterPlaceholder")}
+          className="w-64"
+        />
+        <Select value={status} onChange={(e) => setStatus(e.target.value as StatusFilter)} className="w-auto">
+          <option value="all">{t("listTable.filterAllStatuses")}</option>
+          <option value="published">{t("listTable.filterPublished")}</option>
+          <option value="draft">{t("listTable.filterDraft")}</option>
+          <option value="unpublished">{t("listTable.filterUnpublished")}</option>
+        </Select>
+        {owners.length > 0 && (
+          <Select value={owner} onChange={(e) => setOwner(e.target.value)} className="w-auto">
+            <option value="all">{t("listTable.filterAllOwners")}</option>
+            {owners.map((email) => (
+              <option key={email} value={email}>
+                {formatOwnerLabel(email)}
+              </option>
+            ))}
+          </Select>
+        )}
+        {loading && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-tertiary" />}
       </div>
 
       <div className="overflow-x-auto">
-        <table className="min-w-full text-left text-sm">
-          <thead className="bg-canvas text-[11px] uppercase tracking-wider text-tertiary border-b border-line/60">
-            <tr>
-              <th className="px-5 py-2.5 font-medium">{t("listTable.colAgent")}</th>
-              <th className="px-5 py-2.5 font-medium">{t("listTable.colOwner")}</th>
-              <th className="px-5 py-2.5 font-medium">{t("listTable.colCreated")}</th>
-              <th className="px-5 py-2.5 font-medium">{t("listTable.colModified")}</th>
-              <th className="px-5 py-2.5 font-medium">{t("listTable.colPublished")}</th>
-              <th className="px-5 py-2.5 font-medium text-right w-16"></th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-line/60">
-            {agents.map((a) => {
+        <Table>
+          <THead>
+            <TH>{t("listTable.colAgent")}</TH>
+            <TH>{t("listTable.colOwner")}</TH>
+            <TH>{t("listTable.colModel")}</TH>
+            <TH>{t("listTable.colKnowledge")}</TH>
+            <TH>{t("listTable.colTools")}</TH>
+            <TH>{t("listTable.colPublished")}</TH>
+            <TH></TH>
+          </THead>
+          <tbody>
+            {filtered.map((a) => {
               const active = selectedSlug === a.slug;
+              const sourceCount = a.connected_sources?.length ?? 0;
+              const draft = hasDraftChanges(a);
               return (
-                <tr
+                <TRow
                   key={a.slug}
                   onClick={() => onSelect(a.slug)}
-                  className={
-                    "group cursor-pointer transition-all duration-150 " +
-                    (active
-                      ? "bg-brand/[0.04]"
-                      : "hover:bg-hover/70")
-                  }
+                  className={`group cursor-pointer transition ${active ? "bg-brand-soft" : "hover:bg-hover"}`}
                 >
-                  <td className="px-5 py-2.5 align-middle">
-                    <div className="flex items-center gap-2.5">
-                      <div className={`h-2 w-2 rounded-full shrink-0 ${active ? "bg-brand" : "bg-tertiary group-hover:text-secondary"}`} />
-                      <div>
-                        <div className="font-medium text-sm text-primary truncate">{a.name || a.slug}</div>
-                        <div className="text-[11px] text-tertiary font-mono">{a.slug}</div>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="px-5 py-2.5 align-middle text-secondary text-sm">{formatOwnerLabel(a.created_by)}</td>
-                  <td className="px-5 py-2.5 align-middle text-tertiary text-sm tabular-nums">{formatDateTime(a.created_at)}</td>
-                  <td className="px-5 py-2.5 align-middle text-tertiary text-sm tabular-nums">{formatDateTime(a.updated_at)}</td>
-                  <td className="px-5 py-2.5 align-middle">
+                  <TCell>
+                    <span className="font-medium text-brand">{a.name || a.slug}</span>{" "}
+                    <span className="font-mono text-[11px] text-tertiary">@{a.slug}</span>
+                  </TCell>
+                  <TCell className="text-secondary">{formatOwnerLabel(a.created_by)}</TCell>
+                  <TCell className="text-secondary">{a.llm_model || "—"}</TCell>
+                  <TCell className="text-secondary">
+                    {sourceCount > 0 ? t("listTable.sourceCount", { count: sourceCount }) : "—"}
+                  </TCell>
+                  <TCell className="text-secondary">{a.tools && a.tools.length > 0 ? a.tools.join(", ") : "—"}</TCell>
+                  <TCell>
                     {a.is_published ? (
-                      <div className="flex items-center gap-2">
-                        <span className="inline-flex h-1.5 w-1.5 rounded-full bg-success shrink-0" />
-                        <span className="text-secondary text-sm tabular-nums">{formatDateTime(a.published_at)}</span>
-                      </div>
+                      draft ? (
+                        <Tag variant="accent">{t("listTable.draftAheadOfPublished")}</Tag>
+                      ) : (
+                        <Tag variant="success">{t("listTable.published")}</Tag>
+                      )
                     ) : (
-                      <span className="text-tertiary text-sm">{t("listTable.notPublished")}</span>
+                      <Tag variant="neutral">{t("listTable.notPublished")}</Tag>
                     )}
-                  </td>
-                  <td className="px-5 py-2.5 align-middle text-right">
+                  </TCell>
+                  <TCell align="right">
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
                         onDelete(a.slug);
                       }}
-                      className="rounded-lg p-1.5 text-tertiary hover:text-danger hover:bg-danger-soft transition opacity-0 group-hover:opacity-100"
+                      className="p-1.5 text-tertiary opacity-0 transition hover:bg-danger-soft hover:text-danger group-hover:opacity-100"
                       title={t("listTable.deleteAgent")}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
-                  </td>
-                </tr>
+                  </TCell>
+                </TRow>
               );
             })}
             {!loading && agents.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-5 py-14 text-center">
-                  <div className="flex flex-col items-center gap-3">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-hover ring-1 ring-line/60">
-                      <Bot className="h-6 w-6 text-tertiary" />
-                    </div>
-                    <div>
-                      <p className="text-sm font-medium text-secondary">{t("listTable.noAgentsConfigured")}</p>
-                      <p className="text-xs text-tertiary mt-0.5">{t("listTable.createAgentHint")}</p>
-                    </div>
-                  </div>
+                <td colSpan={7} className="px-5 py-14 text-center">
+                  <p className="text-sm font-medium text-secondary">{t("listTable.noAgentsConfigured")}</p>
+                  <p className="mt-0.5 text-xs text-tertiary">{t("listTable.createAgentHint")}</p>
+                </td>
+              </tr>
+            )}
+            {!loading && agents.length > 0 && filtered.length === 0 && (
+              <tr>
+                <td colSpan={7} className="px-5 py-14 text-center">
+                  <p className="text-sm text-tertiary">{t("listTable.noMatches")}</p>
                 </td>
               </tr>
             )}
           </tbody>
-        </table>
+        </Table>
       </div>
     </div>
   );

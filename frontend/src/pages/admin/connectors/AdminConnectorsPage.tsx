@@ -5,29 +5,23 @@ import { ExternalLink, Loader2, Plus, RefreshCw, Save, Trash2, Plug } from "luci
 import { api, type Connector, type ConnectorCreate, type Secret } from "@/lib/api";
 import ServiceIcon from "@/pages/admin/shared/ServiceIcon";
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
+import Button from "@/components/ui/Button";
+import Card from "@/components/ui/Card";
+import Input from "@/components/ui/Input";
+import Select from "@/components/ui/Select";
+import Tag from "@/components/ui/Tag";
+
+const CONNECTOR_TAG_VARIANT: Record<string, "accent" | "warning" | "success" | "neutral"> = {
+  notion: "accent",
+  jira: "accent",
+  s3: "warning",
+  gdrive: "success",
+  slack: "accent",
+};
 
 function ConnectorBadge({ type }: { type: string }) {
-  const colors: Record<string, string> = {
-    notion: "bg-brand/10 text-brand border-brand/20",
-    jira: "bg-sky-500/10 text-sky-400 border-sky-500/20",
-    s3: "bg-warning-soft text-warning border-warning/20",
-    gdrive: "bg-green-500/10 text-green-400 border-green-500/20",
-    slack: "bg-fuchsia-500/10 text-fuchsia-400 border-fuchsia-500/20",
-  };
-  return (
-    <span
-      className={
-        "text-[10px] uppercase font-semibold tracking-wide rounded-md px-2 py-0.5 border " +
-        (colors[type.toLowerCase()] || "bg-hover text-secondary border-line")
-      }
-    >
-      {type}
-    </span>
-  );
+  return <Tag variant={CONNECTOR_TAG_VARIANT[type.toLowerCase()] || "neutral"}>{type}</Tag>;
 }
-
-const inputClass =
-  "w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm text-primary placeholder:text-tertiary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition";
 
 export default function AdminConnectors() {
   const { t } = useTranslation("admin");
@@ -105,70 +99,60 @@ export default function AdminConnectors() {
         title={t("connectors.title")}
         description={t("connectors.description")}
         icon={Plug}
-        iconColor="text-sky-400"
-        iconBg="bg-sky-500/10"
+        iconColor="text-brand"
+        iconBg="bg-brand/10"
       >
-        <button
-          onClick={() => setShowForm((s) => !s)}
-          className="flex items-center gap-1.5 text-sm bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 px-3 py-2 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
-        >
+        <Button variant="primary" onClick={() => setShowForm((s) => !s)}>
           <Plus className="h-3.5 w-3.5" />
           {showForm ? t("connectors.cancel") : t("connectors.addConnector")}
-        </button>
-        <button
-          onClick={refresh}
-          className="flex items-center gap-1.5 text-sm bg-card hover:bg-hover border border-line/60 px-3 py-2 rounded-lg transition"
-        >
+        </Button>
+        <Button variant="secondary" onClick={refresh}>
           <RefreshCw className="h-3.5 w-3.5" />
           {t("connectors.refresh")}
-        </button>
+        </Button>
       </AdminPageHeader>
 
       {error && (
-        <div className="rounded-lg border border-danger/30 bg-danger-soft text-danger text-sm px-4 py-2.5 mb-4">
+        <div className="mb-4 border border-danger/30 bg-danger-soft px-4 py-2.5 text-sm text-danger">
           {error}
         </div>
       )}
 
       {showForm && (
-        <div className="rounded-2xl border border-line/60 bg-card p-5 mb-6 space-y-3 max-w-lg shadow-sm backdrop-blur-sm transition hover:border-line/60">
-          <h2 className="font-medium text-primary">{t("connectors.newConnector")}</h2>
-          <input
+        <Card className="mb-6 max-w-lg space-y-3">
+          <p className="eyebrow">{t("connectors.newConnector")}</p>
+          <Input
             value={form.slug}
             onChange={(e) => setForm({ ...form, slug: e.target.value })}
             placeholder={t("connectors.slugPlaceholder")}
-            className={inputClass}
           />
-          <input
+          <Input
             value={form.name}
             onChange={(e) => setForm({ ...form, name: e.target.value })}
             placeholder={t("connectors.namePlaceholder")}
-            className={inputClass}
           />
-          <select
+          <Select
             value={form.connector_type}
             onChange={(e) => setForm({ ...form, connector_type: e.target.value, secret_id: "" })}
-            className={inputClass}
           >
             <option value="notion">Notion</option>
             <option value="jira">Jira</option>
             <option value="s3">S3</option>
             <option value="gdrive">Google Drive</option>
             <option value="slack">Slack</option>
-          </select>
+          </Select>
 
           {matchingSecrets.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-line px-3 py-2.5 text-sm text-tertiary">
+            <div className="border border-dashed border-line px-3 py-2.5 text-sm text-tertiary">
               {t("connectors.noSecretsYet", { type: form.connector_type })}{" "}
               <Link to="/admin/secrets" className="inline-flex items-center gap-1 text-brand hover:underline">
                 {t("connectors.createOne")} <ExternalLink className="h-3 w-3" />
               </Link>
             </div>
           ) : (
-            <select
+            <Select
               value={form.secret_id}
               onChange={(e) => setForm({ ...form, secret_id: e.target.value })}
-              className={inputClass}
             >
               <option value="">{t("connectors.selectASecret")}</option>
               {matchingSecrets.map((s) => (
@@ -176,40 +160,38 @@ export default function AdminConnectors() {
                   {s.name}
                 </option>
               ))}
-            </select>
+            </Select>
           )}
 
           {form.connector_type === "jira" && (
-            <input
+            <Input
               value={projectKey}
               onChange={(e) => setProjectKey(e.target.value)}
               placeholder={t("connectors.jiraProjectKeyPlaceholder")}
-              className={inputClass}
             />
           )}
 
           {form.connector_type === "slack" && (
-            <input
+            <Input
               value={slackTeamId}
               onChange={(e) => setSlackTeamId(e.target.value)}
               placeholder={t("connectors.slackTeamIdPlaceholder")}
-              className={inputClass}
             />
           )}
 
-          <button
+          <Button
+            variant="primary"
             onClick={create}
             disabled={saving || !form.secret_id || (form.connector_type === "slack" && !slackTeamId.trim())}
-            className="flex items-center gap-1.5 bg-success hover:bg-success-hover disabled:opacity-50 px-4 py-2 rounded-lg text-sm font-medium text-white transition shadow-lg shadow-success/15"
           >
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
             {t("connectors.saveConnector")}
-          </button>
-        </div>
+          </Button>
+        </Card>
       )}
 
       {loading && (
-        <div className="flex items-center gap-2 text-tertiary text-sm py-2">
+        <div className="flex items-center gap-2 py-2 text-sm text-tertiary">
           <Loader2 className="h-4 w-4 animate-spin" />
           {t("connectors.loadingConnectors")}
         </div>
@@ -218,14 +200,14 @@ export default function AdminConnectors() {
         {connectors.map((c) => (
           <div
             key={c.id}
-            className="flex items-center justify-between bg-card border border-line rounded-xl px-4 py-3 transition hover:border-line"
+            className="flex items-center justify-between border border-line bg-card px-4 py-3 transition hover:border-secondary/40"
           >
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-canvas border border-line">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center border border-line bg-canvas">
                 <ServiceIcon type={c.connector_type} size={22} />
               </div>
               <div>
-                <div className="font-medium text-primary flex items-center gap-2">
+                <div className="flex items-center gap-2 font-medium text-primary">
                   {c.name}
                   <ConnectorBadge type={c.connector_type} />
                 </div>
@@ -237,7 +219,7 @@ export default function AdminConnectors() {
             </div>
             <button
               onClick={() => remove(c.slug)}
-              className="rounded-md p-2 text-tertiary hover:text-danger hover:bg-danger-soft transition"
+              className="p-2 text-tertiary transition hover:bg-danger-soft hover:text-danger"
               title={t("connectors.delete")}
             >
               <Trash2 className="h-4 w-4" />
@@ -246,7 +228,7 @@ export default function AdminConnectors() {
         ))}
         {!loading && connectors.length === 0 && (
           <div className="flex flex-col items-center justify-center py-12 text-tertiary">
-            <Plug className="h-10 w-10 text-tertiary mb-3" />
+            <Plug className="mb-3 h-10 w-10 text-tertiary" />
             <p className="text-sm">{t("connectors.noConnectorsConfigured")}</p>
           </div>
         )}

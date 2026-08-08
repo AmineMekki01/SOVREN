@@ -114,6 +114,7 @@
       "clearForcedAgent": "Retirer l'agent forcé",
       "removeFile": "Retirer le fichier",
       "attachFile": "Joindre un fichier",
+      "callAgent": "Appeler un agent précis",
       "clarificationPlaceholder": "Répondez à la question et appuyez sur Entrée pour poursuivre la recherche…",
       "messagePlaceholder": "Message… (utilisez @ pour interpeller un agent précis)",
       "stopStreaming": "Arrêter la génération",
@@ -163,7 +164,8 @@
       "midLabel": "Intermédiaire",
       "midDescription": "Profondeur équilibrée, recherche standard",
       "deepLabel": "Approfondi",
-      "deepDescription": "Analyse approfondie, recherches multiples si nécessaire"
+      "deepDescription": "Analyse approfondie, recherches multiples si nécessaire",
+      "ariaLabel": "Profondeur de recherche"
     },
     "feedbackModal": {
       "onlyImagesAllowed": "Seuls les fichiers image sont autorisés",
@@ -197,12 +199,14 @@
       "issueType": "Type de ticket",
       "creating": "Création...",
       "createTicketButton": "Créer le ticket",
-      "cancel": "Annuler"
+      "cancel": "Annuler",
+      "notFiled": "Non déposé"
     },
     "memoryPanel": {
       "loadFailed": "Impossible de charger ce dont cet agent se souvient.",
       "deleteFailed": "Impossible de supprimer ce souvenir. Réessayez.",
-      "title": "Ce dont {{agent}} se souvient à votre sujet",
+      "eyebrow": "Mémoire",
+      "title": "Ce dont {{agent}} se souvient",
       "description": "Voici ce qui a été appris de vos conversations. Supprimez tout ce qui est erroné ou que vous préférez qu'il oublie.",
       "searchPlaceholder": "Rechercher dans les souvenirs…",
       "loading": "Chargement…",
@@ -210,7 +214,13 @@
       "noMatches": "Aucun souvenir ne correspond à « {{query}} ».",
       "pastTag": "ancien",
       "pastTagTitle": "N'est plus d'actualité, conservé pour l'historique",
-      "forgetThis": "Oublier ceci"
+      "forgetThis": "Oublier ceci",
+      "currentSection": "Actuel",
+      "supersededSection": "Remplacé",
+      "learned": "Appris le {{date}}",
+      "replaced": "Remplacé le {{date}} · conservé pour l'historique",
+      "forgetting": "Oubli en cours…",
+      "forgetEverything": "Tout oublier à mon sujet"
     },
     "page": {
       "loading": "Chargement…",
@@ -225,7 +235,20 @@
       "dismiss": "Ignorer",
       "emptyStateTitle": "Comment puis-je vous aider aujourd'hui ?",
       "askAnythingPrefix": "Posez n'importe quelle question, ou utilisez",
-      "askAnythingSuffix": "pour interpeller un agent précis."
+      "askAnythingSuffix": "pour interpeller un agent précis.",
+      "startHere": "Pour commencer",
+      "eyebrowAgent": "Agent",
+      "whatItCanDo": "Ce qu'il peut faire",
+      "capabilityJira": "Déposer des tickets Jira",
+      "capabilityJiraHint": "Seulement après votre approbation du brouillon",
+      "capabilityWebSearch": "Rechercher sur le web",
+      "capabilityWebSearchHint": "Cherche au-delà de ses documents",
+      "capabilityCode": "Exécuter du code",
+      "capabilityCodeHint": "Exécute du code pour répondre aux questions analytiques",
+      "capabilityDefault": "Répondre à partir des connaissances de l'entreprise",
+      "capabilityDefaultHint": "Cite ses sources dans chaque réponse",
+      "memoryOnHint": "Se souvient de ce que vous lui dites d'une conversation à l'autre",
+      "memoryOffHint": "Ne conserve aucune mémoire entre les conversations"
     }
   }
 }
