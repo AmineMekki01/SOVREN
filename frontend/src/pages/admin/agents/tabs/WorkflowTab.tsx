@@ -17,14 +17,14 @@ export default function WorkflowTab({ selected, agents }: Props) {
   return (
     <div className="space-y-4">
       <div>
-        <h3 className="text-sm font-medium text-secondary mb-1">{t("workflowTab.title")}</h3>
-        <p className="text-xs text-tertiary">{t("workflowTab.description")}</p>
+        <p className="eyebrow">{t("workflowTab.title")}</p>
+        <p className="mt-1 text-xs text-tertiary">{t("workflowTab.description")}</p>
       </div>
       {activeWorkflowSlug ? (
         <>
           <button
             onClick={() => setActiveWorkflowSlug(null)}
-            className="flex items-center gap-1 text-xs text-secondary hover:text-primary"
+            className="flex items-center gap-1 text-xs text-secondary transition hover:text-primary"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             {t("workflowsList.backToList")}

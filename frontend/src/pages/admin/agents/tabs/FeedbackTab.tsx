@@ -1,6 +1,8 @@
 import { useTranslation } from "react-i18next";
-import { Loader2, ThumbsUp } from "lucide-react";
+import { Loader2, ThumbsUp, ThumbsDown } from "lucide-react";
 import type { AgentFeedbackSummary, MessageFeedback } from "@/lib/api";
+import Tag from "@/components/ui/Tag";
+import { Table, THead, TH, TRow, TCell } from "@/components/ui/Table";
 
 interface Props {
   feedbackSummary: AgentFeedbackSummary | null;
@@ -12,80 +14,74 @@ interface Props {
 export default function FeedbackTab({ feedbackSummary, feedbackList, feedbackLoading, onSelectFeedback }: Props) {
   const { t } = useTranslation("adminAgents");
   return (
-    <div className="space-y-6">
+    <div className="max-w-[920px] space-y-6">
       {feedbackSummary && (
-        <div className="grid grid-cols-4 gap-4">
-          <div className="rounded-xl border border-line bg-canvas p-4">
-            <div className="text-xs font-medium text-tertiary uppercase tracking-wide">{t("feedbackTab.total")}</div>
-            <div className="mt-1 text-2xl font-bold text-primary">{feedbackSummary.total}</div>
+        <div className="grid grid-cols-2 border border-line sm:grid-cols-4">
+          <div className="border-b border-line px-4 py-3 sm:border-b-0 sm:border-r">
+            <p className="eyebrow">{t("feedbackTab.total")}</p>
+            <p className="mt-1 text-2xl font-extrabold tracking-tight text-primary tabular-nums">{feedbackSummary.total}</p>
           </div>
-          <div className="rounded-xl border border-success/20 bg-success-soft/50 p-4">
-            <div className="text-xs font-medium text-success uppercase tracking-wide">{t("feedbackTab.thumbsUp")}</div>
-            <div className="mt-1 text-2xl font-bold text-success">{feedbackSummary.thumbs_up}</div>
+          <div className="border-b border-line px-4 py-3 sm:border-b-0 sm:border-r">
+            <p className="eyebrow">{t("feedbackTab.thumbsUp")}</p>
+            <p className="mt-1 text-2xl font-extrabold tracking-tight text-success tabular-nums">{feedbackSummary.thumbs_up}</p>
           </div>
-          <div className="rounded-xl border border-danger/20 bg-danger-soft/50 p-4">
-            <div className="text-xs font-medium text-danger uppercase tracking-wide">{t("feedbackTab.thumbsDown")}</div>
-            <div className="mt-1 text-2xl font-bold text-danger">{feedbackSummary.thumbs_down}</div>
+          <div className="border-line px-4 py-3 sm:border-r">
+            <p className="eyebrow">{t("feedbackTab.thumbsDown")}</p>
+            <p className="mt-1 text-2xl font-extrabold tracking-tight text-danger tabular-nums">{feedbackSummary.thumbs_down}</p>
           </div>
-          <div className="rounded-xl border border-line bg-canvas p-4">
-            <div className="text-xs font-medium text-tertiary uppercase tracking-wide">{t("feedbackTab.positiveRate")}</div>
-            <div className="mt-1 text-2xl font-bold text-primary">{feedbackSummary.up_rate_pct}%</div>
+          <div className="px-4 py-3">
+            <p className="eyebrow">{t("feedbackTab.positiveRate")}</p>
+            <p className="mt-1 text-2xl font-extrabold tracking-tight text-primary tabular-nums">{feedbackSummary.up_rate_pct}%</p>
           </div>
         </div>
       )}
 
       {feedbackLoading ? (
         <div className="flex items-center justify-center py-12">
-          <Loader2 className="h-6 w-6 animate-spin text-brand" />
+          <Loader2 className="h-5 w-5 animate-spin text-tertiary" />
         </div>
       ) : feedbackList.length === 0 ? (
-        <div className="rounded-lg border border-line bg-canvas/70 px-6 py-8 text-center">
+        <div className="border border-dashed border-line px-6 py-8 text-center">
           <p className="text-sm text-tertiary">{t("feedbackTab.noFeedback")}</p>
         </div>
       ) : (
-        <div className="rounded-lg border border-line overflow-hidden">
-          <table className="min-w-full text-left text-sm">
-            <thead className="bg-canvas text-xs uppercase tracking-wide text-tertiary">
-              <tr>
-                <th className="px-4 py-2 font-medium">{t("feedbackTab.colDate")}</th>
-                <th className="px-4 py-2 font-medium">{t("feedbackTab.colUser")}</th>
-                <th className="px-4 py-2 font-medium">{t("feedbackTab.colRating")}</th>
-                <th className="px-4 py-2 font-medium">{t("feedbackTab.colComment")}</th>
-                <th className="px-4 py-2 font-medium">{t("feedbackTab.colScreenshot")}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
+        <div className="border border-line bg-card">
+          <Table>
+            <THead>
+              <TH>{t("feedbackTab.colDate")}</TH>
+              <TH>{t("feedbackTab.colUser")}</TH>
+              <TH>{t("feedbackTab.colRating")}</TH>
+              <TH>{t("feedbackTab.colComment")}</TH>
+              <TH>{t("feedbackTab.colScreenshot")}</TH>
+            </THead>
+            <tbody>
               {feedbackList.map((f) => (
-                <tr key={f.id} className="hover:bg-hover/70 transition cursor-pointer" onClick={() => onSelectFeedback(f)}>
-                  <td className="px-4 py-2.5 text-secondary whitespace-nowrap">
-                    {new Date(f.created_at).toLocaleString()}
-                  </td>
-                  <td className="px-4 py-2.5 text-secondary">{f.user_id.slice(0, 8)}…</td>
-                  <td className="px-4 py-2.5">
+                <TRow key={f.id} className="cursor-pointer hover:bg-hover" onClick={() => onSelectFeedback(f)}>
+                  <TCell className="whitespace-nowrap text-secondary">{new Date(f.created_at).toLocaleString()}</TCell>
+                  <TCell className="text-secondary">{f.user_id.slice(0, 8)}…</TCell>
+                  <TCell>
                     {f.thumbs_up ? (
-                      <span className="inline-flex items-center gap-1 rounded-md bg-success-soft px-2 py-0.5 text-xs text-success">
+                      <Tag variant="success">
                         <ThumbsUp className="h-3 w-3" /> {t("feedbackTab.up")}
-                      </span>
+                      </Tag>
                     ) : (
-                      <span className="inline-flex items-center gap-1 rounded-md bg-danger-soft px-2 py-0.5 text-xs text-danger">
-                        <ThumbsUp className="h-3 w-3" /> {t("feedbackTab.down")}
-                      </span>
+                      <Tag variant="danger">
+                        <ThumbsDown className="h-3 w-3" /> {t("feedbackTab.down")}
+                      </Tag>
                     )}
-                  </td>
-                  <td className="px-4 py-2.5 text-secondary max-w-xs truncate">
-                    {f.comment || "—"}
-                  </td>
-                  <td className="px-4 py-2.5">
+                  </TCell>
+                  <TCell className="max-w-xs truncate text-secondary">{f.comment || "—"}</TCell>
+                  <TCell>
                     {f.screenshot_attachment_id ? (
                       <span className="text-xs text-brand">{t("feedbackTab.yes")}</span>
                     ) : (
                       <span className="text-xs text-tertiary">{t("feedbackTab.no")}</span>
                     )}
-                  </td>
-                </tr>
+                  </TCell>
+                </TRow>
               ))}
             </tbody>
-          </table>
+          </Table>
         </div>
       )}
     </div>

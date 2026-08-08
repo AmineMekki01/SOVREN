@@ -163,7 +163,7 @@ describe("AgentDetailPanel", () => {
     const onClose = vi.fn();
     render(<AgentDetailPanel {...baseProps({ onClose })} />);
 
-    await user.click(screen.getByText("detailPanel.backToList"));
+    await user.click(screen.getByRole("button", { name: "detailPanel.backToList" }));
 
     expect(onClose).toHaveBeenCalled();
   });

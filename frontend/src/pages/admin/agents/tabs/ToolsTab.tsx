@@ -11,10 +11,10 @@ interface Props {
 export default function ToolsTab({ selected, setSelected, toggleTool }: Props) {
   const { t } = useTranslation("adminAgents");
   return (
-    <div className="space-y-4">
+    <div className="max-w-[920px] space-y-4">
       <div>
-        <span className="text-xs font-medium text-secondary">{t("toolsTab.enabledTools")}</span>
-        <p className="text-xs text-tertiary mt-0.5">{t("toolsTab.description")}</p>
+        <p className="eyebrow">{t("toolsTab.enabledTools")}</p>
+        <p className="mt-0.5 text-xs text-tertiary">{t("toolsTab.description")}</p>
       </div>
       <ToolsGrid
         selectedTools={selected.tools || []}

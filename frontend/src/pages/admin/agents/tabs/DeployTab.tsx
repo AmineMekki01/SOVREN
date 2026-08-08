@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { AgentSetting, DbUser } from "@/lib/api";
+import Tag from "@/components/ui/Tag";
 
 interface Props {
   selected: AgentSetting;
@@ -27,20 +28,18 @@ export default function DeployTab({ selected, users }: Props) {
         : t("deployTab.visibilityAll");
 
   return (
-    <div className="space-y-4">
-      <div className="rounded-lg border border-line bg-canvas px-4 py-3">
-        <span className="text-[11px] font-medium uppercase tracking-wide text-tertiary">
-          {t("deployTab.currentAccessTitle")}
-        </span>
+    <div className="max-w-[760px] space-y-4">
+      <div className="border border-line bg-card px-4 py-3">
+        <p className="eyebrow">{t("deployTab.currentAccessTitle")}</p>
 
-        <div className="mt-2">
-          <span className="text-xs font-medium text-secondary">{t("deployTab.visibility")}</span>
-          <p className="mt-0.5 text-sm text-primary">{visibilityLabel}</p>
+        <div className="mt-3">
+          <p className="eyebrow">{t("deployTab.visibility")}</p>
+          <p className="mt-0.5 text-sm font-semibold text-primary">{visibilityLabel}</p>
         </div>
 
         {visibility === "restricted" && (
-          <div className="mt-3">
-            <span className="text-xs font-medium text-secondary">{t("deployTab.allowedUsers")}</span>
+          <div className="mt-3 border-t border-line pt-3">
+            <p className="eyebrow">{t("deployTab.allowedUsers")}</p>
             {allowedUsers.length === 0 ? (
               <p className="mt-0.5 text-sm text-tertiary">{t("deployTab.noRestrictedUsers")}</p>
             ) : (
@@ -56,14 +55,12 @@ export default function DeployTab({ selected, users }: Props) {
         )}
 
         {betaUsers.length > 0 && (
-          <div className="mt-3">
-            <div className="flex items-center gap-2 mb-1">
-              <span className="text-xs font-medium text-secondary">{t("deployTab.betaTesters")}</span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-medium text-warning border border-warning/20">
-                {t("deployTab.staged")}
-              </span>
+          <div className="mt-3 border-t border-line pt-3">
+            <div className="mb-1 flex items-center gap-2">
+              <p className="eyebrow">{t("deployTab.betaTesters")}</p>
+              <Tag variant="warning">{t("deployTab.staged")}</Tag>
             </div>
-            <p className="text-[11px] text-tertiary mb-1">{t("deployTab.betaOverrideNote")}</p>
+            <p className="mb-1 text-[11px] text-tertiary">{t("deployTab.betaOverrideNote")}</p>
             <ul className="mt-1 space-y-0.5">
               {betaUsers.map((email) => (
                 <li key={email} className="text-sm text-primary">

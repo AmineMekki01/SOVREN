@@ -8,91 +8,77 @@ interface Props {
   toggleRoute: (agent: AgentSetting | AgentSettingCreate, slug: string) => void;
 }
 
+type Mode = "alone" | "routes" | "supervises";
+
 export default function RoutingTab({ selected, setSelected, agents, toggleRoute }: Props) {
   const { t } = useTranslation("adminAgents");
+  const mode: Mode = selected.is_router ? "routes" : selected.is_orchestrator ? "supervises" : "alone";
+
+  const setMode = (next: Mode) => {
+    setSelected({
+      ...selected,
+      is_router: next === "routes",
+      is_orchestrator: next === "supervises",
+    });
+  };
+
+  const otherAgents = agents.filter((a) => a.slug !== selected.slug);
+
   return (
-    <div className="space-y-6">
-      <label className="flex items-center gap-2 cursor-pointer rounded-lg border border-line bg-canvas px-3 py-2.5">
-        <input
-          type="checkbox"
-          checked={selected.is_router || false}
-          onChange={(e) => setSelected({ ...selected, is_router: e.target.checked, is_orchestrator: false })}
-          className="accent-warning"
-        />
-        <span>
-          <span className="block text-sm font-medium text-primary">{t("agentToAgentTab.enableRouting")}</span>
-          <span className="block text-xs text-tertiary">
-            {t("agentToAgentTab.routingDescription")}
-          </span>
-        </span>
-      </label>
-
-      {selected.is_router && (
-        <div className="block">
-          <span className="text-xs font-medium text-secondary">{t("agentToAgentTab.routesTo")}</span>
-          <div className="mt-1 space-y-1 max-h-48 overflow-y-auto bg-canvas border border-line rounded-lg px-3 py-2">
-            {agents
-              .filter((a) => a.slug !== selected.slug)
-              .map((a) => {
-                const checked = (selected.routes_to || []).includes(a.slug);
-                return (
-                  <label key={a.slug} className="flex items-center gap-2 text-sm text-secondary cursor-pointer hover:bg-hover rounded-md px-1 py-0.5 transition">
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleRoute(selected, a.slug)}
-                      className="accent-warning"
-                    />
-                    <span>{a.name || a.slug}</span>
-                    <span className="text-xs text-tertiary">@{a.slug}</span>
-                  </label>
-                );
-              })}
-            {agents.length <= 1 && (
-              <p className="text-xs text-tertiary">{t("agentToAgentTab.noOtherAgentsToRoute")}</p>
-            )}
-          </div>
+    <div className="max-w-[760px] space-y-2">
+      <label
+        className={`flex cursor-pointer gap-3 border p-3 ${mode === "alone" ? "border-2 border-brand bg-brand-soft" : "border-line"}`}
+      >
+        <input type="radio" checked={mode === "alone"} onChange={() => setMode("alone")} className="mt-0.5 accent-brand" />
+        <div>
+          <p className="text-sm font-semibold text-primary">{t("agentToAgentTab.aloneTitle")}</p>
+          <p className="mt-0.5 text-xs text-secondary">{t("agentToAgentTab.aloneDescription")}</p>
         </div>
-      )}
-
-      <label className="flex items-center gap-2 cursor-pointer rounded-lg border border-line bg-canvas px-3 py-2.5">
-        <input
-          type="checkbox"
-          checked={selected.is_orchestrator || false}
-          onChange={(e) => setSelected({ ...selected, is_orchestrator: e.target.checked, is_router: false })}
-          className="accent-violet-500"
-        />
-        <span>
-          <span className="block text-sm font-medium text-primary">{t("agentToAgentTab.enableOrchestration")}</span>
-          <span className="block text-xs text-tertiary">
-            {t("agentToAgentTab.orchestrationDescription")}
-          </span>
-        </span>
       </label>
 
-      {selected.is_orchestrator && (
-        <div className="block">
-          <span className="text-xs font-medium text-secondary">{t("agentToAgentTab.childAgents")}</span>
-          <div className="mt-1 space-y-1 max-h-48 overflow-y-auto bg-canvas border border-line rounded-lg px-3 py-2">
-            {agents
-              .filter((a) => a.slug !== selected.slug)
-              .map((a) => {
-                const checked = (selected.routes_to || []).includes(a.slug);
-                return (
-                  <label key={a.slug} className="flex items-center gap-2 text-sm text-secondary cursor-pointer hover:bg-hover rounded-md px-1 py-0.5 transition">
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleRoute(selected, a.slug)}
-                      className="accent-violet-500"
-                    />
-                    <span>{a.name || a.slug}</span>
-                    <span className="text-xs text-tertiary">@{a.slug}</span>
-                  </label>
-                );
-              })}
-            {agents.length <= 1 && (
-              <p className="text-xs text-tertiary">{t("agentToAgentTab.noOtherAgents")}</p>
+      <label
+        className={`flex cursor-pointer gap-3 border p-3 ${mode === "routes" ? "border-2 border-brand bg-brand-soft" : "border-line"}`}
+      >
+        <input type="radio" checked={mode === "routes"} onChange={() => setMode("routes")} className="mt-0.5 accent-brand" />
+        <div>
+          <p className="text-sm font-semibold text-primary">{t("agentToAgentTab.enableRouting")}</p>
+          <p className="mt-0.5 text-xs text-secondary">{t("agentToAgentTab.routingDescription")}</p>
+        </div>
+      </label>
+
+      <label
+        className={`flex cursor-pointer gap-3 border p-3 ${mode === "supervises" ? "border-2 border-brand bg-brand-soft" : "border-line"}`}
+      >
+        <input type="radio" checked={mode === "supervises"} onChange={() => setMode("supervises")} className="mt-0.5 accent-brand" />
+        <div>
+          <p className="text-sm font-semibold text-primary">{t("agentToAgentTab.enableOrchestration")}</p>
+          <p className="mt-0.5 text-xs text-secondary">{t("agentToAgentTab.orchestrationDescription")}</p>
+        </div>
+      </label>
+
+      {mode !== "alone" && (
+        <div className="mt-4 border-l-2 border-line p-3">
+          <p className="eyebrow">{mode === "routes" ? t("agentToAgentTab.routesTo") : t("agentToAgentTab.childAgents")}</p>
+          <div className="mt-2 max-h-48 space-y-0.5 overflow-y-auto">
+            {otherAgents.map((a) => {
+              const checked = (selected.routes_to || []).includes(a.slug);
+              return (
+                <label key={a.slug} className="flex cursor-pointer items-center gap-2 px-1 py-1 text-sm text-secondary transition hover:bg-hover">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleRoute(selected, a.slug)}
+                    className="accent-brand"
+                  />
+                  <span>{a.name || a.slug}</span>
+                  <span className="text-xs text-tertiary">@{a.slug}</span>
+                </label>
+              );
+            })}
+            {otherAgents.length === 0 && (
+              <p className="text-xs text-tertiary">
+                {mode === "routes" ? t("agentToAgentTab.noOtherAgentsToRoute") : t("agentToAgentTab.noOtherAgents")}
+              </p>
             )}
           </div>
         </div>

@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Plus } from "lucide-react";
+import { Plus, Workflow } from "lucide-react";
 import { api, type AgentWorkflowSummary } from "@/lib/api";
 import { formatDateTime } from "./agentUtils";
+import Button from "@/components/ui/Button";
+import Input from "@/components/ui/Input";
+import Tag from "@/components/ui/Tag";
 
 const SLUG_PATTERN = /^[a-z][a-z0-9_-]*$/;
 
@@ -31,64 +34,67 @@ export default function AgentWorkflowsListPage({ agentSlug, onSelect, onCreateNe
   }
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-medium text-secondary">{t("workflowsList.title")}</span>
+    <div className="max-w-[920px] space-y-3">
+      <div className="flex items-baseline justify-between">
+        <p className="eyebrow">{t("workflowsList.title")} · {workflows.length}</p>
         {!creating && (
-          <button
-            onClick={() => setCreating(true)}
-            className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-2 text-xs font-medium text-white transition hover:bg-brand-hover"
-          >
+          <Button variant="secondary" size="sm" onClick={() => setCreating(true)}>
             <Plus className="h-3.5 w-3.5" />
             {t("workflowsList.newWorkflow")}
-          </button>
+          </Button>
         )}
       </div>
 
       {creating && (
-        <div className="flex items-center gap-2 rounded-lg border border-line bg-card p-3">
-          <input
+        <div className="flex items-center gap-2 border border-line bg-card p-3">
+          <Input
             autoFocus
             value={newSlug}
             onChange={(e) => setNewSlug(e.target.value)}
             placeholder={t("workflowsList.newWorkflowSlugPlaceholder")}
-            className="flex-1 rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-primary outline-none"
+            className="flex-1"
           />
-          <button
-            disabled={!slugValid}
-            onClick={() => onCreateNew(newSlug)}
-            className="rounded-lg bg-brand px-3 py-2 text-xs font-medium text-white disabled:opacity-40"
-          >
+          <Button variant="primary" size="sm" disabled={!slugValid} onClick={() => onCreateNew(newSlug)}>
             {t("workflowsList.create")}
-          </button>
-          <button
-            onClick={() => { setCreating(false); setNewSlug(""); }}
-            className="rounded-lg border border-line bg-card px-3 py-2 text-xs text-secondary"
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setCreating(false);
+              setNewSlug("");
+            }}
           >
             {t("workflowsList.cancel")}
-          </button>
+          </Button>
         </div>
       )}
 
       {workflows.length === 0 && !creating ? (
-        <div className="rounded-lg border border-dashed border-line px-4 py-6 text-center text-sm text-tertiary">
-          {t("workflowsList.empty")}
+        <div className="border border-dashed border-line py-10 text-center">
+          <Workflow className="mx-auto mb-2 h-8 w-8 text-tertiary" />
+          <p className="text-sm text-tertiary">{t("workflowsList.empty")}</p>
         </div>
       ) : (
-        <div className="space-y-2">
+        <div className="border border-line">
           {workflows.map((w) => (
             <button
               key={w.id}
               onClick={() => onSelect(w.slug)}
-              className="flex w-full items-center justify-between rounded-lg border border-line bg-card px-4 py-3 text-left transition hover:bg-hover"
+              className="flex w-full items-center gap-3 border-t border-line px-3 py-2.5 text-left text-sm transition first:border-t-0 hover:bg-hover"
             >
-              <div>
-                <div className="text-sm font-medium text-primary">{w.name || w.slug}</div>
-                <div className="text-[11px] text-tertiary">
+              <Workflow className="h-3.5 w-3.5 shrink-0 text-brand" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-medium text-primary">{w.name || w.slug}</p>
+                <p className="truncate text-xs text-tertiary">
+                  {w.last_run_at ? `${t("workflowsList.lastRun")}: ${formatDateTime(w.last_run_at)}` : t("workflowsList.neverRun")}
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {w.enabled && <Tag variant="success">{t("workflowsList.enabled")}</Tag>}
+                <Tag variant={w.is_published ? "accent" : "neutral"}>
                   {w.is_published ? t("workflowsList.published") : t("workflowsList.draftOnly")}
-                  {w.enabled ? ` · ${t("workflowsList.enabled")}` : ""}
-                  {w.last_run_at ? ` · ${t("workflowsList.lastRun")}: ${formatDateTime(w.last_run_at)}` : ""}
-                </div>
+                </Tag>
               </div>
             </button>
           ))}

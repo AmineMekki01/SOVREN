@@ -2,6 +2,10 @@ import { useTranslation } from "react-i18next";
 import { Workflow } from "lucide-react";
 import type { AgentSetting, DbUser, ModelOption } from "@/lib/api";
 import { formatUserLabel } from "../agentUtils";
+import Field from "@/components/ui/Field";
+import Input from "@/components/ui/Input";
+import Textarea from "@/components/ui/Textarea";
+import Select from "@/components/ui/Select";
 
 interface Props {
   selected: AgentSetting;
@@ -21,22 +25,18 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
   const researchProviders = [...new Set(researchModels.map((m) => m.provider))];
 
   return (
-    <>
+    <div className="max-w-[920px] space-y-6">
       <div className="grid grid-cols-2 gap-4">
-        <label className="block">
-          <span className="text-xs font-medium text-secondary">{t("overviewTab.name")}</span>
-          <input
+        <Field label={t("overviewTab.name")}>
+          <Input
             value={selected.name || ""}
             onChange={(e) => setSelected({ ...selected, name: e.target.value })}
-            className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary placeholder:text-tertiary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
           />
-        </label>
-        <label className="block">
-          <span className="text-xs font-medium text-secondary">{t("overviewTab.llmModel")}</span>
-          <select
+        </Field>
+        <Field label={t("overviewTab.llmModel")}>
+          <Select
             value={selected.llm_model || models[0]?.name || ""}
             onChange={(e) => setSelected({ ...selected, llm_model: e.target.value })}
-            className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
           >
             {providers.map((prov) => (
               <optgroup key={prov} label={prov.charAt(0).toUpperCase() + prov.slice(1)}>
@@ -45,7 +45,7 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
                 ))}
               </optgroup>
             ))}
-          </select>
+          </Select>
           {(() => {
             const current = models.find(
               (m) => m.name === (selected.llm_model || models[0]?.name),
@@ -56,73 +56,68 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
               </span>
             ) : null;
           })()}
-        </label>
+        </Field>
       </div>
 
-      <label className="block">
-        <span className="text-xs font-medium text-secondary">{t("overviewTab.description")}</span>
-        <textarea
+      <Field label={t("overviewTab.description")}>
+        <Textarea
           value={selected.description || ""}
           onChange={(e) => setSelected({ ...selected, description: e.target.value })}
           rows={2}
-          className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary placeholder:text-tertiary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition resize-y"
         />
-      </label>
+      </Field>
 
-      <label className="block">
-        <span className="text-xs font-medium text-secondary">{t("overviewTab.owner")}</span>
-        <div className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary">
-          {(() => {
-            const owner = users.find((u) => u.email === selected.created_by);
-            if (owner) return `${formatUserLabel(owner)} — ${owner.email}`;
-            return selected.created_by || t("overviewTab.ownerUnknown");
-          })()}
+      <div className="grid grid-cols-2 gap-4 border-t border-line pt-4">
+        <div>
+          <p className="eyebrow">{t("overviewTab.owner")}</p>
+          <p className="mt-1 text-sm text-primary">
+            {(() => {
+              const owner = users.find((u) => u.email === selected.created_by);
+              if (owner) return `${formatUserLabel(owner)} — ${owner.email}`;
+              return selected.created_by || t("overviewTab.ownerUnknown");
+            })()}
+          </p>
+          <p className="mt-0.5 text-[11px] text-tertiary">{t("overviewTab.ownerLocked")}</p>
         </div>
-        <span className="mt-1 block text-[11px] text-tertiary">
-          {t("overviewTab.ownerLocked")}
-        </span>
-      </label>
-
-      <label className="block">
-        <span className="text-xs font-medium text-secondary">{t("overviewTab.agentType")}</span>
-        <div className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary">
-          {selected.agent_type === "deep_research"
-            ? t("overviewTab.deepResearchAgent")
-            : selected.agent_type === "data_analysis"
-            ? t("overviewTab.dataAnalysisAgent")
-            : t("overviewTab.standardAgent")}
+        <div>
+          <p className="eyebrow">{t("overviewTab.agentType")}</p>
+          <p className="mt-1 text-sm text-primary">
+            {selected.agent_type === "deep_research"
+              ? t("overviewTab.deepResearchAgent")
+              : selected.agent_type === "data_analysis"
+              ? t("overviewTab.dataAnalysisAgent")
+              : t("overviewTab.standardAgent")}
+          </p>
+          <p className="mt-0.5 text-[11px] text-tertiary">{t("overviewTab.agentTypeLocked")}</p>
         </div>
-        <span className="mt-1 block text-[11px] text-tertiary">
-          {t("overviewTab.agentTypeLocked")}
-        </span>
-      </label>
+      </div>
 
-      <label className="flex items-center gap-2 cursor-pointer rounded-lg border border-line bg-canvas px-3 py-2.5">
+      <label className="flex cursor-pointer items-start gap-3 border border-line bg-card px-3 py-3">
         <input
           type="checkbox"
           checked={selected.memory_enabled || false}
           onChange={(e) => setSelected({ ...selected, memory_enabled: e.target.checked })}
-          className="accent-brand"
+          className="mt-0.5 accent-brand"
         />
         <span>
-          <span className="block text-sm font-medium text-primary">{t("overviewTab.enableMemory")}</span>
-          <span className="block text-xs text-tertiary">
+          <span className="block text-sm font-semibold text-primary">{t("overviewTab.enableMemory")}</span>
+          <span className="mt-0.5 block text-xs text-tertiary">
             {t("overviewTab.enableMemoryDescription")}
           </span>
         </span>
       </label>
 
       {selected.agent_type === "deep_research" && selected.research_config && (
-        <div className="rounded-lg border border-brand/20 bg-brand/10 p-4 space-y-4">
-          <div className="flex items-center gap-2 text-sm font-medium text-brand">
+        <div className="space-y-4 border border-brand-border bg-brand-soft p-4">
+          <div className="flex items-center gap-2 text-sm font-semibold text-brand">
             <Workflow className="h-4 w-4" />
             {t("overviewTab.deepResearchConfiguration")}
           </div>
 
           <div>
-            <span className="text-xs font-medium text-secondary">{t("overviewTab.searchTools")}</span>
-            <div className="mt-2 flex flex-wrap gap-3">
-              <label className="flex items-center gap-1.5 text-sm text-secondary cursor-pointer">
+            <p className="eyebrow mb-2">{t("overviewTab.searchTools")}</p>
+            <div className="flex flex-wrap gap-4">
+              <label className="flex cursor-pointer items-center gap-1.5 text-sm text-secondary">
                 <input
                   type="checkbox"
                   checked={selected.research_config.search_tools.includes("web_search")}
@@ -138,7 +133,7 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
                 />
                 <span>{t("overviewTab.webSearchTavily")}</span>
               </label>
-              <label className="flex items-center gap-1.5 text-sm text-secondary cursor-pointer">
+              <label className="flex cursor-pointer items-center gap-1.5 text-sm text-secondary">
                 <input
                   type="checkbox"
                   checked={selected.research_config.search_tools.includes("retrieve")}
@@ -158,9 +153,8 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
           </div>
 
           <div className="grid grid-cols-3 gap-4">
-            <label className="block">
-              <span className="text-xs font-medium text-secondary">{t("overviewTab.maxResearchIterations")}</span>
-              <input
+            <Field label={t("overviewTab.maxResearchIterations")}>
+              <Input
                 type="number"
                 min={1}
                 max={10}
@@ -169,12 +163,10 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
                   const rc = { ...selected.research_config!, max_researcher_iterations: parseInt(e.target.value) || 5 };
                   setSelected({ ...selected, research_config: rc });
                 }}
-                className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
               />
-            </label>
-            <label className="block">
-              <span className="text-xs font-medium text-secondary">{t("overviewTab.maxConcurrentResearchers")}</span>
-              <input
+            </Field>
+            <Field label={t("overviewTab.maxConcurrentResearchers")}>
+              <Input
                 type="number"
                 min={1}
                 max={10}
@@ -183,12 +175,10 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
                   const rc = { ...selected.research_config!, max_concurrent_research_units: parseInt(e.target.value) || 3 };
                   setSelected({ ...selected, research_config: rc });
                 }}
-                className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
               />
-            </label>
-            <label className="block">
-              <span className="text-xs font-medium text-secondary">{t("overviewTab.maxToolCallsPerResearcher")}</span>
-              <input
+            </Field>
+            <Field label={t("overviewTab.maxToolCallsPerResearcher")}>
+              <Input
                 type="number"
                 min={1}
                 max={20}
@@ -197,21 +187,18 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
                   const rc = { ...selected.research_config!, max_react_tool_calls: parseInt(e.target.value) || 8 };
                   setSelected({ ...selected, research_config: rc });
                 }}
-                className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
               />
-            </label>
+            </Field>
           </div>
 
           <div className="grid grid-cols-2 gap-4">
-            <label className="block">
-              <span className="text-xs font-medium text-secondary">{t("overviewTab.clarificationModel")}</span>
-              <select
+            <Field label={t("overviewTab.clarificationModel")}>
+              <Select
                 value={selected.research_config.clarification_model}
                 onChange={(e) => {
                   const rc = { ...selected.research_config!, clarification_model: e.target.value };
                   setSelected({ ...selected, research_config: rc });
                 }}
-                className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
               >
                 {researchProviders.map((prov) => (
                   <optgroup key={prov} label={prov.charAt(0).toUpperCase() + prov.slice(1)}>
@@ -220,17 +207,15 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
                     ))}
                   </optgroup>
                 ))}
-              </select>
-            </label>
-            <label className="block">
-              <span className="text-xs font-medium text-secondary">{t("overviewTab.researchModel")}</span>
-              <select
+              </Select>
+            </Field>
+            <Field label={t("overviewTab.researchModel")}>
+              <Select
                 value={selected.research_config.research_model}
                 onChange={(e) => {
                   const rc = { ...selected.research_config!, research_model: e.target.value };
                   setSelected({ ...selected, research_config: rc });
                 }}
-                className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
               >
                 {researchProviders.map((prov) => (
                   <optgroup key={prov} label={prov.charAt(0).toUpperCase() + prov.slice(1)}>
@@ -239,17 +224,15 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
                     ))}
                   </optgroup>
                 ))}
-              </select>
-            </label>
-            <label className="block">
-              <span className="text-xs font-medium text-secondary">{t("overviewTab.compressionModel")}</span>
-              <select
+              </Select>
+            </Field>
+            <Field label={t("overviewTab.compressionModel")}>
+              <Select
                 value={selected.research_config.compression_model}
                 onChange={(e) => {
                   const rc = { ...selected.research_config!, compression_model: e.target.value };
                   setSelected({ ...selected, research_config: rc });
                 }}
-                className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
               >
                 {researchProviders.map((prov) => (
                   <optgroup key={prov} label={prov.charAt(0).toUpperCase() + prov.slice(1)}>
@@ -258,17 +241,15 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
                     ))}
                   </optgroup>
                 ))}
-              </select>
-            </label>
-            <label className="block">
-              <span className="text-xs font-medium text-secondary">{t("overviewTab.finalReportModel")}</span>
-              <select
+              </Select>
+            </Field>
+            <Field label={t("overviewTab.finalReportModel")}>
+              <Select
                 value={selected.research_config.final_report_model}
                 onChange={(e) => {
                   const rc = { ...selected.research_config!, final_report_model: e.target.value };
                   setSelected({ ...selected, research_config: rc });
                 }}
-                className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition"
               >
                 {researchProviders.map((prov) => (
                   <optgroup key={prov} label={prov.charAt(0).toUpperCase() + prov.slice(1)}>
@@ -277,24 +258,36 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
                     ))}
                   </optgroup>
                 ))}
-              </select>
-            </label>
+              </Select>
+            </Field>
           </div>
         </div>
       )}
 
       {selected.agent_type !== "deep_research" && (
-        <label className="block">
-          <span className="text-xs font-medium text-secondary">{t("overviewTab.instructionsSystemPrompt")}</span>
-          <textarea
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-baseline justify-between">
+            <span className="eyebrow">{t("overviewTab.instructionsSystemPrompt")}</span>
+            <span className="text-xs text-tertiary tabular-nums">
+              {(() => {
+                const approxTok = selected.system_prompt
+                  ? Math.max(1, Math.round(selected.system_prompt.length / 4))
+                  : 0;
+                return approxTok > 0
+                  ? t("detailPanel.metaTokens", { count: approxTok })
+                  : t("detailPanel.metaEmpty");
+              })()}
+            </span>
+          </div>
+          <Textarea
             value={selected.system_prompt || ""}
             onChange={(e) => setSelected({ ...selected, system_prompt: e.target.value })}
-            rows={5}
-            className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-sm mt-1 text-primary placeholder:text-tertiary focus:border-brand/50 focus:ring-2 focus:ring-brand/10 outline-none transition resize-y"
+            rows={10}
+            className="font-mono text-[13px] leading-relaxed"
             placeholder={t("overviewTab.systemPromptPlaceholder")}
           />
-        </label>
+        </div>
       )}
-    </>
+    </div>
   );
 }

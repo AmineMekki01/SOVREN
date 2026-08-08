@@ -1,13 +1,13 @@
 import { useTranslation } from "react-i18next";
-import { Loader2, Save, ChevronLeft, AlertTriangle, Eye, EyeOff, RotateCcw, Rocket, Users } from "lucide-react";
+import type { TFunction } from "i18next";
+import { Loader2, Save, ChevronLeft, Eye, RotateCcw, Rocket, Users } from "lucide-react";
 import type {
   AgentSetting, AgentSettingCreate, AgentVersion, AgentVersionDetail,
   AgentFeedbackSummary, MessageFeedback, AgentEvalTestSetDetail, AgentEvalRun,
   AgentEvalRunDetail, AgentEvalSchedule, DbUser, KnowledgeSource, UploadSettings,
   ModelOption, Skill, SkillCreate, EvalGateFailureDetail,
 } from "@/lib/api";
-import AgentIcon from "@/pages/admin/agents/AgentIcon";
-import { getAllTabs, hasDraftChanges, type TabKey } from "./agentUtils";
+import { getAllTabs, hasDraftChanges, AVAILABLE_TOOLS, type TabKey } from "./agentUtils";
 import OverviewTab from "./tabs/OverviewTab";
 import ToolsTab from "./tabs/ToolsTab";
 import SkillsTab from "./tabs/SkillsTab";
@@ -23,6 +23,9 @@ import VersionDiffModal from "./modals/VersionDiffModal";
 import FeedbackDetailModal from "./modals/FeedbackDetailModal";
 import { DeployModal, PublishModal } from "./modals/SimpleModals";
 import { LaunchRunModal, RunDetailModal, ContextModal } from "./modals/EvalModals";
+import Button from "@/components/ui/Button";
+import Tag from "@/components/ui/Tag";
+import { cn } from "@/components/ui/cn";
 
 interface Props {
   selected: AgentSetting;
@@ -111,6 +114,79 @@ interface Props {
   onBatchAssignSkills: (assign: string[], unassign: string[]) => Promise<void>;
 }
 
+const GROUPS: { labelKey: string; tabs: TabKey[] }[] = [
+  { labelKey: "detailPanel.groupDefine", tabs: ["overview", "knowledge", "skills"] },
+  { labelKey: "detailPanel.groupCanDo", tabs: ["tools", "routing", "workflow"] },
+  { labelKey: "detailPanel.groupMeetIt", tabs: ["prompts", "deploy", "versions"] },
+  { labelKey: "detailPanel.groupDoing", tabs: ["evaluation", "feedback"] },
+];
+
+interface TabMeta {
+  text: string;
+  empty: boolean;
+}
+
+function tabMeta(
+  key: TabKey,
+  s: AgentSetting,
+  t: TFunction,
+  extra: { agentSkillsCount: number; versionsCount: number; evalTestsCount: number; feedbackTotal: number }
+): TabMeta | null {
+  switch (key) {
+    case "overview": {
+      const approxTok = s.system_prompt ? Math.max(1, Math.round(s.system_prompt.length / 4)) : 0;
+      return approxTok > 0
+        ? { text: t("detailPanel.metaTokens", { count: approxTok }), empty: false }
+        : { text: t("detailPanel.metaEmpty"), empty: true };
+    }
+    case "knowledge": {
+      const n = s.connected_sources?.length ?? 0;
+      return n > 0
+        ? { text: t("detailPanel.metaSources", { count: n }), empty: false }
+        : { text: t("detailPanel.metaEmpty"), empty: true };
+    }
+    case "skills":
+      return extra.agentSkillsCount > 0
+        ? { text: String(extra.agentSkillsCount), empty: false }
+        : { text: t("detailPanel.metaEmpty"), empty: true };
+    case "tools": {
+      const n = s.tools?.length ?? 0;
+      return { text: t("detailPanel.metaOfTotal", { count: n, total: AVAILABLE_TOOLS.length }), empty: n === 0 };
+    }
+    case "routing":
+      if (s.is_orchestrator) return { text: t("detailPanel.metaSupervising"), empty: false };
+      if (s.is_router) return { text: t("detailPanel.metaRouting"), empty: false };
+      return { text: t("detailPanel.metaOff"), empty: true };
+    case "workflow":
+      return null;
+    case "prompts": {
+      const n = s.suggested_prompts?.length ?? 0;
+      return { text: t("detailPanel.metaOfSix", { count: n }), empty: n === 0 };
+    }
+    case "deploy": {
+      const label =
+        s.visibility === "admin_only"
+          ? t("deployTab.visibilityAdminOnly")
+          : s.visibility === "restricted"
+          ? t("deployTab.visibilityRestricted")
+          : t("deployTab.visibilityAll");
+      return { text: label, empty: false };
+    }
+    case "versions":
+      return extra.versionsCount > 0 ? { text: String(extra.versionsCount), empty: false } : null;
+    case "evaluation":
+      return extra.evalTestsCount > 0
+        ? { text: t("detailPanel.metaTests", { count: extra.evalTestsCount }), empty: false }
+        : null;
+    case "feedback":
+      return extra.feedbackTotal > 0
+        ? { text: String(extra.feedbackTotal), empty: false }
+        : { text: t("detailPanel.metaNoneYet"), empty: true };
+    default:
+      return null;
+  }
+}
+
 export default function AgentDetailPanel(props: Props) {
   const { t } = useTranslation("adminAgents");
   const s = props.selected;
@@ -118,121 +194,105 @@ export default function AgentDetailPanel(props: Props) {
   const visibleTabs = s.agent_type === "deep_research"
     ? allTabs.filter((tab) => ["overview", "knowledge", "deploy", "versions", "feedback"].includes(tab.key))
     : allTabs;
+  const showDiscardAndTest = s.is_published && hasDraftChanges(s);
+  const metaExtra = {
+    agentSkillsCount: props.agentSkills.length,
+    versionsCount: props.versions.length,
+    evalTestsCount: props.evalTestSets.length,
+    feedbackTotal: props.feedbackSummary?.total ?? 0,
+  };
 
   return (
     <div className="flex-1 min-w-0 h-full">
-      <div className="bg-card border border-line rounded-xl shadow-sm flex flex-col h-full">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-line">
-          <div className="flex items-center gap-3 min-w-0">
+      <div className="flex h-full flex-col border border-line bg-card">
+        <div className="flex items-center justify-between gap-4 border-b border-line px-5 py-4">
+          <div className="flex min-w-0 items-center gap-3">
             <button
               onClick={props.onClose}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-secondary transition hover:bg-hover"
+              className="p-2 text-tertiary transition hover:bg-hover hover:text-primary"
+              aria-label={t("detailPanel.backToList")}
+              title={t("detailPanel.backToList")}
             >
               <ChevronLeft className="h-4 w-4" />
-              {t("detailPanel.backToList")}
             </button>
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand/10 border border-brand/20">
-                <AgentIcon slug={s.slug} size={18} />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="font-semibold text-primary">{s.name || s.slug}</h2>
-                  {s.is_published ? (
-                    hasDraftChanges(s) ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-medium text-warning border border-warning/20">
-                        <AlertTriangle className="h-3 w-3" />
-                        {t("detailPanel.modified")}
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-success-soft px-2 py-0.5 text-[11px] font-medium text-success border border-success/20">
-                        <Eye className="h-3 w-3" />
-                        {t("detailPanel.published")}
-                      </span>
-                    )
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center bg-brand text-xs font-extrabold text-white">
+              {(s.name || s.slug).slice(0, 2).toUpperCase()}
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h2 className="truncate text-lg font-extrabold tracking-tight text-primary">{s.name || s.slug}</h2>
+                {s.is_published ? (
+                  hasDraftChanges(s) ? (
+                    <Tag variant="accent">{t("detailPanel.modified")}</Tag>
                   ) : (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-hover/70 px-2 py-0.5 text-[11px] font-medium text-secondary border border-line/70">
-                      <EyeOff className="h-3 w-3" />
-                      {t("detailPanel.draft")}
-                    </span>
-                  )}
-                </div>
-                <span className="text-xs text-tertiary uppercase tracking-wide">{s.slug}</span>
+                    <Tag variant="success">{t("detailPanel.published")}</Tag>
+                  )
+                ) : (
+                  <Tag variant="neutral">{t("detailPanel.draft")}</Tag>
+                )}
               </div>
+              <p className="eyebrow mt-0.5 truncate">
+                {s.slug} · {s.agent_type}
+                {s.created_by ? ` · ${t("detailPanel.ownedBy", { owner: s.created_by })}` : ""}
+              </p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={props.onOpenDeployModal}
-              className="flex items-center gap-1.5 text-sm bg-card hover:bg-hover border border-line/60 px-3 py-2 rounded-lg transition"
-            >
+          <div className="flex shrink-0 items-center gap-2">
+            <Button variant="secondary" onClick={props.onOpenDeployModal}>
               <Users className="h-3.5 w-3.5" />
               {t("deployModal.title")}
-            </button>
-            {s.is_published && hasDraftChanges(s) && (
-              <>
-                <button
-                  onClick={props.onTestDraft}
-                  className="flex items-center gap-1.5 text-sm bg-card hover:bg-hover border border-line/60 px-3 py-2 rounded-lg transition"
-                >
-                  <Eye className="h-3.5 w-3.5" />
-                  {t("detailPanel.testDraft")}
-                </button>
-                <button
-                  onClick={props.onDiscardDraft}
-                  className="flex items-center gap-1.5 text-sm bg-card hover:bg-hover border border-line/60 px-3 py-2 rounded-lg transition"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  {t("detailPanel.discard")}
-                </button>
-                <button
-                  onClick={props.onOpenPublishModal}
-                  className="flex items-center gap-1.5 text-sm bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 px-3 py-2 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
-                >
-                  <Rocket className="h-3.5 w-3.5" />
-                  {t("detailPanel.publish")}
-                </button>
-              </>
+            </Button>
+            {showDiscardAndTest && (
+              <Button variant="secondary" onClick={props.onTestDraft}>
+                <Eye className="h-3.5 w-3.5" />
+                {t("detailPanel.testDraft")}
+              </Button>
             )}
-            {!s.is_published && (
-              <button
-                onClick={props.onOpenPublishModal}
-                className="flex items-center gap-1.5 text-sm bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 px-3 py-2 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
-              >
-                <Rocket className="h-3.5 w-3.5" />
-                {t("detailPanel.publish")}
-              </button>
-            )}
+            <Button variant="primary" onClick={props.onOpenPublishModal}>
+              <Rocket className="h-3.5 w-3.5" />
+              {t("detailPanel.publish")}
+            </Button>
           </div>
         </div>
 
         <div className="flex flex-1 min-h-0">
-          <div className="w-56 shrink-0 border-r border-line bg-canvas p-3 h-full overflow-y-auto">
-            <div className="mb-3 px-2 text-[11px] font-medium uppercase tracking-wide text-tertiary">
-              {t("detailPanel.sections")}
-            </div>
-            <div className="space-y-1">
-              {visibleTabs.map((tab) => {
-                const Icon = tab.icon;
-                const active = props.activeTab === tab.key;
-                return (
-                  <button
-                    key={tab.key}
-                    onClick={() => props.setActiveTab(tab.key)}
-                    className={
-                      "flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm transition " +
-                      (active
-                        ? "border-brand/20 bg-brand/10 font-medium text-primary"
-                        : "border-transparent text-tertiary hover:border-line hover:bg-hover hover:text-primary")
-                    }
-                  >
-                    <Icon className={"h-4 w-4 " + (active ? "text-brand" : "text-tertiary")} />
-                    {tab.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          <nav className="w-64 shrink-0 overflow-y-auto border-r border-line bg-canvas py-3">
+            {GROUPS.map((group) => {
+              const keysInGroup = group.tabs.filter((k) => visibleTabs.some((vt) => vt.key === k));
+              if (keysInGroup.length === 0) return null;
+              return (
+                <div key={group.labelKey} className="mb-4">
+                  <p className="eyebrow mb-1 px-4">{t(group.labelKey)}</p>
+                  {keysInGroup.map((key) => {
+                    const tab = visibleTabs.find((vt) => vt.key === key)!;
+                    const Icon = tab.icon;
+                    const active = props.activeTab === key;
+                    const meta = tabMeta(key, s, t, metaExtra);
+                    return (
+                      <button
+                        key={key}
+                        onClick={() => props.setActiveTab(key)}
+                        className={cn(
+                          "flex w-full items-center gap-2 border-l-2 py-2 pl-3.5 pr-4 text-left text-sm transition",
+                          active
+                            ? "border-brand bg-hover font-medium text-primary"
+                            : "border-transparent text-secondary hover:bg-hover hover:text-primary"
+                        )}
+                      >
+                        <Icon className={cn("h-4 w-4 shrink-0", active ? "text-brand" : "text-tertiary")} />
+                        <span className="min-w-0 flex-1 truncate">{tab.label}</span>
+                        {meta && (
+                          <span className={cn("shrink-0 text-[10.5px] tabular-nums", meta.empty ? "text-brand" : "text-tertiary")}>
+                            {meta.text}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })}
+          </nav>
 
           <div className="flex-1 overflow-y-auto p-5 space-y-4">
             {props.activeTab === "overview" && (
@@ -295,15 +355,23 @@ export default function AgentDetailPanel(props: Props) {
           </div>
         </div>
 
-        <div className="flex justify-end px-5 py-4 border-t border-line">
-          <button
-            onClick={props.onSave}
-            disabled={props.saving || !props.isDirty}
-            className="flex items-center gap-1.5 bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 disabled:opacity-50 px-4 py-2.5 rounded-lg text-sm font-medium text-white transition shadow-lg shadow-brand/15"
-          >
-            {props.saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-            {props.saving ? t("detailPanel.saving") : t("detailPanel.saveChanges")}
-          </button>
+        <div className="flex items-center gap-3 border-t border-line bg-soft px-5 py-3">
+          <span className={cn("h-2 w-2 shrink-0", props.isDirty ? "bg-brand" : "bg-line")} />
+          <p className="text-sm text-secondary">
+            {props.isDirty ? t("detailPanel.unsavedChanges") : t("detailPanel.noUnsavedChanges")}
+          </p>
+          <div className="ml-auto flex items-center gap-2">
+            {showDiscardAndTest && (
+              <Button variant="ghost" onClick={props.onDiscardDraft}>
+                <RotateCcw className="h-3.5 w-3.5" />
+                {t("detailPanel.discard")}
+              </Button>
+            )}
+            <Button variant="secondary" onClick={props.onSave} disabled={props.saving || !props.isDirty}>
+              {props.saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+              {props.saving ? t("detailPanel.saving") : t("detailPanel.saveChanges")}
+            </Button>
+          </div>
         </div>
       </div>
 

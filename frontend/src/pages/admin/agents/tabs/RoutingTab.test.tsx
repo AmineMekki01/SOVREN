@@ -51,8 +51,8 @@ describe("RoutingTab", () => {
       <RoutingTab selected={selected} setSelected={setSelected} agents={[selected]} toggleRoute={vi.fn()} />
     );
 
-    const checkbox = screen.getByRole("checkbox", { name: /enableRouting/i });
-    await user.click(checkbox);
+    const radio = screen.getByRole("radio", { name: /enableRouting/i });
+    await user.click(radio);
 
     expect(setSelected).toHaveBeenCalledWith({ ...selected, is_router: true, is_orchestrator: false });
   });

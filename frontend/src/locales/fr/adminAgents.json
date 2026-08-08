@@ -1,7 +1,9 @@
 {
   "toolsTab": {
     "enabledTools": "Outils activés",
-    "description": "Choisissez ce que cet agent peut faire au-delà de répondre à partir de ses sources de connaissances."
+    "description": "Choisissez ce que cet agent peut faire au-delà de répondre à partir de ses sources de connaissances.",
+    "writesTag": "Écrit dans Jira",
+    "readOnlyTag": "Lecture seule"
   },
   "versionsTab": {
     "title": "Historique des versions",
@@ -96,7 +98,27 @@
     "publish": "Publier",
     "sections": "Sections",
     "saving": "Enregistrement…",
-    "saveChanges": "Enregistrer les modifications"
+    "saveChanges": "Enregistrer les modifications",
+    "ownedBy": "détenu par {{owner}}",
+    "groupDefine": "Définir",
+    "groupCanDo": "Ce qu'il peut faire",
+    "groupMeetIt": "Comment on le rencontre",
+    "groupDoing": "Comment il se comporte",
+    "metaTokens_one": "~{{count}} tok",
+    "metaTokens_other": "~{{count}} tok",
+    "metaEmpty": "aucun",
+    "metaSources_one": "{{count}} source",
+    "metaSources_other": "{{count}} sources",
+    "metaOfTotal": "{{count}} sur {{total}}",
+    "metaOff": "désactivé",
+    "metaRouting": "routage",
+    "metaSupervising": "supervision",
+    "metaOfSix": "{{count}} sur 6",
+    "metaTests_one": "{{count}} test",
+    "metaTests_other": "{{count}} tests",
+    "metaNoneYet": "aucun pour l'instant",
+    "unsavedChanges": "Vous avez des modifications non enregistrées.",
+    "noUnsavedChanges": "Aucune modification non enregistrée."
   },
   "knowledgeTab": {
     "topKLabel": "Top-K de récupération (1-20)",
@@ -109,7 +131,9 @@
     "connectedSourcesHint": "Sélectionnez les sources de connaissances dont cet agent peut extraire des informations. La récupération est activée automatiquement dès qu'une source est connectée.",
     "noSourcesConfigured": "Aucune source configurée. Rendez-vous dans Sources de connaissances pour ajouter des documents.",
     "sourcesConnected_one": "{{count}} source connectée. La récupération est active.",
-    "sourcesConnected_other": "{{count}} sources connectées. La récupération est active."
+    "sourcesConnected_other": "{{count}} sources connectées. La récupération est active.",
+    "chunksWord": "segments",
+    "syncedAgo": "synchronisé il y a {{time}}"
   },
   "versionDiffModal": {
     "versionTitle": "Version v{{number}}",
@@ -129,6 +153,8 @@
     "close": "Fermer"
   },
   "agentToAgentTab": {
+    "aloneTitle": "Répond seul",
+    "aloneDescription": "Gère toute la conversation avec ses propres connaissances, outils et compétences. Le bon choix pour la plupart des spécialistes.",
     "enableRouting": "Activer le routage",
     "routingDescription": "Cet agent classe l'intention de l'utilisateur et achemine la conversation vers un seul agent spécialiste.",
     "routesTo": "Achemine vers (agents spécialistes)",
@@ -643,6 +669,7 @@
     "draftOnly": "Brouillon uniquement",
     "enabled": "Activé",
     "lastRun": "Dernière exécution",
+    "neverRun": "Jamais exécuté",
     "backToList": "Retour aux workflows"
   },
   "workflowVersionsPanel": {

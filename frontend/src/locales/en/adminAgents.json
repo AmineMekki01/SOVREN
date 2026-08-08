@@ -1,7 +1,9 @@
 {
   "toolsTab": {
     "enabledTools": "Enabled Tools",
-    "description": "Choose what this agent can do beyond answering from its knowledge sources."
+    "description": "Choose what this agent can do beyond answering from its knowledge sources.",
+    "writesTag": "Writes to Jira",
+    "readOnlyTag": "Read only"
   },
   "versionsTab": {
     "title": "Version History",
@@ -96,7 +98,27 @@
     "publish": "Publish",
     "sections": "Sections",
     "saving": "Saving…",
-    "saveChanges": "Save Changes"
+    "saveChanges": "Save Changes",
+    "ownedBy": "owned by {{owner}}",
+    "groupDefine": "Define",
+    "groupCanDo": "What it can do",
+    "groupMeetIt": "How people meet it",
+    "groupDoing": "How it's doing",
+    "metaTokens_one": "~{{count}} tok",
+    "metaTokens_other": "~{{count}} tok",
+    "metaEmpty": "none",
+    "metaSources_one": "{{count}} source",
+    "metaSources_other": "{{count}} sources",
+    "metaOfTotal": "{{count}} of {{total}}",
+    "metaOff": "off",
+    "metaRouting": "routing",
+    "metaSupervising": "supervising",
+    "metaOfSix": "{{count}} of 6",
+    "metaTests_one": "{{count}} test",
+    "metaTests_other": "{{count}} tests",
+    "metaNoneYet": "none yet",
+    "unsavedChanges": "You have unsaved changes.",
+    "noUnsavedChanges": "No unsaved changes."
   },
   "knowledgeTab": {
     "topKLabel": "Retrieval Top-K (1-20)",
@@ -109,7 +131,9 @@
     "connectedSourcesHint": "Select the knowledge sources this agent can retrieve from. Retrieval is automatically enabled when at least one source is connected.",
     "noSourcesConfigured": "No sources configured. Go to Knowledge Sources to add documents.",
     "sourcesConnected_one": "{{count}} source connected. Retrieval is active.",
-    "sourcesConnected_other": "{{count}} sources connected. Retrieval is active."
+    "sourcesConnected_other": "{{count}} sources connected. Retrieval is active.",
+    "chunksWord": "chunks",
+    "syncedAgo": "synced {{time}} ago"
   },
   "versionDiffModal": {
     "versionTitle": "Version v{{number}}",
@@ -129,6 +153,8 @@
     "close": "Close"
   },
   "agentToAgentTab": {
+    "aloneTitle": "Answers on its own",
+    "aloneDescription": "Handles the whole conversation with its own knowledge, tools and skills. The right choice for most specialists.",
     "enableRouting": "Enable Routing",
     "routingDescription": "This agent classifies user intent and routes the conversation to a single specialist agent.",
     "routesTo": "Routes To (Specialist Agents)",
@@ -643,6 +669,7 @@
     "draftOnly": "Draft only",
     "enabled": "Enabled",
     "lastRun": "Last run",
+    "neverRun": "Never run",
     "backToList": "Back to workflows"
   },
   "workflowVersionsPanel": {

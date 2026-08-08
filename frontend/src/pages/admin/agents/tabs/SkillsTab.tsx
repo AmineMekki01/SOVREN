@@ -1,7 +1,13 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Plus, Pencil, Trash2, X, Save, Loader2, ExternalLink, Eye, Sparkles } from "lucide-react";
+import { Plus, Pencil, Trash2, Save, Loader2, ExternalLink, Sparkles } from "lucide-react";
 import type { Skill, SkillCreate } from "@/lib/api";
+import Modal from "@/components/ui/Modal";
+import Field from "@/components/ui/Field";
+import Input from "@/components/ui/Input";
+import Textarea from "@/components/ui/Textarea";
+import Button from "@/components/ui/Button";
+import Tag from "@/components/ui/Tag";
 
 interface Props {
   agentSlug: string;
@@ -135,60 +141,42 @@ export default function SkillsTab({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="max-w-[920px] space-y-6">
       {/* Per-agent skills */}
       <div>
-        <div className="flex items-center justify-between mb-3">
-          <div>
-            <span className="text-xs font-medium text-secondary">{t("skillsTab.agentSkills")}</span>
-            <p className="text-xs text-tertiary mt-0.5">{t("skillsTab.agentSkillsHint")}</p>
-          </div>
-          <button
-            onClick={openCreate}
-            className="flex items-center gap-1.5 text-xs bg-brand/10 hover:bg-brand/20 text-brand border border-brand/20 px-3 py-1.5 rounded-lg transition"
-          >
+        <div className="mb-2 flex items-baseline gap-3">
+          <p className="eyebrow">{t("skillsTab.agentSkills")} · {agentSkills.length}</p>
+          <Button variant="secondary" size="sm" onClick={openCreate} className="ml-auto">
             <Plus className="h-3.5 w-3.5" />
             {t("skillsTab.createSkill")}
-          </button>
+          </Button>
         </div>
+        <p className="mb-2 text-xs text-tertiary">{t("skillsTab.agentSkillsHint")}</p>
 
         {agentSkills.length === 0 ? (
-          <div className="text-sm text-tertiary py-6 text-center border border-dashed border-line rounded-lg">
+          <div className="border border-dashed border-line py-6 text-center text-sm text-tertiary">
             {t("skillsTab.noAgentSkills")}
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div className="border border-line">
             {agentSkills.map((skill) => (
               <div
                 key={skill.id}
-                className="group relative p-3 border border-line rounded-xl bg-card hover:border-brand/30 transition cursor-pointer"
+                className="group flex cursor-pointer items-center gap-3 border-t border-line px-3 py-2.5 text-sm transition first:border-t-0 hover:bg-hover"
                 onClick={() => setViewing(skill)}
               >
-                <div className="flex items-start justify-between gap-2 mb-2">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <Sparkles className="h-3.5 w-3.5 text-brand shrink-0" />
-                    <span className="text-sm font-medium text-primary truncate">{skill.name}</span>
-                  </div>
-                  <button
-                    onClick={(e) => { e.stopPropagation(); onToggleSkill(skill.id); }}
-                    className={`h-4 w-4 shrink-0 rounded border transition ${
-                      skill.is_enabled
-                        ? "bg-brand border-brand"
-                        : "bg-canvas border-line hover:border-brand/50"
-                    }`}
-                  />
+                <button
+                  onClick={(e) => { e.stopPropagation(); onToggleSkill(skill.id); }}
+                  className={`h-4 w-4 shrink-0 border transition ${
+                    skill.is_enabled ? "border-brand bg-brand" : "border-line bg-card hover:border-brand/50"
+                  }`}
+                />
+                <Sparkles className="h-3.5 w-3.5 shrink-0 text-brand" />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium text-primary">{skill.name}</p>
+                  <p className="truncate text-xs text-tertiary">{skill.description}</p>
                 </div>
-                <p className="text-xs text-tertiary line-clamp-2">{skill.description}</p>
-                {!skill.is_enabled && (
-                  <span className="absolute top-2 right-8 text-[9px] uppercase tracking-wide text-tertiary bg-hover px-1.5 py-0.5 rounded">
-                    {t("skillsTab.disabled")}
-                  </span>
-                )}
-                <div className="flex items-center gap-1 mt-2 opacity-0 group-hover:opacity-100 transition">
-                  <span className="text-[10px] text-tertiary flex items-center gap-1">
-                    <Eye className="h-3 w-3" /> {t("skillsTab.clickToView")}
-                  </span>
-                </div>
+                {!skill.is_enabled && <Tag variant="neutral">{t("skillsTab.disabled")}</Tag>}
               </div>
             ))}
           </div>
@@ -197,87 +185,63 @@ export default function SkillsTab({
 
       {/* Shared library skills */}
       <div>
-        <div className="flex items-center justify-between mb-3">
-          <div>
-            <span className="text-xs font-medium text-secondary">{t("skillsTab.sharedLibrarySkills")}</span>
-            <p className="text-xs text-tertiary mt-0.5">{t("skillsTab.sharedLibraryHint")}</p>
-          </div>
-          <a
-            href="/admin/skills"
-            className="flex items-center gap-1 text-xs text-brand hover:underline"
-          >
+        <div className="mb-2 flex items-baseline gap-3">
+          <p className="eyebrow">{t("skillsTab.sharedLibrarySkills")}</p>
+          <a href="/admin/skills" className="ml-auto flex items-center gap-1 text-xs text-brand hover:underline">
             {t("skillsTab.manageLibrary")}
             <ExternalLink className="h-3 w-3" />
           </a>
         </div>
+        <p className="mb-2 text-xs text-tertiary">{t("skillsTab.sharedLibraryHint")}</p>
 
         {sharedSkills.length === 0 ? (
-          <div className="text-sm text-tertiary py-6 text-center border border-dashed border-line rounded-lg">
+          <div className="border border-dashed border-line py-6 text-center text-sm text-tertiary">
             {t("skillsTab.noSharedSkills")}
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="border border-line">
               {sharedSkills.map((skill) => {
                 const checked = isChecked(skill.id);
                 const isPending = pendingChecks.has(skill.id) || pendingUnchecks.has(skill.id);
                 return (
                   <div
                     key={skill.id}
-                    className={`group relative p-3 border rounded-xl bg-card cursor-pointer transition ${
-                      isPending ? "border-brand/40 ring-1 ring-brand/20" : "border-line hover:border-brand/30"
-                    } ${checked ? "border-brand/30" : ""}`}
+                    className={`flex cursor-pointer items-center gap-3 border-t border-line px-3 py-2.5 text-sm transition first:border-t-0 hover:bg-hover ${
+                      isPending ? "bg-brand-soft" : ""
+                    }`}
                     onClick={() => setViewing(skill)}
                   >
-                    <div className="flex items-start justify-between gap-2 mb-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <Sparkles className="h-3.5 w-3.5 text-brand shrink-0" />
-                        <span className="text-sm font-medium text-primary truncate">{skill.name}</span>
-                      </div>
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleCheck(skill.id)}
-                        onClick={(e) => e.stopPropagation()}
-                        className="h-4 w-4 shrink-0 accent-brand cursor-pointer"
-                      />
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleCheck(skill.id)}
+                      onClick={(e) => e.stopPropagation()}
+                      className="h-[15px] w-[15px] shrink-0 cursor-pointer accent-brand"
+                    />
+                    <Sparkles className="h-3.5 w-3.5 shrink-0 text-brand" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-medium text-primary">{skill.name}</p>
+                      <p className="truncate text-xs text-tertiary">{skill.description}</p>
                     </div>
-                    <p className="text-xs text-tertiary line-clamp-2">{skill.description}</p>
-                    {isPending && (
-                      <span className="absolute top-2 right-8 text-[9px] uppercase tracking-wide text-brand bg-brand/10 px-1.5 py-0.5 rounded">
-                        {t("skillsTab.pending")}
-                      </span>
-                    )}
-                    <div className="flex items-center gap-1 mt-2 opacity-0 group-hover:opacity-100 transition">
-                      <span className="text-[10px] text-tertiary flex items-center gap-1">
-                        <Eye className="h-3 w-3" /> {t("skillsTab.clickToView")}
-                      </span>
-                    </div>
+                    {isPending && <Tag variant="accent">{t("skillsTab.pending")}</Tag>}
                   </div>
                 );
               })}
             </div>
 
             {hasPendingChanges && (
-              <div className="flex items-center justify-end gap-2 mt-3 pt-3 border-t border-line">
-                <span className="text-xs text-tertiary mr-auto">
+              <div className="mt-3 flex items-center justify-end gap-2 border-t border-line pt-3">
+                <span className="mr-auto text-xs text-tertiary">
                   {t("skillsTab.pendingChanges", { count: pendingChecks.size + pendingUnchecks.size })}
                 </span>
-                <button
-                  onClick={handleDiscardChanges}
-                  disabled={batchSaving}
-                  className="px-3 py-1.5 text-xs border border-line rounded-lg hover:bg-hover transition"
-                >
+                <Button variant="secondary" size="sm" onClick={handleDiscardChanges} disabled={batchSaving}>
                   {t("skillsTab.discard")}
-                </button>
-                <button
-                  onClick={handleBatchSave}
-                  disabled={batchSaving}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-brand from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 disabled:opacity-50 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
-                >
+                </Button>
+                <Button variant="primary" size="sm" onClick={handleBatchSave} disabled={batchSaving}>
                   {batchSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
                   {batchSaving ? t("skillsTab.saving") : t("skillsTab.saveChanges")}
-                </button>
+                </Button>
               </div>
             )}
           </>
@@ -285,132 +249,92 @@ export default function SkillsTab({
       </div>
 
       {/* Skill view popup */}
-      {viewing && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => setViewing(null)}>
-          <div
-            className="bg-card border border-line rounded-xl shadow-xl w-full max-w-lg max-h-[80vh] flex flex-col"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between px-5 py-4 border-b border-line">
-              <div className="flex items-center gap-2 min-w-0">
-                <Sparkles className="h-4 w-4 text-brand shrink-0" />
-                <h3 className="font-semibold text-primary truncate">{viewing.name}</h3>
-                {!viewing.is_enabled && (
-                  <span className="text-[10px] uppercase tracking-wide text-tertiary bg-hover px-1.5 py-0.5 rounded shrink-0">{t("skillsTab.disabled")}</span>
-                )}
-              </div>
-              <button onClick={() => setViewing(null)} className="p-1.5 rounded-lg hover:bg-hover text-tertiary shrink-0">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+      <Modal open={!!viewing} onClose={() => setViewing(null)} title={viewing?.name} className="w-full max-w-lg max-h-[80vh] flex flex-col">
+        {viewing && (
+          <>
+            <div className="flex-1 space-y-4 overflow-y-auto p-5">
+              {!viewing.is_enabled && <Tag variant="neutral">{t("skillsTab.disabled")}</Tag>}
               <div>
-                <span className="text-xs font-medium text-secondary">{t("skillsTab.description")}</span>
-                <p className="text-sm text-primary mt-1">{viewing.description}</p>
+                <p className="eyebrow">{t("skillsTab.description")}</p>
+                <p className="mt-1 text-sm text-primary">{viewing.description}</p>
               </div>
               {viewing.content && (
                 <div>
-                  <span className="text-xs font-medium text-secondary">{t("skillsTab.content")}</span>
-                  <pre className="mt-1 text-xs font-mono text-secondary bg-canvas border border-line rounded-lg p-3 overflow-x-auto whitespace-pre-wrap max-h-60 overflow-y-auto">
+                  <p className="eyebrow">{t("skillsTab.content")}</p>
+                  <pre className="mt-1 max-h-60 overflow-x-auto overflow-y-auto whitespace-pre-wrap border border-line bg-canvas p-3 font-mono text-xs text-secondary">
                     {viewing.content}
                   </pre>
                 </div>
               )}
             </div>
             {agentSkills.some((s) => s.id === viewing.id) && (
-              <div className="flex justify-end gap-2 px-5 py-4 border-t border-line">
-                <button
+              <div className="flex justify-end gap-2 border-t border-line px-5 py-4">
+                <Button
+                  variant="danger"
                   onClick={() => {
                     if (confirm(t("skillsTab.deleteSkillConfirm", { name: viewing.name }))) {
                       onDeleteSkill(viewing.id);
                       setViewing(null);
                     }
                   }}
-                  className="flex items-center gap-1.5 px-3 py-2 text-sm border border-danger/30 text-danger rounded-lg hover:bg-danger-soft transition"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   {t("skillsTab.delete")}
-                </button>
-                <button
-                  onClick={() => openEdit(viewing)}
-                  className="flex items-center gap-1.5 px-3 py-2 text-sm bg-brand from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
-                >
+                </Button>
+                <Button variant="primary" onClick={() => openEdit(viewing)}>
                   <Pencil className="h-3.5 w-3.5" />
                   {t("skillsTab.edit")}
-                </button>
+                </Button>
               </div>
             )}
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </Modal>
 
       {/* Skill editor modal */}
-      {showEditor && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => setShowEditor(false)}>
-          <div
-            className="bg-card border border-line rounded-xl shadow-xl w-full max-w-2xl max-h-[80vh] flex flex-col"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between px-5 py-4 border-b border-line">
-              <h3 className="font-semibold text-primary">{editing ? t("skillsTab.editSkill") : t("skillsTab.createSkillTitle")}</h3>
-              <button onClick={() => setShowEditor(false)} className="p-1.5 rounded-lg hover:bg-hover text-tertiary">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto p-5 space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-secondary mb-1">{t("skillsTab.name")}</label>
-                <input
-                  type="text"
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder={t("skillsTab.namePlaceholder")}
-                  className="w-full px-3 py-2 text-sm bg-canvas border border-line rounded-lg focus:outline-none focus:border-brand"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-secondary mb-1">{t("skillsTab.description")}</label>
-                <textarea
-                  value={form.description}
-                  onChange={(e) => setForm({ ...form, description: e.target.value })}
-                  placeholder={t("skillsTab.descriptionPlaceholder")}
-                  rows={2}
-                  className="w-full px-3 py-2 text-sm bg-canvas border border-line rounded-lg focus:outline-none focus:border-brand resize-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-secondary mb-1">{t("skillsTab.contentSkillMd")}</label>
-                <textarea
-                  value={form.content}
-                  onChange={(e) => setForm({ ...form, content: e.target.value })}
-                  placeholder={"# skill-name\n\n## Instructions\n1. Step one\n2. Step two\n..."}
-                  rows={12}
-                  className="w-full px-3 py-2 text-sm font-mono bg-canvas border border-line rounded-lg focus:outline-none focus:border-brand resize-y"
-                />
-                <p className="text-xs text-tertiary mt-1">
-                  {t("skillsTab.contentHint")}
-                </p>
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 px-5 py-4 border-t border-line">
-              <button
-                onClick={() => setShowEditor(false)}
-                className="px-4 py-2 text-sm border border-line rounded-lg hover:bg-hover transition"
-              >
-                {t("skillsTab.cancel")}
-              </button>
-              <button
-                onClick={handleSave}
-                disabled={saving || !form.name.trim() || !form.description.trim()}
-                className="flex items-center gap-1.5 px-4 py-2 text-sm bg-brand from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 disabled:opacity-50 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
-              >
-                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                {saving ? t("skillsTab.saving") : t("skillsTab.saveSkill")}
-              </button>
-            </div>
-          </div>
+      <Modal
+        open={showEditor}
+        onClose={() => setShowEditor(false)}
+        title={editing ? t("skillsTab.editSkill") : t("skillsTab.createSkillTitle")}
+        className="flex max-h-[80vh] w-full max-w-2xl flex-col"
+      >
+        <div className="flex-1 space-y-4 overflow-y-auto p-5">
+          <Field label={t("skillsTab.name")}>
+            <Input
+              type="text"
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              placeholder={t("skillsTab.namePlaceholder")}
+            />
+          </Field>
+          <Field label={t("skillsTab.description")}>
+            <Textarea
+              value={form.description}
+              onChange={(e) => setForm({ ...form, description: e.target.value })}
+              placeholder={t("skillsTab.descriptionPlaceholder")}
+              rows={2}
+            />
+          </Field>
+          <Field label={t("skillsTab.contentSkillMd")} hint={t("skillsTab.contentHint")}>
+            <Textarea
+              value={form.content}
+              onChange={(e) => setForm({ ...form, content: e.target.value })}
+              placeholder={"# skill-name\n\n## Instructions\n1. Step one\n2. Step two\n..."}
+              rows={12}
+              className="resize-y font-mono"
+            />
+          </Field>
         </div>
-      )}
+        <div className="flex justify-end gap-2 border-t border-line px-5 py-4">
+          <Button variant="secondary" onClick={() => setShowEditor(false)}>
+            {t("skillsTab.cancel")}
+          </Button>
+          <Button variant="primary" onClick={handleSave} disabled={saving || !form.name.trim() || !form.description.trim()}>
+            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+            {saving ? t("skillsTab.saving") : t("skillsTab.saveSkill")}
+          </Button>
+        </div>
+      </Modal>
     </div>
   );
 }

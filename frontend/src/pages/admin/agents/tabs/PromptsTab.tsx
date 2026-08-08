@@ -2,6 +2,8 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import type { AgentSetting } from "@/lib/api";
+import Input from "@/components/ui/Input";
+import Button from "@/components/ui/Button";
 
 interface Props {
   selected: AgentSetting;
@@ -29,12 +31,12 @@ export default function PromptsTab({ selected, setSelected }: Props) {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="max-w-[760px] space-y-4">
       <p className="text-xs text-tertiary">{t("promptsTab.description")}</p>
 
       <div className="flex items-start gap-2">
         <div className="flex-1">
-          <input
+          <Input
             type="text"
             value={draft}
             onChange={(e) => setDraft(e.target.value.slice(0, MAX_LENGTH))}
@@ -46,45 +48,42 @@ export default function PromptsTab({ selected, setSelected }: Props) {
             }}
             placeholder={t("promptsTab.inputPlaceholder")}
             disabled={atCap}
-            className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-primary placeholder:text-tertiary disabled:opacity-50"
           />
-          <span className="mt-1 block text-xs text-tertiary">
-            {t("promptsTab.charCountHint", { count: draft.length })}
-          </span>
         </div>
-        <button
-          type="button"
-          onClick={addPrompt}
-          disabled={atCap || !draft.trim()}
-          className="rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary transition hover:bg-hover disabled:opacity-50"
-        >
+        <Button variant="secondary" onClick={addPrompt} disabled={atCap || !draft.trim()}>
           {t("promptsTab.addButton")}
-        </button>
+        </Button>
       </div>
+      <p className="eyebrow -mt-2">
+        {t("promptsTab.charCountHint", { count: draft.length })} · {prompts.length} / {MAX_PROMPTS}
+      </p>
 
       {atCap && <p className="text-xs text-warning">{t("promptsTab.capReachedHint")}</p>}
 
       {prompts.length === 0 ? (
         <p className="text-xs text-tertiary">{t("promptsTab.emptyState")}</p>
       ) : (
-        <ul className="space-y-2">
+        <div className="border border-line">
           {prompts.map((p, i) => (
-            <li
+            <div
               key={i}
-              className="flex items-center justify-between gap-2 rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-secondary"
+              className="flex items-start gap-3 border-t border-line px-3 py-2.5 text-sm first:border-t-0"
             >
-              <span>{p}</span>
+              <span className="pt-0.5 text-[11px] font-extrabold tracking-widest text-brand">
+                {String(i + 1).padStart(2, "0")}
+              </span>
+              <span className="flex-1 text-primary">{p}</span>
               <button
                 type="button"
                 onClick={() => removePrompt(i)}
                 aria-label={t("promptsTab.removeButton")}
-                className="shrink-0 rounded p-1 text-tertiary transition hover:bg-hover hover:text-primary"
+                className="shrink-0 p-1 text-tertiary transition hover:bg-hover hover:text-primary"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
-            </li>
+            </div>
           ))}
-        </ul>
+        </div>
       )}
     </div>
   );
