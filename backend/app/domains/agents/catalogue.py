@@ -24,6 +24,7 @@ class ModelEntry:
     cost_per_1k_out: float | None = None
     emits_reasoning: bool = False
     open_weight: bool = False
+    supports_reasoning_effort: bool = False
 
 
 
@@ -31,13 +32,16 @@ CATALOGUE: tuple[ModelEntry, ...] = (
     # -- Frontier: US providers, EU data residency + zero retention (L2) --
     ModelEntry("gpt-5.6-sol", "openai/gpt-5.6-sol", FRONTIER, _L2,
                1_050_000, "GPT-5.6 Sol", "openai_api_key",
-               cost_per_1k_in=0.005, cost_per_1k_out=0.030),
+               cost_per_1k_in=0.005, cost_per_1k_out=0.030,
+               supports_reasoning_effort=True),
     ModelEntry("gpt-5.6-terra", "openai/gpt-5.6-terra", FRONTIER, _L2,
                1_050_000, "GPT-5.6 Terra", "openai_api_key",
-               cost_per_1k_in=0.0025, cost_per_1k_out=0.015),
+               cost_per_1k_in=0.0025, cost_per_1k_out=0.015,
+               supports_reasoning_effort=True),
     ModelEntry("gpt-5.6-luna", "openai/gpt-5.6-luna", FRONTIER, _L2,
                1_050_000, "GPT-5.6 Luna", "openai_api_key",
-               cost_per_1k_in=0.001, cost_per_1k_out=0.006),
+               cost_per_1k_in=0.001, cost_per_1k_out=0.006,
+               supports_reasoning_effort=True),
     ModelEntry("claude-fable-5", "anthropic/claude-fable-5", FRONTIER, _L2,
                1_000_000, "Claude Fable 5", "anthropic_api_key",
                cost_per_1k_in=0.010, cost_per_1k_out=0.050),

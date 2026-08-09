@@ -120,6 +120,33 @@ def test_openai_models_disable_reasoning_effort_so_tools_still_work():
     assert m.model_kwargs.get("reasoning_effort") == "none"
 
 
+def test_reasoning_effort_applies_to_the_gpt_5_6_family():
+    """Verified live: litellm bridges gpt-5.6-luna to /v1/responses when both
+    tools and a real reasoning_effort are set, transparently. See catalogue.py
+    supports_reasoning_effort and graph.py's _MODE_REASONING_EFFORT."""
+    m = _unwrap(get_chat_model("gpt-5.6-luna", reasoning_effort="high"))
+    assert m.model_kwargs.get("reasoning_effort") == "high"
+
+
+def test_reasoning_effort_is_ignored_for_openai_models_without_the_flag(monkeypatch):
+    """A caller passing reasoning_effort for an OpenAI-family model that
+    doesn't declare supports_reasoning_effort must not silently break that
+    model's tool calling -- fall back to the safe "none" default instead.
+    Every current OpenAI catalogue entry has the flag set, so this patches
+    one to False to exercise the guard directly."""
+    import app.domains.agents.llm as llm_module
+    from app.domains.agents.catalogue import CATALOGUE, ModelEntry
+
+    entry = next(e for e in CATALOGUE if e.litellm_model.startswith("openai/"))
+    stripped = ModelEntry(
+        **{**entry.__dict__, "supports_reasoning_effort": False}
+    )
+    monkeypatch.setattr(llm_module, "get_entry", lambda model_id: stripped)
+
+    m = _unwrap(get_chat_model(entry.id, reasoning_effort="high"))
+    assert m.model_kwargs.get("reasoning_effort") == "none"
+
+
 def test_non_openai_models_do_not_get_reasoning_effort():
     """Scaleway/Anthropic/Mistral don't have this constraint -- only set the
     param where it's actually needed."""

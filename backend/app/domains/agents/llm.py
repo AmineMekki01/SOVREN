@@ -75,13 +75,22 @@ class _ConcurrencyLimitedChatModel:
         )
 
 
-def get_chat_model(model: str, temperature: float = 0.3) -> BaseChatModel:
+def get_chat_model(
+    model: str, temperature: float = 0.3, reasoning_effort: str | None = None
+) -> BaseChatModel:
     """
     Get a chat model instance, routed by LiteLLM.
 
     Args:
         model: A catalogue model id
         temperature: The temperature for the model
+        reasoning_effort: "low" | "medium" | "high" to make the model reason
+            harder before answering. Only takes effect for catalogue entries
+            with `supports_reasoning_effort=True` -- litellm bridges those to
+            OpenAI's /v1/responses endpoint transparently (see catalogue.py).
+            Ignored for every other model, silently, so callers that don't
+            care about reasoning depth (internal/infra calls, other
+            providers) don't need to know which models support this.
 
     Returns:
         A concurrency-limited ChatLiteLLM instance
@@ -98,13 +107,16 @@ def get_chat_model(model: str, temperature: float = 0.3) -> BaseChatModel:
 
     model_kwargs: dict[str, Any] = {}
     if entry.litellm_model.startswith("openai/"):
-        # OpenAI's classic /v1/chat/completions endpoint rejects function
-        # tools combined with reasoning on some models in this family (seen
-        # live on gpt-5.6-luna: "Function tools with reasoning_effort are
-        # not supported ... set reasoning_effort to none"). Disabling it
-        # here is the documented workaround -- it avoids needing OpenAI's
-        # separate /v1/responses API, which ChatLiteLLM doesn't expose.
-        model_kwargs["reasoning_effort"] = "none"
+        if reasoning_effort and entry.supports_reasoning_effort:
+            model_kwargs["reasoning_effort"] = reasoning_effort
+        else:
+            # OpenAI's classic /v1/chat/completions endpoint rejects function
+            # tools combined with reasoning on some models in this family.
+            # "none" keeps this model on that classic endpoint. For entries
+            # with supports_reasoning_effort=True, passing an actual effort
+            # level above routes through litellm's /v1/responses bridge
+            # instead (verified live -- see catalogue.py).
+            model_kwargs["reasoning_effort"] = "none"
 
     raw = ChatLiteLLM(
         model=entry.litellm_model,
