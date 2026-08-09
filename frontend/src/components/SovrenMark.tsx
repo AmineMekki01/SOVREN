@@ -8,12 +8,18 @@ import { useTheme } from "@/stores/theme";
  * keep in sync — and that copy silently went stale the first time the logo was
  * redrawn. Re-export from Inkscape over the files below and every usage updates.
  *
- *   public/Sovren_logo.svg       indigo — for light backgrounds
- *   public/Sovren_logo_dark.svg  greyscale — for dark backgrounds
+ *   public/Sovren_icon_light.svg  ink + red — for light backgrounds
+ *   public/Sovren_icon_dark.svg   off-white + red — for dark backgrounds
+ *
+ * The full wordmark lockups (icon + "Sovren" text, on their own baked-in
+ * background) live at public/Sovren_lockup_light.svg and
+ * public/Sovren_lockup_dark.svg — for standalone badge contexts (e.g. social
+ * share previews), not this component, which composites the icon with
+ * whatever text/background the call site already provides.
  */
 export default function SovrenMark({ className = "h-8 w-8" }: { className?: string }) {
   const theme = useTheme((s) => s.theme);
-  const src = theme === "dark" ? "/Sovren_logo_dark.svg" : "/Sovren_logo.svg";
+  const src = theme === "dark" ? "/Sovren_icon_dark.svg" : "/Sovren_icon_light.svg";
 
   return (
     <img src={src} alt="Sovren" className={`${className} object-contain`} draggable={false} />
