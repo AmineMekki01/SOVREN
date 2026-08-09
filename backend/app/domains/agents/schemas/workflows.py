@@ -186,6 +186,11 @@ class WorkflowEdge(BaseModel):
     source: str
     target: str
     condition: WorkflowCondition | None = None
+    waypoints: list[WorkflowPosition] | None = None
+    """User-dragged bend point(s) for the canvas rendering only -- purely
+    cosmetic, never read by workflow execution. None/empty means "auto-route
+    the default path", matching every workflow saved before this field
+    existed."""
 
 
 class WorkflowDefinition(BaseModel):

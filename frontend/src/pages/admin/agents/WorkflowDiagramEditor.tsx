@@ -20,8 +20,10 @@ import {
   NodeChange,
   Panel,
   Position,
+  reconnectEdge,
   ReactFlow,
   ReactFlowProvider,
+  useReactFlow,
   type XYPosition,
   type Connection,
 } from "@xyflow/react";
@@ -37,6 +39,7 @@ import {
   Loader2,
   Maximize2,
   Minimize2,
+  Move,
   Pencil,
   Play,
   Plus,
@@ -72,7 +75,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import YamlEditorPanel from "./YamlEditorPanel";
 import WorkflowStepTraceCard from "./WorkflowStepTraceCard";
-import { computeTopologicalLevels, createDefaultPosition, graphToYaml, mergeNodePositions, synthesizeInputOutputNodes, WorkflowYamlError, yamlToGraph } from "./workflowYaml";
+import { computeTopologicalLevels, createDefaultPosition, graphToYaml, mergeEdgeWaypoints, mergeNodePositions, synthesizeInputOutputNodes, WorkflowYamlError, yamlToGraph } from "./workflowYaml";
 
 export type WorkflowDraft = AgentWorkflowUpsert;
 
@@ -221,6 +224,7 @@ export const serializeEdge = (edge: Edge): WorkflowEdge => ({
   source: edge.source,
   target: edge.target,
   condition: (edge.data?.condition as WorkflowCondition | undefined) ?? null,
+  waypoints: (edge.data?.waypoints as Array<{ x: number; y: number }> | undefined) ?? null,
 });
 
 export const toCanvasNode = (
@@ -257,14 +261,18 @@ export const toCanvasNode = (
   } satisfies Node<CanvasNodeData>;
 };
 
-export const toCanvasEdge = (edge: WorkflowEdge, onDelete: (id: string) => void): Edge => ({
+export const toCanvasEdge = (
+  edge: WorkflowEdge,
+  onDelete: (id: string) => void,
+  onWaypointChange?: (id: string, point: { x: number; y: number } | null) => void,
+): Edge => ({
   id: edge.id,
   source: edge.source,
   target: edge.target,
   type: "workflowEdge",
   animated: true,
   markerEnd: { type: MarkerType.ArrowClosed },
-  data: { onDelete, condition: edge.condition ?? null },
+  data: { onDelete, condition: edge.condition ?? null, waypoints: edge.waypoints ?? null, onWaypointChange },
 });
 
 const statusBadgeStyles: Record<"ok" | "skipped" | "failed", { icon: typeof CheckCircle2; bg: string; ring: string }> = {
@@ -498,14 +506,39 @@ export function referencedNodeIds(data: CanvasNodeData): Set<string> {
 function WorkflowCanvasEdge(props: EdgeProps) {
   const { id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, markerEnd, style, data } = props;
   const { t } = useTranslation("adminAgents");
+  const { screenToFlowPosition } = useReactFlow();
   const [hovered, setHovered] = useState(false);
-  const [edgePath, labelX, labelY] = getSmoothStepPath({
-    sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition,
-  });
+  const draggingRef = useRef(false);
   const onDelete = data?.onDelete as ((edgeId: string) => void) | undefined;
+  const onWaypointChange = data?.onWaypointChange as
+    | ((edgeId: string, point: { x: number; y: number } | null) => void)
+    | undefined;
+  const waypoint = (data?.waypoints as Array<{ x: number; y: number }> | null | undefined)?.[0];
   const condition = data?.condition as WorkflowCondition | null | undefined;
   const targetTraceStatus = data?.targetTraceStatus as "ok" | "skipped" | "failed" | null | undefined;
   const dataCarrying = data?.dataCarrying as boolean | undefined;
+
+  // With a user-dragged bend point, route a quadratic curve through it
+  // instead of the library's auto-routed elbow -- this is what actually
+  // lets someone "lift the line up" or "push it right". Without one, keep
+  // the exact default smoothstep path every edge has always used.
+  const [edgePath, labelX, labelY] = waypoint
+    ? [`M ${sourceX},${sourceY} Q ${waypoint.x},${waypoint.y} ${targetX},${targetY}`, waypoint.x, waypoint.y]
+    : getSmoothStepPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition });
+
+  const handleDragPointerDown = (e: React.PointerEvent) => {
+    e.stopPropagation();
+    draggingRef.current = true;
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+  };
+  const handleDragPointerMove = (e: React.PointerEvent) => {
+    if (!draggingRef.current) return;
+    onWaypointChange?.(id, screenToFlowPosition({ x: e.clientX, y: e.clientY }));
+  };
+  const handleDragPointerUp = (e: React.PointerEvent) => {
+    draggingRef.current = false;
+    (e.currentTarget as Element).releasePointerCapture(e.pointerId);
+  };
 
   // Raw hex values, not Tailwind classes -- BaseEdge renders a plain SVG
   // path, and this file already hardcodes colors the same way for
@@ -573,6 +606,30 @@ function WorkflowCanvasEdge(props: EdgeProps) {
       )}
       {hovered && (
         <EdgeLabelRenderer>
+          <div
+            onMouseEnter={() => setHovered(true)}
+            onMouseLeave={() => setHovered(false)}
+            onPointerDown={handleDragPointerDown}
+            onPointerMove={handleDragPointerMove}
+            onPointerUp={handleDragPointerUp}
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              onWaypointChange?.(id, null);
+            }}
+            title={t("workflowEditor.edgeDragHandleTooltip")}
+            style={{
+              position: "absolute",
+              transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
+              touchAction: "none",
+            }}
+            className="nodrag nopan flex h-5 w-5 cursor-grab items-center justify-center rounded-full border border-brand/50 bg-brand-soft text-brand shadow-md transition hover:bg-brand hover:text-white active:cursor-grabbing"
+          >
+            <Move className="h-3 w-3" />
+          </div>
+        </EdgeLabelRenderer>
+      )}
+      {hovered && (
+        <EdgeLabelRenderer>
           <button
             onMouseEnter={() => setHovered(true)}
             onMouseLeave={() => setHovered(false)}
@@ -582,7 +639,7 @@ function WorkflowCanvasEdge(props: EdgeProps) {
             }}
             style={{
               position: "absolute",
-              transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
+              transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY - 20}px)`,
             }}
             className="nodrag nopan flex h-5 w-5 items-center justify-center rounded-full border border-danger/50 bg-danger-soft text-danger shadow-md transition hover:bg-danger hover:text-white"
           >
@@ -618,6 +675,14 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
 
   const removeEdge = useCallback((edgeId: string) => {
     setCanvasEdges((current) => current.filter((e) => e.id !== edgeId));
+  }, []);
+
+  const updateEdgeWaypoint = useCallback((edgeId: string, point: { x: number; y: number } | null) => {
+    setCanvasEdges((current) =>
+      current.map((e) =>
+        e.id === edgeId ? { ...e, data: { ...e.data, waypoints: point ? [point] : null } } : e
+      )
+    );
   }, []);
 
   useEffect(() => {
@@ -656,16 +721,18 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
       }
       const currentWorkflow = workflowRef.current;
       const previousNodes = canvasNodes.map(serializeNode);
+      const previousEdges = canvasEdges.map(serializeEdge);
       const mergedNodes = mergeNodePositions(graph.nodes, previousNodes);
+      const mergedEdges = mergeEdgeWaypoints(graph.edges, previousEdges);
       const nextCanvasNodes = mergedNodes.map((node, index) => toCanvasNode(node, index, availableAgents, t));
-      const nextCanvasEdges = graph.edges.map((edge) => toCanvasEdge(edge, removeEdge));
+      const nextCanvasEdges = mergedEdges.map((edge) => toCanvasEdge(edge, removeEdge, updateEdgeWaypoint));
       setCanvasNodes(nextCanvasNodes);
       setCanvasEdges(nextCanvasEdges);
       setYamlError(null);
       if (currentWorkflow) {
         onChange({
           ...currentWorkflow,
-          definition: { ...currentWorkflow.definition, nodes: mergedNodes, edges: graph.edges },
+          definition: { ...currentWorkflow.definition, nodes: mergedNodes, edges: mergedEdges },
         });
       }
     }
@@ -818,13 +885,13 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
     }
 
     const nodes = migratedNodes.map((node, index) => toCanvasNode(node, index, availableAgents, t));
-    const edges: Edge[] = migratedEdges.map((edge) => toCanvasEdge(edge, removeEdge));
+    const edges: Edge[] = migratedEdges.map((edge) => toCanvasEdge(edge, removeEdge, updateEdgeWaypoint));
 
     setCanvasNodes(nodes);
     setCanvasEdges(edges);
     setSelectedNodeId(nodes[0]?.id ?? null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workflowKey, availableAgents, removeEdge]);
+  }, [workflowKey, availableAgents, removeEdge, updateEdgeWaypoint]);
 
   useEffect(() => {
     syncToDraft(canvasNodes, canvasEdges);
@@ -1066,11 +1133,17 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
           type: "workflowEdge",
           animated: true,
           markerEnd: { type: MarkerType.ArrowClosed },
-          data: { onDelete: removeEdge },
+          data: { onDelete: removeEdge, onWaypointChange: updateEdgeWaypoint },
         },
         current
       )
     );
+  }, [updateEdgeWaypoint]);
+
+  // Lets a user drag an existing edge's endpoint onto a different node to
+  // rewire it, instead of deleting it and drawing a brand-new one.
+  const onReconnect = useCallback((oldEdge: Edge, newConnection: Connection) => {
+    setCanvasEdges((current) => reconnectEdge(oldEdge, newConnection, current));
   }, []);
 
   const nodeTypes = useMemo(() => ({ workflowStep: WorkflowCanvasNode as any }), []);
@@ -1219,9 +1292,11 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
           edgeTypes={edgeTypes}
           className="h-full w-full"
           nodesDraggable={mode === "edit"}
+          edgesReconnectable={mode === "edit"}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onConnect={onConnect}
+          onReconnect={onReconnect}
           onNodeClick={(_, node) => {
             setSelectedNodeId(node.id);
             setSelectedEdgeId(null);

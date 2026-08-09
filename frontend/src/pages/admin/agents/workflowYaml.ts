@@ -48,7 +48,11 @@ export function computeTopologicalLevels(
 
 export function graphToYaml(graph: WorkflowGraph): string {
   const strippedNodes = graph.nodes.map(({ position: _position, ...rest }) => rest);
-  return stringifyYaml({ nodes: strippedNodes, edges: graph.edges });
+  // waypoints are canvas-only bend points (see WorkflowEdge), same reasoning
+  // as stripping node position above -- noise in hand-edited YAML, restored
+  // via mergeEdgeWaypoints when switching back to the canvas.
+  const strippedEdges = graph.edges.map(({ waypoints: _waypoints, ...rest }) => rest);
+  return stringifyYaml({ nodes: strippedNodes, edges: strippedEdges });
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -121,6 +125,17 @@ export function mergeNodePositions(nodes: WorkflowNode[], previousNodes: Workflo
       return { ...node, position: previous.position };
     }
     return { ...node, position: createDefaultPosition(index) };
+  });
+}
+
+/** Restores canvas-only edge bend points after a YAML round-trip, matching
+ * ids -- same reasoning as mergeNodePositions above. An edge with no match
+ * (newly drawn in the YAML text) simply has no waypoints, which is correct. */
+export function mergeEdgeWaypoints(edges: WorkflowEdge[], previousEdges: WorkflowEdge[]): WorkflowEdge[] {
+  const previousById = new Map(previousEdges.map((e) => [e.id, e]));
+  return edges.map((edge) => {
+    const previous = previousById.get(edge.id);
+    return previous?.waypoints ? { ...edge, waypoints: previous.waypoints } : edge;
   });
 }
 

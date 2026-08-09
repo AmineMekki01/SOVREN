@@ -532,6 +532,7 @@
     "conditionOperatorIsNotEmpty": "is not empty",
     "conditionChipPrefix": "if",
     "orderingOnlyEdgeTooltip": "Ordering only: the target step doesn't actually read a value from this one, this edge just forces it to run first.",
+    "edgeDragHandleTooltip": "Drag to bend this line. Double-click to reset.",
     "overviewTabLabel": "Overview",
     "workflowTabLabel": "Workflow",
     "editModeLabel": "Edit",

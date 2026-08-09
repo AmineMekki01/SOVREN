@@ -532,6 +532,7 @@
     "conditionOperatorIsNotEmpty": "n'est pas vide",
     "conditionChipPrefix": "si",
     "orderingOnlyEdgeTooltip": "Ordre uniquement : l'étape cible ne lit pas réellement de valeur de celle-ci, cette flèche force seulement son exécution avant.",
+    "edgeDragHandleTooltip": "Glisser pour courber cette ligne. Double-cliquer pour réinitialiser.",
     "overviewTabLabel": "Aperçu",
     "workflowTabLabel": "Workflow",
     "editModeLabel": "Éditer",

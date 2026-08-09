@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { computeTopologicalLevels } from "./workflowYaml";
-import { referencedNodeIds, type CanvasNodeData } from "./WorkflowDiagramEditor";
+import { referencedNodeIds, serializeEdge, toCanvasEdge, type CanvasNodeData } from "./WorkflowDiagramEditor";
 
 describe("computeTopologicalLevels", () => {
   it("orders a simple linear chain", () => {
@@ -116,5 +116,39 @@ describe("referencedNodeIds", () => {
   it("returns no references for a node whose config points nowhere", () => {
     const data = baseNodeData({ nodeType: "input" });
     expect(referencedNodeIds(data)).toEqual(new Set());
+  });
+});
+
+describe("edge waypoints round-trip", () => {
+  // The dragged bend point is cosmetic canvas state, not workflow logic --
+  // but it still has to survive a save/reload, so serializeEdge/toCanvasEdge
+  // must round-trip it exactly like `condition` already does.
+
+  it("toCanvasEdge carries a saved waypoint into edge.data", () => {
+    const edge = toCanvasEdge(
+      { id: "e1", source: "a", target: "b", waypoints: [{ x: 12, y: 34 }] },
+      vi.fn(),
+      vi.fn(),
+    );
+    expect(edge.data?.waypoints).toEqual([{ x: 12, y: 34 }]);
+  });
+
+  it("toCanvasEdge defaults to no waypoints when the saved edge has none", () => {
+    const edge = toCanvasEdge({ id: "e1", source: "a", target: "b" }, vi.fn(), vi.fn());
+    expect(edge.data?.waypoints).toBeNull();
+  });
+
+  it("serializeEdge reads the dragged waypoint back out of edge.data", () => {
+    const canvasEdge = toCanvasEdge(
+      { id: "e1", source: "a", target: "b", waypoints: [{ x: 5, y: 6 }] },
+      vi.fn(),
+      vi.fn(),
+    );
+    expect(serializeEdge(canvasEdge).waypoints).toEqual([{ x: 5, y: 6 }]);
+  });
+
+  it("serializeEdge round-trips to null when no waypoint was ever dragged", () => {
+    const canvasEdge = toCanvasEdge({ id: "e1", source: "a", target: "b" }, vi.fn(), vi.fn());
+    expect(serializeEdge(canvasEdge).waypoints).toBeNull();
   });
 });

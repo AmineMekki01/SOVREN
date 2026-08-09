@@ -210,6 +210,9 @@ export interface WorkflowEdge {
   source: string;
   target: string;
   condition?: WorkflowCondition | null;
+  /** User-dragged bend point(s) for the canvas rendering only -- cosmetic,
+   * never read by workflow execution. Absent/empty means auto-routed. */
+  waypoints?: Array<{ x: number; y: number }> | null;
 }
 
 export interface WorkflowInputDeclaration {

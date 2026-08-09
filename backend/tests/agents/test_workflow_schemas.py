@@ -32,6 +32,27 @@ def test_edge_can_carry_a_condition():
     assert edge.condition.output == "result"
 
 
+def test_edge_waypoints_default_to_none():
+    """None means "auto-route" -- every workflow saved before this field
+    existed must still parse fine, same reasoning as condition defaulting
+    to None above."""
+    from app.domains.agents.schemas.workflows import WorkflowEdge
+
+    edge = WorkflowEdge(id="e1", source="a", target="b")
+    assert edge.waypoints is None
+
+
+def test_edge_can_carry_a_dragged_waypoint():
+    """Purely cosmetic canvas state (see WorkflowEdge docstring) -- never
+    read by workflow execution, but it must round-trip through the schema
+    so a user's dragged bend point survives a save/reload."""
+    from app.domains.agents.schemas.workflows import WorkflowEdge
+
+    edge = WorkflowEdge(id="e1", source="a", target="b", waypoints=[{"x": 12.5, "y": 34.0}])
+    assert edge.waypoints[0].x == 12.5
+    assert edge.waypoints[0].y == 34.0
+
+
 def test_workflow_test_run_request_defaults_input_to_empty_dict():
     from app.domains.agents.schemas.workflows import WorkflowDefinition, WorkflowTestRunRequest
 

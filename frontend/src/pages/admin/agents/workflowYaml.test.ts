@@ -3,6 +3,7 @@ import type { WorkflowNode } from "@/lib/api";
 import {
   createDefaultPosition,
   graphToYaml,
+  mergeEdgeWaypoints,
   mergeNodePositions,
   synthesizeInputOutputNodes,
   WorkflowYamlError,
@@ -166,5 +167,31 @@ describe("mergeNodePositions", () => {
   it("assigns createDefaultPosition for a new node id", () => {
     const merged = mergeNodePositions([agentNode({ id: "brand_new" })], []);
     expect(merged[0].position).toEqual(createDefaultPosition(0));
+  });
+});
+
+describe("mergeEdgeWaypoints", () => {
+  it("keeps the previous waypoint for a matched edge id", () => {
+    const previous = [{ id: "e1", source: "a", target: "b", waypoints: [{ x: 100, y: 200 }] }];
+    const next = [{ id: "e1", source: "a", target: "b" }];
+    const merged = mergeEdgeWaypoints(next, previous);
+    expect(merged[0].waypoints).toEqual([{ x: 100, y: 200 }]);
+  });
+
+  it("leaves a new edge id with no waypoints", () => {
+    const merged = mergeEdgeWaypoints([{ id: "brand_new", source: "a", target: "b" }], []);
+    expect(merged[0].waypoints).toBeUndefined();
+  });
+});
+
+describe("graphToYaml strips cosmetic canvas-only fields", () => {
+  it("omits edge waypoints from the YAML text, same as it already omits node position", () => {
+    const graph: WorkflowGraph = {
+      nodes: [agentNode()],
+      edges: [{ id: "e1", source: "step_1", target: "step_2", waypoints: [{ x: 1, y: 2 }] }],
+    };
+    const yaml = graphToYaml(graph);
+    expect(yaml).not.toContain("waypoints");
+    expect(yaml).not.toContain("position");
   });
 });
