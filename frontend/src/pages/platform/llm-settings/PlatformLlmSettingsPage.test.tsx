@@ -19,6 +19,8 @@ function makeSettings(overrides: Partial<PlatformLLMSettings> = {}): PlatformLLM
     id: "settings-1",
     internal_model_eu_sovereign: "mistral-large-2512",
     internal_model_frontier: null,
+    eval_judge_model_eu_sovereign: "glm-5.2",
+    eval_judge_model_frontier: null,
     updated_at: "2026-01-01T00:00:00Z",
     ...overrides,
   };
@@ -64,26 +66,39 @@ describe("PlatformLlmSettingsPage", () => {
     expect(select).toBeInTheDocument();
   });
 
-  it("defaults the frontier model to 'none' when unset", async () => {
+  it("selects the loaded eval-judge eu-sovereign model", async () => {
     render(<PlatformLlmSettings />);
 
-    expect(await screen.findByDisplayValue("llmSettings.frontierNone")).toBeInTheDocument();
+    const select = await screen.findByDisplayValue("GLM-5.2 (Scaleway) (EU jurisdiction)");
+    expect(select).toBeInTheDocument();
   });
 
-  it("saves both fields and shows a success message", async () => {
+  it("defaults both frontier models to 'none' when unset", async () => {
+    render(<PlatformLlmSettings />);
+
+    const frontierSelects = await screen.findAllByDisplayValue("llmSettings.frontierNone");
+    expect(frontierSelects).toHaveLength(2);
+  });
+
+  it("saves all four fields and shows a success message", async () => {
     const user = userEvent.setup();
     vi.mocked(api.updatePlatformLlmSettings).mockResolvedValue(makeSettings());
     render(<PlatformLlmSettings />);
 
     await screen.findByText("llmSettings.title");
-    const frontierSelect = await screen.findByDisplayValue("llmSettings.frontierNone");
-    await user.selectOptions(frontierSelect, "gpt-5.6-luna");
+    const [internalFrontierSelect, judgeFrontierSelect] = await screen.findAllByDisplayValue(
+      "llmSettings.frontierNone"
+    );
+    await user.selectOptions(internalFrontierSelect, "gpt-5.6-luna");
+    await user.selectOptions(judgeFrontierSelect, "gpt-5.6-luna");
     await user.click(screen.getByText("llmSettings.save"));
 
     await waitFor(() =>
       expect(api.updatePlatformLlmSettings).toHaveBeenCalledWith({
         internal_model_eu_sovereign: "mistral-large-2512",
         internal_model_frontier: "gpt-5.6-luna",
+        eval_judge_model_eu_sovereign: "glm-5.2",
+        eval_judge_model_frontier: "gpt-5.6-luna",
       })
     );
     expect(await screen.findByText("llmSettings.saved")).toBeInTheDocument();

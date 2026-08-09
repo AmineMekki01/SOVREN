@@ -10,19 +10,24 @@ TenantStatus = Literal["active", "suspended"]
 class PlatformLLMSettingsOut(BaseModel):
     """Platform-wide config for the internal/infra LLM calls (query routing,
     memory checks, RAG query expansion, orchestrator delegation, reflection)
-    that aren't exposed through any per-tenant or per-agent settings screen."""
+    and, separately, the eval-judge model -- neither is exposed through any
+    per-tenant or per-agent settings screen."""
 
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
     internal_model_eu_sovereign: str
     internal_model_frontier: str | None
+    eval_judge_model_eu_sovereign: str
+    eval_judge_model_frontier: str | None
     updated_at: datetime
 
 
 class PlatformLLMSettingsUpdate(BaseModel):
     internal_model_eu_sovereign: str = Field(min_length=1)
     internal_model_frontier: str | None = None
+    eval_judge_model_eu_sovereign: str = Field(min_length=1)
+    eval_judge_model_frontier: str | None = None
 
 
 class PlatformModelOption(BaseModel):

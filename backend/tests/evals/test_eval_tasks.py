@@ -70,7 +70,8 @@ async def test_run_evaluation_no_tests():
     mock_sf.return_value.__aenter__ = AsyncMock(return_value=mock_session)
     mock_sf.return_value.__aexit__ = AsyncMock(return_value=None)
 
-    with patch("app.db.celery_session.get_celery_session_factory", return_value=mock_sf):
+    with patch("app.db.celery_session.get_celery_session_factory", return_value=mock_sf), \
+         patch("app.domains.evals.tasks.resolve_eval_judge_model", new_callable=AsyncMock, return_value="mistral-small-2603"):
         from app.domains.evals.tasks import _run_evaluation
         await _run_evaluation(str(run_id), None)
 
@@ -120,7 +121,8 @@ async def test_run_evaluation_with_tests():
 
     with patch("app.db.celery_session.get_celery_session_factory", return_value=mock_sf), \
          patch("app.domains.evals.tasks.run_single_test", new_callable=AsyncMock) as mock_run_test, \
-         patch("app.domains.evals.tasks._get_worker_runtime", new_callable=AsyncMock, return_value=mock_runtime):
+         patch("app.domains.evals.tasks._get_worker_runtime", new_callable=AsyncMock, return_value=mock_runtime), \
+         patch("app.domains.evals.tasks.resolve_eval_judge_model", new_callable=AsyncMock, return_value="mistral-small-2603"):
 
         mock_run_test.return_value = {
             "actual_answer": "The policy is 30 days.",
@@ -182,7 +184,8 @@ async def test_run_evaluation_uses_draft_config_when_present():
     with patch("app.db.celery_session.get_celery_session_factory", return_value=mock_sf), \
          patch("app.domains.agents.runtime.build_graph_config", new_callable=AsyncMock) as mock_build_config, \
          patch("app.domains.agents.graph.build_graph", return_value=mock_graph) as mock_build_graph, \
-         patch("app.domains.evals.tasks.run_single_test", new_callable=AsyncMock) as mock_run_test:
+         patch("app.domains.evals.tasks.run_single_test", new_callable=AsyncMock) as mock_run_test, \
+         patch("app.domains.evals.tasks.resolve_eval_judge_model", new_callable=AsyncMock, return_value="mistral-small-2603"):
 
         mock_build_config.return_value = ({}, {}, {})
         mock_run_test.return_value = {
@@ -245,7 +248,8 @@ async def test_run_evaluation_test_exception_handled():
 
     with patch("app.db.celery_session.get_celery_session_factory", return_value=mock_sf), \
          patch("app.domains.evals.tasks.run_single_test", new_callable=AsyncMock) as mock_run_test, \
-         patch("app.domains.evals.tasks._get_worker_runtime", new_callable=AsyncMock, return_value=mock_runtime):
+         patch("app.domains.evals.tasks._get_worker_runtime", new_callable=AsyncMock, return_value=mock_runtime), \
+         patch("app.domains.evals.tasks.resolve_eval_judge_model", new_callable=AsyncMock, return_value="mistral-small-2603"):
 
         mock_run_test.side_effect = Exception("LLM timeout")
 

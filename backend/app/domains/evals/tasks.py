@@ -9,9 +9,10 @@ from app.celery_app import celery_app
 from app.db.celery_session import get_celery_session_factory, run_async, tenant_scoped_session
 from app.models import (
     AgentEvalRun, AgentEvalResult, AgentEvalSchedule, AgentEvalTest, AgentEvalTestSet,
-    AgentSettings, LLMSettings,
+    AgentSettings,
 )
-from app.domains.evals.runner import resolve_eval_judge_model, run_single_test
+from app.domains.agents.llm import resolve_eval_judge_model
+from app.domains.evals.runner import run_single_test
 from app.core.tenant_task import TenantTask
 
 logger = logging.getLogger(__name__)
@@ -52,12 +53,7 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
                 await db.commit()
                 return
 
-            llm_settings = await db.scalar(select(LLMSettings))
-            judge_model = resolve_eval_judge_model(
-                getattr(llm_settings, "eval_judge_model", None),
-                getattr(llm_settings, "sovereignty_profile", None) or "eu_sovereign",
-                getattr(llm_settings, "include_sovereign_models", False),
-            )
+            judge_model = await resolve_eval_judge_model()
 
             use_draft = agent.draft_config is not None and len(agent.draft_config) > 0
             logger.info(

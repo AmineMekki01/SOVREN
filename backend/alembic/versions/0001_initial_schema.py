@@ -751,6 +751,13 @@ def upgrade() -> None:
         ),
         sa.Column("internal_model_frontier", sa.String(length=100), nullable=True),
         sa.Column(
+            "eval_judge_model_eu_sovereign",
+            sa.String(length=100),
+            nullable=False,
+            server_default="mistral-small-2603",
+        ),
+        sa.Column("eval_judge_model_frontier", sa.String(length=100), nullable=True),
+        sa.Column(
             "updated_at",
             sa.DateTime(timezone=True),
             server_default=sa.text("now()"),
@@ -1070,21 +1077,8 @@ def upgrade() -> None:
         ),
     )
 
-    # ===== per-tenant eval judge model =====
-    # Null means "use the default judge model" (resolved at eval-run time,
-    # see app.domains.evals.runner) -- not stored here so the fallback can
-    # change without a migration.
-    op.add_column(
-        "llm_settings",
-        sa.Column("eval_judge_model", sa.String(100), nullable=True),
-    )
-
-
 
 def downgrade() -> None:
-    # ===== undo eval judge model =====
-    op.drop_column("llm_settings", "eval_judge_model")
-
     # ===== undo tenant_sso_config =====
     op.drop_table("tenant_sso_config")
 

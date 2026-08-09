@@ -4,12 +4,16 @@ export interface PlatformLLMSettings {
   id: string;
   internal_model_eu_sovereign: string;
   internal_model_frontier: string | null;
+  eval_judge_model_eu_sovereign: string;
+  eval_judge_model_frontier: string | null;
   updated_at: string;
 }
 
 export interface PlatformLLMSettingsUpdate {
   internal_model_eu_sovereign: string;
   internal_model_frontier?: string | null;
+  eval_judge_model_eu_sovereign: string;
+  eval_judge_model_frontier?: string | null;
 }
 
 export interface PlatformModelOption {

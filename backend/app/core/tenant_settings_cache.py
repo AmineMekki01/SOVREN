@@ -14,6 +14,8 @@ from app.models.platform_llm_settings import PlatformLLMSettings
 
 _TTL_SECONDS = 60.0
 
+DEFAULT_EVAL_JUDGE_MODEL = "mistral-small-2603"
+
 
 @dataclass(frozen=True)
 class TenantRuntime:
@@ -72,11 +74,14 @@ async def get_tenant_runtime(db: AsyncSession, tenant_id: uuid.UUID) -> TenantRu
 @dataclass(frozen=True)
 class PlatformRuntime:
     """Platform-wide settings for the internal/infra LLM calls (query
-    routing, memory checks, reflection, etc.) that aren't configured via any
-    per-agent or per-tenant admin screen."""
+    routing, memory checks, reflection, etc.) and, separately, the eval-judge
+    model -- neither is configured via any per-agent or per-tenant admin
+    screen."""
 
     internal_model_eu_sovereign: str = DEFAULT_MODEL
     internal_model_frontier: str | None = None
+    eval_judge_model_eu_sovereign: str = DEFAULT_EVAL_JUDGE_MODEL
+    eval_judge_model_frontier: str | None = None
 
 
 DEFAULT_PLATFORM_RUNTIME = PlatformRuntime()
@@ -103,6 +108,8 @@ async def get_platform_llm_runtime(db: AsyncSession) -> PlatformRuntime:
                 select(
                     PlatformLLMSettings.internal_model_eu_sovereign,
                     PlatformLLMSettings.internal_model_frontier,
+                    PlatformLLMSettings.eval_judge_model_eu_sovereign,
+                    PlatformLLMSettings.eval_judge_model_frontier,
                 )
             )
         ).first()
@@ -115,6 +122,8 @@ async def get_platform_llm_runtime(db: AsyncSession) -> PlatformRuntime:
     runtime = PlatformRuntime(
         internal_model_eu_sovereign=row[0] or DEFAULT_MODEL,
         internal_model_frontier=row[1],
+        eval_judge_model_eu_sovereign=row[2] or DEFAULT_EVAL_JUDGE_MODEL,
+        eval_judge_model_frontier=row[3],
     )
     _platform_cache[:] = [(runtime, now + _TTL_SECONDS)]
     return runtime

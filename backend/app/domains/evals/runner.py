@@ -24,25 +24,6 @@ from app.core.tracing import new_langfuse_handler, trace_config, trace_url_for
 logger = logging.getLogger(__name__)
 
 
-def resolve_eval_judge_model(
-    configured_model: str | None, profile: str, include_sovereign: bool = False,
-) -> str:
-    """The model to use as the Ragas judge for one eval run."""
-    from app.domains.agents.catalogue import DEFAULT_MODEL, SovereigntyViolation, validate_model_allowed
-
-    if configured_model:
-        try:
-            validate_model_allowed(configured_model, profile, include_sovereign)
-            return configured_model
-        except SovereigntyViolation:
-            logger.warning(
-                "Configured eval judge model '%s' is no longer allowed under "
-                "sovereignty profile '%s'; falling back to %s",
-                configured_model, profile, DEFAULT_MODEL,
-            )
-    return DEFAULT_MODEL
-
-
 def _get_ragas_llm(model_id: str):
     from ragas.llms import LangchainLLMWrapper
     return LangchainLLMWrapper(get_chat_model(model_id, temperature=0.0))
@@ -66,10 +47,6 @@ async def run_single_test(
 ) -> dict[str, Any]:
     """
     Run a single evaluation test against the provided agent graph.
-
-    judge_model: resolved via resolve_eval_judge_model() by the caller (which
-    has the tenant's LLMSettings in scope); defaults to DEFAULT_MODEL if not
-    given, e.g. for direct/test callers that don't have a tenant in context.
 
     Returns a dict with:
     - actual_answer: str

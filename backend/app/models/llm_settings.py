@@ -34,8 +34,6 @@ class LLMSettings(Base):
         String(10), nullable=False, server_default="full"
     )
 
-    eval_judge_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
-
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

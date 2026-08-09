@@ -2,12 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import AdminLLMModels from "./AdminLLMModelsPage";
-import type { LLMSettings, ModelOption } from "@/lib/api";
+import type { LLMSettings } from "@/lib/api";
 
 vi.mock("@/lib/api", () => ({
   api: {
     getLLMSettings: vi.fn(),
-    listModels: vi.fn(),
     updateLLMSettings: vi.fn(),
   },
 }));
@@ -20,18 +19,6 @@ function makeSettings(overrides: Partial<LLMSettings> = {}): LLMSettings {
     tracing_mode: "full",
     sovereignty_profile: "eu_sovereign",
     include_sovereign_models: false,
-    eval_judge_model: null,
-    ...overrides,
-  };
-}
-
-function makeModel(overrides: Partial<ModelOption> = {}): ModelOption {
-  return {
-    name: "gpt-mini",
-    provider: "openai",
-    label: "GPT Mini",
-    jurisdiction: "US",
-    deep_research_allowed: true,
     ...overrides,
   };
 }
@@ -40,7 +27,6 @@ describe("AdminLLMModelsPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(api.getLLMSettings).mockResolvedValue(makeSettings());
-    vi.mocked(api.listModels).mockResolvedValue([makeModel()]);
   });
 
   it("shows a loading state before settings resolve", () => {
@@ -96,16 +82,6 @@ describe("AdminLLMModelsPage", () => {
     expect(offRadio.checked).toBe(true);
   });
 
-  it("selecting an eval judge model updates the select value", async () => {
-    const user = userEvent.setup();
-    render(<AdminLLMModels />);
-
-    const select = await screen.findByDisplayValue("llmModels.evalJudgeModelDefault");
-    await user.selectOptions(select, "gpt-mini");
-
-    expect(screen.getByDisplayValue("GPT Mini (US)")).toBeInTheDocument();
-  });
-
   it("saving calls updateLLMSettings with the current field values and shows a success message", async () => {
     const user = userEvent.setup();
     vi.mocked(api.updateLLMSettings).mockResolvedValue(makeSettings());
@@ -119,7 +95,6 @@ describe("AdminLLMModelsPage", () => {
         tracing_mode: "full",
         sovereignty_profile: "eu_sovereign",
         include_sovereign_models: false,
-        eval_judge_model: null,
       })
     );
     expect(await screen.findByText("llmModels.saveSuccess")).toBeInTheDocument();

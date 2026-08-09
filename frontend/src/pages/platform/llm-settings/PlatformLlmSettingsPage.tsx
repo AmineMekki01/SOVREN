@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AlertTriangle, Cpu, Loader2, Save } from "lucide-react";
+import { AlertTriangle, Cpu, FlaskConical, Loader2, Save } from "lucide-react";
 import { api, type PlatformModelOption, type PlatformModelOptions } from "@/lib/api";
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
 
@@ -8,6 +8,8 @@ export default function PlatformLlmSettingsPage() {
   const { t } = useTranslation("platform");
   const [euSovereignModel, setEuSovereignModel] = useState("");
   const [frontierModel, setFrontierModel] = useState("");
+  const [judgeEuSovereignModel, setJudgeEuSovereignModel] = useState("");
+  const [judgeFrontierModel, setJudgeFrontierModel] = useState("");
   const [options, setOptions] = useState<PlatformModelOptions | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -26,6 +28,8 @@ export default function PlatformLlmSettingsPage() {
         ]);
         setEuSovereignModel(settings.internal_model_eu_sovereign);
         setFrontierModel(settings.internal_model_frontier || "");
+        setJudgeEuSovereignModel(settings.eval_judge_model_eu_sovereign);
+        setJudgeFrontierModel(settings.eval_judge_model_frontier || "");
         setOptions(models);
       } catch (e: any) {
         setLoadError(e.message || t("llmSettings.loadFailed"));
@@ -47,6 +51,8 @@ export default function PlatformLlmSettingsPage() {
       await api.updatePlatformLlmSettings({
         internal_model_eu_sovereign: euSovereignModel,
         internal_model_frontier: frontierModel || null,
+        eval_judge_model_eu_sovereign: judgeEuSovereignModel,
+        eval_judge_model_frontier: judgeFrontierModel || null,
       });
       setSaved(true);
     } catch (e: any) {
@@ -76,9 +82,14 @@ export default function PlatformLlmSettingsPage() {
       )}
 
       <div className="max-w-xl space-y-5 rounded-xl border border-line/60 bg-card p-5">
+        <div className="flex items-center gap-2 text-sm font-semibold text-primary">
+          <Cpu className="h-4 w-4 text-tertiary" />
+          {t("llmSettings.internalSectionTitle")}
+        </div>
+        <p className="-mt-3 text-xs text-tertiary">{t("llmSettings.internalSectionHint")}</p>
+
         <div>
-          <label className="mb-1.5 flex items-center gap-2 text-sm font-medium text-primary">
-            <Cpu className="h-4 w-4 text-tertiary" />
+          <label className="mb-1.5 block text-sm font-medium text-primary">
             {t("llmSettings.euSovereignLabel")}
           </label>
           <p className="mb-2 text-xs text-tertiary">{t("llmSettings.euSovereignHint")}</p>
@@ -96,8 +107,7 @@ export default function PlatformLlmSettingsPage() {
         </div>
 
         <div>
-          <label className="mb-1.5 flex items-center gap-2 text-sm font-medium text-primary">
-            <Cpu className="h-4 w-4 text-tertiary" />
+          <label className="mb-1.5 block text-sm font-medium text-primary">
             {t("llmSettings.frontierLabel")}
           </label>
           <p className="mb-2 text-xs text-tertiary">{t("llmSettings.frontierHint")}</p>
@@ -114,19 +124,64 @@ export default function PlatformLlmSettingsPage() {
             ))}
           </select>
         </div>
-
-        {saveError && <p className="text-sm text-danger">{saveError}</p>}
-        {saved && !saveError && <p className="text-sm text-success">{t("llmSettings.saved")}</p>}
-
-        <button
-          onClick={handleSave}
-          disabled={saving}
-          className="flex items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white transition hover:bg-brand-hover disabled:opacity-60"
-        >
-          {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-          {saving ? t("llmSettings.saving") : t("llmSettings.save")}
-        </button>
       </div>
+
+      <div className="max-w-xl space-y-5 rounded-xl border border-line/60 bg-card p-5">
+        <div className="flex items-center gap-2 text-sm font-semibold text-primary">
+          <FlaskConical className="h-4 w-4 text-tertiary" />
+          {t("llmSettings.judgeSectionTitle")}
+        </div>
+        <p className="-mt-3 text-xs text-tertiary">{t("llmSettings.judgeSectionHint")}</p>
+
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-primary">
+            {t("llmSettings.euSovereignLabel")}
+          </label>
+          <p className="mb-2 text-xs text-tertiary">{t("llmSettings.judgeEuSovereignHint")}</p>
+          <select
+            value={judgeEuSovereignModel}
+            onChange={(e) => setJudgeEuSovereignModel(e.target.value)}
+            className="w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary"
+          >
+            {options?.eu_sovereign.map((m: PlatformModelOption) => (
+              <option key={m.name} value={m.name}>
+                {m.label} ({m.jurisdiction})
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-primary">
+            {t("llmSettings.frontierLabel")}
+          </label>
+          <p className="mb-2 text-xs text-tertiary">{t("llmSettings.frontierHint")}</p>
+          <select
+            value={judgeFrontierModel}
+            onChange={(e) => setJudgeFrontierModel(e.target.value)}
+            className="w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary"
+          >
+            <option value="">{t("llmSettings.frontierNone")}</option>
+            {options?.frontier.map((m: PlatformModelOption) => (
+              <option key={m.name} value={m.name}>
+                {m.label} ({m.jurisdiction})
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {saveError && <p className="max-w-xl text-sm text-danger">{saveError}</p>}
+      {saved && !saveError && <p className="max-w-xl text-sm text-success">{t("llmSettings.saved")}</p>}
+
+      <button
+        onClick={handleSave}
+        disabled={saving}
+        className="flex items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white transition hover:bg-brand-hover disabled:opacity-60"
+      >
+        {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+        {saving ? t("llmSettings.saving") : t("llmSettings.save")}
+      </button>
     </div>
   );
 }

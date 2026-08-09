@@ -110,12 +110,6 @@ def get_chat_model(
         if reasoning_effort and entry.supports_reasoning_effort:
             model_kwargs["reasoning_effort"] = reasoning_effort
         else:
-            # OpenAI's classic /v1/chat/completions endpoint rejects function
-            # tools combined with reasoning on some models in this family.
-            # "none" keeps this model on that classic endpoint. For entries
-            # with supports_reasoning_effort=True, passing an actual effort
-            # level above routes through litellm's /v1/responses bridge
-            # instead (verified live -- see catalogue.py).
             model_kwargs["reasoning_effort"] = "none"
 
     raw = ChatLiteLLM(
@@ -129,19 +123,8 @@ def get_chat_model(
     return _ConcurrencyLimitedChatModel(raw, _api_semaphore, entry.litellm_model)
 
 
-async def resolve_internal_model() -> str:
-    """Which model powers the internal/infra LLM calls (RAG query expansion,
-    agent-routing, orchestrator delegation, memory-conflict checks, deep-mode
-    reflection) for the tenant of the current request.
-
-    Platform-staff-configurable (see PlatformLLMSettings) so these calls can
-    be redirected away from a rate-limited provider without a code deploy.
-    Always safe for a eu_sovereign tenant: the eu_sovereign model is the
-    stricter jurisdiction, so it is the fallback in every case where using
-    the frontier model isn't explicitly known to be permitted. Only a tenant
-    whose own sovereignty_profile is FRONTIER ever gets the frontier model,
-    and only once a platform admin has actually configured one.
-    """
+async def _resolve_platform_model(eu_sovereign_field: str, frontier_field: str) -> str:
+    """Resolve the platform-configured model for the current tenant."""
     from app.core.tenant_context import get_current_tenant
     from app.core.tenant_settings_cache import get_platform_llm_runtime, get_tenant_runtime
     from app.db.session import async_session_factory
@@ -149,8 +132,24 @@ async def resolve_internal_model() -> str:
     tenant_id = get_current_tenant()
     async with async_session_factory() as session:
         platform_runtime = await get_platform_llm_runtime(session)
-        if tenant_id is not None and platform_runtime.internal_model_frontier:
+        frontier_model = getattr(platform_runtime, frontier_field)
+        if tenant_id is not None and frontier_model:
             tenant_runtime = await get_tenant_runtime(session, tenant_id)
             if tenant_runtime.sovereignty_profile == FRONTIER:
-                return platform_runtime.internal_model_frontier
-        return platform_runtime.internal_model_eu_sovereign
+                return frontier_model
+        return getattr(platform_runtime, eu_sovereign_field)
+
+
+async def resolve_internal_model() -> str:
+    """Which model powers the internal/infra LLM calls (RAG query expansion,
+    agent-routing, orchestrator delegation, memory-conflict checks, deep-mode
+    reflection) for the tenant of the current request.
+    """
+    return await _resolve_platform_model("internal_model_eu_sovereign", "internal_model_frontier")
+
+
+async def resolve_eval_judge_model() -> str:
+    """Which model judges agent evaluation runs, for the tenant of the
+    current request.
+    """
+    return await _resolve_platform_model("eval_judge_model_eu_sovereign", "eval_judge_model_frontier")

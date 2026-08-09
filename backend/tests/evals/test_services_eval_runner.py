@@ -408,52 +408,6 @@ async def test_get_latest_eval_status_ignores_non_completed_runs(session_factory
     assert status.has_run is False
 
 
-def test_resolve_eval_judge_model_uses_configured_model_when_allowed():
-    from app.domains.evals.runner import resolve_eval_judge_model
-
-    assert resolve_eval_judge_model("glm-5.2", "eu_sovereign") == "glm-5.2"
-
-
-def test_resolve_eval_judge_model_falls_back_when_unconfigured():
-    from app.domains.agents.catalogue import DEFAULT_MODEL
-    from app.domains.evals.runner import resolve_eval_judge_model
-
-    assert resolve_eval_judge_model(None, "eu_sovereign") == DEFAULT_MODEL
-
-
-def test_resolve_eval_judge_model_falls_back_when_no_longer_allowed():
-    """A tenant's sovereignty profile changed after eval_judge_model was
-    saved (e.g. eu_sovereign -> ... a Frontier-only model would leak eval
-    data outside the tenant's committed jurisdiction if silently reused."""
-    from app.domains.agents.catalogue import DEFAULT_MODEL
-    from app.domains.evals.runner import resolve_eval_judge_model
-
-    assert resolve_eval_judge_model("gpt-5.6-sol", "eu_sovereign") == DEFAULT_MODEL
-
-
-def test_resolve_eval_judge_model_falls_back_for_unknown_model_id():
-    from app.domains.agents.catalogue import DEFAULT_MODEL
-    from app.domains.evals.runner import resolve_eval_judge_model
-
-    assert resolve_eval_judge_model("not-a-real-model", "eu_sovereign") == DEFAULT_MODEL
-
-
-def test_resolve_eval_judge_model_accepts_sovereign_model_when_opted_in():
-    from app.domains.agents.catalogue import FRONTIER
-    from app.domains.evals.runner import resolve_eval_judge_model
-
-    result = resolve_eval_judge_model("glm-5.2", FRONTIER, include_sovereign=True)
-    assert result == "glm-5.2"
-
-
-def test_resolve_eval_judge_model_falls_back_when_sovereign_not_opted_in():
-    from app.domains.agents.catalogue import DEFAULT_MODEL, FRONTIER
-    from app.domains.evals.runner import resolve_eval_judge_model
-
-    result = resolve_eval_judge_model("glm-5.2", FRONTIER, include_sovereign=False)
-    assert result == DEFAULT_MODEL
-
-
 async def test_get_latest_eval_status_is_scoped_to_config_source(session_factory):
     """A failing run recorded against the published config must not surface
     when checking the draft config_source, and vice versa."""

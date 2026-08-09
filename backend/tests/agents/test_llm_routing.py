@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.domains.agents.llm import get_chat_model, resolve_internal_model
+from app.domains.agents.llm import get_chat_model, resolve_eval_judge_model, resolve_internal_model
 
 
 def _unwrap(model):
@@ -231,3 +231,31 @@ async def test_resolve_internal_model_falls_back_when_no_frontier_model_configur
         platform_eu_sovereign="glm-5.2", platform_frontier=None,
     )
     assert await resolve_internal_model() == "glm-5.2"
+
+
+@pytest.mark.asyncio
+async def test_resolve_eval_judge_model_reads_its_own_field_pair_not_the_internal_one(monkeypatch):
+    """Regression guard for the internal_model_*/eval_judge_model_* refactor:
+    the two resolvers share _resolve_platform_model, so a field-name mixup
+    would silently make eval judging follow the internal-model setting again
+    -- exactly the bug this split was meant to fix."""
+    from app.core.tenant_settings_cache import PlatformRuntime, TenantRuntime
+
+    monkeypatch.setattr("app.core.tenant_context.get_current_tenant", lambda: None)
+    monkeypatch.setattr("app.db.session.async_session_factory", lambda: _NullSession())
+    monkeypatch.setattr(
+        "app.core.tenant_settings_cache.get_platform_llm_runtime",
+        AsyncMock(return_value=PlatformRuntime(
+            internal_model_eu_sovereign="mistral-large-2512",
+            internal_model_frontier="gpt-5.6-luna",
+            eval_judge_model_eu_sovereign="mistral-small-2603",
+            eval_judge_model_frontier="glm-5.2",
+        )),
+    )
+    monkeypatch.setattr(
+        "app.core.tenant_settings_cache.get_tenant_runtime",
+        AsyncMock(return_value=TenantRuntime(sovereignty_profile="eu_sovereign")),
+    )
+
+    assert await resolve_internal_model() == "mistral-large-2512"
+    assert await resolve_eval_judge_model() == "mistral-small-2603"

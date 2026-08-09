@@ -1,8 +1,4 @@
-"""Platform-plane endpoint: which model powers the internal/infra LLM calls
-(query routing, memory checks, RAG query expansion, orchestrator delegation,
-reflection) that no tenant admin ever configures. Platform-staff-only --
-distinct from /admin/llm-settings, which is a tenant's own sovereignty/tracing
-config."""
+"""Platform LLM settings router."""
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 
@@ -69,12 +65,17 @@ async def update_platform_llm_settings(
         validate_model_allowed(body.internal_model_eu_sovereign, EU_SOVEREIGN)
         if body.internal_model_frontier:
             validate_model_allowed(body.internal_model_frontier, FRONTIER)
+        validate_model_allowed(body.eval_judge_model_eu_sovereign, EU_SOVEREIGN)
+        if body.eval_judge_model_frontier:
+            validate_model_allowed(body.eval_judge_model_frontier, FRONTIER)
     except SovereigntyViolation as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     row = await _get_or_create(db)
     row.internal_model_eu_sovereign = body.internal_model_eu_sovereign
     row.internal_model_frontier = body.internal_model_frontier
+    row.eval_judge_model_eu_sovereign = body.eval_judge_model_eu_sovereign
+    row.eval_judge_model_frontier = body.eval_judge_model_frontier
     await db.commit()
     await db.refresh(row)
 
