@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import PlatformUsagePage from "./PlatformUsagePage";
 import { api } from "@/lib/api";
@@ -75,9 +75,9 @@ describe("PlatformUsagePage", () => {
     await user.click(screen.getByRole("button", { name: /Acme Ltd/ }));
 
     expect(await screen.findByText("usage.filteredToTenant")).toBeInTheDocument();
-    expect(vi.mocked(api.getPlatformUsageSummary).mock.calls.at(-1)?.[0]).toEqual({
-      tenant_id: "tenant-1",
-    });
+    expect(vi.mocked(api.getPlatformUsageSummary).mock.calls.at(-1)?.[0]).toEqual(
+      expect.objectContaining({ tenant_id: "tenant-1" })
+    );
   });
 
   it("clicking clear filter removes the tenant filter", async () => {
@@ -93,6 +93,32 @@ describe("PlatformUsagePage", () => {
     await user.click(screen.getByRole("button", { name: /usage.clearFilter/ }));
 
     expect(screen.queryByText("usage.filteredToTenant")).not.toBeInTheDocument();
+  });
+
+  it("scopes the summary/by-tenant call to the same window as the chart, not calendar-month-to-date", async () => {
+    /* Regression: the summary call used to omit start_date entirely, so it
+     * silently defaulted server-side to the start of the calendar month
+     * while the chart used a completely different, independently-selected
+     * rolling window -- the KPI tiles and the chart could (and did) show
+     * numbers from two unrelated periods with no indication they differed. */
+    const user = userEvent.setup();
+    vi.mocked(api.getPlatformUsageSummary).mockResolvedValue(makeSummary());
+    vi.mocked(api.getPlatformUsageTimeseries).mockResolvedValue(makeTimeseries());
+    render(<PlatformUsagePage />);
+
+    await screen.findByText("Acme Ltd");
+    const initialCall = vi.mocked(api.getPlatformUsageSummary).mock.calls.at(-1)?.[0];
+    expect(initialCall?.start_date).toBeTruthy();
+
+    const select = screen.getByDisplayValue("usage.days30");
+    await user.selectOptions(select, "90");
+
+    await waitFor(() => {
+      const latestCall = vi.mocked(api.getPlatformUsageSummary).mock.calls.at(-1)?.[0];
+      expect(latestCall?.start_date).not.toEqual(initialCall?.start_date);
+    });
+    const latestTimeseriesCall = vi.mocked(api.getPlatformUsageTimeseries).mock.calls.at(-1)?.[0];
+    expect(latestTimeseriesCall?.days).toBe(90);
   });
 
   it("renders a no-data message when the timeseries is empty", async () => {

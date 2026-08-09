@@ -16,6 +16,16 @@ function formatCost(n: number): string {
   return `$${n.toFixed(6)}`;
 }
 
+/** UTC midnight, `days` ago -- matches the backend's timeseries bucketing
+ * (`usage.py`'s `datetime.now(UTC).replace(hour=0,...) - timedelta(days=days)`)
+ * exactly, so the summary tiles and the chart always describe the same window. */
+function periodStartISO(days: number): string {
+  const d = new Date();
+  d.setUTCHours(0, 0, 0, 0);
+  d.setUTCDate(d.getUTCDate() - days);
+  return d.toISOString();
+}
+
 function SummaryCard({ icon: Icon, label, value, sub }: { icon: typeof BarChart3; label: string; value: string; sub?: string }) {
   return (
     <div className="rounded-xl border border-line/60 bg-card p-5">
@@ -112,9 +122,10 @@ export default function PlatformUsage() {
     setLoading(true);
     setError(null);
     try {
+      const tenantParam = tenantFilter ? { tenant_id: tenantFilter.id } : {};
       const [s, ts] = await Promise.all([
-        api.getPlatformUsageSummary(tenantFilter ? { tenant_id: tenantFilter.id } : undefined),
-        api.getPlatformUsageTimeseries({ days: chartDays, ...(tenantFilter ? { tenant_id: tenantFilter.id } : {}) }),
+        api.getPlatformUsageSummary({ start_date: periodStartISO(chartDays), ...tenantParam }),
+        api.getPlatformUsageTimeseries({ days: chartDays, ...tenantParam }),
       ]);
       setSummary(s);
       setTimeseries(ts);
@@ -124,6 +135,10 @@ export default function PlatformUsage() {
       setLoading(false);
     }
   }, [chartDays, tenantFilter, t]);
+
+  const periodLabel = t(
+    chartDays === 7 ? "usage.days7" : chartDays === 14 ? "usage.days14" : chartDays === 90 ? "usage.days90" : "usage.days30"
+  );
 
   useEffect(() => {
     fetchAll();
@@ -143,6 +158,16 @@ export default function PlatformUsage() {
         title={t("usage.title")}
         description={t("usage.description")}
       >
+        <select
+          value={chartDays}
+          onChange={(e) => setChartDays(Number(e.target.value))}
+          className="rounded-lg border border-line bg-card px-2 py-1.5 text-xs text-secondary"
+        >
+          <option value={7}>{t("usage.days7")}</option>
+          <option value={14}>{t("usage.days14")}</option>
+          <option value={30}>{t("usage.days30")}</option>
+          <option value={90}>{t("usage.days90")}</option>
+        </select>
         <button
           onClick={fetchAll}
           className="flex items-center gap-2 rounded-lg border border-line px-3 py-1.5 text-sm text-secondary hover:bg-hover/70 transition"
@@ -151,6 +176,8 @@ export default function PlatformUsage() {
           {t("usage.refresh")}
         </button>
       </AdminPageHeader>
+
+      <p className="-mt-4 text-xs text-tertiary">{t("usage.periodScopeNote", { period: periodLabel })}</p>
 
       {tenantFilter && (
         <div className="flex items-center gap-2 rounded-lg border border-brand-border bg-brand-soft px-4 py-2 text-sm text-brand">
@@ -180,9 +207,9 @@ export default function PlatformUsage() {
             value={formatTokens(summary.total_tokens)}
             sub={t("usage.inOut", { in: formatTokens(summary.input_tokens), out: formatTokens(summary.output_tokens) })}
           />
-          <SummaryCard icon={Coins} label={t("usage.estCost")} value={formatCost(summary.total_cost_usd)} sub={t("usage.thisMonth")} />
+          <SummaryCard icon={Coins} label={t("usage.estCost")} value={formatCost(summary.total_cost_usd)} sub={periodLabel} />
           <SummaryCard icon={Cpu} label={t("usage.requests")} value={String(summary.total_requests)} sub={t("usage.llmCalls")} />
-          <SummaryCard icon={Building2} label={t("usage.tenantsWithUsage")} value={String(summary.by_tenant.length)} />
+          <SummaryCard icon={Building2} label={t("usage.tenantsWithUsage")} value={String(summary.by_tenant.length)} sub={periodLabel} />
         </div>
       )}
 
@@ -190,16 +217,6 @@ export default function PlatformUsage() {
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-sm font-semibold text-primary">{t("usage.dailyUsage")}</h3>
           <div className="flex items-center gap-2">
-            <select
-              value={chartDays}
-              onChange={(e) => setChartDays(Number(e.target.value))}
-              className="rounded-lg border border-line bg-card px-2 py-1 text-xs text-secondary"
-            >
-              <option value={7}>{t("usage.days7")}</option>
-              <option value={14}>{t("usage.days14")}</option>
-              <option value={30}>{t("usage.days30")}</option>
-              <option value={90}>{t("usage.days90")}</option>
-            </select>
             <div className="flex rounded-lg border border-line overflow-hidden">
               <button
                 onClick={() => setChartMetric("tokens")}
@@ -224,7 +241,10 @@ export default function PlatformUsage() {
       </div>
 
       <div className="rounded-xl border border-line/60 bg-card p-5">
-        <h3 className="mb-4 text-sm font-semibold text-primary">{t("usage.byTenant")}</h3>
+        <div className="mb-4 flex items-baseline gap-2">
+          <h3 className="text-sm font-semibold text-primary">{t("usage.byTenant")}</h3>
+          <span className="text-xs text-tertiary">{periodLabel}</span>
+        </div>
         {summary && summary.by_tenant.length > 0 ? (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
