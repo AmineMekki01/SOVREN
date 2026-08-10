@@ -253,6 +253,59 @@ describe("MessageList", () => {
     expect(screen.queryByText("chat.messages.ranWorkflow")).not.toBeInTheDocument();
   });
 
+  it("shows a pending_question card for a regular (non-admin) user, unlike the admin-gated workflow_runs disclosure", () => {
+    const messages: DisplayMessage[] = [
+      {
+        id: "m1", serverId: "server-1", role: "assistant", content: "Which office should we ship to?", agent_id: "hr",
+        pending_question: {
+          node_id: "ask_office", question: "Which office should we ship to?",
+          answer_type: "options", options: ["Paris", "Berlin"], answer: null, answered_at: null,
+        },
+      },
+    ];
+
+    renderList({ messages, conversationId: "conv-1", isAdmin: false });
+
+    expect(screen.getByText("Paris")).toBeInTheDocument();
+    expect(screen.getByText("Berlin")).toBeInTheDocument();
+  });
+
+  it("calls onAnswerPendingQuestion with the message id and chosen answer", async () => {
+    const user = userEvent.setup();
+    const onAnswerPendingQuestion = vi.fn();
+    const messages: DisplayMessage[] = [
+      {
+        id: "m1", serverId: "server-1", role: "assistant", content: "Which office should we ship to?", agent_id: "hr",
+        pending_question: {
+          node_id: "ask_office", question: "Which office should we ship to?",
+          answer_type: "options", options: ["Paris", "Berlin"], answer: null, answered_at: null,
+        },
+      },
+    ];
+
+    renderList({ messages, conversationId: "conv-1", onAnswerPendingQuestion });
+    await user.click(screen.getByText("Paris"));
+
+    expect(onAnswerPendingQuestion).toHaveBeenCalledWith("server-1", "Paris");
+  });
+
+  it("shows the question and the given answer once the pending_question has been answered", () => {
+    const messages: DisplayMessage[] = [
+      {
+        id: "m1", serverId: "server-1", role: "assistant", content: "Which office should we ship to?", agent_id: "hr",
+        pending_question: {
+          node_id: "ask_office", question: "Which office should we ship to?",
+          answer_type: "options", options: ["Paris", "Berlin"], answer: "Paris", answered_at: "2026-08-10T12:00:00Z",
+        },
+      },
+    ];
+
+    renderList({ messages, conversationId: "conv-1" });
+
+    expect(screen.getAllByText("Which office should we ship to?").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("Paris")).toBeInTheDocument();
+  });
+
   it("clicking edit on a user message reveals a textarea, and Enter submits the edit", async () => {
     const user = userEvent.setup();
     const onEditMessage = vi.fn();

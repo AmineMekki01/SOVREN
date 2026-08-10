@@ -182,7 +182,7 @@ export interface WorkflowTransformConfig {
 
 export interface WorkflowNode {
   id: string;
-  type?: "agent" | "http" | "transform" | "input" | "output" | "summarize";
+  type?: "agent" | "http" | "transform" | "input" | "output" | "summarize" | "ask_user";
   agent_slug?: string | null;
   label?: string | null;
   instructions?: string | null;
@@ -197,6 +197,7 @@ export interface WorkflowNode {
   input_config?: WorkflowInputConfig | null;
   output_config?: WorkflowOutputConfig | null;
   summarize_config?: WorkflowSummarizeConfig | null;
+  ask_user_config?: WorkflowAskUserConfig | null;
 }
 
 export interface WorkflowCondition {
@@ -230,6 +231,12 @@ export interface WorkflowOutputConfig {
 
 export interface WorkflowSummarizeConfig {
   instructions: string;
+}
+
+export interface WorkflowAskUserConfig {
+  question: string;
+  answer_type: "text" | "options";
+  options?: string[] | null;
 }
 
 export interface WorkflowDefinition {
@@ -306,9 +313,24 @@ export interface WorkflowStepTrace {
   duration_ms: number;
 }
 
+export interface WorkflowPendingQuestion {
+  question: string;
+  answer_type: "text" | "options";
+  options?: string[] | null;
+}
+
 export interface WorkflowTestRunResult {
+  status: "completed" | "paused";
   output: string;
   steps: WorkflowStepTrace[];
+  pending_question?: WorkflowPendingQuestion | null;
+  continuation_token?: string | null;
+}
+
+export interface WorkflowTestRunContinueRequest {
+  continuation_token: string;
+  answer: string;
+  definition: WorkflowDefinition;
 }
 
 // Agent Evaluation
@@ -488,6 +510,8 @@ export const agentsApi = {
     request<AgentWorkflow>(`/admin/agents/${encodeURIComponent(agentSlug)}/workflows/${encodeURIComponent(workflowSlug)}/restore/${encodeURIComponent(versionId)}`, { method: "POST" }),
   testRunAgentWorkflow: (agentSlug: string, workflowSlug: string, body: WorkflowTestRunRequest) =>
     request<WorkflowTestRunResult>(`/admin/agents/${encodeURIComponent(agentSlug)}/workflows/${encodeURIComponent(workflowSlug)}/test-run`, { method: "POST", body: JSON.stringify(body) }),
+  continueAgentWorkflowTestRun: (agentSlug: string, workflowSlug: string, body: WorkflowTestRunContinueRequest) =>
+    request<WorkflowTestRunResult>(`/admin/agents/${encodeURIComponent(agentSlug)}/workflows/${encodeURIComponent(workflowSlug)}/test-run/continue`, { method: "POST", body: JSON.stringify(body) }),
   deleteAgentWorkflow: (agentSlug: string, workflowSlug: string) =>
     request<void>(`/admin/agents/${encodeURIComponent(agentSlug)}/workflows/${encodeURIComponent(workflowSlug)}`, { method: "DELETE" }),
 

@@ -688,6 +688,40 @@ describe("WorkflowDiagramEditor", () => {
     expect(node.summarize_config).toEqual({ instructions: "Summarize {{step_1.result}} for the user." });
   });
 
+  it("editing an ask_user node's question, answer type, and options updates it and calls onChange", () => {
+    const onChange = vi.fn();
+    const askUserNode: WorkflowNode = {
+      id: "ask1", type: "ask_user",
+      ask_user_config: { question: "", answer_type: "text", options: null },
+      position: { x: 400, y: 100 },
+    };
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr" agentSlug="hr" agents={agents}
+        workflow={makeWorkflow([makeNode(), askUserNode])}
+        onChange={onChange} onTestRun={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByText("ask1"));
+    fireEvent.change(screen.getByLabelText("workflowEditor.askUserQuestionLabel"), {
+      target: { value: "Which office should we ship to?" },
+    });
+    fireEvent.change(screen.getByLabelText("workflowEditor.askUserAnswerTypeLabel"), {
+      target: { value: "options" },
+    });
+    fireEvent.click(screen.getByText("workflowEditor.askUserAddOptionLabel"));
+    fireEvent.change(screen.getByPlaceholderText("workflowEditor.askUserOptionPlaceholder"), {
+      target: { value: "Paris" },
+    });
+
+    const last = onChange.mock.calls.at(-1)?.[0];
+    const node = last.definition.nodes.find((n: WorkflowNode) => n.id === "ask1");
+    expect(node.ask_user_config).toEqual({
+      question: "Which office should we ship to?", answer_type: "options", options: ["Paris"],
+    });
+  });
+
   it("removing an upstream node makes a downstream node's input source show as invalid", async () => {
     const user = userEvent.setup();
     render(
@@ -916,6 +950,36 @@ describe("WorkflowDiagramEditor test mode", () => {
 
     expect(onTestRun).toHaveBeenCalledWith({ query: "hello" });
     expect(await screen.findByText("final answer")).toBeInTheDocument();
+  });
+
+  it("shows an inline question when the test-run pauses, and continuing completes it", async () => {
+    const user = userEvent.setup();
+    const onTestRun = vi.fn().mockResolvedValue({
+      status: "paused",
+      output: "",
+      steps: [{ node_id: "ask", label: "Ask", status: "ok", prompt: null, output: null, reason: null, duration_ms: 1 }],
+      pending_question: { question: "Confirm shipping?", answer_type: "text", options: null },
+      continuation_token: "tok123",
+    });
+    const onTestRunContinue = vi.fn().mockResolvedValue({ status: "completed", output: "yes", steps: [] });
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr" agentSlug="hr" agents={agents}
+        workflow={makeWorkflow([makeNode()], [])}
+        onChange={vi.fn()} onTestRun={onTestRun} onTestRunContinue={onTestRunContinue}
+      />
+    );
+
+    await user.click(screen.getByText("workflowEditor.testModeLabel"));
+    await user.click(screen.getByText("workflowEditor.testRunButton"));
+
+    expect(await screen.findByText("Confirm shipping?")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByPlaceholderText("chat.askUserCard.placeholder"), { target: { value: "yes" } });
+    await user.click(screen.getByText("chat.askUserCard.send"));
+
+    expect(onTestRunContinue).toHaveBeenCalledWith("tok123", "yes");
+    expect(await screen.findByText("yes")).toBeInTheDocument();
   });
 
   it("clicking a node after running shows that node's trace", async () => {

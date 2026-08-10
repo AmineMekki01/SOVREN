@@ -106,15 +106,17 @@ def get_chat_model(
         )
 
     model_kwargs: dict[str, Any] = {}
+    effective_temperature = temperature
     if entry.litellm_model.startswith("openai/"):
         if reasoning_effort and entry.supports_reasoning_effort:
             model_kwargs["reasoning_effort"] = reasoning_effort
         else:
             model_kwargs["reasoning_effort"] = "none"
+        effective_temperature = 1
 
     raw = ChatLiteLLM(
         model=entry.litellm_model,
-        temperature=temperature,
+        temperature=effective_temperature,
         api_key=getattr(settings, entry.api_key_setting, "") or None,
         request_timeout=settings.llm_timeout,
         max_retries=settings.llm_max_retries,

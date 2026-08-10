@@ -259,3 +259,84 @@ async def test_a_turn_with_no_workflow_call_returns_an_empty_pending_workflow_ru
     result = await node(state)
 
     assert result["pending_workflow_runs"] == []
+
+
+async def test_a_paused_workflow_artifact_creates_pending_question_records_instead_of_a_normal_result(monkeypatch):
+    """When a workflow tool's artifact reports status="paused" (an ask_user
+    node was reached), the dispatch site must not treat it as a normal
+    completed result -- it should persist the pending-question chat message
+    + WorkflowPausedRun row (via _create_pending_question_records) and send
+    the LLM a "waiting" message instead, not the (empty) workflow output."""
+    paused_artifact = {
+        "workflow_slug": "offboarding", "workflow_name": "Employee Offboarding",
+        "output": "", "steps": [], "status": "paused", "paused_at_node_id": "ask_office",
+        "pending_question": {"question": "Which office?", "answer_type": "text", "options": None},
+        "variables": {"input": {}}, "skipped_node_ids": [],
+    }
+    fake_tool = MagicMock()
+    fake_tool.ainvoke = AsyncMock(return_value=ToolMessage(
+        content="", artifact=paused_artifact, tool_call_id="call_1", name="run_offboarding",
+    ))
+
+    mock_create_records = AsyncMock(
+        return_value=(
+            "I've asked a follow-up question -- let me know once you've answered.",
+            {"message_id": "m1", "pending_question": paused_artifact["pending_question"]},
+        )
+    )
+    monkeypatch.setattr(graph_module, "_create_pending_question_records", mock_create_records)
+
+    node = graph_module.make_tools_node(
+        agent_settings={"hr_specialist-1": {}},
+        workflow_tool_lookup={"hr_specialist-1": {"run_offboarding": fake_tool}},
+    )
+    state = {
+        "messages": [_ai_message_calling("run_offboarding", {"employee_id": "1"})],
+        "current_agent": "hr_specialist-1",
+        "conversation_id": "11111111-1111-1111-1111-111111111111",
+        "sources": [],
+    }
+
+    result = await node(state)
+
+    mock_create_records.assert_called_once_with(
+        "11111111-1111-1111-1111-111111111111", "offboarding", paused_artifact,
+        owner_agent_slug="hr_specialist-1",
+    )
+    assert "follow-up question" in result["messages"][0].content
+    assert result["pending_workflow_runs"] == []
+    assert result["pending_new_question"]["message_id"] == "m1"
+
+
+async def test_a_completed_workflow_artifact_is_unaffected_by_the_pause_check(monkeypatch):
+    """Regression guard: an artifact with no "status" key at all (the shape
+    every pre-existing test in this file already uses) must keep behaving
+    exactly as before -- status defaults via .get(), never raises, never
+    routes through the pending-question path."""
+    mock_create_records = AsyncMock()
+    monkeypatch.setattr(graph_module, "_create_pending_question_records", mock_create_records)
+
+    artifact = {
+        "workflow_slug": "offboarding", "workflow_name": "Employee Offboarding",
+        "output": "Done.", "steps": [],
+    }
+    fake_tool = MagicMock()
+    fake_tool.ainvoke = AsyncMock(return_value=ToolMessage(
+        content="Done.", artifact=artifact, tool_call_id="call_1", name="run_offboarding",
+    ))
+
+    node = graph_module.make_tools_node(
+        agent_settings={"hr_specialist-1": {}},
+        workflow_tool_lookup={"hr_specialist-1": {"run_offboarding": fake_tool}},
+    )
+    state = {
+        "messages": [_ai_message_calling("run_offboarding", {})],
+        "current_agent": "hr_specialist-1",
+        "sources": [],
+    }
+
+    result = await node(state)
+
+    mock_create_records.assert_not_called()
+    assert result["messages"][0].content == "Done."
+    assert result["pending_workflow_runs"] == [artifact]

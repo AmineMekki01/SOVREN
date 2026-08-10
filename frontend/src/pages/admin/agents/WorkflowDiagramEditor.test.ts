@@ -67,16 +67,12 @@ function baseNodeData(overrides: Partial<CanvasNodeData> = {}): CanvasNodeData {
     inputConfig: { fields: [] },
     outputConfig: { source: "" },
     summarizeConfig: { instructions: "" },
+    askUserConfig: { question: "", answer_type: "text", options: null },
     ...overrides,
   };
 }
 
 describe("referencedNodeIds", () => {
-  // Mirrors the backend's _config_refs (workflow_validation.py) closely
-  // enough to drive the canvas's solid-vs-muted edge rendering, but this
-  // is a purely cosmetic best-effort scan -- it never needs to reject
-  // anything, unlike the backend's save-time check.
-
   it("extracts a bare source reference from an agent input", () => {
     const data = baseNodeData({ nodeType: "agent", inputs: [{ name: "ctx", source: "step_1.result", description: "" }] });
     expect(referencedNodeIds(data)).toEqual(new Set(["step_1"]));

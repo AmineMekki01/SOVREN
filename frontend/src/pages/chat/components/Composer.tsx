@@ -14,6 +14,9 @@ interface ComposerProps {
   onStop: () => void;
   awaitingClarification?: boolean;
   onClarificationResponse?: (answer: string) => void;
+  /** A pending ask_user question is unanswered -- the composer is locked
+   * except for the question card's own controls until it's resolved. */
+  awaitingPendingQuestion?: boolean;
 }
 
 export default function Composer({
@@ -26,6 +29,7 @@ export default function Composer({
   onStop,
   awaitingClarification,
   onClarificationResponse,
+  awaitingPendingQuestion,
 }: ComposerProps) {
   const { t } = useTranslation();
   const [value, setValue] = useState("");
@@ -112,7 +116,7 @@ export default function Composer({
   function submit() {
     const content = value.trim();
     const allowedFiles = canUpload ? files : [];
-    if ((!content && allowedFiles.length === 0) || disabled) return;
+    if ((!content && allowedFiles.length === 0) || disabled || awaitingPendingQuestion) return;
     if (awaitingClarification && onClarificationResponse) {
       onClarificationResponse(content);
       setValue("");
@@ -237,7 +241,7 @@ export default function Composer({
                 />
                 <button
                   onClick={() => fileInputRef.current?.click()}
-                  disabled={disabled}
+                  disabled={disabled || awaitingPendingQuestion}
                   className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-secondary transition hover:bg-hover hover:text-primary disabled:opacity-40"
                   aria-label={t("chat.composer.attachFile")}
                   title={t("chat.composer.attachFile")}
@@ -253,8 +257,15 @@ export default function Composer({
               value={value}
               onChange={handleChange}
               onKeyDown={handleKeyDown}
-              placeholder={awaitingClarification ? t("chat.composer.clarificationPlaceholder") : t("chat.composer.messagePlaceholder")}
-              className="max-h-40 min-h-[24px] flex-1 resize-none bg-transparent text-sm leading-6 outline-none placeholder:text-tertiary"
+              disabled={awaitingPendingQuestion}
+              placeholder={
+                awaitingPendingQuestion
+                  ? t("chat.askUserCard.composerDisabledHint")
+                  : awaitingClarification
+                    ? t("chat.composer.clarificationPlaceholder")
+                    : t("chat.composer.messagePlaceholder")
+              }
+              className="max-h-40 min-h-[24px] flex-1 resize-none bg-transparent text-sm leading-6 outline-none placeholder:text-tertiary disabled:opacity-50"
               style={{ height: "auto" }}
               onInput={(e) => {
                 const el = e.currentTarget;
@@ -268,7 +279,7 @@ export default function Composer({
                 setMentionQuery("");
                 requestAnimationFrame(() => textareaRef.current?.focus());
               }}
-              disabled={disabled}
+              disabled={disabled || awaitingPendingQuestion}
               className="flex h-8 w-8 shrink-0 items-center justify-center text-secondary transition hover:bg-hover hover:text-primary disabled:opacity-40"
               aria-label={t("chat.composer.callAgent")}
               title={t("chat.composer.callAgent")}
@@ -286,7 +297,7 @@ export default function Composer({
             ) : (
               <button
                 onClick={submit}
-                disabled={disabled || (!value.trim() && !awaitingClarification)}
+                disabled={disabled || awaitingPendingQuestion || (!value.trim() && !awaitingClarification)}
                 className={`flex h-8 w-8 shrink-0 items-center justify-center text-white transition disabled:opacity-40 ${
                   awaitingClarification ? "bg-success hover:bg-success-hover" : "bg-brand hover:bg-brand-hover"
                 }`}

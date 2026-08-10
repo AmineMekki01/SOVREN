@@ -504,6 +504,9 @@ export default function AgentWorkflowEditor({ agentSlug, workflowSlug, agents }:
               workflow={editing}
               onChange={handleWorkflowChange}
               onTestRun={(input) => api.testRunAgentWorkflow(agentSlug, workflowSlug, { definition: editing.definition, input })}
+              onTestRunContinue={(continuation_token, answer) =>
+                api.continueAgentWorkflowTestRun(agentSlug, workflowSlug, { continuation_token, answer, definition: editing.definition })
+              }
             />
           </div>
         </div>

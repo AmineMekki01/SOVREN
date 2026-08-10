@@ -35,9 +35,10 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
         </Field>
         <Field label={t("overviewTab.llmModel")}>
           <Select
-            value={selected.llm_model || models[0]?.name || ""}
-            onChange={(e) => setSelected({ ...selected, llm_model: e.target.value })}
+            value={selected.llm_model || ""}
+            onChange={(e) => setSelected({ ...selected, llm_model: e.target.value || null })}
           >
+            <option value="">{t("overviewTab.llmModelNotSet")}</option>
             {providers.map((prov) => (
               <optgroup key={prov} label={prov.charAt(0).toUpperCase() + prov.slice(1)}>
                 {models.filter((m) => m.provider === prov).map((m) => (
@@ -47,9 +48,14 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
             ))}
           </Select>
           {(() => {
-            const current = models.find(
-              (m) => m.name === (selected.llm_model || models[0]?.name),
-            );
+            if (!selected.llm_model) {
+              return (
+                <span className="mt-1 block text-[11px] text-tertiary">
+                  {t("overviewTab.llmModelNotSetHint")}
+                </span>
+              );
+            }
+            const current = models.find((m) => m.name === selected.llm_model);
             return current?.jurisdiction ? (
               <span className="mt-1 block text-[11px] text-tertiary">
                 {current.jurisdiction}

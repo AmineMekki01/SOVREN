@@ -25,6 +25,11 @@ class ChatRequest(BaseModel):
     draft: bool = False
 
 
+class PendingQuestionAnswerRequest(BaseModel):
+    """Request body for answering a paused workflow's ask_user question."""
+    answer: str = Field(min_length=1)
+
+
 class ConversationOut(BaseModel):
     """
     Conversation output schema.
@@ -83,6 +88,7 @@ class MessageOut(BaseModel):
     tool_calls_log: list[dict[str, Any]] | None = None
     workflow_runs: list[dict[str, Any]] | None = None
     chart_data: dict[str, Any] | None = None
+    pending_question: dict[str, Any] | None = None
     has_trace: bool = False
     attachments: list[AttachmentOut] = []
     created_at: datetime

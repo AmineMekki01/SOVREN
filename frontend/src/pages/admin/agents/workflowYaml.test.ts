@@ -102,6 +102,24 @@ describe("yamlToGraph error handling", () => {
     const yaml = "nodes:\n  - id: s1\n    type: summarize\nedges: []";
     expect(() => yamlToGraph(yaml)).toThrow(/summarize_config/);
   });
+
+  it("throws when an ask_user node is missing ask_user_config", () => {
+    const yaml = "nodes:\n  - id: ask\n    type: ask_user\nedges: []";
+    expect(() => yamlToGraph(yaml)).toThrow(/ask_user_config/);
+  });
+
+  it("round-trips an ask_user node's config", () => {
+    const graph: WorkflowGraph = {
+      nodes: [{
+        id: "ask_office", type: "ask_user", label: "Ask office",
+        ask_user_config: { question: "Which office?", answer_type: "options", options: ["Paris", "Berlin"] },
+      }],
+      edges: [],
+    };
+    const parsed = yamlToGraph(graphToYaml(graph));
+    expect(parsed.nodes[0].ask_user_config?.question).toBe("Which office?");
+    expect(parsed.nodes[0].ask_user_config?.options).toEqual(["Paris", "Berlin"]);
+  });
 });
 
 describe("synthesizeInputOutputNodes", () => {

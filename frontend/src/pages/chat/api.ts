@@ -44,6 +44,22 @@ export interface ChatAttachment {
   created_at: string;
 }
 
+export interface PendingQuestion {
+  node_id: string;
+  question: string;
+  answer_type: "text" | "options";
+  options: string[] | null;
+  answer: string | null;
+  answered_at: string | null;
+}
+
+export interface NewPendingQuestionPayload {
+  message_id: string;
+  created_at: string;
+  agent_id: string | null;
+  pending_question: PendingQuestion;
+}
+
 export interface Message {
   id: string;
   role: "user" | "assistant";
@@ -52,6 +68,7 @@ export interface Message {
   citations: unknown[] | null;
   chart_data?: Record<string, unknown> | null;
   workflow_runs?: WorkflowRunTrace[] | null;
+  pending_question?: PendingQuestion | null;
   has_trace: boolean;
   attachments: ChatAttachment[];
   created_at: string;

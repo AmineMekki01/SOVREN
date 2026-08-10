@@ -31,6 +31,7 @@ from app.models.token_budget import TokenBudget
 from app.models.token_usage import TokenUsage
 from app.models.upload_settings import UploadSettings
 from app.models.user import User, UserRole
+from app.models.workflow_paused_run import WorkflowPausedRun
 
 __all__ = [
     "AccessRequest",
@@ -67,4 +68,5 @@ __all__ = [
     "UploadSettings",
     "User",
     "UserRole",
+    "WorkflowPausedRun",
 ]

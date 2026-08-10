@@ -65,6 +65,23 @@ class WorkflowSummarizeConfig(BaseModel):
     instructions: str
 
 
+class WorkflowAskUserConfig(BaseModel):
+    """Config for an "ask_user" workflow node: pauses execution and waits
+    for a person to answer, in either free text or a fixed choice. The
+    node's output (under output_var, same as every other node type) is
+    exactly what they answered -- downstream nodes reference it like any
+    other node's output, no special-casing."""
+    question: str
+    answer_type: Literal["text", "options"] = "text"
+    options: list[str] | None = None
+
+    @model_validator(mode="after")
+    def _check_options(self) -> "WorkflowAskUserConfig":
+        if self.answer_type == "options" and not self.options:
+            raise ValueError("answer_type=options requires at least one option")
+        return self
+
+
 class WorkflowCondition(BaseModel):
     """A condition gating a workflow edge, tested against the source node's
     output. `output` names which of the source node's outputs to test
@@ -139,7 +156,7 @@ class WorkflowTransformConfig(BaseModel):
 class WorkflowNode(BaseModel):
     """A single node in a workflow DAG."""
     id: str
-    type: Literal["agent", "http", "transform", "input", "output", "summarize"] = "agent"
+    type: Literal["agent", "http", "transform", "input", "output", "summarize", "ask_user"] = "agent"
     agent_slug: str | None = None
     label: str | None = None
     instructions: str | None = None
@@ -154,6 +171,7 @@ class WorkflowNode(BaseModel):
     input_config: WorkflowInputConfig | None = None
     output_config: WorkflowOutputConfig | None = None
     summarize_config: WorkflowSummarizeConfig | None = None
+    ask_user_config: WorkflowAskUserConfig | None = None
 
     @model_validator(mode="after")
     def _check_type_config(self) -> "WorkflowNode":
@@ -169,6 +187,8 @@ class WorkflowNode(BaseModel):
             raise ValueError(f"node '{self.id}' has type=output but no output_config")
         if self.type == "summarize" and self.summarize_config is None:
             raise ValueError(f"node '{self.id}' has type=summarize but no summarize_config")
+        if self.type == "ask_user" and self.ask_user_config is None:
+            raise ValueError(f"node '{self.id}' has type=ask_user but no ask_user_config")
         if self.response_format == "json":
             if self.type != "agent":
                 raise ValueError(f"node '{self.id}' sets response_format=json but is not an agent node")
@@ -291,6 +311,22 @@ class WorkflowStepTrace(BaseModel):
 class WorkflowTestRunResult(BaseModel):
     """Result of a workflow test-run: the rendered final output plus the
     full per-step trace. Never persisted -- test runs are separate from
-    production "last run" data."""
-    output: str
+    production "last run" data.
+
+    status="paused" means the definition's own ask_user node was reached;
+    pending_question/continuation_token are then populated and output/steps
+    reflect only the trace up to the pause. continuation_token is a signed,
+    short-lived JWT (see app.core.security) carrying the resume state
+    client-side -- test-runs never touch the workflow_paused_runs table."""
+    status: Literal["completed", "paused"] = "completed"
+    output: str = ""
     steps: list[WorkflowStepTrace]
+    pending_question: dict[str, Any] | None = None
+    continuation_token: str | None = None
+
+
+class WorkflowTestRunContinueRequest(BaseModel):
+    """Request body to continue a paused test-run with the given answer."""
+    continuation_token: str
+    answer: str
+    definition: WorkflowDefinition

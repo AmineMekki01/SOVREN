@@ -157,6 +157,24 @@ def test_non_openai_models_do_not_get_reasoning_effort():
     assert "reasoning_effort" not in a.model_kwargs
 
 
+def test_gpt_5_family_forces_temperature_to_1_regardless_of_the_caller():
+    """Verified live: gpt-5.6-luna rejects any non-default temperature --
+    'gpt-5 models or reasoning models Only support temperature=1'"""
+    m = _unwrap(get_chat_model("gpt-5.6-luna"))
+    assert m.temperature == 1
+
+    m2 = _unwrap(get_chat_model("gpt-5.6-luna", temperature=0.7))
+    assert m2.temperature == 1
+
+
+def test_non_openai_models_keep_the_caller_requested_temperature():
+    m = _unwrap(get_chat_model("glm-5.2", temperature=0.7))
+    assert m.temperature == 0.7
+
+    a = _unwrap(get_chat_model("claude-opus-4-8"))
+    assert a.temperature == 0.3
+
+
 class _NullSession:
     async def __aenter__(self):
         return self

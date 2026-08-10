@@ -83,6 +83,56 @@ function makeResearchConfig(overrides: Partial<ResearchConfig> = {}): ResearchCo
 }
 
 describe("OverviewTab", () => {
+  it("shows an explicit 'not set' option and does not silently fake-select the first model when llm_model is null", () => {
+    render(
+      <OverviewTab
+        selected={makeAgent({ llm_model: null })}
+        setSelected={vi.fn()}
+        users={[]}
+        models={[makeModel({ name: "gpt-mini", label: "GPT Mini" }), makeModel({ name: "gpt-other", label: "GPT Other" })]}
+      />
+    );
+
+    const select = screen.getByDisplayValue("overviewTab.llmModelNotSet") as HTMLSelectElement;
+    expect(select.value).toBe("");
+    expect(screen.getByText("overviewTab.llmModelNotSetHint")).toBeInTheDocument();
+  });
+
+  it("selects the saved model (not the first in the list) and shows its jurisdiction when llm_model is set", () => {
+    render(
+      <OverviewTab
+        selected={makeAgent({ llm_model: "gpt-other" })}
+        setSelected={vi.fn()}
+        users={[]}
+        models={[
+          makeModel({ name: "gpt-mini", label: "GPT Mini", jurisdiction: "US" }),
+          makeModel({ name: "gpt-other", label: "GPT Other", jurisdiction: "EU" }),
+        ]}
+      />
+    );
+
+    const select = screen.getByDisplayValue("GPT Other") as HTMLSelectElement;
+    expect(select.value).toBe("gpt-other");
+    expect(screen.getByText("EU")).toBeInTheDocument();
+    expect(screen.queryByText("overviewTab.llmModelNotSetHint")).not.toBeInTheDocument();
+  });
+
+  it("picking a model from the not-set state calls setSelected with that model id", () => {
+    const setSelected = vi.fn();
+    render(
+      <OverviewTab
+        selected={makeAgent({ llm_model: null })}
+        setSelected={setSelected}
+        users={[]}
+        models={[makeModel({ name: "gpt-mini", label: "GPT Mini" })]}
+      />
+    );
+
+    fireEvent.change(screen.getByDisplayValue("overviewTab.llmModelNotSet"), { target: { value: "gpt-mini" } });
+
+    expect(setSelected).toHaveBeenCalledWith(expect.objectContaining({ llm_model: "gpt-mini" }));
+  });
+
   it("changing the name field calls setSelected", () => {
     const setSelected = vi.fn();
     render(

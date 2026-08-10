@@ -156,6 +156,11 @@
       "sendEditedMessage": "Send edited message",
       "draft": "Draft"
     },
+    "askUserCard": {
+      "placeholder": "Type your answer...",
+      "send": "Send",
+      "composerDisabledHint": "Answer the question above to continue"
+    },
     "modes": {
       "autoLabel": "Auto",
       "autoDescription": "Adaptive depth based on query complexity",

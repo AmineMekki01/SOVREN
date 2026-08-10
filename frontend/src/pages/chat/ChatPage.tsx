@@ -13,6 +13,7 @@ import Sidebar from "@/pages/chat/components/Sidebar";
 import { useChatStream, type SourceInfo } from "@/pages/chat/hooks/useChatStream";
 import { useDeepResearchChat } from "@/pages/chat/hooks/useDeepResearchChat";
 import { api, type Agent, type Conversation, type ConversationFolder } from "@/lib/api";
+import type { NewPendingQuestionPayload } from "@/pages/chat/api";
 import { useDraftAgentPreview } from "@/pages/chat/hooks/useDraftAgentPreview";
 import { useAuth } from "@/stores/auth";
 
@@ -38,11 +39,26 @@ export default function ChatPage() {
   const [feedbackMap, setFeedbackMap] = useState<Record<string, { thumbs_up: boolean }>>({});
   const [budgetWarning, setBudgetWarning] = useState<string | null>(null);
   const [showMemoryPanel, setShowMemoryPanel] = useState(false);
-  const { send, stop, streaming, regenerate, editMessage } = useChatStream();
+  const { send, stop, streaming, regenerate, editMessage, answerPendingQuestion } = useChatStream();
   const dr = useDeepResearchChat();
   const { isAdmin, isAIAdmin } = useAuth();
   const draftAgentPreview = useDraftAgentPreview(testDraft, selectedAgent, isAdmin() || isAIAdmin());
   const didAutoOpen = useRef(false);
+
+  const appendNewPendingQuestion = useCallback((newQuestion?: NewPendingQuestionPayload) => {
+    if (!newQuestion) return;
+    setMessages((ms) => [
+      ...ms,
+      {
+        id: newQuestion.message_id,
+        serverId: newQuestion.message_id,
+        role: "assistant" as const,
+        content: newQuestion.pending_question.question,
+        agent_id: newQuestion.agent_id,
+        pending_question: newQuestion.pending_question,
+      },
+    ]);
+  }, []);
 
   const loadFolders = useCallback(async () => {
     try {
@@ -115,6 +131,7 @@ export default function ChatPage() {
             agent_id: m.agent_id,
             has_trace: m.has_trace,
             workflow_runs: m.workflow_runs,
+            pending_question: m.pending_question,
             chart_data: m.chart_data,
             sources: (m.citations as SourceInfo[] | undefined) ?? undefined,
             attachments: m.attachments?.map((att) => ({
@@ -351,7 +368,7 @@ export default function ChatPage() {
             m.id === placeholderId ? { ...m, chart_data: charts } : m
           )
         ),
-      onDone: ({ message_id, title, user_message_id, has_trace, workflow_runs }) => {
+      onDone: ({ message_id, title, user_message_id, has_trace, workflow_runs, new_pending_question }) => {
         setMessages((ms) =>
           ms.map((m) => {
             if (m.id === placeholderId) return { ...m, serverId: message_id, streaming: false, step: undefined, has_trace, workflow_runs };
@@ -359,6 +376,7 @@ export default function ChatPage() {
             return m;
           })
         );
+        appendNewPendingQuestion(new_pending_question);
         setConversations((cs) =>
           cs.map((c) =>
             c.id === conversationId && title ? { ...c, title } : c
@@ -432,12 +450,13 @@ export default function ChatPage() {
             m.id === placeholderId ? { ...m, chart_data: charts } : m
           )
         ),
-      onDone: ({ message_id, title, has_trace, workflow_runs }) => {
+      onDone: ({ message_id, title, has_trace, workflow_runs, new_pending_question }) => {
         setMessages((ms) =>
           ms.map((m) =>
             m.id === placeholderId ? { ...m, serverId: message_id, streaming: false, step: undefined, has_trace, workflow_runs } : m
           )
         );
+        appendNewPendingQuestion(new_pending_question);
         if (title) {
           setConversations((cs) =>
             cs.map((c) =>
@@ -513,12 +532,94 @@ export default function ChatPage() {
             m.id === placeholderId ? { ...m, chart_data: charts } : m
           )
         ),
-      onDone: ({ message_id, title, has_trace, workflow_runs }) => {
+      onDone: ({ message_id, title, has_trace, workflow_runs, new_pending_question }) => {
         setMessages((ms) =>
           ms.map((m) =>
             m.id === placeholderId ? { ...m, serverId: message_id, streaming: false, step: undefined, has_trace, workflow_runs } : m
           )
         );
+        appendNewPendingQuestion(new_pending_question);
+        if (title) {
+          setConversations((cs) =>
+            cs.map((c) =>
+              c.id === activeId ? { ...c, title } : c
+            )
+          );
+        }
+      },
+      onTitle: (title) =>
+        setConversations((cs) =>
+          cs.map((c) =>
+            c.id === activeId ? { ...c, title } : c
+          )
+        ),
+      onError: (detail) =>
+        setMessages((ms) =>
+          ms.map((m) =>
+            m.id === placeholderId
+              ? { ...m, content: `⚠️ ${detail}`, streaming: false, step: undefined }
+              : m
+          )
+        ),
+      onBudgetWarning: (msg) => setBudgetWarning(msg),
+    });
+  }
+
+  async function handleAnswerPendingQuestion(messageId: string, answer: string) {
+    if (!activeId || streaming) return;
+    setBudgetWarning(null);
+
+    setMessages((ms) =>
+      ms.map((m) =>
+        (m.serverId || m.id) === messageId && m.pending_question
+          ? { ...m, pending_question: { ...m.pending_question, answer, answered_at: new Date().toISOString() } }
+          : m
+      )
+    );
+
+    const placeholderId = `local-assistant-${Date.now()}`;
+    setMessages((ms) => [
+      ...ms,
+      { id: placeholderId, role: "assistant" as const, content: "", agent_id: null, streaming: true, step: "routing" },
+    ]);
+
+    await answerPendingQuestion(activeId, answer, {
+      onAgent: (slug) => {
+        setMessages((ms) =>
+          ms.map((m) => (m.id === placeholderId ? { ...m, agent_id: slug } : m))
+        );
+      },
+      onToken: (delta) =>
+        setMessages((ms) =>
+          ms.map((m) =>
+            m.id === placeholderId ? { ...m, content: m.content + delta } : m
+          )
+        ),
+      onStep: (step) =>
+        setMessages((ms) =>
+          ms.map((m) =>
+            m.id === placeholderId ? { ...m, step } : m
+          )
+        ),
+      onSources: (sources) =>
+        setMessages((ms) =>
+          ms.map((m) =>
+            m.id === placeholderId ? { ...m, sources } : m
+          )
+        ),
+      onChart: (charts) =>
+        setMessages((ms) =>
+          ms.map((m) =>
+            m.id === placeholderId ? { ...m, chart_data: charts } : m
+          )
+        ),
+      onDone: ({ message_id, title, has_trace, workflow_runs, new_pending_question }) => {
+        setMessages((ms) =>
+          ms.map((m) =>
+            m.id === placeholderId ? { ...m, serverId: message_id, streaming: false, step: undefined, has_trace, workflow_runs } : m
+          )
+        );
+        appendNewPendingQuestion(new_pending_question);
         if (title) {
           setConversations((cs) =>
             cs.map((c) =>
@@ -760,6 +861,7 @@ export default function ChatPage() {
               }}
               onRegenerate={handleRegenerate}
               onEditMessage={handleEditMessage}
+              onAnswerPendingQuestion={handleAnswerPendingQuestion}
               canRegenerate={!streaming && !!activeId}
               isAdmin={isAdmin() || isAIAdmin()}
               renderAction={(msg) => {
@@ -853,6 +955,7 @@ export default function ChatPage() {
               onStop={dr.streaming ? dr.stop : stop}
               awaitingClarification={!!dr.clarification}
               onClarificationResponse={handleClarificationResponse}
+              awaitingPendingQuestion={messages.some((m) => m.pending_question && m.pending_question.answer === null)}
             />
           </>
         )}

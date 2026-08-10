@@ -34,6 +34,7 @@ import {
   CheckCircle2,
   FileCode,
   Globe,
+  HelpCircle,
   LogIn,
   LogOut,
   Loader2,
@@ -55,6 +56,7 @@ import {
   type AgentSetting,
   type AgentWorkflowUpsert,
   type Secret,
+  type WorkflowAskUserConfig,
   type WorkflowCondition,
   type WorkflowDefinition,
   type WorkflowEdge,
@@ -72,6 +74,7 @@ import {
   type WorkflowTransformConfig,
 } from "@/lib/api";
 import "@xyflow/react/dist/style.css";
+import AskUserCard from "@/pages/chat/components/AskUserCard";
 import YamlEditorPanel from "./YamlEditorPanel";
 import WorkflowStepTraceCard from "./WorkflowStepTraceCard";
 import { computeTopologicalLevels, createDefaultPosition, graphToYaml, mergeEdgeWaypoints, mergeNodePositions, synthesizeInputOutputNodes, WorkflowYamlError, yamlToGraph } from "./workflowYaml";
@@ -88,10 +91,11 @@ interface Props {
   workflow: WorkflowDraft | null;
   onChange: (next: WorkflowDraft) => void;
   onTestRun: (input: Record<string, string>) => Promise<WorkflowTestRunResult>;
+  onTestRunContinue?: (token: string, answer: string) => Promise<WorkflowTestRunResult>;
 }
 
 export type CanvasNodeData = {
-  nodeType: "agent" | "http" | "transform" | "input" | "output" | "summarize";
+  nodeType: "agent" | "http" | "transform" | "input" | "output" | "summarize" | "ask_user";
   label: string;
   agentSlug: string;
   agentName: string;
@@ -105,6 +109,7 @@ export type CanvasNodeData = {
   inputConfig: WorkflowInputConfig;
   outputConfig: WorkflowOutputConfig;
   summarizeConfig: WorkflowSummarizeConfig;
+  askUserConfig: WorkflowAskUserConfig;
   traceStatus?: "ok" | "skipped" | "failed" | null;
   sourceEdgeIds?: string[];
   targetEdgeIds?: string[];
@@ -189,6 +194,7 @@ const DEFAULT_HTTP_CONFIG: WorkflowHttpConfig = {
 const DEFAULT_INPUT_CONFIG: WorkflowInputConfig = { fields: [] };
 const DEFAULT_OUTPUT_CONFIG: WorkflowOutputConfig = { source: "" };
 const DEFAULT_SUMMARIZE_CONFIG: WorkflowSummarizeConfig = { instructions: "" };
+const DEFAULT_ASK_USER_CONFIG: WorkflowAskUserConfig = { question: "", answer_type: "text", options: null };
 
 const DEFAULT_TRANSFORM_CONFIG: WorkflowTransformConfig = {
   outputs: [{ name: "result", path: "" }],
@@ -267,6 +273,15 @@ const makeDefaultSummarizeNode = (t: TFunction, index: number): WorkflowNode => 
   position: createDefaultPosition(index),
 });
 
+const makeDefaultAskUserNode = (t: TFunction, index: number): WorkflowNode => ({
+  id: `step_${index + 1}`,
+  type: "ask_user",
+  label: t("workflowEditor.stepLabel", { n: index + 1 }),
+  ask_user_config: { question: "", answer_type: "text", options: null },
+  output_var: "output",
+  position: createDefaultPosition(index),
+});
+
 export const normalizePosition = (position: WorkflowPosition | null | undefined, index: number): XYPosition => ({
   x: position?.x ?? createDefaultPosition(index).x,
   y: position?.y ?? createDefaultPosition(index).y,
@@ -288,6 +303,7 @@ export const serializeNode = (node: Node<CanvasNodeData>): WorkflowNode => ({
   input_config: node.data.nodeType === "input" ? node.data.inputConfig : null,
   output_config: node.data.nodeType === "output" ? node.data.outputConfig : null,
   summarize_config: node.data.nodeType === "summarize" ? node.data.summarizeConfig : null,
+  ask_user_config: node.data.nodeType === "ask_user" ? node.data.askUserConfig : null,
   position: node.position,
 });
 
@@ -329,6 +345,7 @@ export const toCanvasNode = (
       inputConfig: node.input_config || DEFAULT_INPUT_CONFIG,
       outputConfig: node.output_config || DEFAULT_OUTPUT_CONFIG,
       summarizeConfig: node.summarize_config || DEFAULT_SUMMARIZE_CONFIG,
+      askUserConfig: node.ask_user_config || DEFAULT_ASK_USER_CONFIG,
     },
   } satisfies Node<CanvasNodeData>;
 };
@@ -355,13 +372,14 @@ const statusBadgeStyles: Record<"ok" | "skipped" | "failed", { icon: typeof Chec
   failed: { icon: XCircle, bg: "bg-danger", ring: "border-danger/60 ring-2 ring-danger/20" },
 };
 
-const nodeTypeStyles: Record<"agent" | "http" | "transform" | "input" | "output" | "summarize", { icon: typeof Bot; wrapBg: string; iconColor: string }> = {
+const nodeTypeStyles: Record<"agent" | "http" | "transform" | "input" | "output" | "summarize" | "ask_user", { icon: typeof Bot; wrapBg: string; iconColor: string }> = {
   agent: { icon: Bot, wrapBg: "border-brand/20 bg-brand/10", iconColor: "text-brand" },
   http: { icon: Globe, wrapBg: "border-info/20 bg-info/10", iconColor: "text-info" },
   transform: { icon: Shuffle, wrapBg: "border-warning/20 bg-warning/10", iconColor: "text-warning" },
   input: { icon: LogIn, wrapBg: "border-success/20 bg-success/10", iconColor: "text-success" },
   output: { icon: LogOut, wrapBg: "border-success/20 bg-success/10", iconColor: "text-success" },
   summarize: { icon: Sparkles, wrapBg: "border-brand/20 bg-brand/10", iconColor: "text-brand" },
+  ask_user: { icon: HelpCircle, wrapBg: "border-info/20 bg-info/10", iconColor: "text-info" },
 };
 
 function WorkflowCanvasNode(props: any) {
@@ -711,7 +729,7 @@ function WorkflowCanvasEdge(props: EdgeProps) {
   );
 }
 
-export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, workflow, onChange, onTestRun }: Props) {
+export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, workflow, onChange, onTestRun, onTestRunContinue }: Props) {
   const { t } = useTranslation("adminAgents");
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
@@ -823,6 +841,20 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
     setTestError(null);
     try {
       const result = await onTestRun(testInputValues);
+      setTestResult(result);
+    } catch (e: unknown) {
+      setTestError((e as Error).message);
+    } finally {
+      setTestRunning(false);
+    }
+  };
+
+  const continueTest = async (answer: string) => {
+    if (!testResult?.continuation_token || !onTestRunContinue) return;
+    setTestRunning(true);
+    setTestError(null);
+    try {
+      const result = await onTestRunContinue(testResult.continuation_token, answer);
       setTestResult(result);
     } catch (e: unknown) {
       setTestError((e as Error).message);
@@ -972,7 +1004,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
     []
   );
 
-  const addStep = (nodeType: "agent" | "http" | "transform" | "summarize") => {
+  const addStep = (nodeType: "agent" | "http" | "transform" | "summarize" | "ask_user") => {
     const nextIndex = canvasNodes.length;
     const workNodes = canvasNodes.filter((n) => n.data.nodeType !== "input" && n.data.nodeType !== "output");
     let newNode: WorkflowNode;
@@ -982,6 +1014,8 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
       newNode = makeDefaultTransformNode(t, nextIndex);
     } else if (nodeType === "summarize") {
       newNode = makeDefaultSummarizeNode(t, nextIndex);
+    } else if (nodeType === "ask_user") {
+      newNode = makeDefaultAskUserNode(t, nextIndex);
     } else {
       const previousNode = workNodes[workNodes.length - 1];
       const previousOutputVar = previousNode?.data.outputVar || previousNode?.data.outputs?.[0]?.name || "result";
@@ -1009,6 +1043,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
           inputConfig: DEFAULT_INPUT_CONFIG,
           outputConfig: DEFAULT_OUTPUT_CONFIG,
           summarizeConfig: newNode.summarize_config || DEFAULT_SUMMARIZE_CONFIG,
+          askUserConfig: newNode.ask_user_config || DEFAULT_ASK_USER_CONFIG,
         },
       } satisfies Node<CanvasNodeData>,
     ];
@@ -1072,6 +1107,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
           inputConfig: DEFAULT_INPUT_CONFIG,
           outputConfig: DEFAULT_OUTPUT_CONFIG,
           summarizeConfig: DEFAULT_SUMMARIZE_CONFIG,
+          askUserConfig: DEFAULT_ASK_USER_CONFIG,
         },
       } satisfies Node<CanvasNodeData>,
     ];
@@ -1304,7 +1340,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
               </button>
               {addMenuOpen && (
                 <div className="absolute right-0 top-full z-20 mt-1 w-44 rounded-lg border border-line bg-canvas shadow-lg">
-                  {(["agent", "http", "transform", "summarize"] as const).map((nodeType) => (
+                  {(["agent", "http", "transform", "summarize", "ask_user"] as const).map((nodeType) => (
                     <button
                       key={nodeType}
                       onClick={() => {
@@ -1313,7 +1349,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                       }}
                       className="block w-full px-3 py-2 text-left text-xs text-secondary hover:bg-hover"
                     >
-                      {t(`workflowEditor.nodeType${nodeType[0].toUpperCase()}${nodeType.slice(1)}`)}
+                      {t(`workflowEditor.nodeType${nodeType.split("_").map((s) => s[0].toUpperCase() + s.slice(1)).join("")}`)}
                     </button>
                   ))}
                 </div>
@@ -1439,7 +1475,9 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                           ? t("workflowEditor.selectedOutputNodeHint")
                           : activeNode?.data.nodeType === "summarize"
                             ? t("workflowEditor.selectedSummarizeNodeHint")
-                            : t("workflowEditor.selectedNodeHint")}
+                            : activeNode?.data.nodeType === "ask_user"
+                              ? t("workflowEditor.selectedAskUserNodeHint")
+                              : t("workflowEditor.selectedNodeHint")}
             </div>
           </div>
           {mode === "edit" && selectedNodeId && !activeEdge && selectedNodeId !== "input" && selectedNodeId !== "output" ? (
@@ -1501,6 +1539,24 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                   {testRunning ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
                   {testRunning ? t("workflowEditor.testRunning") : t("workflowEditor.testRunButton")}
                 </button>
+              </>
+            ) : testResult.status === "paused" && testResult.pending_question ? (
+              <>
+                {testResult.steps.length > 0 && (
+                  <div className="space-y-2">
+                    {testResult.steps.map((s) => (
+                      <WorkflowStepTraceCard key={s.node_id} step={s} />
+                    ))}
+                  </div>
+                )}
+                <AskUserCard
+                  question={testResult.pending_question.question}
+                  answerType={testResult.pending_question.answer_type}
+                  options={testResult.pending_question.options ?? null}
+                  answer={null}
+                  disabled={testRunning}
+                  onSubmit={continueTest}
+                />
               </>
             ) : (
               <>
@@ -2065,6 +2121,95 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                 {t("workflowEditor.transformAvailableVarsHint")}: {availableVariablesForActiveNode.map((v) => v.value).join(", ")}
               </div>
             </div>
+          </div>
+        ) : activeNode.data.nodeType === "ask_user" ? (
+          <div className="mt-4 space-y-4 overflow-y-auto pr-1">
+            <label className="block">
+              <span className="text-xs font-medium text-secondary">{t("workflowEditor.nodeLabelField")}</span>
+              <input
+                value={activeNode.data.label}
+                onChange={(e) => updateNode(activeNode.id, (node) => ({ ...node, label: e.target.value }))}
+                className="mt-1 w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50"
+              />
+            </label>
+
+            <label className="block">
+              <span className="text-xs font-medium text-secondary">{t("workflowEditor.askUserQuestionLabel")}</span>
+              <textarea
+                aria-label={t("workflowEditor.askUserQuestionLabel")}
+                value={activeNode.data.askUserConfig.question}
+                onChange={(e) => updateNode(activeNode.id, (node) => ({
+                  ...node, askUserConfig: { ...node.askUserConfig, question: e.target.value },
+                }))}
+                rows={3}
+                className="mt-1 w-full resize-y rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50"
+              />
+            </label>
+
+            <label className="block">
+              <span className="text-xs font-medium text-secondary">{t("workflowEditor.askUserAnswerTypeLabel")}</span>
+              <select
+                aria-label={t("workflowEditor.askUserAnswerTypeLabel")}
+                value={activeNode.data.askUserConfig.answer_type}
+                onChange={(e) => updateNode(activeNode.id, (node) => ({
+                  ...node,
+                  askUserConfig: {
+                    ...node.askUserConfig,
+                    answer_type: e.target.value as "text" | "options",
+                    options: e.target.value === "options" ? (node.askUserConfig.options ?? []) : null,
+                  },
+                }))}
+                className="mt-1 w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50"
+              >
+                <option value="text">{t("workflowEditor.askUserAnswerTypeText")}</option>
+                <option value="options">{t("workflowEditor.askUserAnswerTypeOptions")}</option>
+              </select>
+            </label>
+
+            {activeNode.data.askUserConfig.answer_type === "options" && (
+              <div className="rounded-xl border border-line bg-card p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-secondary">{t("workflowEditor.askUserOptionsLabel")}</span>
+                  <button
+                    onClick={() => updateNode(activeNode.id, (node) => ({
+                      ...node,
+                      askUserConfig: { ...node.askUserConfig, options: [...(node.askUserConfig.options ?? []), ""] },
+                    }))}
+                    className="flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-secondary transition hover:bg-hover"
+                  >
+                    <Plus className="h-3 w-3" />
+                    {t("workflowEditor.askUserAddOptionLabel")}
+                  </button>
+                </div>
+                <div className="mt-2 space-y-2">
+                  {(activeNode.data.askUserConfig.options ?? []).map((option, index) => (
+                    <div key={index} className="flex gap-2">
+                      <input
+                        value={option}
+                        placeholder={t("workflowEditor.askUserOptionPlaceholder")}
+                        onChange={(e) => updateNode(activeNode.id, (node) => ({
+                          ...node,
+                          askUserConfig: {
+                            ...node.askUserConfig,
+                            options: (node.askUserConfig.options ?? []).map((o, i) => (i === index ? e.target.value : o)),
+                          },
+                        }))}
+                        className="w-full rounded-lg border border-line bg-canvas px-2 py-1.5 text-xs text-primary outline-none"
+                      />
+                      <button
+                        onClick={() => updateNode(activeNode.id, (node) => ({
+                          ...node,
+                          askUserConfig: { ...node.askUserConfig, options: (node.askUserConfig.options ?? []).filter((_, i) => i !== index) },
+                        }))}
+                        className="shrink-0 rounded-lg border border-line bg-card px-2 text-tertiary transition hover:bg-hover hover:text-danger"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         ) : (
           <div className="mt-4 space-y-4 overflow-y-auto pr-1">

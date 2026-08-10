@@ -119,6 +119,7 @@ def upgrade() -> None:
         sa.Column("workflow_runs", sa.JSON(), nullable=True),
         sa.Column("trace_url", sa.String(length=500), nullable=True),
         sa.Column("chart_data", sa.JSON(), nullable=True),
+        sa.Column("pending_question", sa.JSON(), nullable=True),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
@@ -409,6 +410,26 @@ def upgrade() -> None:
         "agent_workflows",
         ["owner_agent_slug"],
     )
+    op.create_table(
+        "tenants",
+        sa.Column("id", sa.Uuid(), primary_key=True),
+        sa.Column("slug", sa.String(50), nullable=False, unique=True),
+        sa.Column("name", sa.String(200), nullable=False),
+        sa.Column("status", sa.String(20), nullable=False, server_default="active"),
+        sa.Column("platform_fee_eur", sa.Float(), nullable=False, server_default="0"),
+        sa.Column("seat_price_eur", sa.Float(), nullable=False, server_default="0"),
+        sa.Column("plus_allowance_eur_per_seat", sa.Float(), nullable=False, server_default="6"),
+        sa.Column("pro_allowance_eur_per_seat", sa.Float(), nullable=False, server_default="3"),
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+    )
+    op.bulk_insert(
+        sa.table(
+            "tenants",
+            sa.column("id", sa.Uuid()), sa.column("slug", sa.String),
+            sa.column("name", sa.String), sa.column("status", sa.String),
+        ),
+        [{"id": uuid.UUID(DEFAULT_TENANT_ID), "slug": "default", "name": "Default", "status": "active"}],
+    )
 
     # agent_workflow_versions
     op.create_table(
@@ -452,6 +473,34 @@ def upgrade() -> None:
         ["published_version_id"],
         ["id"],
         ondelete="SET NULL",
+    )
+
+    # workflow_paused_runs
+    op.create_table(
+        "workflow_paused_runs",
+        sa.Column("id", sa.Uuid(), primary_key=True, nullable=False),
+        sa.Column("tenant_id", sa.Uuid(), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
+        sa.Column(
+            "conversation_id", sa.Uuid(), sa.ForeignKey("conversations.id", ondelete="CASCADE"), nullable=False
+        ),
+        sa.Column(
+            "agent_workflow_id", sa.Uuid(), sa.ForeignKey("agent_workflows.id", ondelete="CASCADE"), nullable=False
+        ),
+        sa.Column(
+            "workflow_version_id", sa.Uuid(),
+            sa.ForeignKey("agent_workflow_versions.id", ondelete="SET NULL"), nullable=True,
+        ),
+        sa.Column("message_id", sa.Uuid(), sa.ForeignKey("messages.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("paused_at_node_id", sa.String(length=100), nullable=False),
+        sa.Column("variables", sa.JSON(), nullable=False),
+        sa.Column("skipped_node_ids", sa.JSON(), nullable=False),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False
+        ),
+    )
+    op.create_index("ix_workflow_paused_runs_tenant_id", "workflow_paused_runs", ["tenant_id"])
+    op.create_index(
+        "uq_workflow_paused_runs_conversation", "workflow_paused_runs", ["conversation_id"], unique=True
     )
 
     op.create_table(
@@ -864,30 +913,7 @@ def upgrade() -> None:
     op.create_index("ix_agent_memories_user_agent", "agent_memories", ["user_id", "agent_slug"])
     op.create_index("ix_agent_memories_user_category", "agent_memories", ["user_id", "category"])
 
-    # ===== tenants + tenant_id columns + default tenant =====
-    op.create_table(
-        "tenants",
-        sa.Column("id", sa.Uuid(), primary_key=True),
-        sa.Column("slug", sa.String(50), nullable=False, unique=True),
-        sa.Column("name", sa.String(200), nullable=False),
-        sa.Column("status", sa.String(20), nullable=False, server_default="active"),
-        # Negotiated per tenant; EUR/month. See app/models/tenant.py.
-        sa.Column("platform_fee_eur", sa.Float(), nullable=False, server_default="0"),
-        sa.Column("seat_price_eur", sa.Float(), nullable=False, server_default="0"),
-        # EUR of provider cost included per seat per month, per metered tier.
-        # See app/agents/catalogue.py for tier boundaries.
-        sa.Column("plus_allowance_eur_per_seat", sa.Float(), nullable=False, server_default="6"),
-        sa.Column("pro_allowance_eur_per_seat", sa.Float(), nullable=False, server_default="3"),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-    )
-    op.bulk_insert(
-        sa.table(
-            "tenants",
-            sa.column("id", sa.Uuid()), sa.column("slug", sa.String),
-            sa.column("name", sa.String), sa.column("status", sa.String),
-        ),
-        [{"id": uuid.UUID(DEFAULT_TENANT_ID), "slug": "default", "name": "Default", "status": "active"}],
-    )
+
 
     # llm_settings.tenant_id (unique - one settings row per tenant)
     op.add_column("llm_settings", sa.Column("tenant_id", sa.Uuid(), nullable=True))
@@ -1167,6 +1193,9 @@ def downgrade() -> None:
     op.drop_column("conversations", "folder_id")
     op.drop_index("ix_conversation_folders_user_id", table_name="conversation_folders")
     op.drop_table("conversation_folders")
+    op.drop_index("uq_workflow_paused_runs_conversation", table_name="workflow_paused_runs")
+    op.drop_index("ix_workflow_paused_runs_tenant_id", table_name="workflow_paused_runs")
+    op.drop_table("workflow_paused_runs")
     op.drop_constraint("fk_agent_workflows_published_version", "agent_workflows", type_="foreignkey")
     op.drop_index("uq_agent_workflow_versions_number", table_name="agent_workflow_versions")
     op.drop_index("ix_agent_workflow_versions_agent_workflow_id", table_name="agent_workflow_versions")
@@ -1196,6 +1225,7 @@ def downgrade() -> None:
     op.execute("DROP TRIGGER IF EXISTS trg_agent_settings_updated_at ON agent_settings")
     op.execute("DROP FUNCTION IF EXISTS agent_settings_set_updated_at()")
     op.drop_table("agent_settings")
+    op.drop_column("messages", "pending_question")
     op.drop_index("ix_messages_conversation_id", table_name="messages")
     op.drop_table("messages")
     op.drop_index("ix_conversations_user_id", table_name="conversations")

@@ -10,8 +10,12 @@ from fastapi import APIRouter, HTTPException, Path, Request
 from sqlalchemy import func, select
 
 from app.api.deps import AIAdminUser, DbSession
+from app.core.security import (
+    create_workflow_test_run_continuation_token,
+    decode_workflow_test_run_continuation_token,
+)
 from app.core.tenant_context import get_current_tenant
-from app.domains.agents.graph import _execute_workflow, _synthesize_input_output_nodes
+from app.domains.agents.graph import _execute_workflow, _synthesize_input_output_nodes, resume_workflow_run
 from app.domains.agents.runtime import build_graph_config
 from app.models import AgentSettings, AgentWorkflow, AgentWorkflowVersion
 from app.domains.agents.schemas.workflows import (
@@ -22,6 +26,7 @@ from app.domains.agents.schemas.workflows import (
     AgentWorkflowVersionDetail,
     AgentWorkflowVersionOut,
     WorkflowDefinition,
+    WorkflowTestRunContinueRequest,
     WorkflowTestRunRequest,
     WorkflowTestRunResult,
 )
@@ -284,14 +289,84 @@ async def test_run_agent_workflow(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     registry, settings_map, _ = await build_graph_config(db)
-    output, step_trace = await _execute_workflow(
+    result = await _execute_workflow(
         workflow_def=body.definition.model_dump(),
         user_message="",
         registry=registry,
         settings_map=settings_map,
         input_values=body.input,
     )
-    return WorkflowTestRunResult(output=output, steps=step_trace)
+    if result.status == "paused":
+        token = create_workflow_test_run_continuation_token(
+            variables=result.variables, skipped_node_ids=result.skipped_node_ids or [],
+            paused_at_node_id=result.paused_at_node_id,
+        )
+        return WorkflowTestRunResult(
+            status="paused", steps=result.step_trace,
+            pending_question=result.pending_question, continuation_token=token,
+        )
+    return WorkflowTestRunResult(status="completed", output=result.output, steps=result.step_trace)
+
+
+class _TestRunPausedState:
+    """Duck-typed stand-in for a WorkflowPausedRun row -- resume_workflow_run
+    only reads .variables/.paused_at_node_id/.skipped_node_ids off it. Test
+    runs decode this straight out of the client-held continuation token
+    rather than loading a DB row."""
+    def __init__(self, variables: dict, paused_at_node_id: str, skipped_node_ids: list[str]):
+        self.variables = variables
+        self.paused_at_node_id = paused_at_node_id
+        self.skipped_node_ids = skipped_node_ids
+
+
+@router.post("/{agent_slug}/workflows/{workflow_slug}/test-run/continue", response_model=WorkflowTestRunResult)
+async def continue_test_run_agent_workflow(
+    agent_slug: str,
+    user: AIAdminUser,
+    db: DbSession,
+    body: WorkflowTestRunContinueRequest,
+    workflow_slug: str = _WORKFLOW_SLUG_PATH,
+) -> WorkflowTestRunResult:
+    """
+    Continue a paused test-run (its own ask_user node was reached) with the
+    given answer. Same non-persistence guarantee as test-run itself -- the
+    resume state lives only in the signed continuation_token, never in
+    workflow_paused_runs.
+    """
+    agent = await db.scalar(select(AgentSettings).where(AgentSettings.slug == agent_slug))
+    if agent is None:
+        raise HTTPException(status_code=404, detail="Agent not found")
+
+    try:
+        state = decode_workflow_test_run_continuation_token(body.continuation_token)
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail="Invalid or expired continuation token") from exc
+
+    accessible = await _accessible_agent_slugs(db)
+    try:
+        validate_workflow_definition(body.definition, accessible_agent_slugs=accessible)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    registry, settings_map, _ = await build_graph_config(db)
+    paused_state = _TestRunPausedState(
+        variables=state["variables"], paused_at_node_id=state["paused_at_node_id"],
+        skipped_node_ids=state["skipped_node_ids"],
+    )
+    result = await resume_workflow_run(
+        paused_run=paused_state, answer=body.answer, workflow_def=body.definition.model_dump(),
+        registry=registry, settings_map=settings_map,
+    )
+    if result.status == "paused":
+        token = create_workflow_test_run_continuation_token(
+            variables=result.variables, skipped_node_ids=result.skipped_node_ids or [],
+            paused_at_node_id=result.paused_at_node_id,
+        )
+        return WorkflowTestRunResult(
+            status="paused", steps=result.step_trace,
+            pending_question=result.pending_question, continuation_token=token,
+        )
+    return WorkflowTestRunResult(status="completed", output=result.output, steps=result.step_trace)
 
 
 @router.get("/{agent_slug}/workflows/{workflow_slug}/versions", response_model=list[AgentWorkflowVersionOut])

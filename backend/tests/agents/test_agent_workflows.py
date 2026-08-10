@@ -350,10 +350,14 @@ async def test_test_run_executes_the_posted_definition_without_saving_anything(
     from unittest.mock import AsyncMock
 
     async def fake_execute_workflow(workflow_def, user_message, registry, settings_map, input_values=None):
-        return "hello back", [
-            {"node_id": "step_1", "label": "step_1", "status": "ok", "prompt": "hi",
-             "output": "hello back", "reason": None, "duration_ms": 5.0},
-        ]
+        from app.domains.agents.graph import WorkflowExecutionResult
+
+        return WorkflowExecutionResult(
+            status="completed", output="hello back", step_trace=[
+                {"node_id": "step_1", "label": "step_1", "status": "ok", "prompt": "hi",
+                 "output": "hello back", "reason": None, "duration_ms": 5.0},
+            ],
+        )
 
     monkeypatch.setattr(
         "app.domains.agents.routers.workflows._execute_workflow", AsyncMock(side_effect=fake_execute_workflow),
@@ -432,7 +436,14 @@ async def test_test_run_does_not_touch_last_run_fields(client, admin_headers, ow
     from unittest.mock import AsyncMock
 
     async def fake_execute_workflow(workflow_def, user_message, registry, settings_map, input_values=None):
-        return "ok", [{"node_id": "step_1", "label": "step_1", "status": "ok", "prompt": "p", "output": "ok", "reason": None, "duration_ms": 1.0}]
+        from app.domains.agents.graph import WorkflowExecutionResult
+
+        return WorkflowExecutionResult(
+            status="completed", output="ok", step_trace=[
+                {"node_id": "step_1", "label": "step_1", "status": "ok", "prompt": "p", "output": "ok",
+                 "reason": None, "duration_ms": 1.0},
+            ],
+        )
 
     monkeypatch.setattr(
         "app.domains.agents.routers.workflows._execute_workflow", AsyncMock(side_effect=fake_execute_workflow),
@@ -451,3 +462,55 @@ async def test_test_run_does_not_touch_last_run_fields(client, admin_headers, ow
 
     row = (await client.get(f"/api/admin/agents/{owner_agent}/workflows/main", headers=admin_headers)).json()
     assert row["last_run_at"] is None
+
+
+ASK_USER_WORKFLOW_DEFINITION = {
+    "nodes": [
+        {"id": "input", "type": "input", "input_config": {"fields": []}},
+        {
+            "id": "ask_office", "type": "ask_user", "output_var": "output",
+            "ask_user_config": {"question": "Which office?", "answer_type": "text"},
+        },
+        {"id": "output", "type": "output", "output_config": {"source": "ask_office.output"}},
+    ],
+    "edges": [
+        {"id": "e1", "source": "input", "target": "ask_office"},
+        {"id": "e2", "source": "ask_office", "target": "output"},
+    ],
+}
+
+
+@pytest.mark.asyncio
+async def test_test_run_pauses_on_an_ask_user_node_and_continue_completes_it(
+    client, admin_headers, owner_agent,
+):
+    r = await client.post(
+        f"/api/admin/agents/{owner_agent}/workflows/main/test-run", headers=admin_headers,
+        json={"definition": ASK_USER_WORKFLOW_DEFINITION, "input": {}},
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["status"] == "paused"
+    assert body["pending_question"]["question"] == "Which office?"
+    assert body["continuation_token"]
+
+    r2 = await client.post(
+        f"/api/admin/agents/{owner_agent}/workflows/main/test-run/continue", headers=admin_headers,
+        json={
+            "continuation_token": body["continuation_token"], "answer": "Paris",
+            "definition": ASK_USER_WORKFLOW_DEFINITION,
+        },
+    )
+    assert r2.status_code == 200
+    body2 = r2.json()
+    assert body2["status"] == "completed"
+    assert body2["output"] == "Paris"
+
+
+@pytest.mark.asyncio
+async def test_test_run_continue_rejects_a_garbage_token(client, admin_headers, owner_agent):
+    r = await client.post(
+        f"/api/admin/agents/{owner_agent}/workflows/main/test-run/continue", headers=admin_headers,
+        json={"continuation_token": "not-a-real-token", "answer": "Paris", "definition": ASK_USER_WORKFLOW_DEFINITION},
+    )
+    assert r.status_code == 422

@@ -2,7 +2,7 @@ import asyncio
 import json
 import logging
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, Request, status
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
@@ -16,7 +16,7 @@ from app.domains.chat.routers.conversations import get_owned_conversation
 from app.api.deps import CurrentUser, DbSession
 from app.db.session import async_session_factory
 from app.models import AgentSettings, ChatAttachment, Conversation, Message, UserRole
-from app.domains.chat.schemas import AgentOut, ChatRequest, EditMessageRequest, JiraTicketDraft, JiraTicketCreateRequest, JiraTicketOut, RegenerateRequest
+from app.domains.chat.schemas import AgentOut, ChatRequest, EditMessageRequest, JiraTicketDraft, JiraTicketCreateRequest, JiraTicketOut, PendingQuestionAnswerRequest, RegenerateRequest
 from app.integrations.jira import get_first_jira_connector, get_jira_service_from_connector
 from app.core.config import settings as app_settings
 from app.core.rate_limit import limiter
@@ -233,6 +233,7 @@ def _make_stream_response(
             sources: list[dict] = []
             charts: dict = {}
             workflow_runs: list[dict] = []
+            new_pending_question: dict | None = None
             title: str | None = None
             agent_slugs = set(draft_registry.keys())
             tool_calls_log: list[dict] = []
@@ -298,6 +299,8 @@ def _make_stream_response(
                             charts = output["pending_charts"]
                         if output.get("pending_workflow_runs"):
                             workflow_runs = output["pending_workflow_runs"]
+                        if output.get("pending_new_question"):
+                            new_pending_question = output["pending_new_question"]
 
                         if name == "tools":
                             node_messages = output.get("messages", [])
@@ -389,6 +392,8 @@ def _make_stream_response(
             done_data["has_trace"] = trace_url is not None
             if workflow_runs:
                 done_data["workflow_runs"] = workflow_runs
+            if new_pending_question:
+                done_data["new_pending_question"] = new_pending_question
             yield {
                 "event": "done",
                 "data": json.dumps(done_data),
@@ -632,6 +637,128 @@ async def chat_stream(
         title_content=body.content,
         user_message_id=str(msg.id),
         pending_attachments=pending_attachments,
+    )
+
+
+@router.post("/chat/{conversation_id}/pending-question/answer")
+@limiter.limit(app_settings.rate_limit_chat)
+async def answer_pending_question(
+    request: Request,
+    conversation_id: uuid.UUID,
+    body: PendingQuestionAnswerRequest,
+    user: CurrentUser,
+    db: DbSession,
+    runtime: RuntimeDep,
+):
+    """
+    Answer a paused workflow's ask_user question.
+
+    Writes the answer onto the pending_question card in place (the question
+    itself is never touched), resumes the workflow from exactly where it
+    paused, and either streams the agent's reply (workflow fully finished)
+    or persists the next pending question (workflow paused again) -- see
+    docs/superpowers/specs/2026-08-10-ask-user-workflow-node-design.md.
+    """
+    from app.domains.agents.graph import (
+        _create_pending_question_records,
+        _persist_workflow_run_result,
+        _spawn_background,
+        resume_workflow_run,
+    )
+    from app.domains.agents.runtime import build_graph_config
+    from app.models import AgentWorkflow, WorkflowPausedRun
+
+    conversation = await get_owned_conversation(conversation_id, user.id, db)
+
+    paused = await db.scalar(
+        select(WorkflowPausedRun).where(WorkflowPausedRun.conversation_id == conversation_id)
+    )
+    if paused is None:
+        raise HTTPException(status_code=404, detail="No pending question for this conversation")
+
+    message = await db.get(Message, paused.message_id)
+    pending = message.pending_question
+    if pending["answer_type"] == "options" and body.answer not in (pending["options"] or []):
+        raise HTTPException(status_code=422, detail="Answer is not one of the offered options")
+
+    workflow = await db.get(AgentWorkflow, paused.agent_workflow_id)
+    if paused.workflow_version_id != workflow.published_version_id:
+        raise HTTPException(
+            status_code=409,
+            detail="This question is no longer valid -- the workflow it belonged to has changed since it was asked.",
+        )
+
+    workflow_definition = workflow.definition
+    workflow_slug = workflow.slug
+
+    message.pending_question = {**pending, "answer": body.answer, "answered_at": datetime.now(UTC).isoformat()}
+    await db.commit()
+
+    registry, settings_map, _ = await build_graph_config(db)
+    result = await resume_workflow_run(
+        paused_run=paused, answer=body.answer, workflow_def=workflow_definition,
+        registry=registry, settings_map=settings_map,
+    )
+
+    await db.delete(paused)
+    await db.commit()
+
+    if result.status == "paused":
+        wait_text, new_message_payload = await _create_pending_question_records(
+            str(conversation_id), workflow_slug,
+            {
+                "workflow_slug": workflow_slug,
+                "paused_at_node_id": result.paused_at_node_id,
+                "pending_question": result.pending_question,
+                "variables": result.variables,
+                "skipped_node_ids": result.skipped_node_ids,
+            },
+            owner_agent_slug=conversation.entry_agent,
+        )
+
+        async def _paused_again_generator():
+            done_data: dict = {"status": "paused", "message": wait_text}
+            if new_message_payload:
+                done_data["new_pending_question"] = new_message_payload
+            yield {"event": "done", "data": json.dumps(done_data)}
+
+        return EventSourceResponse(_paused_again_generator())
+
+    skipped_steps = [
+        {"node_id": s["node_id"], "label": s["label"], "reason": s["reason"]}
+        for s in result.step_trace if s["status"] != "ok"
+    ]
+    _spawn_background(_persist_workflow_run_result(conversation.entry_agent, workflow_slug, skipped_steps))
+
+    registry_keys = list(runtime.agent_registry.keys())
+    default_agent = registry_keys[0] if registry_keys else ""
+    agent = conversation.entry_agent or default_agent
+
+    result_db = await db.execute(select(AgentSettings))
+    user_allowed_slugs = [row.slug for row in result_db.scalars().all() if _agent_visible(row, user)]
+
+    llm_content = (
+        f"[System note: the workflow you were running has finished. "
+        f"Result: {result.output}. Continue helping the user based on this.]"
+    )
+
+    return _make_stream_response(
+        conversation_id=conversation_id,
+        agent=agent,
+        entry_agent=agent,
+        llm_content=llm_content,
+        mode="auto",
+        force_agent=False,
+        forced_agent_slug=None,
+        default_agent=default_agent,
+        all_sources=[],
+        user_allowed_slugs=user_allowed_slugs,
+        user_id=user.id,
+        user_email=user.email,
+        graph=runtime.graph,
+        draft_registry=runtime.agent_registry,
+        needs_title=False,
+        title_content="",
     )
 
 

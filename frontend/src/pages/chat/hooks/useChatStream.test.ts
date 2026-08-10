@@ -55,6 +55,32 @@ describe("useChatStream", () => {
     expect(result.current.streaming).toBe(false);
   });
 
+  it("answerPendingQuestion posts the answer to the pending-question endpoint and streams the reply", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      sseResponse([
+        { event: "token", data: { delta: "Got it -- Paris it is." } },
+        { event: "done", data: { message_id: "msg-2", title: null } },
+      ])
+    );
+    const { result } = renderHook(() => useChatStream());
+    const onToken = vi.fn();
+    const onDone = vi.fn();
+
+    await act(async () => {
+      await result.current.answerPendingQuestion("conv-1", "Paris", { onToken, onDone });
+    });
+
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/chat/conv-1/pending-question/answer",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ answer: "Paris" }),
+      }),
+    );
+    expect(onToken).toHaveBeenCalledWith("Got it -- Paris it is.");
+    expect(onDone).toHaveBeenCalledWith({ message_id: "msg-2", title: null });
+  });
+
   it("dispatches sources, chart, step, title, and budget_warning callbacks", async () => {
     vi.mocked(fetch).mockResolvedValue(
       sseResponse([

@@ -142,4 +142,16 @@ describe("Composer", () => {
     expect(onClarificationResponse).toHaveBeenCalledWith("yes, that one");
     expect(onSend).not.toHaveBeenCalled();
   });
+
+  it("disables the textarea and send button while a pending question is unanswered", async () => {
+    const user = userEvent.setup();
+    const onSend = vi.fn();
+    render(<Composer {...defaultProps()} onSend={onSend} awaitingPendingQuestion />);
+
+    expect(screen.getByRole("textbox")).toBeDisabled();
+    expect(screen.getByRole("textbox")).toHaveAttribute("placeholder", "chat.askUserCard.composerDisabledHint");
+
+    await user.keyboard("{Enter}");
+    expect(onSend).not.toHaveBeenCalled();
+  });
 });

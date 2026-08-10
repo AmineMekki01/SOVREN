@@ -352,7 +352,7 @@ describe("AgentWorkflowEditor", () => {
 
   it("wires onTestRun through to api.testRunAgentWorkflow with the current editor definition", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.testRunAgentWorkflow).mockResolvedValue({ output: "final answer", steps: [] });
+    vi.mocked(api.testRunAgentWorkflow).mockResolvedValue({ status: "completed", output: "final answer", steps: [] });
     render(<AgentWorkflowEditor agentSlug="hr" workflowSlug="offboarding" agents={agents} />);
     await screen.findByTestId("workflow-diagram-editor");
 

@@ -101,6 +101,9 @@ export function yamlToGraph(text: string): WorkflowGraph {
     if (type === "summarize" && !node.summarize_config) {
       throw new WorkflowYamlError(`Node '${node.id}' has type 'summarize' but no 'summarize_config'.`);
     }
+    if (type === "ask_user" && !node.ask_user_config) {
+      throw new WorkflowYamlError(`Node '${node.id}' has type 'ask_user' but no 'ask_user_config'.`);
+    }
   });
 
   edges.forEach((edge, i) => {

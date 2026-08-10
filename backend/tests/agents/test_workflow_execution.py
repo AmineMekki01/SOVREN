@@ -46,7 +46,8 @@ async def test_execute_workflow_runs_a_two_step_chain_and_renders_output():
         mock_graph.ainvoke.return_value = fake_final_state
         mock_build.return_value = mock_graph
 
-        result, step_trace = await _execute_workflow(workflow_def, "hello", registry, settings_map)
+        _exec_result = await _execute_workflow(workflow_def, "hello", registry, settings_map)
+        result, step_trace = _exec_result.output, _exec_result.step_trace
 
     assert result == "final answer"
     assert _abnormal(step_trace) == []
@@ -90,7 +91,8 @@ async def test_input_steps_trace_shows_the_seeded_values_not_a_blank():
         mock_graph.ainvoke = fake_ainvoke
         mock_build.return_value = mock_graph
 
-        _, step_trace = await _execute_workflow(workflow_def, "hello", registry, settings_map, input_values={"employee_id": "42"})
+        _exec_result = await _execute_workflow(workflow_def, "hello", registry, settings_map, input_values={"employee_id": "42"})
+        _, step_trace = _exec_result.output, _exec_result.step_trace
 
     input_step = next(s for s in step_trace if s["node_id"] == "input")
     assert input_step["output"] == '{"employee_id": "42"}'
@@ -126,7 +128,8 @@ async def test_input_reference_from_a_later_level_node_still_resolves():
         mock_graph.ainvoke = fake_ainvoke
         mock_build.return_value = mock_graph
 
-        _, step_trace = await _execute_workflow(workflow_def, "hello", registry, settings_map, input_values={"employee_id": "42"})
+        _exec_result = await _execute_workflow(workflow_def, "hello", registry, settings_map, input_values={"employee_id": "42"})
+        _, step_trace = _exec_result.output, _exec_result.step_trace
 
     assert "42" in seen_prompts[0]
     assert _abnormal(step_trace) == []
@@ -158,7 +161,8 @@ async def test_instructions_field_renders_variable_placeholders():
         mock_graph.ainvoke.return_value = fake_final_state
         mock_build.return_value = mock_graph
 
-        _, step_trace = await _execute_workflow(workflow_def, "hello", registry, settings_map)
+        _exec_result = await _execute_workflow(workflow_def, "hello", registry, settings_map)
+        _, step_trace = _exec_result.output, _exec_result.step_trace
 
     step_2 = next(s for s in step_trace if s["node_id"] == "step_2")
     assert "{{step_1.out1}}" not in step_2["prompt"]
@@ -186,7 +190,8 @@ async def test_step_trace_output_is_always_a_string_even_for_numeric_step_output
         "output": "{{price.amount}}",
     }
 
-    _, step_trace = await _execute_workflow(workflow_def, "hello", {}, {})
+    _exec_result = await _execute_workflow(workflow_def, "hello", {}, {})
+    _, step_trace = _exec_result.output, _exec_result.step_trace
 
     price_step = next(s for s in step_trace if s["node_id"] == "price")
     assert price_step["status"] == "ok"
@@ -217,7 +222,8 @@ async def test_execute_workflow_runs_independent_nodes_in_parallel():
         mock_graph.ainvoke.return_value = {"response_text": "done"}
         mock_build.return_value = mock_graph
 
-        result, step_trace = await _execute_workflow(workflow_def, "hi", registry, settings_map)
+        _exec_result = await _execute_workflow(workflow_def, "hi", registry, settings_map)
+        result, step_trace = _exec_result.output, _exec_result.step_trace
 
     assert result == "done"
     assert _abnormal(step_trace) == []
@@ -290,7 +296,8 @@ async def test_unsatisfied_condition_skips_the_node_and_records_a_reason():
         mock_graph.ainvoke.return_value = {"response_text": "rejected"}
         mock_build.return_value = mock_graph
 
-        result, step_trace = await _execute_workflow(workflow_def, "hi", registry, {"a": {}, "b": {}})
+        _exec_result = await _execute_workflow(workflow_def, "hi", registry, {"a": {}, "b": {}})
+        result, step_trace = _exec_result.output, _exec_result.step_trace
 
     assert mock_graph.ainvoke.call_count == 1  # only "a" ran
     skipped_by_id = {s["node_id"]: s for s in step_trace if s["status"] == "skipped"}
@@ -325,7 +332,8 @@ async def test_satisfied_condition_runs_the_node():
         mock_graph.ainvoke.return_value = {"response_text": "approved by manager"}
         mock_build.return_value = mock_graph
 
-        result, step_trace = await _execute_workflow(workflow_def, "hi", registry, {"a": {}, "b": {}})
+        _exec_result = await _execute_workflow(workflow_def, "hi", registry, {"a": {}, "b": {}})
+        result, step_trace = _exec_result.output, _exec_result.step_trace
 
     assert mock_graph.ainvoke.call_count == 2  # both a and b ran
     assert _abnormal(step_trace) == []
@@ -355,7 +363,8 @@ async def test_skip_cascades_to_a_node_only_reachable_through_a_skipped_node():
         mock_graph.ainvoke.return_value = {"response_text": "rejected"}
         mock_build.return_value = mock_graph
 
-        result, step_trace = await _execute_workflow(workflow_def, "hi", registry, {"a": {}, "b": {}, "c": {}})
+        _exec_result = await _execute_workflow(workflow_def, "hi", registry, {"a": {}, "b": {}, "c": {}})
+        result, step_trace = _exec_result.output, _exec_result.step_trace
 
     assert mock_graph.ainvoke.call_count == 1  # only "a" ran
     skipped_ids = {s["node_id"] for s in step_trace if s["status"] == "skipped"}
@@ -390,7 +399,8 @@ async def test_merge_node_runs_if_any_incoming_edge_is_satisfied():
         mock_graph.ainvoke.return_value = {"response_text": "rejected"}
         mock_build.return_value = mock_graph
 
-        result, step_trace = await _execute_workflow(workflow_def, "hi", registry, {"a": {}, "b": {}, "c": {}})
+        _exec_result = await _execute_workflow(workflow_def, "hi", registry, {"a": {}, "b": {}, "c": {}})
+        result, step_trace = _exec_result.output, _exec_result.step_trace
 
     assert mock_graph.ainvoke.call_count == 3  # a, b, and c (reached via b) all ran
     assert _abnormal(step_trace) == []
@@ -421,7 +431,8 @@ async def test_a_failing_step_is_isolated_and_recorded_without_killing_siblings(
         mock_graph.ainvoke.side_effect = _ainvoke
         mock_build.return_value = mock_graph
 
-        result, step_trace = await _execute_workflow(workflow_def, "hi", registry, {"a": {}, "b": {}})
+        _exec_result = await _execute_workflow(workflow_def, "hi", registry, {"a": {}, "b": {}})
+        result, step_trace = _exec_result.output, _exec_result.step_trace
 
     by_id = {s["node_id"]: s for s in step_trace}
     assert by_id["a"]["status"] == "failed"
@@ -455,7 +466,8 @@ async def test_a_downstream_conditional_edge_from_a_failed_step_is_treated_as_un
         mock_graph.ainvoke.side_effect = RuntimeError("boom")
         mock_build.return_value = mock_graph
 
-        result, step_trace = await _execute_workflow(workflow_def, "hi", registry, {"a": {}, "b": {}})
+        _exec_result = await _execute_workflow(workflow_def, "hi", registry, {"a": {}, "b": {}})
+        result, step_trace = _exec_result.output, _exec_result.step_trace
 
     by_id = {s["node_id"]: s for s in step_trace}
     assert by_id["a"]["status"] == "failed"
@@ -479,9 +491,10 @@ async def test_input_values_seed_variables_directly_when_provided():
         mock_graph.ainvoke.return_value = {"response_text": "done"}
         mock_build.return_value = mock_graph
 
-        result, step_trace = await _execute_workflow(
+        _exec_result = await _execute_workflow(
             workflow_def, "", registry, {"a": {}}, input_values={"topic": "onboarding", "tone": "friendly"},
         )
+        result, step_trace = _exec_result.output, _exec_result.step_trace
 
     step_1 = next(s for s in step_trace if s["node_id"] == "step_1")
     assert "onboarding" in step_1["prompt"]
@@ -551,7 +564,8 @@ async def test_execute_workflow_mixes_agent_http_and_transform_steps():
         mock_graph.ainvoke.return_value = {"response_text": "Order shipped notification sent"}
         mock_build.return_value = mock_graph
 
-        result, step_trace = await _execute_workflow(workflow_def, "", registry, settings_map, input_values={"order_id": "42"})
+        _exec_result = await _execute_workflow(workflow_def, "", registry, settings_map, input_values={"order_id": "42"})
+        result, step_trace = _exec_result.output, _exec_result.step_trace
 
     assert result == "Order shipped notification sent"
     assert _abnormal(step_trace) == []
@@ -587,7 +601,8 @@ async def test_execute_workflow_isolates_a_failing_http_step():
         mock_graph.ainvoke.return_value = {"response_text": "sibling ran fine"}
         mock_build.return_value = mock_graph
 
-        result, step_trace = await _execute_workflow(workflow_def, "hi", registry, settings_map)
+        _exec_result = await _execute_workflow(workflow_def, "hi", registry, settings_map)
+        result, step_trace = _exec_result.output, _exec_result.step_trace
 
     assert result == "sibling ran fine"
     bad = next(s for s in step_trace if s["node_id"] == "bad_fetch")
@@ -629,7 +644,8 @@ async def test_execute_workflow_conditional_edge_from_an_http_step_output():
         mock_graph = AsyncMock()
         mock_build.return_value = mock_graph
 
-        result, step_trace = await _execute_workflow(workflow_def, "hi", registry, settings_map)
+        _exec_result = await _execute_workflow(workflow_def, "hi", registry, settings_map)
+        result, step_trace = _exec_result.output, _exec_result.step_trace
 
     on_shipped = next(s for s in step_trace if s["node_id"] == "on_shipped")
     assert on_shipped["status"] == "skipped"
@@ -790,7 +806,8 @@ async def test_execute_workflow_output_node_resolves_its_source_reference():
         mock_graph.ainvoke.return_value = fake_final_state
         mock_build.return_value = mock_graph
 
-        result, step_trace = await _execute_workflow(workflow_def, "hello", registry, settings_map)
+        _exec_result = await _execute_workflow(workflow_def, "hello", registry, settings_map)
+        result, step_trace = _exec_result.output, _exec_result.step_trace
 
     assert result == "step one result"
     output_step = next(s for s in step_trace if s["node_id"] == "output")
@@ -831,7 +848,8 @@ async def test_execute_workflow_summarize_node_calls_the_internal_model():
         mock_llm.ainvoke = fake_summary_response
         mock_get_chat_model.return_value = mock_llm
 
-        result, step_trace = await _execute_workflow(workflow_def, "hello", registry, settings_map)
+        _exec_result = await _execute_workflow(workflow_def, "hello", registry, settings_map)
+        result, step_trace = _exec_result.output, _exec_result.step_trace
 
     assert result == "a tidy summary"
     summary_step = next(s for s in step_trace if s["node_id"] == "summary")
@@ -871,7 +889,8 @@ async def test_execute_workflow_summarize_node_failure_is_isolated():
         mock_llm.ainvoke.side_effect = RuntimeError("provider down")
         mock_get_chat_model.return_value = mock_llm
 
-        result, step_trace = await _execute_workflow(workflow_def, "hello", registry, settings_map)
+        _exec_result = await _execute_workflow(workflow_def, "hello", registry, settings_map)
+        result, step_trace = _exec_result.output, _exec_result.step_trace
 
     assert result == ""
     summary_step = next(s for s in step_trace if s["node_id"] == "summary")
@@ -909,7 +928,8 @@ async def test_jinja_template_to_jmespath_round_trips_through_a_transform_node()
         mock_graph.ainvoke = fake_ainvoke
         mock_build.return_value = mock_graph
 
-        result, step_trace = await _execute_workflow(workflow_def, "hello", registry, settings_map)
+        _exec_result = await _execute_workflow(workflow_def, "hello", registry, settings_map)
+        result, step_trace = _exec_result.output, _exec_result.step_trace
 
     assert result == "HR: hr steps\n\nIT: it steps"
     assert _abnormal(step_trace) == []
@@ -952,7 +972,8 @@ async def test_jinja_template_to_jmespath_tolerates_a_skipped_reference():
         mock_graph.ainvoke = fake_ainvoke
         mock_build.return_value = mock_graph
 
-        result, step_trace = await _execute_workflow(workflow_def, "hello", registry, settings_map)
+        _exec_result = await _execute_workflow(workflow_def, "hello", registry, settings_map)
+        result, step_trace = _exec_result.output, _exec_result.step_trace
 
     assert result == "HR: hr steps, no finance needed\n\nFinance: "
     compose_step = next(s for s in step_trace if s["node_id"] == "output_compose")
@@ -987,7 +1008,8 @@ async def test_agent_declared_output_is_reachable_by_name_in_text_mode():
         mock_graph.ainvoke.return_value = {"response_text": "the final answer"}
         mock_build.return_value = mock_graph
 
-        output, _ = await _execute_workflow(workflow_def, "hi", registry, settings_map)
+        _exec_result = await _execute_workflow(workflow_def, "hi", registry, settings_map)
+        output, _ = _exec_result.output, _exec_result.step_trace
 
     assert output == "the final answer"
 
@@ -1017,7 +1039,8 @@ async def test_agent_json_response_format_extracts_independent_outputs():
         mock_graph.ainvoke.return_value = {"response_text": '{"summary": "all good", "risk_level": "low"}'}
         mock_build.return_value = mock_graph
 
-        output, step_trace = await _execute_workflow(workflow_def, "hi", registry, settings_map)
+        _exec_result = await _execute_workflow(workflow_def, "hi", registry, settings_map)
+        output, step_trace = _exec_result.output, _exec_result.step_trace
 
     assert output == "low"
     step_1 = next(s for s in step_trace if s["node_id"] == "step_1")
@@ -1048,7 +1071,8 @@ async def test_agent_json_response_format_uses_a_declared_outputs_custom_path():
         mock_graph.ainvoke.return_value = {"response_text": '{"risk": {"level": "high"}}'}
         mock_build.return_value = mock_graph
 
-        output, _ = await _execute_workflow(workflow_def, "hi", registry, settings_map)
+        _exec_result = await _execute_workflow(workflow_def, "hi", registry, settings_map)
+        output, _ = _exec_result.output, _exec_result.step_trace
 
     assert output == "high"
 
@@ -1078,7 +1102,8 @@ async def test_agent_json_response_format_tolerates_a_json_code_fence():
         mock_graph.ainvoke.return_value = {"response_text": '```json\n{"summary": "fenced"}\n```'}
         mock_build.return_value = mock_graph
 
-        output, _ = await _execute_workflow(workflow_def, "hi", registry, settings_map)
+        _exec_result = await _execute_workflow(workflow_def, "hi", registry, settings_map)
+        output, _ = _exec_result.output, _exec_result.step_trace
 
     assert output == "fenced"
 
@@ -1105,7 +1130,8 @@ async def test_agent_json_response_format_fails_the_step_on_unparseable_json():
         mock_graph.ainvoke.return_value = {"response_text": "not json at all"}
         mock_build.return_value = mock_graph
 
-        _, step_trace = await _execute_workflow(workflow_def, "hi", registry, settings_map)
+        _exec_result = await _execute_workflow(workflow_def, "hi", registry, settings_map)
+        _, step_trace = _exec_result.output, _exec_result.step_trace
 
     step_1 = next(s for s in step_trace if s["node_id"] == "step_1")
     assert step_1["status"] == "failed"
@@ -1133,8 +1159,287 @@ async def test_agent_json_response_format_tolerates_one_missing_field_among_seve
         mock_graph.ainvoke.return_value = {"response_text": '{"summary": "all good"}'}
         mock_build.return_value = mock_graph
 
-        output, step_trace = await _execute_workflow(workflow_def, "hi", registry, settings_map)
+        _exec_result = await _execute_workflow(workflow_def, "hi", registry, settings_map)
+        output, step_trace = _exec_result.output, _exec_result.step_trace
 
     assert output == "all good"
     step_1 = next(s for s in step_trace if s["node_id"] == "step_1")
     assert step_1["status"] == "ok"
+
+
+def _ask_user_workflow():
+    return {
+        "nodes": [
+            {"id": "input", "type": "input", "input_config": {"fields": []}},
+            {
+                "id": "ask_office", "type": "ask_user", "output_var": "output",
+                "ask_user_config": {"question": "Which office?", "answer_type": "text"},
+            },
+            {"id": "output", "type": "output", "output_config": {"source": "ask_office.output"}},
+        ],
+        "edges": [
+            {"id": "e1", "source": "input", "target": "ask_office"},
+            {"id": "e2", "source": "ask_office", "target": "output"},
+        ],
+    }
+
+
+@pytest.mark.asyncio
+async def test_execute_workflow_pauses_on_unanswered_ask_user_node():
+    from app.domains.agents.graph import _execute_workflow
+
+    result = await _execute_workflow(
+        workflow_def=_ask_user_workflow(), user_message="hi", registry={}, settings_map={},
+    )
+    assert result.status == "paused"
+    assert result.paused_at_node_id == "ask_office"
+    assert result.pending_question == {"question": "Which office?", "answer_type": "text", "options": None}
+    assert "ask_office" not in result.variables
+
+
+@pytest.mark.asyncio
+async def test_execute_workflow_resumes_and_completes_with_the_answer():
+    from app.domains.agents.graph import _execute_workflow
+
+    paused = await _execute_workflow(
+        workflow_def=_ask_user_workflow(), user_message="hi", registry={}, settings_map={},
+    )
+    resumed_variables = dict(paused.variables)
+    resumed_variables["ask_office"] = {"output": "Paris"}
+
+    result = await _execute_workflow(
+        workflow_def=_ask_user_workflow(), user_message="", registry={}, settings_map={},
+        resume_variables=resumed_variables, resume_skipped=set(paused.skipped_node_ids or []),
+    )
+    assert result.status == "completed"
+    assert result.output == "Paris"
+    ask_step = next(s for s in result.step_trace if s["node_id"] == "ask_office")
+    assert ask_step["status"] == "ok"
+    assert ask_step["output"] == "Paris"
+
+
+def _two_branch_ask_user_workflow():
+    """Two independent ask_user nodes with no edge between them -- both
+    land in the same topological level."""
+    return {
+        "nodes": [
+            {"id": "input", "type": "input", "input_config": {"fields": []}},
+            {"id": "ask_a", "type": "ask_user", "output_var": "output",
+             "ask_user_config": {"question": "A?", "answer_type": "text"}},
+            {"id": "ask_b", "type": "ask_user", "output_var": "output",
+             "ask_user_config": {"question": "B?", "answer_type": "text"}},
+            {"id": "output_compose", "type": "transform",
+             "transform_config": {"outputs": [{"name": "result", "path": "join(', ', [ask_a.output, ask_b.output])"}]}},
+            {"id": "output", "type": "output", "output_config": {"source": "output_compose.result"}},
+        ],
+        "edges": [
+            {"id": "e1", "source": "input", "target": "ask_a"},
+            {"id": "e2", "source": "input", "target": "ask_b"},
+            {"id": "e3", "source": "ask_a", "target": "output_compose"},
+            {"id": "e4", "source": "ask_b", "target": "output_compose"},
+            {"id": "e5", "source": "output_compose", "target": "output"},
+        ],
+    }
+
+
+@pytest.mark.asyncio
+async def test_two_ask_user_nodes_in_one_level_pause_on_the_first_by_id_order():
+    from app.domains.agents.graph import _execute_workflow
+
+    result = await _execute_workflow(
+        workflow_def=_two_branch_ask_user_workflow(), user_message="", registry={}, settings_map={},
+    )
+    assert result.status == "paused"
+    assert result.paused_at_node_id == "ask_a"
+
+
+@pytest.mark.asyncio
+async def test_resuming_the_first_pauses_again_on_the_second_not_re_asking_the_first():
+    from app.domains.agents.graph import _execute_workflow
+
+    first_pause = await _execute_workflow(
+        workflow_def=_two_branch_ask_user_workflow(), user_message="", registry={}, settings_map={},
+    )
+    variables = dict(first_pause.variables)
+    variables["ask_a"] = {"output": "A answer"}
+
+    second = await _execute_workflow(
+        workflow_def=_two_branch_ask_user_workflow(), user_message="", registry={}, settings_map={},
+        resume_variables=variables, resume_skipped=set(first_pause.skipped_node_ids or []),
+    )
+    assert second.status == "paused"
+    assert second.paused_at_node_id == "ask_b"
+
+
+@pytest.mark.asyncio
+async def test_resuming_does_not_re_invoke_an_already_completed_http_step(monkeypatch):
+    """The core regression this whole design exists to prevent: a
+    side-effecting step upstream of the pause must never fire twice."""
+    from app.domains.agents import graph as graph_module
+
+    call_count = {"n": 0}
+
+    async def fake_http_step(node_def, variables):
+        call_count["n"] += 1
+        return {"output": "fetched-once"}
+
+    monkeypatch.setattr(graph_module, "_execute_http_step", fake_http_step)
+
+    workflow_def = {
+        "nodes": [
+            {"id": "input", "type": "input", "input_config": {"fields": []}},
+            {"id": "fetch", "type": "http", "output_var": "output",
+             "http_config": {"method": "GET", "url": "https://example.com"}},
+            {"id": "ask", "type": "ask_user", "output_var": "output",
+             "ask_user_config": {"question": "Confirm?", "answer_type": "text"}},
+            {"id": "output", "type": "output", "output_config": {"source": "ask.output"}},
+        ],
+        "edges": [
+            {"id": "e1", "source": "input", "target": "fetch"},
+            {"id": "e2", "source": "fetch", "target": "ask"},
+            {"id": "e3", "source": "ask", "target": "output"},
+        ],
+    }
+
+    paused = await graph_module._execute_workflow(
+        workflow_def=workflow_def, user_message="", registry={}, settings_map={},
+    )
+    assert call_count["n"] == 1
+
+    variables = dict(paused.variables)
+    variables["ask"] = {"output": "yes"}
+    result = await graph_module._execute_workflow(
+        workflow_def=workflow_def, user_message="", registry={}, settings_map={},
+        resume_variables=variables, resume_skipped=set(paused.skipped_node_ids or []),
+    )
+    assert result.status == "completed"
+    assert call_count["n"] == 1  # unchanged -- fetch was not re-run on resume
+
+
+class _FakePausedRun:
+    """Duck-typed stand-in for a WorkflowPausedRun row -- resume_workflow_run
+    only reads .variables/.paused_at_node_id/.skipped_node_ids off it."""
+    def __init__(self, variables, paused_at_node_id, skipped_node_ids=None):
+        self.variables = variables
+        self.paused_at_node_id = paused_at_node_id
+        self.skipped_node_ids = skipped_node_ids or []
+
+
+@pytest.mark.asyncio
+async def test_resume_workflow_run_injects_the_answer_and_completes():
+    from app.domains.agents.graph import resume_workflow_run
+
+    paused_run = _FakePausedRun(
+        variables={"input": {}},
+        paused_at_node_id="ask_office",
+        skipped_node_ids=[],
+    )
+
+    result = await resume_workflow_run(
+        paused_run=paused_run, answer="Paris", workflow_def=_ask_user_workflow(),
+        registry={}, settings_map={},
+    )
+    assert result.status == "completed"
+    assert result.output == "Paris"
+
+
+@pytest.mark.asyncio
+async def test_resume_workflow_run_can_pause_again_on_a_second_ask_user_node():
+    from app.domains.agents.graph import resume_workflow_run
+
+    paused_run = _FakePausedRun(
+        variables={"input": {}},
+        paused_at_node_id="ask_a",
+        skipped_node_ids=[],
+    )
+
+    result = await resume_workflow_run(
+        paused_run=paused_run, answer="A answer", workflow_def=_two_branch_ask_user_workflow(),
+        registry={}, settings_map={},
+    )
+    assert result.status == "paused"
+    assert result.paused_at_node_id == "ask_b"
+
+
+async def _make_conversation_for_pending_question(session_factory, agent_slug: str, workflow_slug: str):
+    from app.models import AgentSettings, AgentWorkflow, Conversation, User
+
+    async with session_factory() as session:
+        session.add(AgentSettings(slug=agent_slug, name="Agent", agent_type="standard"))
+        user = User(email=f"{agent_slug}-user@example.com", password_hash="x")
+        session.add(user)
+        await session.commit()
+        await session.refresh(user)
+
+        workflow = AgentWorkflow(owner_agent_slug=agent_slug, slug=workflow_slug)
+        session.add(workflow)
+        conversation = Conversation(user_id=user.id, entry_agent=agent_slug, title="t")
+        session.add(conversation)
+        await session.commit()
+        await session.refresh(workflow)
+        await session.refresh(conversation)
+        return conversation.id
+
+
+def _pending_question_artifact(node_id: str = "ask_office"):
+    return {
+        "workflow_slug": "shipping", "paused_at_node_id": node_id,
+        "pending_question": {"question": "Which office?", "answer_type": "text", "options": None},
+        "variables": {"input": {}}, "skipped_node_ids": [],
+    }
+
+
+@pytest.mark.asyncio
+async def test_create_pending_question_records_persists_message_and_paused_run(monkeypatch, session_factory):
+    from sqlalchemy import select
+
+    from app.domains.agents.graph import _create_pending_question_records
+    from app.models import Message, WorkflowPausedRun
+
+    monkeypatch.setattr("app.db.session.async_session_factory", session_factory)
+    conversation_id = await _make_conversation_for_pending_question(session_factory, "wf-pq-agent", "shipping")
+
+    wait_text, new_message_payload = await _create_pending_question_records(
+        str(conversation_id), "shipping", _pending_question_artifact(), owner_agent_slug="wf-pq-agent",
+    )
+    assert "follow-up question" in wait_text
+    assert new_message_payload is not None
+    assert new_message_payload["pending_question"]["question"] == "Which office?"
+
+    async with session_factory() as session:
+        paused = (await session.scalars(
+            select(WorkflowPausedRun).where(WorkflowPausedRun.conversation_id == conversation_id)
+        )).one()
+        message = await session.get(Message, paused.message_id)
+        assert message.pending_question["question"] == "Which office?"
+        assert message.pending_question["answer"] is None
+
+
+@pytest.mark.asyncio
+async def test_create_pending_question_records_backs_off_instead_of_crashing_on_a_second_call(monkeypatch, session_factory):
+    """Regression: two workflow tool calls pausing in the same turn (e.g. the
+    model emits two tool calls at once) used to crash the whole turn with a
+    UniqueViolationError on workflow_paused_runs' one-per-conversation
+    constraint. The second call must back off gracefully instead."""
+    from sqlalchemy import select
+
+    from app.domains.agents.graph import _create_pending_question_records
+    from app.models import WorkflowPausedRun
+
+    monkeypatch.setattr("app.db.session.async_session_factory", session_factory)
+    conversation_id = await _make_conversation_for_pending_question(session_factory, "wf-pq-agent-2", "shipping")
+
+    first, first_payload = await _create_pending_question_records(str(conversation_id), "shipping", _pending_question_artifact("ask_a"))
+    second, second_payload = await _create_pending_question_records(str(conversation_id), "shipping", _pending_question_artifact("ask_b"))
+
+    assert "follow-up question" in first
+    assert first_payload is not None
+    assert "already pending" in second
+    assert second_payload is None
+
+    async with session_factory() as session:
+        rows = (await session.scalars(
+            select(WorkflowPausedRun).where(WorkflowPausedRun.conversation_id == conversation_id)
+        )).all()
+        assert len(rows) == 1
+        assert rows[0].paused_at_node_id == "ask_a"  # the first pause won, not overwritten

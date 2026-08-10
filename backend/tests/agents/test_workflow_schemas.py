@@ -283,3 +283,41 @@ def test_summarize_node_accepts_instructions():
         summarize_config=WorkflowSummarizeConfig(instructions="Summarize the above."),
     )
     assert node.summarize_config.instructions == "Summarize the above."
+
+
+def test_ask_user_config_requires_options_when_answer_type_is_options():
+    from app.domains.agents.schemas.workflows import WorkflowAskUserConfig
+
+    with pytest.raises(ValidationError):
+        WorkflowAskUserConfig(question="Which office?", answer_type="options")
+    WorkflowAskUserConfig(question="Which office?", answer_type="options", options=["Paris", "Berlin"])
+
+
+def test_ask_user_config_defaults_to_free_text():
+    from app.domains.agents.schemas.workflows import WorkflowAskUserConfig
+
+    config = WorkflowAskUserConfig(question="Anything else?")
+    assert config.answer_type == "text"
+    assert config.options is None
+
+
+def test_ask_user_type_node_requires_ask_user_config():
+    from app.domains.agents.schemas.workflows import WorkflowNode
+
+    with pytest.raises(ValidationError):
+        WorkflowNode(id="ask1", type="ask_user")
+
+
+def test_ask_user_node_end_to_end_construction():
+    from app.domains.agents.schemas.workflows import WorkflowAskUserConfig, WorkflowNode
+
+    node = WorkflowNode(
+        id="ask_shipping_office", type="ask_user",
+        ask_user_config=WorkflowAskUserConfig(
+            question="Which office should we ship to?", answer_type="options",
+            options=["Paris", "Berlin", "Remote"],
+        ),
+    )
+    assert node.type == "ask_user"
+    assert node.output_var == "output"
+    assert node.ask_user_config.options == ["Paris", "Berlin", "Remote"]

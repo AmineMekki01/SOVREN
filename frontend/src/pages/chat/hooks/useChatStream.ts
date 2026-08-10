@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 
 import { getToken } from "@/lib/api";
-import type { WorkflowRunTrace } from "@/pages/chat/api";
+import type { NewPendingQuestionPayload, WorkflowRunTrace } from "@/pages/chat/api";
 
 export interface SourceInfo {
   rank: number;
@@ -20,6 +20,7 @@ export interface StreamCallbacks {
   onDone?: (payload: {
     message_id: string; title: string | null; user_message_id?: string;
     has_trace?: boolean; workflow_runs?: WorkflowRunTrace[];
+    new_pending_question?: NewPendingQuestionPayload;
   }) => void;
   onError?: (detail: string) => void;
   onBudgetWarning?: (message: string) => void;
@@ -222,5 +223,39 @@ export function useChatStream() {
     []
   );
 
-  return { send, stop, streaming, regenerate, editMessage };
+  const answerPendingQuestion = useCallback(
+    async (
+      conversationId: string,
+      answer: string,
+      callbacks: StreamCallbacks,
+    ) => {
+      const controller = new AbortController();
+      abortRef.current = controller;
+      setStreaming(true);
+
+      try {
+        const res = await fetch(`/api/chat/${conversationId}/pending-question/answer`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${getToken()}`,
+          },
+          body: JSON.stringify({ answer }),
+          signal: controller.signal,
+        });
+
+        await _parseSSEStream(res, callbacks, setStreaming);
+      } catch (err) {
+        if ((err as Error).name !== "AbortError") {
+          callbacks.onError?.("Connection lost while streaming.");
+        }
+      } finally {
+        setStreaming(false);
+        abortRef.current = null;
+      }
+    },
+    []
+  );
+
+  return { send, stop, streaming, regenerate, editMessage, answerPendingQuestion };
 }

@@ -7,10 +7,11 @@ import remarkGfm from "remark-gfm";
 import { ChevronDown, ChevronRight, ExternalLink, Loader2, Paperclip, Pencil, RotateCcw, ThumbsUp, ThumbsDown, ArrowRight, Workflow, X, SendHorizonal } from "lucide-react";
 
 import type { Agent } from "@/lib/api";
-import type { WorkflowRunTrace } from "@/pages/chat/api";
+import type { PendingQuestion, WorkflowRunTrace } from "@/pages/chat/api";
 import i18n from "@/lib/i18n";
 import WorkflowStepTraceCard from "@/pages/admin/agents/WorkflowStepTraceCard";
 import Tag from "@/components/ui/Tag";
+import AskUserCard from "./AskUserCard";
 import FeedbackModal from "./FeedbackModal";
 
 export interface SourceInfo {
@@ -40,6 +41,7 @@ export interface DisplayMessage {
   has_trace?: boolean;
   workflow_runs?: WorkflowRunTrace[] | null;
   chart_data?: Record<string, unknown> | null;
+  pending_question?: PendingQuestion | null;
 }
 
 interface MessageListProps {
@@ -52,6 +54,7 @@ interface MessageListProps {
   onFeedbackSubmitted?: (messageId: string, thumbsUp: boolean) => void;
   onRegenerate?: () => void;
   onEditMessage?: (messageId: string, newContent: string) => void;
+  onAnswerPendingQuestion?: (messageId: string, answer: string) => void;
   canRegenerate?: boolean;
   isAdmin?: boolean;
 }
@@ -104,6 +107,7 @@ function AssistantMessage({
   feedbackUp,
   onFeedbackSubmitted,
   onRegenerate,
+  onAnswerPendingQuestion,
   isLastAssistant,
   isAdmin,
 }: {
@@ -114,6 +118,7 @@ function AssistantMessage({
   feedbackUp?: boolean;
   onFeedbackSubmitted?: (messageId: string, thumbsUp: boolean) => void;
   onRegenerate?: () => void;
+  onAnswerPendingQuestion?: (messageId: string, answer: string) => void;
   isLastAssistant?: boolean;
   isAdmin?: boolean;
 }) {
@@ -157,9 +162,11 @@ function AssistantMessage({
 
   const trimmedContent = stripTrailingSourcesBlock(m.content, dedupedSources.length > 0);
   const processed = linkifyCitations(trimmedContent, rankMap);
+  const contentDuplicatesPendingQuestion = !!m.pending_question;
 
   return (
     <div className="prose-chat text-sm leading-relaxed text-primary">
+      {!contentDuplicatesPendingQuestion && (
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         urlTransform={(url) => (url.startsWith("chart:") ? url : defaultUrlTransform(url))}
@@ -202,6 +209,7 @@ function AssistantMessage({
       >
         {processed || (m.streaming ? "…" : "")}
       </ReactMarkdown>
+      )}
       {m.streaming && (
         <span className="ml-1 inline-flex items-center gap-1.5 border border-brand-border bg-brand-soft px-2.5 py-1 text-[11px] font-medium text-brand">
           <Loader2 className="h-3 w-3 animate-spin" />
@@ -299,6 +307,18 @@ function AssistantMessage({
           </div>
         );
       })}
+      {m.pending_question && (
+        <div className="mt-3">
+          <AskUserCard
+            question={m.pending_question.question}
+            answerType={m.pending_question.answer_type}
+            options={m.pending_question.options}
+            answer={m.pending_question.answer}
+            disabled={false}
+            onSubmit={(answer) => onAnswerPendingQuestion?.(m.serverId || m.id, answer)}
+          />
+        </div>
+      )}
       {renderAction && !m.streaming && (
         <div className="mt-3">{renderAction(m)}</div>
       )}
@@ -378,6 +398,7 @@ export default function MessageList({
   onFeedbackSubmitted,
   onRegenerate,
   onEditMessage,
+  onAnswerPendingQuestion,
   canRegenerate,
   isAdmin,
 }: MessageListProps) {
@@ -555,6 +576,7 @@ export default function MessageList({
                     feedbackUp={feedbackMap?.[m.serverId || m.id]?.thumbs_up}
                     onFeedbackSubmitted={onFeedbackSubmitted}
                     onRegenerate={onRegenerate}
+                    onAnswerPendingQuestion={onAnswerPendingQuestion}
                     isLastAssistant={idx === lastAssistantIdx && canRegenerate}
                     isAdmin={isAdmin}
                   />

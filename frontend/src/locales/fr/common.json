@@ -156,6 +156,11 @@
       "sendEditedMessage": "Envoyer le message modifié",
       "draft": "Brouillon"
     },
+    "askUserCard": {
+      "placeholder": "Tapez votre réponse...",
+      "send": "Envoyer",
+      "composerDisabledHint": "Répondez à la question ci-dessus pour continuer"
+    },
     "modes": {
       "autoLabel": "Auto",
       "autoDescription": "Profondeur adaptative selon la complexité de la question",

@@ -115,6 +115,7 @@ describe("ChatPage", () => {
       streaming: false,
       regenerate: vi.fn().mockResolvedValue(undefined),
       editMessage: vi.fn().mockResolvedValue(undefined),
+      answerPendingQuestion: vi.fn().mockResolvedValue(undefined),
     });
     vi.mocked(useDeepResearchChat).mockReturnValue({
       send: vi.fn().mockResolvedValue(undefined),
@@ -248,6 +249,7 @@ describe("ChatPage", () => {
       streaming: false,
       regenerate: vi.fn(),
       editMessage: vi.fn(),
+      answerPendingQuestion: vi.fn(),
     });
     vi.mocked(api.createConversation).mockResolvedValue(makeConversation({ id: "new-conv" }));
     renderAt("/");
@@ -270,6 +272,45 @@ describe("ChatPage", () => {
       )
     );
     expect(screen.getByText("Hello there")).toBeInTheDocument();
+  });
+
+  it("appends a new pending-question card when the done event carries one mid-turn", async () => {
+    const user = userEvent.setup();
+    const send = vi.fn().mockImplementation(async (_conversationId, _content, _agent, _isNew, _mode, callbacks) => {
+      callbacks.onDone({
+        message_id: "msg-1",
+        title: null,
+        new_pending_question: {
+          message_id: "pq-1",
+          created_at: "2026-01-01T00:00:00Z",
+          agent_id: "chat",
+          pending_question: {
+            node_id: "ask_office",
+            question: "Which office are you in?",
+            answer_type: "text",
+            options: null,
+            answer: null,
+            answered_at: null,
+          },
+        },
+      });
+    });
+    vi.mocked(useChatStream).mockReturnValue({
+      send,
+      stop: vi.fn(),
+      streaming: false,
+      regenerate: vi.fn(),
+      editMessage: vi.fn(),
+      answerPendingQuestion: vi.fn(),
+    });
+    vi.mocked(api.createConversation).mockResolvedValue(makeConversation({ id: "new-conv" }));
+    renderAt("/");
+
+    await screen.findByText("chat.page.eyebrowAgent");
+    await user.type(screen.getByPlaceholderText("chat.composer.messagePlaceholder"), "please offboard employee 5");
+    await user.click(screen.getByRole("button", { name: "chat.composer.sendMessage" }));
+
+    await waitFor(() => expect(screen.getByText("Which office are you in?")).toBeInTheDocument());
   });
 
   it("sending a message to a deep-research agent uses useDeepResearchChat instead", async () => {

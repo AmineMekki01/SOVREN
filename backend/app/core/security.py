@@ -9,6 +9,7 @@ from app.core.config import settings
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24
 INVITE_TOKEN_EXPIRE_DAYS = 7
+WORKFLOW_TEST_RUN_CONTINUATION_EXPIRE_HOURS = 1
 
 _password_hash = PasswordHash.recommended()
 
@@ -103,4 +104,33 @@ def decode_invite_token(token: str) -> dict:
     payload = jwt.decode(token, settings.jwt_secret, algorithms=[ALGORITHM])
     if payload.get("purpose") != "invite":
         raise jwt.InvalidTokenError("not an invite token")
+    return payload
+
+
+def create_workflow_test_run_continuation_token(
+    variables: dict, skipped_node_ids: list[str], paused_at_node_id: str,
+) -> str:
+    """Create a short-lived token carrying a paused test-run's resume state.
+    Test-runs are explicitly never persisted to the DB (see
+    WorkflowTestRunResult's docstring) -- this is the client-held
+    equivalent of a WorkflowPausedRun row, scoped to one editor session
+    rather than a real conversation.
+    """
+    payload = {
+        "purpose": "workflow_test_run_continue",
+        "variables": variables,
+        "skipped_node_ids": skipped_node_ids,
+        "paused_at_node_id": paused_at_node_id,
+        "exp": datetime.now(UTC) + timedelta(hours=WORKFLOW_TEST_RUN_CONTINUATION_EXPIRE_HOURS),
+        "iat": datetime.now(UTC),
+    }
+    return jwt.encode(payload, settings.jwt_secret, algorithm=ALGORITHM)
+
+
+def decode_workflow_test_run_continuation_token(token: str) -> dict:
+    """Decode and verify a workflow test-run continuation token, rejecting
+    anything without the matching purpose claim."""
+    payload = jwt.decode(token, settings.jwt_secret, algorithms=[ALGORITHM])
+    if payload.get("purpose") != "workflow_test_run_continue":
+        raise jwt.InvalidTokenError("not a workflow test-run continuation token")
     return payload

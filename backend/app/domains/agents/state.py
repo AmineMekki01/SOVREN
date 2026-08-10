@@ -38,4 +38,5 @@ class AgentState(TypedDict):
     pending_attachments: list[dict] | None
     pending_charts: dict[str, dict] | None
     pending_workflow_runs: list[dict] | None
+    pending_new_question: dict | None
     _execute_code_calls: int | None
