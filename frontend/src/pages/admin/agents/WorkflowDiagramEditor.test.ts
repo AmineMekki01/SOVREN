@@ -1,6 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 import { computeTopologicalLevels } from "./workflowYaml";
-import { referencedNodeIds, serializeEdge, toCanvasEdge, type CanvasNodeData } from "./WorkflowDiagramEditor";
+import {
+  closestElbowSegment,
+  computeElbowGeometry,
+  edgeHandleId,
+  handleSpacing,
+  nextElbowWaypoints,
+  referencedNodeIds,
+  serializeEdge,
+  toCanvasEdge,
+  type CanvasNodeData,
+} from "./WorkflowDiagramEditor";
 
 describe("computeTopologicalLevels", () => {
   it("orders a simple linear chain", () => {
@@ -150,5 +160,90 @@ describe("edge waypoints round-trip", () => {
   it("serializeEdge round-trips to null when no waypoint was ever dragged", () => {
     const canvasEdge = toCanvasEdge({ id: "e1", source: "a", target: "b" }, vi.fn(), vi.fn());
     expect(serializeEdge(canvasEdge).waypoints).toBeNull();
+  });
+});
+
+describe("per-edge handle dots (fan out overlapping edges)", () => {
+  it("edgeHandleId derives a stable, side-specific id from the edge's own id", () => {
+    expect(edgeHandleId("e1", "source")).toBe("e1__source");
+    expect(edgeHandleId("e1", "target")).toBe("e1__target");
+    expect(edgeHandleId("e1", "source")).toBe(edgeHandleId("e1", "source"));
+  });
+
+  it("toCanvasEdge assigns sourceHandle/targetHandle derived from the edge's own id", () => {
+    const edge = toCanvasEdge({ id: "e1", source: "a", target: "b" }, vi.fn(), vi.fn());
+    expect(edge.sourceHandle).toBe("e1__source");
+    expect(edge.targetHandle).toBe("e1__target");
+  });
+
+  it("handleSpacing always returns at least one position, even with zero edges", () => {
+    expect(handleSpacing(0)).toEqual([50]);
+  });
+
+  it("handleSpacing evenly spaces N positions strictly between 0 and 100", () => {
+    const positions = handleSpacing(3);
+    expect(positions).toHaveLength(3);
+    expect(positions).toEqual([25, 50, 75]);
+    positions.forEach((p) => {
+      expect(p).toBeGreaterThan(0);
+      expect(p).toBeLessThan(100);
+    });
+  });
+});
+
+describe("elbow geometry (independent per-segment dragging)", () => {
+  it("with no waypoints, collapses to the classic shape: both rows pinned, column at the midpoint", () => {
+    const g = computeElbowGeometry(0, 100, 400, 300, null);
+    expect(g.rail1Y).toBe(100); // sourceY
+    expect(g.rail2Y).toBe(300); // targetY
+    expect(g.colX).toBe(200); // midpoint
+  });
+
+  it("closestElbowSegment picks the rail nearest the source when clicking near it, not the target rail", () => {
+    const g = computeElbowGeometry(0, 100, 400, 300, null);
+    // A point on the rail1 segment (y=100, between sourceX=0 and colX=200)
+    const role = closestElbowSegment(50, 100, 0, 400, g);
+    expect(role).toBe("rail1");
+  });
+
+  it("closestElbowSegment picks the rail nearest the target when clicking near it, not the source rail", () => {
+    const g = computeElbowGeometry(0, 100, 400, 300, null);
+    // A point on the rail2 segment (y=300, between colX=200 and targetX=400)
+    const role = closestElbowSegment(350, 300, 0, 400, g);
+    expect(role).toBe("rail2");
+  });
+
+  it("closestElbowSegment picks the column when clicking near the vertical run", () => {
+    const g = computeElbowGeometry(0, 100, 400, 300, null);
+    const role = closestElbowSegment(200, 200, 0, 400, g);
+    expect(role).toBe("col");
+  });
+
+  it("dragging rail1 does not move rail2, and dragging rail2 does not move rail1", () => {
+    // This is the exact bug: verify each write only ever touches its own row.
+    const g = computeElbowGeometry(0, 100, 400, 300, null);
+
+    const afterRail1Drag = nextElbowWaypoints("rail1", g.colX, 50, g);
+    expect(afterRail1Drag[0].y).toBe(50); // rail1 moved
+    expect(afterRail1Drag[1].y).toBe(g.rail2Y); // rail2 untouched
+
+    const afterRail2Drag = nextElbowWaypoints("rail2", g.colX, 350, g);
+    expect(afterRail2Drag[1].y).toBe(350); // rail2 moved
+    expect(afterRail2Drag[0].y).toBe(g.rail1Y); // rail1 untouched
+  });
+
+  it("dragging the column updates both corners' x together, keeping one shared column", () => {
+    const g = computeElbowGeometry(0, 100, 400, 300, null);
+    const next = nextElbowWaypoints("col", 275, 999 /* y ignored for a column drag */, g);
+    expect(next[0].x).toBe(275);
+    expect(next[1].x).toBe(275);
+  });
+
+  it("a previously-dragged rail1 is picked up correctly by computeElbowGeometry on the next render", () => {
+    const dragged = [{ x: 200, y: 50 }, { x: 200, y: 300 }];
+    const g = computeElbowGeometry(0, 100, 400, 300, dragged);
+    expect(g.rail1Y).toBe(50);
+    expect(g.rail2Y).toBe(300);
+    expect(g.colX).toBe(200);
   });
 });
