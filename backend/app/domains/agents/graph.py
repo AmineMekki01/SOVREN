@@ -2342,7 +2342,6 @@ def build_graph(
             routes_map[slug] = spec.routes_to or []
 
     builder.add_node("router", make_router_node(registry, routes_map=routes_map, orchestrator_slugs=orchestrator_slugs, default_agent=default_agent))
-    builder.add_edge(START, "router")
 
     workflow_tool_lookup: dict[str, dict[str, StructuredTool]] = {}
     for slug in registry:
@@ -2427,6 +2426,15 @@ def build_graph(
             router_targets[slug] = f"memory_pre_{slug}"
         else:
             router_targets[slug] = slug
+
+    def _dispatch_from_start(state: AgentState) -> str:
+        forced = state.get("forced_agent")
+        if forced and forced in registry and state.get("current_agent") == forced:
+            logger.info("Dispatch: forced_agent=%s, skipping router", forced)
+            return router_targets.get(forced, "router")
+        return "router"
+
+    builder.add_conditional_edges(START, _dispatch_from_start, {**router_targets, "router": "router"})
 
     def _dispatch_to_current_agent(state: AgentState) -> str:
         return state.get("current_agent", default_agent)
