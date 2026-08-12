@@ -441,5 +441,14 @@
     "responseSent": "Réponse envoyée",
     "backgroundSection": "Arrière-plan - après la réponse",
     "backgroundHint": "Ces étapes se sont déroulées après l'envoi de la réponse de l'assistant - elles n'ont pas influencé ce que l'utilisateur a vu."
+  },
+  "notificationsPage": {
+    "title": "Notifications",
+    "description": "Alertes de crédits et autres notifications de compte",
+    "empty": "Aucune notification pour le moment",
+    "markAllRead": "Tout marquer comme lu",
+    "pageLabel": "Page {{page}}",
+    "prevPage": "Précédent",
+    "nextPage": "Suivant"
   }
 }

@@ -1,9 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import NotificationBell from "./NotificationBell";
 import { api } from "@/lib/api";
 import type { Notification } from "@/lib/api";
+
+function renderBell() {
+  return render(
+    <MemoryRouter>
+      <NotificationBell />
+    </MemoryRouter>
+  );
+}
 
 vi.mock("@/lib/api", () => ({
   api: {
@@ -31,7 +40,7 @@ describe("NotificationBell", () => {
 
   it("shows no badge when there are no unread notifications", async () => {
     vi.mocked(api.listNotifications).mockResolvedValue([makeNotification({ read_at: "2026-08-12T10:05:00Z" })]);
-    render(<NotificationBell />);
+    renderBell();
 
     await screen.findByRole("button", { name: /notifications/i });
     expect(screen.queryByTestId("notification-unread-badge")).not.toBeInTheDocument();
@@ -39,7 +48,7 @@ describe("NotificationBell", () => {
 
   it("shows the unread count badge", async () => {
     vi.mocked(api.listNotifications).mockResolvedValue([makeNotification(), makeNotification({ id: "notif-2" })]);
-    render(<NotificationBell />);
+    renderBell();
 
     expect(await screen.findByTestId("notification-unread-badge")).toHaveTextContent("2");
   });
@@ -48,7 +57,7 @@ describe("NotificationBell", () => {
     const user = userEvent.setup();
     vi.mocked(api.listNotifications).mockResolvedValue([makeNotification()]);
     vi.mocked(api.markNotificationRead).mockResolvedValue({ status: "ok" });
-    render(<NotificationBell />);
+    renderBell();
 
     await screen.findByTestId("notification-unread-badge");
     await user.click(screen.getByRole("button", { name: /notifications/i }));

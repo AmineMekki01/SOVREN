@@ -441,5 +441,14 @@
     "responseSent": "Response sent",
     "backgroundSection": "Background (after the reply)",
     "backgroundHint": "These steps ran after the assistant's reply was already sent - they don't affect what the user saw."
+  },
+  "notificationsPage": {
+    "title": "Notifications",
+    "description": "Credit alerts and other account notifications",
+    "empty": "No notifications yet",
+    "markAllRead": "Mark all read",
+    "pageLabel": "Page {{page}}",
+    "prevPage": "Previous",
+    "nextPage": "Next"
   }
 }

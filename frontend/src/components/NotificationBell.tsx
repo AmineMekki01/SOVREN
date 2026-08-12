@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
 import { Bell } from "lucide-react";
 
 import { api, type Notification } from "@/lib/api";
 
 const POLL_INTERVAL_MS = 60_000;
 
-function relativeTime(iso: string): string {
-  const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
-  if (days <= 0) return "today";
-  if (days === 1) return "yesterday";
-  return `${days}d ago`;
+function formatTimestamp(iso: string): string {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return iso;
+  return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
 export default function NotificationBell() {
@@ -81,11 +81,18 @@ export default function NotificationBell() {
                 {n.read_at === null && <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />}
                 <div className="min-w-0">
                   <p className="truncate text-xs font-medium text-primary">{n.title}</p>
-                  <p className="mt-0.5 text-[11px] text-tertiary">{relativeTime(n.created_at)}</p>
+                  <p className="mt-0.5 text-[11px] text-tertiary">{formatTimestamp(n.created_at)}</p>
                 </div>
               </button>
             ))
           )}
+          <Link
+            to="/admin/notifications"
+            onClick={() => setOpen(false)}
+            className="block px-3 py-2 text-center text-xs font-medium text-brand transition hover:bg-hover"
+          >
+            {t("notifications.viewAll")}
+          </Link>
         </div>
       )}
     </div>

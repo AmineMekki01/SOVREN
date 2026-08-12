@@ -8,7 +8,8 @@
   },
   "notifications": {
     "bellLabel": "Notifications",
-    "empty": "Aucune notification pour le moment"
+    "empty": "Aucune notification pour le moment",
+    "viewAll": "Tout afficher"
   },
   "errorBoundary": {
     "title": "Une erreur est survenue",
@@ -57,6 +58,7 @@
     "knowledgeSources": "Sources de connaissances",
     "uploadSettings": "Paramètres de téléversement",
     "usage": "Utilisation",
+    "notifications": "Notifications",
     "systemStatus": "État du système",
     "support": "Assistance",
     "auditLog": "Journal d'audit",
