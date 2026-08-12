@@ -446,6 +446,7 @@
     "title": "Notifications",
     "description": "Credit alerts and other account notifications",
     "empty": "No notifications yet",
+    "refresh": "Refresh",
     "markAllRead": "Mark all read",
     "pageLabel": "Page {{page}}",
     "prevPage": "Previous",

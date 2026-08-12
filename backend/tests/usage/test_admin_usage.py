@@ -176,6 +176,24 @@ async def test_usage_summary_includes_credit_plan_fields(client, ai_admin_header
     assert body["overage_enabled"] is False
 
 
+async def test_usage_summary_shows_100_percent_when_monthly_credits_is_explicitly_zero(
+    client, ai_admin_headers, session_factory, default_tenant_row
+):
+    """A plan with monthly_credits=0 is an explicit zero allotment
+    (exhausted), not "no plan configured" (which shows 0%)."""
+    from app.models import TenantCreditPlan
+
+    async with session_factory() as session:
+        session.add(TenantCreditPlan(tenant_id=default_tenant_row, monthly_credits=0))
+        await session.commit()
+
+    res = await client.get("/api/admin/usage/summary", headers=ai_admin_headers)
+    assert res.status_code == 200
+    body = res.json()
+    assert body["credits_included"] == 0
+    assert body["used_pct"] == 100.0
+
+
 async def test_update_credit_plan(client, ai_admin_headers, default_tenant_row):
     res = await client.put(
         "/api/admin/usage/credit-plan", headers=ai_admin_headers,

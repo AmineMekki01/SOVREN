@@ -135,17 +135,25 @@ async def get_tenant_credit_plan(tenant_id):
 
 
 async def maybe_alert_threshold(plan, used_pct: float) -> None:
+    from sqlalchemy import or_
+
     from app.models import TenantCreditPlan
 
     now = datetime.now(UTC)
     month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    if plan.threshold_alerted_at and plan.threshold_alerted_at >= month_start:
-        return
+
     async with async_session_factory() as session:
-        await session.execute(
-            update(TenantCreditPlan).where(TenantCreditPlan.id == plan.id).values(threshold_alerted_at=now)
+        result = await session.execute(
+            update(TenantCreditPlan)
+            .where(
+                TenantCreditPlan.id == plan.id,
+                or_(TenantCreditPlan.threshold_alerted_at.is_(None), TenantCreditPlan.threshold_alerted_at < month_start),
+            )
+            .values(threshold_alerted_at=now)
         )
         await session.commit()
+    if result.rowcount == 0:
+        return
     _spawn_background(notify_tenant_admins(
         plan.tenant_id, type="credit_threshold",
         title=f"{round(used_pct)}% of Sovren credits used",
@@ -154,17 +162,25 @@ async def maybe_alert_threshold(plan, used_pct: float) -> None:
 
 
 async def maybe_alert_cutoff(plan) -> None:
+    from sqlalchemy import or_
+
     from app.models import TenantCreditPlan
 
     now = datetime.now(UTC)
     month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    if plan.cutoff_alerted_at and plan.cutoff_alerted_at >= month_start:
-        return
+
     async with async_session_factory() as session:
-        await session.execute(
-            update(TenantCreditPlan).where(TenantCreditPlan.id == plan.id).values(cutoff_alerted_at=now)
+        result = await session.execute(
+            update(TenantCreditPlan)
+            .where(
+                TenantCreditPlan.id == plan.id,
+                or_(TenantCreditPlan.cutoff_alerted_at.is_(None), TenantCreditPlan.cutoff_alerted_at < month_start),
+            )
+            .values(cutoff_alerted_at=now)
         )
         await session.commit()
+    if result.rowcount == 0:
+        return
     overage_note = (
         " Overage is enabled, so usage is continuing." if plan.overage_enabled
         else " Further messages are blocked until next month or overage is enabled."
@@ -261,7 +277,11 @@ def _make_stream_response(
                 used_usd = await get_tenant_month_spend(tenant_id)
                 used_eur = used_usd * app_settings.usd_to_eur_rate
                 cap_eur = credits_to_eur(plan.monthly_credits)
-                used_pct = (used_eur / cap_eur * 100) if cap_eur else 0
+                # monthly_credits <= 0 on a plan that exists means the admin
+                # explicitly zeroed the tenant's allotment -- that's a hard
+                # block, not "no cap configured" (which is what plan=None
+                # already means, handled by the `if plan:` gate above).
+                used_pct = 100.0 if plan.monthly_credits <= 0 else (used_eur / cap_eur * 100)
 
                 if used_pct >= 100 and not plan.overage_enabled:
                     await maybe_alert_cutoff(plan)

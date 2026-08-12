@@ -56,6 +56,17 @@ describe("NotificationsPage", () => {
     expect(api.markNotificationRead).toHaveBeenCalledWith("notif-1");
   });
 
+  it("clicking refresh re-fetches the notifications", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listNotifications).mockResolvedValue([makeNotification()]);
+    render(<NotificationsPage />);
+
+    await screen.findByText("80% of credits used");
+    await user.click(screen.getByRole("button", { name: "notificationsPage.refresh" }));
+
+    await waitFor(() => expect(api.listNotifications).toHaveBeenCalledTimes(2));
+  });
+
   it("mark all read calls the API and reloads", async () => {
     const user = userEvent.setup();
     vi.mocked(api.listNotifications).mockResolvedValue([makeNotification()]);

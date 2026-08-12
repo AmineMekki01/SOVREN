@@ -133,7 +133,13 @@ async def get_usage_summary(
         )
     credits_used = usd_cost_to_credits(float(tenant_spend_usd or 0.0), fx)
     credits_included = plan.monthly_credits if plan else 0
-    used_pct = round((credits_used / credits_included * 100), 1) if credits_included else 0.0
+
+    if plan and plan.monthly_credits <= 0:
+        used_pct = 100.0
+    elif credits_included:
+        used_pct = round((credits_used / credits_included * 100), 1)
+    else:
+        used_pct = 0.0
     overage_enabled = plan.overage_enabled if plan else False
 
     def _row_with_credits(row: dict) -> dict:

@@ -446,6 +446,7 @@
     "title": "Notifications",
     "description": "Alertes de crédits et autres notifications de compte",
     "empty": "Aucune notification pour le moment",
+    "refresh": "Actualiser",
     "markAllRead": "Tout marquer comme lu",
     "pageLabel": "Page {{page}}",
     "prevPage": "Précédent",

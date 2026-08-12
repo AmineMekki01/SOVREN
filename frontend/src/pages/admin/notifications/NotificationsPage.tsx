@@ -60,6 +60,10 @@ export default function NotificationsPage() {
   return (
     <div className="space-y-6">
       <AdminPageHeader title={t("notificationsPage.title")} description={t("notificationsPage.description")}>
+        <Button variant="secondary" onClick={fetchAll}>
+          <RefreshCw className="h-3.5 w-3.5" />
+          {t("notificationsPage.refresh")}
+        </Button>
         <Button variant="secondary" onClick={markAllRead} disabled={markingAll}>
           {t("notificationsPage.markAllRead")}
         </Button>

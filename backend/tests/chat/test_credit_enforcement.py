@@ -92,6 +92,25 @@ async def test_turn_is_blocked_with_a_placeholder_when_credits_are_exhausted(cli
     assert "credits" in assistant["content"].lower()
 
 
+async def test_turn_is_blocked_when_monthly_credits_is_explicitly_zero(client, auth_headers, credit_chat_env, default_tenant_row):
+    """A plan that exists with monthly_credits=0 means the admin explicitly
+    zeroed the tenant's allotment -- that must block immediately, not read
+    as "no cap configured" (which is what plan=None already means)."""
+    session_factory = credit_chat_env
+    await _seed_plan_and_spend(session_factory, default_tenant_row, monthly_credits=0, spend_usd=0.0)
+
+    convo = (await client.post("/api/conversations", headers=auth_headers)).json()
+    res = await client.post(
+        f"/api/chat/{convo['id']}/stream", headers=auth_headers, json={"content": "hello", "agent": "hr"},
+    )
+    assert res.status_code == 200
+    assert "Hello from the fake agent" not in res.text
+
+    detail = (await client.get(f"/api/conversations/{convo['id']}", headers=auth_headers)).json()
+    assistant = next(m for m in detail["messages"] if m["role"] == "assistant")
+    assert assistant["status"] == "blocked"
+
+
 async def test_turn_proceeds_past_100_percent_when_overage_is_enabled(client, auth_headers, credit_chat_env, default_tenant_row):
     session_factory = credit_chat_env
     await _seed_plan_and_spend(
@@ -104,3 +123,30 @@ async def test_turn_proceeds_past_100_percent_when_overage_is_enabled(client, au
     )
     assert res.status_code == 200
     assert "Hello from the fake agent" in res.text
+
+
+async def test_concurrent_turns_only_send_one_cutoff_alert(monkeypatch, session_factory, default_tenant_row):
+    """Regression: two turns racing (double-submit, retry) can both fetch
+    the plan with cutoff_alerted_at=None before either commits. The claim
+    must be atomic at the DB level, or both send a duplicate alert."""
+    from unittest.mock import AsyncMock
+
+    from app.domains.chat.routers import chat as chat_module
+
+    monkeypatch.setattr(chat_module, "async_session_factory", session_factory)
+    notify = AsyncMock()
+    monkeypatch.setattr(chat_module, "notify_tenant_admins", notify)
+
+    async with session_factory() as session:
+        plan = TenantCreditPlan(tenant_id=default_tenant_row, monthly_credits=100, overage_enabled=False)
+        session.add(plan)
+        await session.commit()
+        await session.refresh(plan)
+
+    import asyncio
+    await asyncio.gather(
+        chat_module.maybe_alert_cutoff(plan),
+        chat_module.maybe_alert_cutoff(plan),
+    )
+
+    assert notify.call_count == 1
