@@ -193,6 +193,9 @@ def _make_stream_response(
                 "plus_exhausted": False,
                 "pro_exhausted": False,
                 "pending_attachments": pending_attachments,
+                "pending_new_question": None,
+                "pending_charts": None,
+                "pending_workflow_runs": None,
             }
             if force_agent:
                 forced = forced_agent_slug or default_agent
@@ -401,20 +404,28 @@ def _make_stream_response(
 
             try:
                 async with async_session_factory() as session:
-                    session.add(
-                        Message(
-                            id=uuid.UUID(message_id),
-                            conversation_id=conversation_id,
-                            role="assistant",
-                            content=assistant_text,
-                            agent_id=routed_agent,
-                            citations=sources,
-                            tool_calls_log=tool_calls_log if tool_calls_log else None,
-                            workflow_runs=workflow_runs if workflow_runs else None,
-                            trace_url=trace_url,
-                            chart_data=charts if charts else None,
-                        )
+                    is_redundant_pause_turn = (
+                        bool(new_pending_question)
+                        and not assistant_text.strip()
+                        and not sources
+                        and not charts
+                        and not workflow_runs
                     )
+                    if not is_redundant_pause_turn:
+                        session.add(
+                            Message(
+                                id=uuid.UUID(message_id),
+                                conversation_id=conversation_id,
+                                role="assistant",
+                                content=assistant_text,
+                                agent_id=routed_agent,
+                                citations=sources,
+                                tool_calls_log=tool_calls_log if tool_calls_log else None,
+                                workflow_runs=workflow_runs if workflow_runs else None,
+                                trace_url=trace_url,
+                                chart_data=charts if charts else None,
+                            )
+                        )
                     if needs_title:
                         title = await generate_title(title_content)
                         await session.execute(
@@ -693,7 +704,7 @@ async def answer_pending_question(
     from app.domains.agents.runtime import build_graph_config
     from app.models import AgentWorkflow, WorkflowPausedRun
 
-    conversation = await get_owned_conversation(conversation_id, user.id, db)
+    await get_owned_conversation(conversation_id, user.id, db)
 
     paused = await db.scalar(
         select(WorkflowPausedRun).where(WorkflowPausedRun.conversation_id == conversation_id)
@@ -703,6 +714,7 @@ async def answer_pending_question(
 
     message = await db.get(Message, paused.message_id)
     pending = message.pending_question
+    owner_agent_slug = message.agent_id
     if pending["answer_type"] == "options" and body.answer not in (pending["options"] or []):
         raise HTTPException(status_code=422, detail="Answer is not one of the offered options")
 
@@ -738,7 +750,7 @@ async def answer_pending_question(
                 "variables": result.variables,
                 "skipped_node_ids": result.skipped_node_ids,
             },
-            owner_agent_slug=conversation.entry_agent,
+            owner_agent_slug=owner_agent_slug,
         )
 
         async def _paused_again_generator():
@@ -753,18 +765,30 @@ async def answer_pending_question(
         {"node_id": s["node_id"], "label": s["label"], "reason": s["reason"]}
         for s in result.step_trace if s["status"] != "ok"
     ]
-    _spawn_background(_persist_workflow_run_result(conversation.entry_agent, workflow_slug, skipped_steps))
+    _spawn_background(_persist_workflow_run_result(owner_agent_slug, workflow_slug, skipped_steps))
 
     registry_keys = list(runtime.agent_registry.keys())
     default_agent = registry_keys[0] if registry_keys else ""
-    agent = conversation.entry_agent or default_agent
+    agent = owner_agent_slug or default_agent
 
     result_db = await db.execute(select(AgentSettings))
     user_allowed_slugs = [row.slug for row in result_db.scalars().all() if _agent_visible(row, user)]
 
+    qa_lines = []
+    for node in workflow_definition.get("nodes", []):
+        if node.get("type") != "ask_user":
+            continue
+        node_id = node.get("id")
+        question = (node.get("ask_user_config") or {}).get("question")
+        answer = (result.variables or {}).get(node_id, {}).get("output")
+        if question and answer is not None:
+            qa_lines.append(f"- {question} -> {answer}")
+    qa_summary = "\n".join(qa_lines)
+
     llm_content = (
         f"[System note: the workflow you were running has finished. "
-        f"Result: {result.output}. Continue helping the user based on this.]"
+        f"Here is what was asked and answered along the way:\n{qa_summary}\n\n"
+        f"Final result: {result.output}. Continue helping the user based on this.]"
     )
 
     return _make_stream_response(

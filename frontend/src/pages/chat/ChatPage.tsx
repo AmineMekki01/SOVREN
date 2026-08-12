@@ -616,11 +616,15 @@ export default function ChatPage() {
           )
         ),
       onDone: ({ message_id, title, has_trace, workflow_runs, new_pending_question }) => {
-        setMessages((ms) =>
-          ms.map((m) =>
+        setMessages((ms) => {
+          const placeholder = ms.find((m) => m.id === placeholderId);
+          if (!message_id && placeholder && !placeholder.content) {
+            return ms.filter((m) => m.id !== placeholderId);
+          }
+          return ms.map((m) =>
             m.id === placeholderId ? { ...m, serverId: message_id, streaming: false, step: undefined, has_trace, workflow_runs } : m
-          )
-        );
+          );
+        });
         appendNewPendingQuestion(new_pending_question);
         if (title) {
           setConversations((cs) =>

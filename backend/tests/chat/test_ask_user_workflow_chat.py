@@ -80,11 +80,12 @@ async def ask_user_chat_env(monkeypatch, session_factory):
         content="",
         tool_calls=[{"name": "run_shipping", "args": {}, "id": "call_1"}],
     )
-    waiting_reply_msg = AIMessage(content=FAKE_WAITING_REPLY)
     final_msg = AIMessage(content=FAKE_FINAL_REPLY)
 
     def fake_chat_model(model: str, temperature: float = 0.3):
-        return ScriptedChatModel(responses=[tool_call_msg, waiting_reply_msg, final_msg, final_msg, final_msg])
+        # A correctly-behaving pause turn stops right after the tool call --
+        # only the resume call consumes a further scripted response.
+        return ScriptedChatModel(responses=[tool_call_msg, final_msg, final_msg, final_msg])
 
     monkeypatch.setattr(graph_module, "get_chat_model", fake_chat_model)
     monkeypatch.setattr(llm_module, "get_chat_model", fake_chat_model)
@@ -93,6 +94,13 @@ async def ask_user_chat_env(monkeypatch, session_factory):
     monkeypatch.setattr(BaseLanguageModel, "get_num_tokens", lambda self, text: len(text.split()))
 
     async with session_factory() as session:
+        # A second, differently-slugged agent registered *before* the HR test
+        # agent -- if resume code wrongly falls back to registry_keys[0]
+        # instead of the paused message's real owner, this decoy is what it
+        # would land on, making that regression visible instead of silently
+        # matching by coincidence (a single-agent registry can't tell the two
+        # apart, since registry_keys[0] would equal the correct agent anyway).
+        session.add(AgentSettings(slug="chat-decoy", name="Chat", agent_type="standard", is_published=True))
         session.add(AgentSettings(slug="hr-ask-user-test", name="HR", agent_type="standard", is_published=True))
         session.add(AgentWorkflow(
             owner_agent_slug="hr-ask-user-test", slug="shipping", name="Shipping",
@@ -102,12 +110,19 @@ async def ask_user_chat_env(monkeypatch, session_factory):
         await session.commit()
 
     agent_registry = {
+        "chat-decoy": AgentSpec(
+            slug="chat-decoy", name="Chat", description="Decoy default agent",
+            system_prompt="You are Chat.", tools=[],
+        ),
         "hr-ask-user-test": AgentSpec(
             slug="hr-ask-user-test", name="HR", description="HR test agent",
             system_prompt="You are HR.", tools=[],
         ),
     }
-    agent_settings = {"hr-ask-user-test": {"model": None, "system_prompt": None, "connected_sources": None}}
+    agent_settings = {
+        "chat-decoy": {"model": None, "system_prompt": None, "connected_sources": None},
+        "hr-ask-user-test": {"model": None, "system_prompt": None, "connected_sources": None},
+    }
     workflows = {"hr-ask-user-test": [{
         "slug": "shipping", "name": "Shipping",
         "trigger_description": "Use this to arrange shipping.", "description": "",
@@ -142,6 +157,79 @@ async def test_ask_user_node_pauses_the_turn_and_shows_a_pending_question(client
     assert pq["answer_type"] == "options"
     assert pq["options"] == ["Paris", "Berlin"]
     assert pq["answer"] is None
+
+
+async def test_ask_user_pause_stops_the_turn_without_a_spurious_extra_reply(client, auth_headers, ask_user_chat_env):
+    """Regression: once the tool call pauses on ask_office, the graph must
+    stop the turn immediately -- it must not loop back into the agent node
+    and let it free-improvise a second reply (the scripted waiting_reply_msg)
+    about a pause it has no real understanding of."""
+    convo = (await client.post("/api/conversations", headers=auth_headers)).json()
+
+    res = await client.post(
+        f"/api/chat/{convo['id']}/stream",
+        headers=auth_headers,
+        json={"content": "please arrange shipping", "agent": "hr-ask-user-test"},
+    )
+    assert res.status_code == 200
+    assert FAKE_WAITING_REPLY not in res.text
+
+    detail = (await client.get(f"/api/conversations/{convo['id']}", headers=auth_headers)).json()
+    assistant_messages = [m for m in detail["messages"] if m["role"] == "assistant"]
+    assert len(assistant_messages) == 1
+
+
+async def test_resume_after_answer_keeps_the_original_forced_agent(client, auth_headers, ask_user_chat_env):
+    """Regression: when the user explicitly picks a non-router agent (the
+    frontend sends force_agent=True for that), conversation.entry_agent is
+    never persisted -- chat.py's entry_agent-save guard explicitly skips it
+    for forced turns. So the workflow-resume code must not rely on that
+    column to figure out which agent owns the paused question; it must come
+    from the paused message's own agent_id instead."""
+    convo = (await client.post("/api/conversations", headers=auth_headers)).json()
+
+    res = await client.post(
+        f"/api/chat/{convo['id']}/stream",
+        headers=auth_headers,
+        json={"content": "please arrange shipping", "agent": "hr-ask-user-test", "force_agent": True},
+    )
+    assert res.status_code == 200
+
+    detail = (await client.get(f"/api/conversations/{convo['id']}", headers=auth_headers)).json()
+    pending_messages = [m for m in detail["messages"] if m.get("pending_question")]
+    assert len(pending_messages) == 1
+    assert pending_messages[0]["agent_id"] == "hr-ask-user-test"
+
+    res2 = await client.post(
+        f"/api/chat/{convo['id']}/pending-question/answer", headers=auth_headers, json={"answer": "Paris"},
+    )
+    assert res2.status_code == 200
+
+    detail2 = (await client.get(f"/api/conversations/{convo['id']}", headers=auth_headers)).json()
+    assistant_messages = [m for m in detail2["messages"] if m["role"] == "assistant"]
+    final = next(m for m in assistant_messages if FAKE_FINAL_REPLY in m["content"])
+    assert final["agent_id"] == "hr-ask-user-test"
+
+
+async def test_completed_resume_does_not_resurface_the_original_pending_question(client, auth_headers, ask_user_chat_env):
+    """Regression: pending_new_question must not leak across turns via the
+    LangGraph checkpoint. Once the workflow fully resolves (no new pause),
+    the resume turn's own `done` event must not resend the original,
+    already-answered pending_question as if it were new -- that produces a
+    duplicate, still-clickable card on the frontend for a question that has
+    already been answered."""
+    convo = (await client.post("/api/conversations", headers=auth_headers)).json()
+    await client.post(
+        f"/api/chat/{convo['id']}/stream",
+        headers=auth_headers,
+        json={"content": "please arrange shipping", "agent": "hr-ask-user-test"},
+    )
+
+    res = await client.post(
+        f"/api/chat/{convo['id']}/pending-question/answer", headers=auth_headers, json={"answer": "Paris"},
+    )
+    assert res.status_code == 200
+    assert "new_pending_question" not in res.text
 
 
 async def test_answer_endpoint_404s_when_nothing_is_pending(client, auth_headers, ask_user_chat_env):
@@ -193,3 +281,126 @@ async def test_answering_writes_the_answer_in_place_and_resumes_to_a_real_reply(
 
     assistant_messages = [m for m in detail["messages"] if m["role"] == "assistant"]
     assert any(FAKE_FINAL_REPLY in m["content"] for m in assistant_messages)
+
+
+TWO_QUESTION_WORKFLOW_DEFINITION = {
+    "nodes": [
+        {"id": "input", "type": "input", "input_config": {"fields": []}},
+        {
+            "id": "ask_office", "type": "ask_user", "output_var": "output",
+            "ask_user_config": {
+                "question": "Which office should we ship to?", "answer_type": "options",
+                "options": ["Paris", "Berlin"],
+            },
+        },
+        {
+            "id": "ask_notes", "type": "ask_user", "output_var": "output",
+            "ask_user_config": {"question": "Any special delivery notes?", "answer_type": "text", "options": None},
+        },
+        {"id": "output", "type": "output", "output_config": {"source": "ask_notes.output"}},
+    ],
+    "edges": [
+        {"id": "e1", "source": "input", "target": "ask_office"},
+        {"id": "e2", "source": "ask_office", "target": "ask_notes"},
+        {"id": "e3", "source": "ask_notes", "target": "output"},
+    ],
+}
+
+
+@pytest.fixture
+async def two_question_chat_env(monkeypatch, session_factory):
+    """Like ask_user_chat_env, but with two sequential ask_user nodes -- for
+    testing that the final completion turn restates *both* Q&A pairs. Also
+    captures every list of messages the model was called with, so a test can
+    inspect exactly what context the model saw on the completion turn."""
+    monkeypatch.setattr(chat_module, "async_session_factory", session_factory)
+    monkeypatch.setattr("app.db.session.async_session_factory", session_factory)
+
+    tool_call_msg = AIMessage(
+        content="",
+        tool_calls=[{"name": "run_shipping2", "args": {}, "id": "call_1"}],
+    )
+    final_msg = AIMessage(content=FAKE_FINAL_REPLY)
+
+    seen_calls: list[list] = []
+
+    class CapturingScriptedChatModel(ScriptedChatModel):
+        async def _agenerate(self, messages, stop=None, run_manager=None, **kwargs):
+            seen_calls.append(list(messages))
+            return await super()._agenerate(messages, stop=stop, run_manager=run_manager, **kwargs)
+
+    def fake_chat_model(model: str, temperature: float = 0.3):
+        return CapturingScriptedChatModel(responses=[tool_call_msg, final_msg, final_msg, final_msg])
+
+    monkeypatch.setattr(graph_module, "get_chat_model", fake_chat_model)
+    monkeypatch.setattr(llm_module, "get_chat_model", fake_chat_model)
+
+    from langchain_core.language_models.base import BaseLanguageModel
+    monkeypatch.setattr(BaseLanguageModel, "get_num_tokens", lambda self, text: len(text.split()))
+
+    async with session_factory() as session:
+        session.add(AgentSettings(slug="hr-two-q-test", name="HR", agent_type="standard", is_published=True))
+        session.add(AgentWorkflow(
+            owner_agent_slug="hr-two-q-test", slug="shipping2", name="Shipping2",
+            trigger_description="Use this to arrange shipping.",
+            enabled=True, is_published=True, definition=TWO_QUESTION_WORKFLOW_DEFINITION,
+        ))
+        await session.commit()
+
+    agent_registry = {
+        "hr-two-q-test": AgentSpec(
+            slug="hr-two-q-test", name="HR", description="HR test agent",
+            system_prompt="You are HR.", tools=[],
+        ),
+    }
+    agent_settings = {"hr-two-q-test": {"model": None, "system_prompt": None, "connected_sources": None}}
+    workflows = {"hr-two-q-test": [{
+        "slug": "shipping2", "name": "Shipping2",
+        "trigger_description": "Use this to arrange shipping.", "description": "",
+        "definition": TWO_QUESTION_WORKFLOW_DEFINITION,
+    }]}
+
+    runtime = AgentRuntime()
+    runtime.agent_registry = agent_registry
+    runtime.graph = graph_module.build_graph(
+        MemorySaver(), agent_registry=agent_registry, agent_settings=agent_settings, workflows=workflows,
+    )
+    fastapi_app.state.runtime = runtime
+    yield seen_calls
+    fastapi_app.state.runtime = None
+
+
+async def test_workflow_completion_system_note_restates_all_qa_pairs(client, auth_headers, two_question_chat_env):
+    """Regression: once a multi-question workflow finally completes, the
+    model must be given every question and answer explicitly -- not just a
+    terse [System note: ... finished. Result: X] with no memory of what X
+    means, since intermediate pause/answer cycles never touch the graph's
+    own conversation history."""
+    seen_calls = two_question_chat_env
+    convo = (await client.post("/api/conversations", headers=auth_headers)).json()
+    await client.post(
+        f"/api/chat/{convo['id']}/stream",
+        headers=auth_headers,
+        json={"content": "please arrange shipping", "agent": "hr-two-q-test"},
+    )
+
+    res1 = await client.post(
+        f"/api/chat/{convo['id']}/pending-question/answer", headers=auth_headers, json={"answer": "Paris"},
+    )
+    assert res1.status_code == 200
+
+    res2 = await client.post(
+        f"/api/chat/{convo['id']}/pending-question/answer",
+        headers=auth_headers, json={"answer": "Fragile, handle with care"},
+    )
+    assert res2.status_code == 200
+
+    assert seen_calls, "the model was never called on the completion turn"
+    system_note = next(
+        m for call in seen_calls for m in call
+        if getattr(m, "type", None) == "human" and "System note" in getattr(m, "content", "")
+    )
+    assert "Which office should we ship to?" in system_note.content
+    assert "Paris" in system_note.content
+    assert "Any special delivery notes?" in system_note.content
+    assert "Fragile, handle with care" in system_note.content

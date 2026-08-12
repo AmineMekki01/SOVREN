@@ -20,6 +20,7 @@ vi.mock("react-router-dom", async (importOriginal) => {
 
 vi.mock("@/lib/i18n", () => ({
   useLang: vi.fn(),
+  default: { t: (key: string) => key },
 }));
 
 vi.mock("@/pages/chat/hooks/useChatStream", () => ({
@@ -311,6 +312,60 @@ describe("ChatPage", () => {
     await user.click(screen.getByRole("button", { name: "chat.composer.sendMessage" }));
 
     await waitFor(() => expect(screen.getByText("Which office are you in?")).toBeInTheDocument());
+  });
+
+  it("does not leave an empty ghost 'Assistant' bubble when answering leads straight to another pending question", async () => {
+    const user = userEvent.setup();
+    const answerPendingQuestion = vi.fn().mockImplementation(async (_conversationId, _answer, callbacks) => {
+      // Mirrors the backend's "paused again" response shape exactly: no
+      // message_id, no streamed tokens/agent -- just the next question.
+      callbacks.onDone({
+        title: null,
+        new_pending_question: {
+          message_id: "pq-2",
+          created_at: "2026-01-01T00:00:00Z",
+          agent_id: "hr",
+          pending_question: {
+            node_id: "ask_manager_note",
+            question: "Any additional notes?",
+            answer_type: "text",
+            options: null,
+            answer: null,
+            answered_at: null,
+          },
+        },
+      });
+    });
+    vi.mocked(useChatStream).mockReturnValue({
+      send: vi.fn(),
+      stop: vi.fn(),
+      streaming: false,
+      regenerate: vi.fn(),
+      editMessage: vi.fn(),
+      answerPendingQuestion,
+    });
+    vi.mocked(api.listConversations).mockResolvedValue([makeConversation()]);
+    vi.mocked(api.getConversation).mockResolvedValue({
+      ...makeConversation(),
+      messages: [
+        {
+          id: "m1", role: "assistant", content: "Does this employee have company equipment?", agent_id: "hr",
+          citations: null, has_trace: false, attachments: [], created_at: "2026-01-01T00:00:00Z",
+          pending_question: {
+            node_id: "ask_equipment", question: "Does this employee have company equipment?",
+            answer_type: "options", options: ["Yes", "No"], answer: null, answered_at: null,
+          },
+        } as ConversationDetail["messages"][number],
+      ],
+    } as ConversationDetail);
+    renderAt("/");
+
+    await screen.findByText("Existing conversation");
+    await user.click(screen.getByText("Existing conversation"));
+    await user.click(await screen.findByText("Yes"));
+
+    await waitFor(() => expect(screen.getByText("Any additional notes?")).toBeInTheDocument());
+    expect(screen.queryByText("chat.messages.assistantFallback")).not.toBeInTheDocument();
   });
 
   it("sending a message to a deep-research agent uses useDeepResearchChat instead", async () => {

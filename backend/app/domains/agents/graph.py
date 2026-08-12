@@ -919,6 +919,7 @@ async def _execute_workflow(
     output_values = variables.get("output", {})
     return WorkflowExecutionResult(
         status="completed", output=output_values.get("output", ""), step_trace=step_trace,
+        variables=variables,
     )
 
 
@@ -2439,12 +2440,17 @@ def build_graph(
     def _dispatch_to_current_agent(state: AgentState) -> str:
         return state.get("current_agent", default_agent)
 
+    def _dispatch_after_tools(state: AgentState) -> str:
+        if state.get("pending_new_question"):
+            return END
+        return _dispatch_to_current_agent(state)
+
     def _route_after_reflect(state: AgentState) -> str:
         if state.get("_needs_rethink"):
             return state.get("current_agent", default_agent)
         return END
 
-    builder.add_conditional_edges("tools", _dispatch_to_current_agent, plain_targets)
+    builder.add_conditional_edges("tools", _dispatch_after_tools, {**plain_targets, END: END})
 
     builder.add_conditional_edges(
         "reflect",
