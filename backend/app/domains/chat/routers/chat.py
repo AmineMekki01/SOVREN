@@ -699,9 +699,12 @@ async def answer_pending_question(
         _create_pending_question_records,
         _persist_workflow_run_result,
         _spawn_background,
+        reset_workflow_usage_context,
         resume_workflow_run,
+        set_workflow_usage_context,
     )
     from app.domains.agents.runtime import build_graph_config
+    from app.core.tracing import new_langfuse_handler, reset_trace_handler, set_trace_handler
     from app.models import AgentWorkflow, WorkflowPausedRun
 
     await get_owned_conversation(conversation_id, user.id, db)
@@ -732,10 +735,19 @@ async def answer_pending_question(
     await db.commit()
 
     registry, settings_map, _ = await build_graph_config(db)
-    result = await resume_workflow_run(
-        paused_run=paused, answer=body.answer, workflow_def=workflow_definition,
-        registry=registry, settings_map=settings_map,
+    usage_token = set_workflow_usage_context(
+        user_id=user.id, conversation_id=conversation_id, agent_slug=owner_agent_slug,
     )
+    resume_trace_id = paused.message_id.hex
+    handler_token = set_trace_handler(new_langfuse_handler(trace_id=resume_trace_id))
+    try:
+        result = await resume_workflow_run(
+            paused_run=paused, answer=body.answer, workflow_def=workflow_definition,
+            registry=registry, settings_map=settings_map,
+        )
+    finally:
+        reset_workflow_usage_context(usage_token)
+        reset_trace_handler(handler_token)
 
     await db.delete(paused)
     await db.commit()

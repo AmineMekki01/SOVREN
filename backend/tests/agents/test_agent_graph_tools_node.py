@@ -169,6 +169,43 @@ async def test_workflow_tool_call_dispatches_via_the_lookup_not_unknown_tool():
     assert result["messages"][0].content == "Offboarding complete for employee 1."
 
 
+async def test_workflow_tool_call_sets_usage_context_from_state():
+    """Regression: nested LLM calls a workflow makes (RAG query expansion,
+    summarize steps, agent-type steps) have no direct access to
+    user_id/conversation_id -- they read set_workflow_usage_context()
+    instead, since none of _execute_workflow's call chain takes those as
+    parameters. The tools node must set that context (from state) around
+    the workflow tool call, and reset it afterward, so those nested calls
+    can attribute their cost and later turns aren't left with stale context."""
+    captured_context = {}
+
+    async def fake_ainvoke(tc):
+        ctx = graph_module._workflow_usage_context.get()
+        captured_context.update(ctx or {})
+        return ToolMessage(content="done", artifact=None, tool_call_id="call_1", name="run_offboarding")
+
+    fake_tool = MagicMock()
+    fake_tool.ainvoke = fake_ainvoke
+
+    node = graph_module.make_tools_node(
+        agent_settings={"hr_specialist-1": {}},
+        workflow_tool_lookup={"hr_specialist-1": {"run_offboarding": fake_tool}},
+    )
+    state = {
+        "messages": [_ai_message_calling("run_offboarding", {"employee_id": "1"})],
+        "current_agent": "hr_specialist-1",
+        "sources": [],
+        "user_id": "user-1",
+        "conversation_id": "conv-1",
+        "trace_id": None,
+    }
+
+    await node(state)
+
+    assert captured_context == {"user_id": "user-1", "conversation_id": "conv-1", "agent_slug": "hr_specialist-1"}
+    assert graph_module._workflow_usage_context.get() is None
+
+
 async def test_unknown_tool_name_still_errors_when_not_in_the_workflow_lookup_either():
     node = graph_module.make_tools_node(
         agent_settings={"hr_specialist-1": {}},

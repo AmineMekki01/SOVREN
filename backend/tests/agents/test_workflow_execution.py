@@ -61,6 +61,48 @@ async def test_execute_workflow_runs_a_two_step_chain_and_renders_output():
 
 
 @pytest.mark.asyncio
+async def test_execute_workflow_passes_user_id_and_conversation_id_into_agent_steps():
+    """Regression: an agent-type workflow step reuses make_agent_node via a
+    nested graph invocation, which already calls record_usage -- but that
+    call was a silent no-op, because the nested step_graph.ainvoke(...)
+    input state never carried user_id/conversation_id (record_usage returns
+    immediately when user_id is None). Verify they now flow through from
+    set_workflow_usage_context()."""
+    from app.domains.agents.graph import (
+        _execute_workflow,
+        reset_workflow_usage_context,
+        set_workflow_usage_context,
+    )
+
+    workflow_def = {
+        "nodes": [
+            {"id": "input", "type": "input", "input_config": {"fields": []}},
+            {"id": "step_1", "agent_slug": "a", "output_var": "out1"},
+            {"id": "output", "type": "output", "output_config": {"source": "step_1.out1"}},
+        ],
+        "edges": [{"id": "e1", "source": "step_1", "target": "output"}],
+    }
+    registry = {"a": _spec("a")}
+    settings_map = {"a": {}}
+
+    fake_final_state = {"response_text": "final answer"}
+    with patch("app.domains.agents.graph.build_graph") as mock_build:
+        mock_graph = AsyncMock()
+        mock_graph.ainvoke.return_value = fake_final_state
+        mock_build.return_value = mock_graph
+
+        token = set_workflow_usage_context(user_id="user-1", conversation_id="conv-1", agent_slug="a")
+        try:
+            await _execute_workflow(workflow_def, "hello", registry, settings_map)
+        finally:
+            reset_workflow_usage_context(token)
+
+    invoke_input_state = mock_graph.ainvoke.call_args.args[0]
+    assert invoke_input_state["user_id"] == "user-1"
+    assert invoke_input_state["conversation_id"] == "conv-1"
+
+
+@pytest.mark.asyncio
 async def test_input_steps_trace_shows_the_seeded_values_not_a_blank():
     """Regression: the Input node's own step_values was always {} (it's a
     no-op marker -- the real seeding happens once, before the loop, into
@@ -898,6 +940,45 @@ async def test_execute_workflow_summarize_node_failure_is_isolated():
     assert "provider down" in summary_step["reason"]
     output_step = next(s for s in step_trace if s["node_id"] == "output")
     assert output_step["status"] == "skipped"
+
+
+@pytest.mark.asyncio
+async def test_execute_summarize_step_records_token_usage_when_a_workflow_is_running():
+    """Regression: a "summarize" node calls the model directly, outside
+    make_agent_node's own tracking -- when running as part of a workflow
+    (set_workflow_usage_context active), that cost must still be recorded."""
+    import asyncio
+    from unittest.mock import MagicMock
+
+    import app.domains.agents.graph as graph_module
+    from app.domains.agents.graph import (
+        _execute_summarize_step,
+        reset_workflow_usage_context,
+        set_workflow_usage_context,
+    )
+
+    node_def = {"summarize_config": {"instructions": "Summarize: {{step_1.out1}}"}}
+    variables = {"step_1": {"out1": "step one result"}}
+
+    mock_llm = AsyncMock()
+    mock_llm.ainvoke = AsyncMock(return_value=MagicMock(
+        content="a tidy summary", usage_metadata={"input_tokens": 40, "output_tokens": 8},
+    ))
+    record_usage = AsyncMock()
+    with patch("app.domains.agents.graph.resolve_internal_model", new=AsyncMock(return_value="test-model")), \
+         patch("app.domains.agents.graph.get_chat_model", return_value=mock_llm), \
+         patch.object(graph_module, "_record_token_usage", record_usage):
+        token = set_workflow_usage_context(user_id="user-1", conversation_id="conv-1", agent_slug="hr")
+        try:
+            await _execute_summarize_step(node_def, variables)
+        finally:
+            reset_workflow_usage_context(token)
+        await asyncio.sleep(0)
+
+    record_usage.assert_called_once_with(
+        user_id="user-1", agent_slug="hr", model="test-model",
+        input_tokens=40, output_tokens=8, conversation_id="conv-1",
+    )
 
 
 @pytest.mark.asyncio

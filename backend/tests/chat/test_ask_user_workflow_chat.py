@@ -211,6 +211,37 @@ async def test_resume_after_answer_keeps_the_original_forced_agent(client, auth_
     assert final["agent_id"] == "hr-ask-user-test"
 
 
+async def test_answer_endpoint_sets_usage_context_for_the_resume_call(client, auth_headers, ask_user_chat_env, monkeypatch):
+    """Regression: nested LLM calls a workflow makes while resuming (RAG
+    query expansion, summarize steps, agent-type steps) attribute their cost
+    via set_workflow_usage_context() -- the resume endpoint must set that
+    context around resume_workflow_run(), the same way the tools node does
+    for a fresh workflow call, or resumed workflows are a free lunch."""
+    captured_context = {}
+    real_resume = graph_module.resume_workflow_run
+
+    async def spying_resume(*args, **kwargs):
+        captured_context.update(graph_module._workflow_usage_context.get() or {})
+        return await real_resume(*args, **kwargs)
+
+    monkeypatch.setattr(graph_module, "resume_workflow_run", spying_resume)
+
+    convo = (await client.post("/api/conversations", headers=auth_headers)).json()
+    await client.post(
+        f"/api/chat/{convo['id']}/stream",
+        headers=auth_headers,
+        json={"content": "please arrange shipping", "agent": "hr-ask-user-test"},
+    )
+
+    res = await client.post(
+        f"/api/chat/{convo['id']}/pending-question/answer", headers=auth_headers, json={"answer": "Paris"},
+    )
+    assert res.status_code == 200
+    assert captured_context["agent_slug"] == "hr-ask-user-test"
+    assert str(captured_context["conversation_id"]) == convo["id"]
+    assert graph_module._workflow_usage_context.get() is None
+
+
 async def test_completed_resume_does_not_resurface_the_original_pending_question(client, auth_headers, ask_user_chat_env):
     """Regression: pending_new_question must not leak across turns via the
     LangGraph checkpoint. Once the workflow fully resolves (no new pause),
