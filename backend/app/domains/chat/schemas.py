@@ -90,6 +90,8 @@ class MessageOut(BaseModel):
     chart_data: dict[str, Any] | None = None
     pending_question: dict[str, Any] | None = None
     has_trace: bool = False
+    status: str = "success"
+    error_category: str | None = None
     attachments: list[AttachmentOut] = []
     created_at: datetime
 

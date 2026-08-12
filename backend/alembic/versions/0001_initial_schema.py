@@ -112,6 +112,8 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.Column("role", sa.String(length=20), nullable=False),
+        sa.Column("status", sa.String(length=20), nullable=False, server_default="success"),
+        sa.Column("error_category", sa.String(length=50), nullable=True),
         sa.Column("content", sa.Text(), nullable=False),
         sa.Column("agent_id", sa.String(length=50), nullable=True),
         sa.Column("citations", sa.JSON(), nullable=True),

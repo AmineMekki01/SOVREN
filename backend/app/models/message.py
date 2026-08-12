@@ -28,6 +28,8 @@ class Message(Base):
         ForeignKey("conversations.id", ondelete="CASCADE"), index=True, nullable=False
     )
     role: Mapped[str] = mapped_column(String(20), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="success")
+    error_category: Mapped[str | None] = mapped_column(String(50), nullable=True)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     agent_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
     citations: Mapped[list[Any] | None] = mapped_column(JSON, nullable=True)

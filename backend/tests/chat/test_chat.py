@@ -229,6 +229,30 @@ async def test_list_agents_includes_suggested_prompts(client, auth_headers, sess
     assert hr["suggested_prompts"] == ["What is our PTO policy?"]
 
 
+async def test_message_status_defaults_to_success(client, auth_headers, chat_env, session_factory):
+    convo = (await client.post("/api/conversations", headers=auth_headers)).json()
+    res = await client.post(
+        f"/api/chat/{convo['id']}/stream",
+        headers=auth_headers,
+        json={"content": "What is the vacation policy?"},
+    )
+    assert res.status_code == 200
+
+    import uuid as uuid_mod
+    from sqlalchemy import select
+    from app.models import Message
+
+    async with session_factory() as session:
+        result = await session.execute(
+            select(Message).where(
+                Message.conversation_id == uuid_mod.UUID(convo["id"]), Message.role == "assistant"
+            )
+        )
+        msg = result.scalar_one()
+        assert msg.status == "success"
+        assert msg.error_category is None
+
+
 async def test_chat_stream_persists_messages_and_title(client, auth_headers, chat_env):
     convo = (await client.post("/api/conversations", headers=auth_headers)).json()
     print(f"convo : {convo}")
@@ -287,6 +311,184 @@ async def test_chat_stream_includes_has_trace_when_tracing_enabled(client, auth_
     ).json()
     assert detail["messages"][1]["has_trace"] is True
     assert "trace_url" not in detail["messages"][1]
+
+
+async def test_chat_stream_persists_rate_limit_error(client, auth_headers, chat_env, monkeypatch, session_factory):
+    import uuid as uuid_mod
+    import litellm
+    from unittest.mock import MagicMock
+    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+    from sqlalchemy import select
+    from app.models import Message
+
+    async def raising_agenerate(self, *args, **kwargs):
+        raise litellm.exceptions.RateLimitError(
+            message="rate limited", llm_provider="mistral", model="mistral-large-2512"
+        )
+
+    async def raising_astream(self, *args, **kwargs):
+        raise litellm.exceptions.RateLimitError(
+            message="rate limited", llm_provider="mistral", model="mistral-large-2512"
+        )
+        yield  # pragma: no cover - makes this an async generator
+
+    # make_agent_node captures the chat model in a closure at graph-build time
+    # (inside the chat_env fixture), so patching get_chat_model here has no
+    # effect. Patch the fake model class's methods instead -- Python resolves
+    # instance methods through the class at call time, so this reaches the
+    # already-built instance embedded in the graph.
+    monkeypatch.setattr(GenericFakeChatModel, "_agenerate", raising_agenerate)
+    monkeypatch.setattr(GenericFakeChatModel, "_astream", raising_astream)
+
+    fake_handler = MagicMock()
+    monkeypatch.setattr(chat_module, "new_langfuse_handler", lambda trace_id=None: fake_handler)
+    monkeypatch.setattr(chat_module, "trace_url_from_id", lambda trace_id: f"http://localhost:3000/trace/{trace_id}")
+
+    convo = (await client.post("/api/conversations", headers=auth_headers)).json()
+    res = await client.post(
+        f"/api/chat/{convo['id']}/stream",
+        headers=auth_headers,
+        json={"content": "What is the vacation policy?"},
+    )
+    assert res.status_code == 200
+    assert "event: error" in res.text
+    assert "temporarily overloaded" in res.text
+
+    async with session_factory() as session:
+        result = await session.execute(
+            select(Message).where(
+                Message.conversation_id == uuid_mod.UUID(convo["id"]), Message.role == "assistant"
+            )
+        )
+        msg = result.scalar_one()
+        assert msg.status == "error"
+        assert msg.error_category == "rate_limit"
+        assert msg.trace_url == f"http://localhost:3000/trace/{msg.id.hex}"
+
+
+async def test_chat_stream_persists_timeout_error(client, auth_headers, chat_env, monkeypatch, session_factory):
+    import uuid as uuid_mod
+    import litellm
+    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+    from sqlalchemy import select
+    from app.models import Message
+
+    async def raising_agenerate(self, *args, **kwargs):
+        raise litellm.exceptions.Timeout(
+            message="timed out", model="mistral-large-2512", llm_provider="mistral"
+        )
+
+    async def raising_astream(self, *args, **kwargs):
+        raise litellm.exceptions.Timeout(
+            message="timed out", model="mistral-large-2512", llm_provider="mistral"
+        )
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(GenericFakeChatModel, "_agenerate", raising_agenerate)
+    monkeypatch.setattr(GenericFakeChatModel, "_astream", raising_astream)
+
+    convo = (await client.post("/api/conversations", headers=auth_headers)).json()
+    res = await client.post(
+        f"/api/chat/{convo['id']}/stream",
+        headers=auth_headers,
+        json={"content": "What is the vacation policy?"},
+    )
+    assert res.status_code == 200
+    assert "event: error" in res.text
+    assert "took too long" in res.text
+
+    async with session_factory() as session:
+        result = await session.execute(
+            select(Message).where(
+                Message.conversation_id == uuid_mod.UUID(convo["id"]), Message.role == "assistant"
+            )
+        )
+        msg = result.scalar_one()
+        assert msg.status == "error"
+        assert msg.error_category == "timeout"
+
+
+async def test_chat_stream_persists_unknown_error(client, auth_headers, chat_env, monkeypatch, session_factory):
+    import uuid as uuid_mod
+    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+    from sqlalchemy import select
+    from app.models import Message
+
+    async def raising_agenerate(self, *args, **kwargs):
+        raise ValueError("boom")
+
+    async def raising_astream(self, *args, **kwargs):
+        raise ValueError("boom")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(GenericFakeChatModel, "_agenerate", raising_agenerate)
+    monkeypatch.setattr(GenericFakeChatModel, "_astream", raising_astream)
+
+    convo = (await client.post("/api/conversations", headers=auth_headers)).json()
+    res = await client.post(
+        f"/api/chat/{convo['id']}/stream",
+        headers=auth_headers,
+        json={"content": "What is the vacation policy?"},
+    )
+    assert res.status_code == 200
+    assert "event: error" in res.text
+
+    async with session_factory() as session:
+        result = await session.execute(
+            select(Message).where(
+                Message.conversation_id == uuid_mod.UUID(convo["id"]), Message.role == "assistant"
+            )
+        )
+        msg = result.scalar_one()
+        assert msg.status == "error"
+        assert msg.error_category == "unknown"
+
+
+async def test_regenerate_excludes_error_messages_from_llm_context(client, auth_headers, chat_env, monkeypatch, session_factory):
+    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+    from app.models import Message
+    import uuid as uuid_mod
+
+    convo = (await client.post("/api/conversations", headers=auth_headers)).json()
+
+    error_content = "Something went wrong. Please try again."
+    async with session_factory() as session:
+        session.add(Message(
+            id=uuid_mod.uuid4(), conversation_id=uuid_mod.UUID(convo["id"]), role="user",
+            content="What is the vacation policy?",
+        ))
+        session.add(Message(
+            id=uuid_mod.uuid4(), conversation_id=uuid_mod.UUID(convo["id"]), role="assistant",
+            content=error_content, status="error", error_category="unknown", agent_id="hr",
+        ))
+        session.add(Message(
+            id=uuid_mod.uuid4(), conversation_id=uuid_mod.UUID(convo["id"]), role="user",
+            content="Let's try again.",
+        ))
+        await session.commit()
+
+    # make_agent_node captures the chat model in a closure at graph-build time
+    # (inside the chat_env fixture), so patching get_chat_model here has no
+    # effect. The actual call path for .ainvoke() goes through _astream (see
+    # the error-classification tests above, which had to raise from _astream
+    # to be observed) -- patch that instead of _agenerate.
+    seen_messages = []
+    original_astream = GenericFakeChatModel._astream
+
+    async def capturing_astream(self, messages, *args, **kwargs):
+        seen_messages.extend(messages)
+        async for chunk in original_astream(self, messages, *args, **kwargs):
+            yield chunk
+
+    monkeypatch.setattr(GenericFakeChatModel, "_astream", capturing_astream)
+
+    res = await client.post(
+        f"/api/chat/{convo['id']}/regenerate",
+        headers=auth_headers,
+        json={"mode": "auto"},
+    )
+    assert res.status_code == 200
+    assert not any(getattr(m, "content", None) == error_content for m in seen_messages)
 
 
 async def test_chat_rejects_unknown_agent(client, auth_headers, chat_env):

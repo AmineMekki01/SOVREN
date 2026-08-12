@@ -70,6 +70,8 @@ export interface Message {
   workflow_runs?: WorkflowRunTrace[] | null;
   pending_question?: PendingQuestion | null;
   has_trace: boolean;
+  status?: "success" | "error";
+  error_category?: string | null;
   attachments: ChatAttachment[];
   created_at: string;
 }

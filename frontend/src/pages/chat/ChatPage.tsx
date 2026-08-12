@@ -130,6 +130,8 @@ export default function ChatPage() {
             content: m.content,
             agent_id: m.agent_id,
             has_trace: m.has_trace,
+            status: m.status,
+            error_category: m.error_category,
             workflow_runs: m.workflow_runs,
             pending_question: m.pending_question,
             chart_data: m.chart_data,

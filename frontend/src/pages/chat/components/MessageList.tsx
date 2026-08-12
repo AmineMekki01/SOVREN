@@ -39,6 +39,8 @@ export interface DisplayMessage {
   draft?: boolean;
   awaitingClarification?: boolean;
   has_trace?: boolean;
+  status?: "success" | "error";
+  error_category?: string | null;
   workflow_runs?: WorkflowRunTrace[] | null;
   chart_data?: Record<string, unknown> | null;
   pending_question?: PendingQuestion | null;
@@ -165,7 +167,14 @@ function AssistantMessage({
   const contentDuplicatesPendingQuestion = !!m.pending_question;
 
   return (
-    <div className="prose-chat text-sm leading-relaxed text-primary">
+    <div
+      data-testid={m.status === "error" ? "assistant-error-message" : undefined}
+      className={
+        m.status === "error"
+          ? "prose-chat text-sm leading-relaxed text-warning"
+          : "prose-chat text-sm leading-relaxed text-primary"
+      }
+    >
       {!contentDuplicatesPendingQuestion && (
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}

@@ -438,13 +438,38 @@ def _make_stream_response(
                 logger.exception("Persistence failed for conv=%s", conversation_id)
         except Exception as exc:
             logger.exception("Chat stream failed for conversation %s", conversation_id)
-            detail = "The agent failed to respond. Check backend logs."
+            detail = "Something went wrong. Please try again."
+            category = "unknown"
             try:
                 import litellm
                 if isinstance(exc, litellm.exceptions.RateLimitError):
-                    detail = "The model provider is rate-limited right now. Please wait a few seconds and try again."
+                    detail = "The AI service is temporarily overloaded. Please try again in a moment."
+                    category = "rate_limit"
+                elif isinstance(exc, (litellm.exceptions.Timeout, litellm.exceptions.ServiceUnavailableError, litellm.exceptions.APIConnectionError)):
+                    detail = "The AI service took too long to respond. Please try again."
+                    category = "timeout"
             except Exception:
                 pass
+
+            try:
+                trace_url = trace_url_from_id(trace_id) if langfuse_handler is not None else None
+                async with async_session_factory() as session:
+                    session.add(
+                        Message(
+                            id=uuid.UUID(message_id),
+                            conversation_id=conversation_id,
+                            role="assistant",
+                            content=detail,
+                            agent_id=routed_agent,
+                            status="error",
+                            error_category=category,
+                            trace_url=trace_url,
+                        )
+                    )
+                    await session.commit()
+            except Exception:
+                logger.exception("Failed to persist error message for conv=%s", conversation_id)
+
             yield {
                 "event": "error",
                 "data": json.dumps({"detail": detail}),
@@ -862,7 +887,7 @@ async def regenerate_response(
     for m in all_messages[:last_user_idx + 1]:
         if m.role == "user":
             history_messages.append(HumanMessage(content=m.content))
-        elif m.role == "assistant":
+        elif m.role == "assistant" and m.status != "error":
             history_messages.append(AIMessage(content=m.content))
 
     return _make_stream_response(
@@ -995,7 +1020,7 @@ async def edit_message(
     for m in all_messages[:target_idx + 1]:
         if m.role == "user":
             history_messages.append(HumanMessage(content=m.content))
-        elif m.role == "assistant":
+        elif m.role == "assistant" and m.status != "error":
             history_messages.append(AIMessage(content=m.content))
 
     return _make_stream_response(

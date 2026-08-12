@@ -87,6 +87,23 @@ describe("MessageList", () => {
     expect(screen.getByText("You get 25 days per year.")).toBeInTheDocument();
   });
 
+  it("renders an error-status assistant message with a warning style", () => {
+    const messages: DisplayMessage[] = [
+      { id: "m1", role: "user", content: "What is the vacation policy?", agent_id: null },
+      {
+        id: "m2",
+        role: "assistant",
+        content: "The AI service is temporarily overloaded. Please try again in a moment.",
+        agent_id: "hr",
+        status: "error",
+        error_category: "rate_limit",
+      },
+    ];
+    renderList({ messages });
+
+    expect(screen.getByTestId("assistant-error-message")).toBeInTheDocument();
+  });
+
   it("shows a handoff banner when consecutive assistant messages come from different agents", () => {
     const messages: DisplayMessage[] = [
       { id: "m1", role: "assistant", content: "Ask finance about that.", agent_id: "hr" },
