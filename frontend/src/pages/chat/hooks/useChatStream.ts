@@ -23,7 +23,6 @@ export interface StreamCallbacks {
     new_pending_question?: NewPendingQuestionPayload;
   }) => void;
   onError?: (detail: string) => void;
-  onBudgetWarning?: (message: string) => void;
 }
 
 async function _parseSSEStream(
@@ -82,7 +81,6 @@ async function _parseSSEStream(
             setStreaming(false);
           }
           else if (event === "error") callbacks.onError?.(payload.detail);
-          else if (event === "budget_warning") callbacks.onBudgetWarning?.(payload.message);
         } catch (e) {
           console.error("[SSE] JSON parse error:", e, "data=", data);
         }

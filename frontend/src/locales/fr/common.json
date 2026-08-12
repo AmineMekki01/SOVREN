@@ -6,6 +6,10 @@
     "cancel": "Annuler",
     "loading": "Chargement…"
   },
+  "notifications": {
+    "bellLabel": "Notifications",
+    "empty": "Aucune notification pour le moment"
+  },
   "errorBoundary": {
     "title": "Une erreur est survenue",
     "reload": "Recharger",

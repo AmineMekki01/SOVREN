@@ -26,6 +26,19 @@ import { Table, THead, TH, TRow, TCell } from "@/components/ui/Table";
 const eur = (n: number) =>
   new Intl.NumberFormat(undefined, { style: "currency", currency: "EUR", maximumFractionDigits: 2 }).format(n);
 
+// Must match CREDIT_VALUE_EUR in backend/app/core/pricing.py -- fixed
+// platform-wide, so a client-side preview of "this price buys N credits" is
+// safe to mirror here rather than round-tripping to the server on every
+// keystroke. The backend is still the source of truth: this is a preview,
+// the actual credits get set server-side when the price is saved. Credits
+// are EUR-native, so no fx conversion is needed here -- only converting a
+// USD provider cost into credits goes through the fx rate.
+const CREDIT_VALUE_EUR = 0.01;
+
+function previewCredits(contractPriceEur: number): number {
+  return Math.round(contractPriceEur / CREDIT_VALUE_EUR);
+}
+
 function profileBadge(t: TFunction, profile: string): { label: string; level: string } | undefined {
   const badges: Record<string, { label: string; level: string }> = {
     eu_sovereign: { label: t("tenants.euSovereignBadgeLabel"), level: "L3" },
@@ -65,10 +78,7 @@ export default function PlatformTenants() {
   const [savingId, setSavingId] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState({
-    platform_fee_eur: 0,
-    seat_price_eur: 0,
-    plus_allowance_eur_per_seat: 6,
-    pro_allowance_eur_per_seat: 3,
+    contract_price_eur: 0,
   });
   const [purgeTarget, setPurgeTarget] = useState<TenantOut | null>(null);
   const [purgeConfirmText, setPurgeConfirmText] = useState("");
@@ -258,10 +268,7 @@ export default function PlatformTenants() {
                           onClick={() => {
                             setEditing(editing === tenant.id ? null : tenant.id);
                             setDraft({
-                              platform_fee_eur: tenant.billing.platform_fee_eur,
-                              seat_price_eur: tenant.billing.seat_price_eur,
-                              plus_allowance_eur_per_seat: tenant.billing.plus_allowance_eur_per_seat,
-                              pro_allowance_eur_per_seat: tenant.billing.pro_allowance_eur_per_seat,
+                              contract_price_eur: tenant.billing.contract_price_eur,
                             });
                             setExpandedIds((ids) => new Set(ids).add(tenant.id));
                           }}
@@ -322,6 +329,12 @@ export default function PlatformTenants() {
                           <span className="text-xs tabular-nums text-secondary" title={t("tenants.costTooltip")}>
                             ${tenant.metrics.cost_30d_usd.toFixed(2)}
                           </span>
+                          <span className="text-xs tabular-nums text-secondary" title={t("tenants.creditsUsedTooltip")}>
+                            {tenant.metrics.credits_used_30d}
+                          </span>
+                          <span className="text-xs tabular-nums text-secondary" title={t("tenants.creditsValueTooltip")}>
+                            {eur(tenant.metrics.credits_value_eur_30d)}
+                          </span>
                           <span className="text-[11px] text-tertiary">
                             {t("tenants.activeLabel", { when: relativeDate(t, tenant.metrics.last_activity_at) })}
                           </span>
@@ -331,14 +344,9 @@ export default function PlatformTenants() {
                           {tenant.billing.mrr_eur > 0 ? (
                             <>
                               <span className="text-tertiary">
-                                {eur(tenant.billing.platform_fee_eur)} + {tenant.billing.seats} × {eur(tenant.billing.seat_price_eur)}
+                                {eur(tenant.billing.contract_price_eur)}/mo · {tenant.billing.seats} {t("tenants.seatsLabel")}
                               </span>
                               <span className="text-tertiary">{t("tenants.costSuffix", { amount: eur(tenant.billing.cogs_30d_eur) })}</span>
-                              {tenant.billing.min_margin_pct !== null && (
-                                <span className="text-tertiary" title={t("tenants.marginFloorTooltip", { amount: eur(tenant.billing.max_cogs_eur) })}>
-                                  {t("tenants.marginFloor", { pct: tenant.billing.min_margin_pct })}
-                                </span>
-                              )}
                               <span className={`font-medium tabular-nums ${tenant.billing.margin_eur >= 0 ? "text-success" : "text-danger"}`}>
                                 {eur(tenant.billing.margin_eur)}
                                 {tenant.billing.margin_pct !== null && t("tenants.marginPct", { pct: tenant.billing.margin_pct })}
@@ -352,61 +360,21 @@ export default function PlatformTenants() {
                         {editing === tenant.id && (
                           <div className="mt-3 flex flex-wrap items-end gap-3 border border-line bg-card px-3 py-2.5">
                             <label className="block">
-                              <span className="eyebrow">{t("tenants.platformFeeLabel")}</span>
+                              <span className="eyebrow">{t("tenants.contractPriceLabel")}</span>
                               <Input
                                 type="number"
                                 min={0}
                                 step={10}
-                                value={draft.platform_fee_eur}
-                                onChange={(e) => setDraft({ ...draft, platform_fee_eur: Number(e.target.value) })}
+                                value={draft.contract_price_eur}
+                                onChange={(e) => setDraft({ ...draft, contract_price_eur: Number(e.target.value) })}
                                 className="mt-1 w-28"
                               />
                             </label>
-                            <label className="block">
-                              <span className="eyebrow">{t("tenants.perSeatLabel")}</span>
-                              <Input
-                                type="number"
-                                min={0}
-                                step={5}
-                                value={draft.seat_price_eur}
-                                onChange={(e) => setDraft({ ...draft, seat_price_eur: Number(e.target.value) })}
-                                className="mt-1 w-28"
-                              />
-                            </label>
-                            <label className="block">
-                              <span className="eyebrow">{t("tenants.plusPerSeatLabel")}</span>
-                              <Input
-                                type="number"
-                                min={0}
-                                step={1}
-                                value={draft.plus_allowance_eur_per_seat}
-                                onChange={(e) => setDraft({ ...draft, plus_allowance_eur_per_seat: Number(e.target.value) })}
-                                className="mt-1 w-24"
-                                title={t("tenants.plusPerSeatTooltip")}
-                              />
-                            </label>
-                            <label className="block">
-                              <span className="eyebrow">{t("tenants.proPerSeatLabel")}</span>
-                              <Input
-                                type="number"
-                                min={0}
-                                step={1}
-                                value={draft.pro_allowance_eur_per_seat}
-                                onChange={(e) => setDraft({ ...draft, pro_allowance_eur_per_seat: Number(e.target.value) })}
-                                className="mt-1 w-24"
-                                title={t("tenants.proPerSeatTooltip")}
-                              />
-                            </label>
-                            {(() => {
-                              const mrr = draft.platform_fee_eur + tenant.billing.seats * draft.seat_price_eur;
-                              const worst = tenant.billing.seats * (draft.plus_allowance_eur_per_seat + draft.pro_allowance_eur_per_seat);
-                              return (
-                                <span className="pb-2 text-xs text-tertiary">
-                                  {t("tenants.worstCaseSummary", { mrr: eur(mrr), worst: eur(worst) })}
-                                  {mrr > 0 && t("tenants.worstCaseMargin", { pct: Math.round((100 * (mrr - worst)) / mrr) })}
-                                </span>
-                              );
-                            })()}
+                            {draft.contract_price_eur > 0 && (
+                              <span className="pb-2 text-xs text-tertiary">
+                                {t("tenants.creditsEquivalent", { count: previewCredits(draft.contract_price_eur) })}
+                              </span>
+                            )}
                             <Button variant="primary" size="sm" onClick={() => saveBilling(tenant.id)} disabled={savingId === tenant.id} className="ml-auto">
                               {savingId === tenant.id ? t("tenants.saving") : t("tenants.save")}
                             </Button>

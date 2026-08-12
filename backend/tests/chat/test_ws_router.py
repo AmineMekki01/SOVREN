@@ -330,7 +330,6 @@ async def test_handle_message_clarification_needed(session_factory, monkeypatch)
 
     monkeypatch.setattr(db_session, "async_session_factory", session_factory)
     monkeypatch.setattr(chat_ws, "check_rate_limit", lambda *a, **k: True)
-    monkeypatch.setattr(chat_ws, "_check_token_budget", lambda *a, **k: _budget_ok())
     monkeypatch.setattr(
         chat_ws, "run_deep_research", _fake_run_deep_research([{"type": "clarification", "question": "Which region?"}])
     )
@@ -351,7 +350,6 @@ async def test_handle_message_full_report_flow(session_factory, monkeypatch):
 
     monkeypatch.setattr(db_session, "async_session_factory", session_factory)
     monkeypatch.setattr(chat_ws, "check_rate_limit", lambda *a, **k: True)
-    monkeypatch.setattr(chat_ws, "_check_token_budget", lambda *a, **k: _budget_ok())
     events = [
         {"type": "progress", "step": "planning", "detail": "..."},
         {"type": "sources", "sources": [{"title": "Doc", "url": "https://x"}]},
@@ -390,7 +388,6 @@ async def test_handle_message_title_generation_failure_is_swallowed(session_fact
 
     monkeypatch.setattr(db_session, "async_session_factory", session_factory)
     monkeypatch.setattr(chat_ws, "check_rate_limit", lambda *a, **k: True)
-    monkeypatch.setattr(chat_ws, "_check_token_budget", lambda *a, **k: _budget_ok())
     monkeypatch.setattr(chat_ws, "run_deep_research", _fake_run_deep_research([{"type": "report", "content": "R"}]))
 
     async def failing_generate_title(_content):
@@ -410,35 +407,11 @@ async def test_handle_message_title_generation_failure_is_swallowed(session_fact
     assert done["title"] is None
 
 
-async def test_handle_message_budget_exceeded_sends_warning(session_factory, monkeypatch):
-    from app.db import session as db_session
-
-    monkeypatch.setattr(db_session, "async_session_factory", session_factory)
-    monkeypatch.setattr(chat_ws, "check_rate_limit", lambda *a, **k: True)
-
-    async def budget_exceeded(*_a, **_k):
-        return True, 12.5, 10.0
-
-    monkeypatch.setattr(chat_ws, "_check_token_budget", budget_exceeded)
-    monkeypatch.setattr(chat_ws, "run_deep_research", _fake_run_deep_research([{"type": "report", "content": "R"}]))
-
-    user = await _seed_user(session_factory)
-    conv = await _seed_conversation(session_factory, user)
-    await _seed_agent(session_factory, slug="researcher")
-    ws = FakeWebSocket()
-
-    await chat_ws._handle_message(ws, {"content": "hi", "agent": "researcher"}, user, conv.id)
-
-    assert ws.sent[0]["type"] == "budget_warning"
-    assert ws.sent[0]["used"] == 12.5
-
-
 async def test_handle_message_error_event_stops_and_sends_error(session_factory, monkeypatch):
     from app.db import session as db_session
 
     monkeypatch.setattr(db_session, "async_session_factory", session_factory)
     monkeypatch.setattr(chat_ws, "check_rate_limit", lambda *a, **k: True)
-    monkeypatch.setattr(chat_ws, "_check_token_budget", lambda *a, **k: _budget_ok())
     monkeypatch.setattr(
         chat_ws,
         "run_deep_research",
@@ -455,13 +428,6 @@ async def test_handle_message_error_event_stops_and_sends_error(session_factory,
     types = [m["type"] for m in ws.sent]
     assert types == ["step", "error"]
     assert ws.sent[-1]["detail"] == "boom"
-
-
-def _budget_ok():
-    async def _inner(*_a, **_k):
-        return False, 0.0, 100.0
-
-    return _inner()
 
 
 # ---------------------------------------------------------------------------
@@ -493,10 +459,6 @@ async def test_handle_clarification_response_full_flow(session_factory, monkeypa
 
     monkeypatch.setattr(db_session, "async_session_factory", session_factory)
 
-    async def budget_ok(*_a, **_k):
-        return False, 0.0, 100.0
-
-    monkeypatch.setattr(chat_ws, "_check_token_budget", budget_ok)
     monkeypatch.setattr(
         chat_ws,
         "run_deep_research",
@@ -535,10 +497,6 @@ async def test_handle_clarification_response_error_event(session_factory, monkey
 
     monkeypatch.setattr(db_session, "async_session_factory", session_factory)
 
-    async def budget_ok(*_a, **_k):
-        return False, 0.0, 100.0
-
-    monkeypatch.setattr(chat_ws, "_check_token_budget", budget_ok)
     monkeypatch.setattr(
         chat_ws, "run_deep_research", _fake_run_deep_research([{"type": "error", "detail": "resume failed"}])
     )

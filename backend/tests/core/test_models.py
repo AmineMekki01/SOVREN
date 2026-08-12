@@ -135,7 +135,7 @@ def test_all_tenant_owned_models_have_tenant_id():
         "agent_eval_tests", "agent_eval_test_sets", "agent_eval_runs", "agent_eval_results",
         "agent_eval_schedules", "conversations", "conversation_folders", "messages",
         "chat_attachments", "message_feedback", "feedback_attachments", "connectors",
-        "secrets", "knowledge_sources", "token_usage", "token_budgets", "upload_settings",
+        "secrets", "knowledge_sources", "token_usage", "upload_settings",
     }
     tables = Base.metadata.tables
     missing = [t for t in owned if "tenant_id" not in tables[t].columns]

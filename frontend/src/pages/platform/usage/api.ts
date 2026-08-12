@@ -7,6 +7,8 @@ export interface PlatformUsageByTenant {
   tokens: number;
   cost: number;
   requests: number;
+  credits: number;
+  credits_value_eur: number;
 }
 
 export interface PlatformUsageSummary {
@@ -15,6 +17,8 @@ export interface PlatformUsageSummary {
   total_requests: number;
   input_tokens: number;
   output_tokens: number;
+  credits_used: number;
+  credits_value_eur: number;
   by_tenant: PlatformUsageByTenant[];
 }
 

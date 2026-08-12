@@ -165,6 +165,18 @@ async def send_access_request_notification(req) -> bool:
     )
 
 
+async def send_credit_alert_email(*, to_email: str, to_name: str | None, title: str, body: str) -> bool:
+    """Notify one tenant admin about a Sovren-credit threshold/cutoff event."""
+    html_body = (
+        f'<div style="font-size:17px;color:#18181b;margin-bottom:16px;">{html.escape(title)}</div>'
+        f'<div style="color:#18181b;font-size:14px;line-height:1.6;">{html.escape(body)}</div>'
+    )
+    return await _send(
+        to_email=to_email, to_name=to_name, subject=title,
+        html_body=_shell(html_body), text_body=body,
+    )
+
+
 async def send_access_request_acknowledgement(req) -> bool:
     """Confirm receipt to the person who asked, in the language they used, and
     echo back what they sent so they have a record of it."""

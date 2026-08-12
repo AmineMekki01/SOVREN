@@ -19,8 +19,13 @@ function makeSummary(overrides: Partial<PlatformUsageSummary> = {}): PlatformUsa
     total_requests: 320,
     input_tokens: 1_000_000,
     output_tokens: 500_000,
+    credits_used: 4250,
+    credits_value_eur: 39.1,
     by_tenant: [
-      { tenant_id: "tenant-1", tenant_slug: "acme", tenant_name: "Acme Ltd", tokens: 900_000, cost: 20, requests: 150 },
+      {
+        tenant_id: "tenant-1", tenant_slug: "acme", tenant_name: "Acme Ltd",
+        tokens: 900_000, cost: 20, requests: 150, credits: 2000, credits_value_eur: 18.4,
+      },
     ],
     ...overrides,
   };
@@ -55,6 +60,17 @@ describe("PlatformUsagePage", () => {
     expect(screen.getByText("$42.50")).toBeInTheDocument();
     expect(screen.getByText("320")).toBeInTheDocument();
     expect(screen.getByText("Acme Ltd")).toBeInTheDocument();
+  });
+
+  it("shows Sovren credit figures overall and per tenant, alongside the real cost", async () => {
+    vi.mocked(api.getPlatformUsageSummary).mockResolvedValue(makeSummary());
+    vi.mocked(api.getPlatformUsageTimeseries).mockResolvedValue(makeTimeseries());
+    render(<PlatformUsagePage />);
+
+    expect(await screen.findByText("4250")).toBeInTheDocument();
+    expect(screen.getByText("€39.10")).toBeInTheDocument();
+    expect(screen.getByText("2000")).toBeInTheDocument();
+    expect(screen.getByText("€18.40")).toBeInTheDocument();
   });
 
   it("shows an error message when loading fails", async () => {

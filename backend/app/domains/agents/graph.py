@@ -23,7 +23,6 @@ from app.domains.agents.catalogue import (
     DEFAULT_MODEL,
     get_entry,
     is_allowed_for_deep_research,
-    model_tier,
 )
 from app.domains.agents.content import as_text, strip_json_fence
 from app.domains.agents.context import (
@@ -1727,24 +1726,6 @@ def make_agent_node(
         effective_tools_llm = llm_with_tools
         effective_model_name = model_name
         effective_window = context_window
-
-        _tier = model_tier(model_name)
-        _tier_exhausted = (
-            (_tier == "plus" and state.get("plus_exhausted"))
-            or (_tier == "pro" and state.get("pro_exhausted"))
-        )
-        if _tier_exhausted:
-            effective_model_name = DEFAULT_MODEL
-            effective_llm = get_chat_model(DEFAULT_MODEL)
-            effective_tools_llm = (
-                effective_llm.bind_tools(agent_tools) if agent_tools else effective_llm
-            )
-
-            effective_window = resolve_context_window(DEFAULT_MODEL)
-            logger.info(
-                "Agent[%s] premium allowance exhausted; %s -> %s",
-                spec.slug, model_name, DEFAULT_MODEL,
-            )
 
         system_msg = SystemMessage(content=dynamic_prompt)
         system_tokens = effective_llm.get_num_tokens(system_msg.content or "")

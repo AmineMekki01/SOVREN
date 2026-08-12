@@ -81,14 +81,13 @@ describe("useChatStream", () => {
     expect(onDone).toHaveBeenCalledWith({ message_id: "msg-2", title: null });
   });
 
-  it("dispatches sources, chart, step, title, and budget_warning callbacks", async () => {
+  it("dispatches sources, chart, step, and title callbacks", async () => {
     vi.mocked(fetch).mockResolvedValue(
       sseResponse([
         { event: "sources", data: { sources: [{ rank: 1, title: "Doc", id: "d1", url: null }] } },
         { event: "chart", data: { charts: { c1: { data: [], layout: {} } } } },
         { event: "step", data: { step: "searching" } },
         { event: "title", data: { title: "New title" } },
-        { event: "budget_warning", data: { message: "80% of budget used" } },
         { event: "done", data: { message_id: "msg-1" } },
       ])
     );
@@ -99,7 +98,6 @@ describe("useChatStream", () => {
       onChart: vi.fn(),
       onStep: vi.fn(),
       onTitle: vi.fn(),
-      onBudgetWarning: vi.fn(),
     };
 
     await act(async () => {
@@ -110,7 +108,6 @@ describe("useChatStream", () => {
     expect(callbacks.onChart).toHaveBeenCalledWith({ c1: { data: [], layout: {} } });
     expect(callbacks.onStep).toHaveBeenCalledWith("searching");
     expect(callbacks.onTitle).toHaveBeenCalledWith("New title");
-    expect(callbacks.onBudgetWarning).toHaveBeenCalledWith("80% of budget used");
   });
 
   it("calls onError with the response detail on a non-OK response", async () => {

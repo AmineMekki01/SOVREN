@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Loader2, AlertTriangle, Brain, FlaskConical } from "lucide-react";
+import { Loader2, Brain, FlaskConical } from "lucide-react";
 
 import AgentSwitcher from "@/pages/chat/components/AgentSwitcher";
 import Composer from "@/pages/chat/components/Composer";
@@ -37,7 +37,6 @@ export default function ChatPage() {
   const [hasLoaded, setHasLoaded] = useState(false);
   const [testDraft, setTestDraft] = useState(false);
   const [feedbackMap, setFeedbackMap] = useState<Record<string, { thumbs_up: boolean }>>({});
-  const [budgetWarning, setBudgetWarning] = useState<string | null>(null);
   const [showMemoryPanel, setShowMemoryPanel] = useState(false);
   const { send, stop, streaming, regenerate, editMessage, answerPendingQuestion } = useChatStream();
   const dr = useDeepResearchChat();
@@ -230,7 +229,6 @@ export default function ChatPage() {
     const activeAgentSlug = forcedAgent ?? selectedAgent;
     const canUpload = agents.find((a) => a.slug === activeAgentSlug)?.allow_uploads !== false;
     const isDeepResearch = agents.find((a) => a.slug === activeAgentSlug)?.agent_type === "deep_research";
-    setBudgetWarning(null);
 
     const attachmentIds: string[] = [];
     const uploadedAttachments: { filename: string; extractedText: string | null }[] = [];
@@ -335,7 +333,6 @@ export default function ChatPage() {
             )
           );
         },
-        onBudgetWarning: (msg) => setBudgetWarning(msg),
       });
       return;
     }
@@ -399,13 +396,11 @@ export default function ChatPage() {
               : m
           )
         ),
-      onBudgetWarning: (msg) => setBudgetWarning(msg),
     }, attachmentIds, testDraft);
   }
 
   async function handleRegenerate() {
     if (!activeId || streaming) return;
-    setBudgetWarning(null);
 
     const placeholderId = `local-assistant-${Date.now()}`;
     setMessages((ms) => {
@@ -481,13 +476,11 @@ export default function ChatPage() {
               : m
           )
         ),
-      onBudgetWarning: (msg) => setBudgetWarning(msg),
     });
   }
 
   async function handleEditMessage(messageId: string, newContent: string) {
     if (!activeId || streaming) return;
-    setBudgetWarning(null);
 
     const placeholderId = `local-assistant-${Date.now()}`;
     setMessages((ms) => {
@@ -563,13 +556,11 @@ export default function ChatPage() {
               : m
           )
         ),
-      onBudgetWarning: (msg) => setBudgetWarning(msg),
     });
   }
 
   async function handleAnswerPendingQuestion(messageId: string, answer: string) {
     if (!activeId || streaming) return;
-    setBudgetWarning(null);
 
     setMessages((ms) =>
       ms.map((m) =>
@@ -648,7 +639,6 @@ export default function ChatPage() {
               : m
           )
         ),
-      onBudgetWarning: (msg) => setBudgetWarning(msg),
     });
   }
 
@@ -717,7 +707,6 @@ export default function ChatPage() {
               : m
           )
         ),
-      onBudgetWarning: (msg) => setBudgetWarning(msg),
     });
   }
 
@@ -841,21 +830,6 @@ export default function ChatPage() {
                 )}
               </div>
             </header>
-
-            {budgetWarning && (
-              <div className="flex items-center justify-between gap-3 border-b border-warning/30 bg-warning-soft px-4 py-2.5">
-                <div className="flex items-center gap-2 text-sm text-warning">
-                  <AlertTriangle className="h-4 w-4 shrink-0" />
-                  <span>{budgetWarning}</span>
-                </div>
-                <button
-                  onClick={() => setBudgetWarning(null)}
-                  className="text-warning hover:text-brand transition text-xs"
-                >
-                  {t("chat.page.dismiss")}
-                </button>
-              </div>
-            )}
 
             <MessageList
               messages={messages}

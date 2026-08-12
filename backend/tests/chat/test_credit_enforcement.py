@@ -1,0 +1,106 @@
+import uuid
+
+import pytest
+from langchain_core.messages import AIMessage
+from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+from langgraph.checkpoint.memory import MemorySaver
+
+from app.domains.agents import graph as graph_module
+from app.domains.agents import llm as llm_module
+from app.domains.agents.registry import AgentSpec
+from app.domains.agents.runtime import AgentRuntime
+from app.domains.chat.routers import chat as chat_module
+from app.core.config import settings
+from app.core.pricing import credits_to_eur
+from app.main import app as fastapi_app
+from app.models import AgentSettings, TenantCreditPlan, Tenant, TokenUsage
+from tests.conftest import DEFAULT_TEST_TENANT
+
+pytestmark = pytest.mark.asyncio
+
+
+@pytest.fixture
+async def credit_chat_env(monkeypatch, session_factory):
+    monkeypatch.setattr(chat_module, "async_session_factory", session_factory)
+    monkeypatch.setattr("app.db.session.async_session_factory", session_factory)
+    # token_tracker.py imports async_session_factory at module level (not
+    # locally inside the function), so it has its own already-bound name --
+    # patching the source module above doesn't reach it.
+    monkeypatch.setattr("app.domains.usage.services.token_tracker.async_session_factory", session_factory)
+
+    def fake_chat_model(model: str, temperature: float = 0.3):
+        return GenericFakeChatModel(messages=iter([AIMessage(content="Hello from the fake agent")]))
+
+    monkeypatch.setattr(graph_module, "get_chat_model", fake_chat_model)
+    monkeypatch.setattr(llm_module, "get_chat_model", fake_chat_model)
+    from langchain_core.language_models.base import BaseLanguageModel
+    monkeypatch.setattr(BaseLanguageModel, "get_num_tokens", lambda self, text: len(text.split()))
+
+    async with session_factory() as session:
+        session.add(AgentSettings(slug="hr", name="HR", agent_type="standard", is_published=True))
+        await session.commit()
+
+    agent_registry = {"hr": AgentSpec(slug="hr", name="HR", description="HR", system_prompt="You are HR.", tools=[])}
+    agent_settings = {"hr": {"model": None, "system_prompt": None, "connected_sources": None}}
+
+    runtime = AgentRuntime()
+    runtime.agent_registry = agent_registry
+    runtime.graph = graph_module.build_graph(MemorySaver(), agent_registry=agent_registry, agent_settings=agent_settings)
+    fastapi_app.state.runtime = runtime
+    yield session_factory
+    fastapi_app.state.runtime = None
+
+
+@pytest.fixture
+async def default_tenant_row(session_factory):
+    """auth_headers' user is stamped with DEFAULT_TEST_TENANT (see
+    conftest.py's _default_tenant_context) but no matching tenants row
+    exists by default -- needed since TenantCreditPlan/TokenUsage FK to it.
+    Same pattern as tests/platform/test_platform_usage.py's fixture of the
+    same name."""
+    async with session_factory() as session:
+        session.add(Tenant(id=DEFAULT_TEST_TENANT, slug="default-test", name="Default Test Co"))
+        await session.commit()
+    return DEFAULT_TEST_TENANT
+
+
+async def _seed_plan_and_spend(session_factory, tenant_id, *, monthly_credits, spend_usd, overage_enabled=False):
+    async with session_factory() as session:
+        session.add(TenantCreditPlan(tenant_id=tenant_id, monthly_credits=monthly_credits, overage_enabled=overage_enabled))
+        session.add(TokenUsage(
+            tenant_id=tenant_id, user_id=uuid.uuid4(), agent_slug="hr", model="test-model",
+            input_tokens=1, output_tokens=1, total_tokens=2, estimated_cost_usd=spend_usd,
+        ))
+        await session.commit()
+
+
+async def test_turn_is_blocked_with_a_placeholder_when_credits_are_exhausted(client, auth_headers, credit_chat_env, default_tenant_row):
+    session_factory = credit_chat_env
+    # Plan of 100 credits ($1.00); already spent $1.00 -- fully exhausted, overage off.
+    await _seed_plan_and_spend(session_factory, default_tenant_row, monthly_credits=100, spend_usd=credits_to_eur(100) / settings.usd_to_eur_rate)
+
+    convo = (await client.post("/api/conversations", headers=auth_headers)).json()
+    res = await client.post(
+        f"/api/chat/{convo['id']}/stream", headers=auth_headers, json={"content": "hello", "agent": "hr"},
+    )
+    assert res.status_code == 200
+    assert "Hello from the fake agent" not in res.text
+
+    detail = (await client.get(f"/api/conversations/{convo['id']}", headers=auth_headers)).json()
+    assistant = next(m for m in detail["messages"] if m["role"] == "assistant")
+    assert assistant["status"] == "blocked"
+    assert "credits" in assistant["content"].lower()
+
+
+async def test_turn_proceeds_past_100_percent_when_overage_is_enabled(client, auth_headers, credit_chat_env, default_tenant_row):
+    session_factory = credit_chat_env
+    await _seed_plan_and_spend(
+        session_factory, default_tenant_row, monthly_credits=100, spend_usd=credits_to_eur(100) / settings.usd_to_eur_rate, overage_enabled=True,
+    )
+
+    convo = (await client.post("/api/conversations", headers=auth_headers)).json()
+    res = await client.post(
+        f"/api/chat/{convo['id']}/stream", headers=auth_headers, json={"content": "hello", "agent": "hr"},
+    )
+    assert res.status_code == 200
+    assert "Hello from the fake agent" in res.text

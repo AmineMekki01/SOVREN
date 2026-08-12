@@ -29,21 +29,18 @@ function makeTenant(overrides: Partial<TenantOut> = {}): TenantOut {
       documents: 88,
       tokens_30d: 900_000,
       cost_30d_usd: 42.5,
+      credits_used_30d: 500,
+      credits_value_eur_30d: 5.0,
       last_activity_at: "2026-01-15T00:00:00Z",
     },
     billing: {
-      platform_fee_eur: 100,
-      seat_price_eur: 20,
+      contract_price_eur: 200,
       seats: 5,
       mrr_eur: 200,
       cogs_30d_eur: 40,
       margin_eur: 160,
       margin_pct: 80,
       fx_rate: 1.08,
-      plus_allowance_eur_per_seat: 6,
-      pro_allowance_eur_per_seat: 3,
-      max_cogs_eur: 45,
-      min_margin_pct: 77,
     },
     ...overrides,
   };
@@ -90,6 +87,18 @@ describe("PlatformTenantsPage", () => {
     expect(screen.getByTitle("tenants.usersLabel")).toBeInTheDocument();
   });
 
+  it("expanded row shows Sovren credits used and their EUR value", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listTenants).mockResolvedValue([makeTenant()]);
+    render(<PlatformTenantsPage />);
+
+    await screen.findByText("Acme Ltd");
+    await user.click(screen.getByRole("button", { name: "tenants.detailsToggle" }));
+
+    expect(screen.getByTitle("tenants.creditsUsedTooltip")).toBeInTheDocument();
+    expect(screen.getByText("500")).toBeInTheDocument();
+  });
+
   it("suspending an active tenant calls the API with the suspended status", async () => {
     const user = userEvent.setup();
     const tenant = makeTenant();
@@ -104,6 +113,18 @@ describe("PlatformTenantsPage", () => {
     expect(await screen.findByText("tenants.suspended")).toBeInTheDocument();
   });
 
+  it("opening the pricing editor shows the Sovren-credit equivalent of the contract price", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listTenants).mockResolvedValue([makeTenant()]);
+    render(<PlatformTenantsPage />);
+
+    await screen.findByText("Acme Ltd");
+    await user.click(screen.getByRole("button", { name: "tenants.pricing" }));
+
+    // makeTenant: contract_price_eur=200 -> 200/0.01 = 20000 credits (EUR-native, no fx involved)
+    expect(await screen.findByText("tenants.creditsEquivalent")).toBeInTheDocument();
+  });
+
   it("opening the pricing editor and saving calls updateTenantBilling and reloads", async () => {
     const user = userEvent.setup();
     const tenant = makeTenant();
@@ -116,10 +137,7 @@ describe("PlatformTenantsPage", () => {
     await user.click(screen.getByRole("button", { name: "tenants.save" }));
 
     expect(api.updateTenantBilling).toHaveBeenCalledWith("tenant-1", {
-      platform_fee_eur: 100,
-      seat_price_eur: 20,
-      plus_allowance_eur_per_seat: 6,
-      pro_allowance_eur_per_seat: 3,
+      contract_price_eur: 200,
     });
     expect(api.listTenants).toHaveBeenCalledTimes(2);
   });

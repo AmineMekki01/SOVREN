@@ -63,23 +63,29 @@ async def test_staff_can_list_tenants_with_metrics(client, staff_headers):
 
 
 @pytest.mark.asyncio
-async def test_response_carries_no_customer_content(client, staff_headers):
+async def test_response_carries_no_customer_content(client, staff_headers, a_tenant):
     """The load-bearing guarantee: platform staff see totals, never content.
 
     If someone later adds a field carrying message text, document bodies or
     user emails to satisfy a support request, this fails. That is the point,
     widening the bypass should be a deliberate, reviewed decision.
+
+    Requires `a_tenant` so the response is non-empty -- an empty roster would
+    make the loop below run zero times and this guarantee would silently
+    never be checked.
     """
     r = await client.get("/api/platform/tenants", headers=staff_headers)
     assert r.status_code == 200
+    assert r.json(), "expected at least one tenant row to actually exercise this guarantee"
 
     allowed_top = {
         "id", "slug", "name", "status", "created_at",
-        "sovereignty_profile", "metrics",
+        "sovereignty_profile", "metrics", "billing",
     }
     allowed_metrics = {
         "users", "conversations", "messages", "documents",
-        "tokens_30d", "cost_30d_usd", "last_activity_at",
+        "tokens_30d", "cost_30d_usd", "credits_used_30d", "credits_value_eur_30d",
+        "last_activity_at",
     }
     for t in r.json():
         assert set(t) <= allowed_top, f"unexpected field(s): {set(t) - allowed_top}"
@@ -223,18 +229,17 @@ async def test_billing_defaults_to_zero(client, staff_headers, a_tenant):
     r = await client.get("/api/platform/tenants", headers=staff_headers)
     row = next(t for t in r.json() if t["id"] == str(a_tenant))
     b = row["billing"]
-    assert b["platform_fee_eur"] == 0
-    assert b["seat_price_eur"] == 0
+    assert b["contract_price_eur"] == 0
     assert b["mrr_eur"] == 0
     assert b["margin_pct"] is None
 
 
 @pytest.mark.asyncio
-async def test_mrr_is_platform_fee_plus_seats(client, staff_headers, a_tenant):
+async def test_mrr_is_the_contract_price(client, staff_headers, a_tenant):
     r = await client.patch(
         f"/api/platform/tenants/{a_tenant}/billing",
         headers=staff_headers,
-        json={"platform_fee_eur": 300, "seat_price_eur": 40},
+        json={"contract_price_eur": 300},
     )
     assert r.status_code == 200
 
@@ -242,7 +247,7 @@ async def test_mrr_is_platform_fee_plus_seats(client, staff_headers, a_tenant):
     row = next(t for t in r.json() if t["id"] == str(a_tenant))
     b, seats = row["billing"], row["metrics"]["users"]
     assert b["seats"] == seats
-    assert b["mrr_eur"] == pytest.approx(300 + 40 * seats)
+    assert b["mrr_eur"] == pytest.approx(300)
 
 
 @pytest.mark.asyncio
@@ -254,7 +259,7 @@ async def test_margin_is_revenue_minus_converted_cogs(client, staff_headers, a_t
     await client.patch(
         f"/api/platform/tenants/{a_tenant}/billing",
         headers=staff_headers,
-        json={"platform_fee_eur": 100, "seat_price_eur": 0},
+        json={"contract_price_eur": 100},
     )
     r = await client.get("/api/platform/tenants", headers=staff_headers)
     row = next(t for t in r.json() if t["id"] == str(a_tenant))
@@ -266,11 +271,88 @@ async def test_margin_is_revenue_minus_converted_cogs(client, staff_headers, a_t
 
 
 @pytest.mark.asyncio
+async def test_updating_contract_price_provisions_the_tenant_credit_plan(client, staff_headers, a_tenant, session_factory):
+    """The euros a tenant pays literally buy their Sovren credits -- setting
+    the contract price is how a tenant's credit pool gets funded, not a
+    separate manual step."""
+    from sqlalchemy import select
+
+    from app.core.pricing import eur_to_credits
+    from app.models import TenantCreditPlan
+
+    r = await client.patch(
+        f"/api/platform/tenants/{a_tenant}/billing",
+        headers=staff_headers,
+        json={"contract_price_eur": 100},
+    )
+    assert r.status_code == 200
+
+    async with session_factory() as session:
+        plan = await session.scalar(select(TenantCreditPlan).where(TenantCreditPlan.tenant_id == a_tenant))
+    assert plan is not None
+    assert plan.monthly_credits == eur_to_credits(100)
+
+
+@pytest.mark.asyncio
+async def test_updating_contract_price_again_updates_the_existing_plan_without_resetting_tenant_settings(
+    client, staff_headers, a_tenant, session_factory,
+):
+    """A tenant's own admin may have raised their alert threshold or enabled
+    overage -- re-pricing the contract must not silently wipe that out."""
+    from sqlalchemy import select
+
+    from app.core.pricing import eur_to_credits
+    from app.models import TenantCreditPlan
+
+    async with session_factory() as session:
+        session.add(TenantCreditPlan(
+            tenant_id=a_tenant, monthly_credits=1, alert_threshold_pct=95, overage_enabled=True,
+        ))
+        await session.commit()
+
+    await client.patch(
+        f"/api/platform/tenants/{a_tenant}/billing",
+        headers=staff_headers,
+        json={"contract_price_eur": 200},
+    )
+
+    async with session_factory() as session:
+        plan = await session.scalar(select(TenantCreditPlan).where(TenantCreditPlan.tenant_id == a_tenant))
+    assert plan.monthly_credits == eur_to_credits(200)
+    assert plan.alert_threshold_pct == 95
+    assert plan.overage_enabled is True
+
+
+@pytest.mark.asyncio
+async def test_tenant_metrics_include_sovren_credit_figures(client, staff_headers, a_tenant, session_factory):
+    import uuid as uuid_mod
+
+    from app.core.pricing import credits_to_eur
+    from app.core.config import settings
+    from app.models import TokenUsage
+
+    # Seed a USD spend that converts to exactly 500 credits via the fx rate.
+    spend_usd = credits_to_eur(500) / settings.usd_to_eur_rate
+    async with session_factory() as session:
+        session.add(TokenUsage(
+            tenant_id=a_tenant, user_id=uuid_mod.uuid4(), agent_slug="hr", model="m",
+            input_tokens=1, output_tokens=1, total_tokens=2, estimated_cost_usd=spend_usd,
+        ))
+        await session.commit()
+
+    r = await client.get("/api/platform/tenants", headers=staff_headers)
+    row = next(t for t in r.json() if t["id"] == str(a_tenant))
+    m = row["metrics"]
+    assert m["credits_used_30d"] == 500
+    assert m["credits_value_eur_30d"] == pytest.approx(credits_to_eur(500), abs=0.01)
+
+
+@pytest.mark.asyncio
 async def test_negative_prices_are_rejected(client, staff_headers, a_tenant):
     r = await client.patch(
         f"/api/platform/tenants/{a_tenant}/billing",
         headers=staff_headers,
-        json={"platform_fee_eur": -50, "seat_price_eur": 40},
+        json={"contract_price_eur": -50},
     )
     assert r.status_code == 422
 
@@ -280,6 +362,6 @@ async def test_customer_admin_cannot_set_pricing(client, admin_headers, a_tenant
     r = await client.patch(
         f"/api/platform/tenants/{a_tenant}/billing",
         headers=admin_headers,
-        json={"platform_fee_eur": 0, "seat_price_eur": 0},
+        json={"contract_price_eur": 0},
     )
     assert r.status_code == 403

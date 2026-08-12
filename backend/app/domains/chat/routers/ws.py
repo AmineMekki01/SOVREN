@@ -19,7 +19,6 @@ from app.core.rate_limit import check_rate_limit
 from app.db.session import async_session_factory, tenant_scoped_session
 from app.models import AgentSettings, Conversation, Message, UserRole
 from app.models.user import User
-from app.domains.usage.services.token_tracker import check_budget as _check_token_budget
 
 logger = logging.getLogger(__name__)
 
@@ -229,15 +228,6 @@ async def _handle_message(
 
         thread_id = f"{conversation_id}:{agent_slug}:research"
 
-        budget_exceeded, budget_used, budget_limit = await _check_token_budget(str(user.id), agent_slug)
-        if budget_exceeded:
-            await websocket.send_text(json.dumps({
-                "type": "budget_warning",
-                "used": budget_used,
-                "limit": budget_limit,
-                "message": f"Monthly budget exceeded (${budget_used:.4f} / ${budget_limit:.4f} USD). Contact an administrator.",
-            }))
-
         report_text = ""
         collected_sources: list[dict] = []
         clarification_needed = False
@@ -412,15 +402,6 @@ async def _handle_clarification_response(
         checkpointer = runtime.checkpointer if runtime else None
 
         thread_id = f"{conversation_id}:{agent_slug}:research"
-
-        budget_exceeded, budget_used, budget_limit = await _check_token_budget(str(user.id), agent_slug)
-        if budget_exceeded:
-            await websocket.send_text(json.dumps({
-                "type": "budget_warning",
-                "used": budget_used,
-                "limit": budget_limit,
-                "message": f"Monthly budget exceeded (${budget_used:.4f} / ${budget_limit:.4f} USD). Contact an administrator.",
-            }))
 
         report_text = ""
         collected_sources: list[dict] = []

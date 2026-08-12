@@ -12,25 +12,19 @@ export interface TenantMetrics {
   documents: number;
   tokens_30d: number;
   cost_30d_usd: number;
+  credits_used_30d: number;
+  credits_value_eur_30d: number;
   last_activity_at: string | null;
 }
 
 export interface TenantBilling {
-  platform_fee_eur: number;
-  seat_price_eur: number;
+  contract_price_eur: number;
   seats: number;
   mrr_eur: number;
   cogs_30d_eur: number;
   margin_eur: number;
   margin_pct: number | null;
   fx_rate: number;
-  /** EUR of provider cost included per seat per month, per metered tier.
-   *  Two tiers, not one: the metered price range spans ~10x on its own. */
-  plus_allowance_eur_per_seat: number;
-  pro_allowance_eur_per_seat: number;
-  /** Worst case: every seat spends its full allowance on both tiers. */
-  max_cogs_eur: number;
-  min_margin_pct: number | null;
 }
 
 export interface TenantOut {
@@ -54,10 +48,7 @@ export const platformTenantsApi = {
   updateTenantBilling: (
     id: string,
     body: {
-      platform_fee_eur: number;
-      seat_price_eur: number;
-      plus_allowance_eur_per_seat: number;
-      pro_allowance_eur_per_seat: number;
+      contract_price_eur: number;
     },
   ) =>
     request<TenantOut>(`/platform/tenants/${id}/billing`, {

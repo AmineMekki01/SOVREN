@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Bot, BookOpen, ChevronRight, Cpu, Flag, HardDrive, History, KeyRound, Lock, MessageSquare, Plug, ShieldCheck, Store, BarChart3, Activity, Sparkles, Users } from "lucide-react";
 import AccountMenu from "@/components/AccountMenu";
 import ErrorBoundary from "@/components/ErrorBoundary";
+import NotificationBell from "@/components/NotificationBell";
 import { useAuth } from "@/stores/auth";
 import SovrenMark from "@/components/SovrenMark";
 
@@ -159,6 +160,7 @@ export default function AdminLayout() {
           </Link>
         </div>
 
+        <NotificationBell />
         <AccountMenu />
       </aside>
 

@@ -13,10 +13,12 @@ from app.models import (
     LLMSettings,
     Message,
     Tenant,
+    TenantCreditPlan,
     TokenUsage,
     User,
 )
 from app.core.config import settings
+from app.core.pricing import eur_to_credits, usd_cost_to_credits, credits_to_eur
 from app.domains.platform.schemas import (
     TenantBilling,
     TenantBillingUpdate,
@@ -86,10 +88,11 @@ async def list_tenants(user: PlatformStaff, db: DbSession, pdb: PlatformDb) -> l
     for t in tenants:
         tokens, cost = usage.get(t.id, (0, 0.0))
         seats = users.get(t.id, 0)
-        mrr = t.platform_fee_eur + seats * t.seat_price_eur
+        mrr = t.contract_price_eur
         cogs_eur = cost * fx
         margin = mrr - cogs_eur
-        max_cogs = seats * (t.plus_allowance_eur_per_seat + t.pro_allowance_eur_per_seat)
+        credits_used = usd_cost_to_credits(cost, fx)
+        credits_value_eur = round(credits_to_eur(credits_used), 2)
         out.append(
             TenantOut(
                 id=t.id,
@@ -105,23 +108,18 @@ async def list_tenants(user: PlatformStaff, db: DbSession, pdb: PlatformDb) -> l
                     documents=documents.get(t.id, 0),
                     tokens_30d=tokens,
                     cost_30d_usd=round(cost, 4),
+                    credits_used_30d=credits_used,
+                    credits_value_eur_30d=credits_value_eur,
                     last_activity_at=last_activity.get(t.id),
                 ),
                 billing=TenantBilling(
-                    platform_fee_eur=t.platform_fee_eur,
-                    seat_price_eur=t.seat_price_eur,
+                    contract_price_eur=t.contract_price_eur,
                     seats=seats,
                     mrr_eur=round(mrr, 2),
                     cogs_30d_eur=round(cogs_eur, 4),
                     margin_eur=round(margin, 2),
                     margin_pct=round(100 * margin / mrr, 1) if mrr > 0 else None,
                     fx_rate=fx,
-                    plus_allowance_eur_per_seat=t.plus_allowance_eur_per_seat,
-                    pro_allowance_eur_per_seat=t.pro_allowance_eur_per_seat,
-                    max_cogs_eur=round(max_cogs, 2),
-                    min_margin_pct=(
-                        round(100 * (mrr - max_cogs) / mrr, 1) if mrr > 0 else None
-                    ),
                 ),
             )
         )
@@ -137,21 +135,33 @@ async def update_tenant_billing(
 ) -> TenantOut:
     """Set what a tenant pays.
 
-    Negotiated per tenant, so this writes the two numbers directly rather than
+    Negotiated per tenant, so this writes the number directly rather than
     assigning a named plan. Model access is NOT gated by price yet -- the
     catalogue is still fenced only by sovereignty profile -- so a cheap
     contract can still select an expensive model. That gap is deliberate for
     now and is the thing to close before list pricing exists, because COGS per
     user varies ~75x across the catalogue.
+
+    The contract price also funds the tenant's Sovren-credit pool: the euros
+    they pay literally buy their monthly credits at the platform-wide fixed
+    rate, so re-pricing a contract re-provisions `TenantCreditPlan.monthly_credits`
+    here rather than leaving the tenant's own admin to separately notice and
+    update it. `alert_threshold_pct`/`overage_enabled` are left untouched --
+    those are the tenant's own settings, not ours to reset on re-pricing.
     """
     tenant = await db.get(Tenant, tenant_id)
     if tenant is None:
         raise HTTPException(status_code=404, detail="Tenant not found")
 
-    tenant.platform_fee_eur = body.platform_fee_eur
-    tenant.seat_price_eur = body.seat_price_eur
-    tenant.plus_allowance_eur_per_seat = body.plus_allowance_eur_per_seat
-    tenant.pro_allowance_eur_per_seat = body.pro_allowance_eur_per_seat
+    tenant.contract_price_eur = body.contract_price_eur
+
+    monthly_credits = eur_to_credits(body.contract_price_eur)
+    plan = await db.scalar(select(TenantCreditPlan).where(TenantCreditPlan.tenant_id == tenant_id))
+    if plan is None:
+        db.add(TenantCreditPlan(tenant_id=tenant_id, monthly_credits=monthly_credits))
+    else:
+        plan.monthly_credits = monthly_credits
+
     await db.commit()
     await db.refresh(tenant)
 
@@ -162,10 +172,7 @@ async def update_tenant_billing(
         status=tenant.status,
         created_at=tenant.created_at,
         billing=TenantBilling(
-            platform_fee_eur=tenant.platform_fee_eur,
-            seat_price_eur=tenant.seat_price_eur,
-            plus_allowance_eur_per_seat=tenant.plus_allowance_eur_per_seat,
-            pro_allowance_eur_per_seat=tenant.pro_allowance_eur_per_seat,
+            contract_price_eur=tenant.contract_price_eur,
         ),
     )
 

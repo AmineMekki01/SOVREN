@@ -10,7 +10,9 @@ from sqlalchemy import func, select, update
 from sse_starlette.sse import EventSourceResponse
 
 from app.domains.agents.content import as_text
-from app.domains.agents.graph import _clean_citations, build_graph
+from app.core.pricing import credits_to_eur
+from app.domains.agents.graph import _clean_citations, _spawn_background, build_graph
+from app.domains.usage.services.credit_alerts import notify_tenant_admins
 from app.domains.agents.runtime import RuntimeDep
 from app.domains.chat.routers.conversations import get_owned_conversation
 from app.api.deps import CurrentUser, DbSession
@@ -23,8 +25,7 @@ from app.core.rate_limit import limiter
 from app.core.tracing import new_langfuse_handler, trace_config, trace_url_from_id
 from app.domains.chat.services.titles import generate_title
 from app.core.tenant_context import get_current_tenant
-from app.domains.usage.services.token_tracker import check_budget as _check_token_budget
-from app.domains.usage.services.token_tracker import check_premium_allowance as _check_premium_allowance
+from app.domains.usage.services.token_tracker import get_tenant_month_spend
 
 logger = logging.getLogger(__name__)
 
@@ -124,6 +125,57 @@ def _chunk_text(chunk) -> str:
     return ""
 
 
+async def get_tenant_credit_plan(tenant_id):
+    from app.models import TenantCreditPlan
+
+    async with async_session_factory() as session:
+        return await session.scalar(
+            select(TenantCreditPlan).where(TenantCreditPlan.tenant_id == tenant_id)
+        )
+
+
+async def maybe_alert_threshold(plan, used_pct: float) -> None:
+    from app.models import TenantCreditPlan
+
+    now = datetime.now(UTC)
+    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    if plan.threshold_alerted_at and plan.threshold_alerted_at >= month_start:
+        return
+    async with async_session_factory() as session:
+        await session.execute(
+            update(TenantCreditPlan).where(TenantCreditPlan.id == plan.id).values(threshold_alerted_at=now)
+        )
+        await session.commit()
+    _spawn_background(notify_tenant_admins(
+        plan.tenant_id, type="credit_threshold",
+        title=f"{round(used_pct)}% of Sovren credits used",
+        body=f"Your organization has used {round(used_pct)}% of its monthly Sovren credits.",
+    ))
+
+
+async def maybe_alert_cutoff(plan) -> None:
+    from app.models import TenantCreditPlan
+
+    now = datetime.now(UTC)
+    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    if plan.cutoff_alerted_at and plan.cutoff_alerted_at >= month_start:
+        return
+    async with async_session_factory() as session:
+        await session.execute(
+            update(TenantCreditPlan).where(TenantCreditPlan.id == plan.id).values(cutoff_alerted_at=now)
+        )
+        await session.commit()
+    overage_note = (
+        " Overage is enabled, so usage is continuing." if plan.overage_enabled
+        else " Further messages are blocked until next month or overage is enabled."
+    )
+    _spawn_background(notify_tenant_admins(
+        plan.tenant_id, type="credit_exhausted",
+        title="Sovren credits exhausted",
+        body=f"Your organization has used 100% of its monthly Sovren credits.{overage_note}",
+    ))
+
+
 def _make_stream_response(
     *,
     conversation_id: uuid.UUID,
@@ -190,8 +242,6 @@ def _make_stream_response(
                 "conversation_id": str(conversation_id),
                 "agent_message_id": message_id,
                 "trace_id": trace_id,
-                "plus_exhausted": False,
-                "pro_exhausted": False,
                 "pending_attachments": pending_attachments,
                 "pending_new_question": None,
                 "pending_charts": None,
@@ -205,31 +255,34 @@ def _make_stream_response(
 
             logger.warning("Chat stream start conv=%s agent=%s mode=%s", conversation_id, agent, mode)
 
-            allowance_status = await _check_premium_allowance(user_id, get_current_tenant())
-            input_state["plus_exhausted"] = allowance_status.plus.exhausted
-            input_state["pro_exhausted"] = allowance_status.pro.exhausted
+            tenant_id = get_current_tenant()
+            plan = await get_tenant_credit_plan(tenant_id) if tenant_id else None
+            if plan:
+                used_usd = await get_tenant_month_spend(tenant_id)
+                used_eur = used_usd * app_settings.usd_to_eur_rate
+                cap_eur = credits_to_eur(plan.monthly_credits)
+                used_pct = (used_eur / cap_eur * 100) if cap_eur else 0
 
-
-            if allowance_status.plus.exhausted or allowance_status.pro.exhausted:
-                logger.info(
-                    "conv=%s user=%s allowance exhausted: plus=%s (%.2f/%.2f) pro=%s (%.2f/%.2f)",
-                    conversation_id, user_id,
-                    allowance_status.plus.exhausted,
-                    allowance_status.plus.used_eur, allowance_status.plus.allowance_eur,
-                    allowance_status.pro.exhausted,
-                    allowance_status.pro.used_eur, allowance_status.pro.allowance_eur,
-                )
-                yield {"event": "model_adjusted", "data": json.dumps({
-                    "message": "Switched to a faster model to keep your conversation going.",
-                })}
-
-            budget_exceeded, budget_used, budget_limit = await _check_token_budget(str(user_id), agent)
-            if budget_exceeded:
-                yield {"event": "budget_warning", "data": json.dumps({
-                    "used": budget_used,
-                    "limit": budget_limit,
-                    "message": f"Monthly budget exceeded (${budget_used:.4f} / ${budget_limit:.4f} USD). Contact an administrator.",
-                })}
+                if used_pct >= 100 and not plan.overage_enabled:
+                    await maybe_alert_cutoff(plan)
+                    blocked_text = (
+                        "Your organization has used all of its included Sovren credits for this "
+                        "billing period. An admin has been notified — ask them to enable overage "
+                        "usage or wait for next month's renewal."
+                    )
+                    yield {"event": "token", "data": json.dumps({"delta": blocked_text})}
+                    async with async_session_factory() as session:
+                        session.add(Message(
+                            id=uuid.UUID(message_id), conversation_id=conversation_id,
+                            role="assistant", content=blocked_text, agent_id=agent, status="blocked",
+                        ))
+                        await session.commit()
+                    yield {"event": "done", "data": json.dumps({"message_id": message_id, "title": None})}
+                    return
+                elif used_pct >= 100:
+                    await maybe_alert_cutoff(plan)
+                elif used_pct >= plan.alert_threshold_pct:
+                    await maybe_alert_threshold(plan, used_pct)
 
             assistant_text = ""
             routed_agent = agent
@@ -923,7 +976,7 @@ async def regenerate_response(
     for m in all_messages[:last_user_idx + 1]:
         if m.role == "user":
             history_messages.append(HumanMessage(content=m.content))
-        elif m.role == "assistant" and m.status != "error":
+        elif m.role == "assistant" and m.status == "success":
             history_messages.append(AIMessage(content=m.content))
 
     return _make_stream_response(
@@ -1056,7 +1109,7 @@ async def edit_message(
     for m in all_messages[:target_idx + 1]:
         if m.role == "user":
             history_messages.append(HumanMessage(content=m.content))
-        elif m.role == "assistant" and m.status != "error":
+        elif m.role == "assistant" and m.status == "success":
             history_messages.append(AIMessage(content=m.content))
 
     return _make_stream_response(

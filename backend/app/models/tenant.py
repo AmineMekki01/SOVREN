@@ -16,17 +16,8 @@ class Tenant(Base):
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="active")
 
-    platform_fee_eur: Mapped[float] = mapped_column(
+    contract_price_eur: Mapped[float] = mapped_column(
         Float(), nullable=False, server_default="0"
-    )
-    seat_price_eur: Mapped[float] = mapped_column(
-        Float(), nullable=False, server_default="0"
-    )
-    plus_allowance_eur_per_seat: Mapped[float] = mapped_column(
-        Float(), nullable=False, server_default="6"
-    )
-    pro_allowance_eur_per_seat: Mapped[float] = mapped_column(
-        Float(), nullable=False, server_default="3"
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

@@ -11,6 +11,8 @@ from pydantic import BaseModel
 from sqlalchemy import func, select, text
 
 from app.api.deps import PlatformDb, PlatformStaff
+from app.core.config import settings
+from app.core.pricing import credits_to_eur, usd_cost_to_credits
 from app.models import Tenant, TokenUsage
 
 router = APIRouter(prefix="/platform/usage", tags=["platform"])
@@ -22,6 +24,8 @@ class PlatformUsageSummary(BaseModel):
     total_requests: int
     input_tokens: int
     output_tokens: int
+    credits_used: int = 0
+    credits_value_eur: float = 0.0
     by_tenant: list[dict[str, Any]]
 
 
@@ -74,17 +78,27 @@ async def get_platform_usage_summary(
         .group_by(TokenUsage.tenant_id, Tenant.slug, Tenant.name)
         .order_by(text("cost DESC"))
     )
-    by_tenant = [
-        {
+    fx = settings.usd_to_eur_rate
+
+    def _credits_and_value(cost_usd: float) -> tuple[int, float]:
+        credits = usd_cost_to_credits(cost_usd, fx)
+        return credits, round(credits_to_eur(credits), 2)
+
+    by_tenant = []
+    for tid, slug, name, tokens, cost_, reqs in by_tenant_rows.all():
+        tenant_credits, tenant_credits_value_eur = _credits_and_value(float(cost_))
+        by_tenant.append({
             "tenant_id": str(tid),
             "tenant_slug": slug,
             "tenant_name": name,
             "tokens": int(tokens),
             "cost": round(float(cost_), 6),
             "requests": int(reqs),
-        }
-        for tid, slug, name, tokens, cost_, reqs in by_tenant_rows.all()
-    ]
+            "credits": tenant_credits,
+            "credits_value_eur": tenant_credits_value_eur,
+        })
+
+    credits_used, credits_value_eur = _credits_and_value(float(cost or 0.0))
 
     return PlatformUsageSummary(
         total_tokens=int(total or 0),
@@ -92,6 +106,8 @@ async def get_platform_usage_summary(
         total_requests=int(requests or 0),
         input_tokens=int(input_total or 0),
         output_tokens=int(output_total or 0),
+        credits_used=credits_used,
+        credits_value_eur=credits_value_eur,
         by_tenant=by_tenant,
     )
 

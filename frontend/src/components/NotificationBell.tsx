@@ -1,0 +1,93 @@
+import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Bell } from "lucide-react";
+
+import { api, type Notification } from "@/lib/api";
+
+const POLL_INTERVAL_MS = 60_000;
+
+function relativeTime(iso: string): string {
+  const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
+  if (days <= 0) return "today";
+  if (days === 1) return "yesterday";
+  return `${days}d ago`;
+}
+
+export default function NotificationBell() {
+  const { t } = useTranslation();
+  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  async function load() {
+    try {
+      setNotifications(await api.listNotifications());
+    } catch {
+      // best-effort; the bell simply stays at its last known state
+    }
+  }
+
+  useEffect(() => {
+    load();
+    const interval = setInterval(load, POLL_INTERVAL_MS);
+    return () => clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
+    function handleClick(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    }
+    document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, []);
+
+  const unreadCount = notifications.filter((n) => n.read_at === null).length;
+
+  async function markRead(id: string) {
+    await api.markNotificationRead(id);
+    setNotifications((ns) => ns.map((n) => (n.id === id ? { ...n, read_at: new Date().toISOString() } : n)));
+  }
+
+  return (
+    <div ref={ref} className="relative border-t border-line px-3 py-2">
+      <button
+        onClick={() => setOpen((v) => !v)}
+        aria-label={t("notifications.bellLabel")}
+        className="relative flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-sm text-secondary transition hover:bg-hover hover:text-primary"
+      >
+        <Bell className="h-[18px] w-[18px] text-tertiary" />
+        <span>{t("notifications.bellLabel")}</span>
+        {unreadCount > 0 && (
+          <span
+            data-testid="notification-unread-badge"
+            className="ml-auto flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-medium text-white"
+          >
+            {unreadCount}
+          </span>
+        )}
+      </button>
+
+      {open && (
+        <div className="absolute bottom-full left-0 z-20 mb-1 max-h-80 w-80 overflow-y-auto border border-line bg-popover shadow-lg">
+          {notifications.length === 0 ? (
+            <p className="px-3 py-4 text-center text-xs text-tertiary">{t("notifications.empty")}</p>
+          ) : (
+            notifications.map((n) => (
+              <button
+                key={n.id}
+                onClick={() => markRead(n.id)}
+                className="flex w-full items-start gap-2 border-b border-line px-3 py-2.5 text-left transition hover:bg-hover"
+              >
+                {n.read_at === null && <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />}
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-medium text-primary">{n.title}</p>
+                  <p className="mt-0.5 text-[11px] text-tertiary">{relativeTime(n.created_at)}</p>
+                </div>
+              </button>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

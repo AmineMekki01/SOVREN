@@ -14,7 +14,6 @@ from langchain_core.messages import AIMessage, HumanMessage
 from sqlalchemy import select
 
 from app.celery_app import celery_app
-from app.core.tenant_context import get_current_tenant
 from app.core.tenant_task import TenantTask
 from app.core.tracing import new_langfuse_handler, trace_config, trace_url_from_id
 from app.db.celery_session import run_async, tenant_scoped_session
@@ -24,7 +23,6 @@ from app.domains.agents.runtime import build_graph_config
 from app.domains.chat.routers.chat import _agent_visible
 from app.domains.chat.services.titles import generate_title
 from app.domains.connectors.service import decrypt_credentials
-from app.domains.usage.services.token_tracker import check_budget, check_premium_allowance
 from app.integrations.slack import SlackService
 from app.models import AgentSettings, Connector, Conversation, Message, SlackConversation, User
 
@@ -252,15 +250,6 @@ async def _handle(connector_id: str, event: dict) -> None:
         db.add(Message(conversation_id=conversation.id, role="user", content=question))
         await db.commit()
 
-        budget_exceeded, used, limit = await check_budget(str(user.id), agent_slug)
-        if budget_exceeded:
-            await slack.update_message(
-                channel, placeholder_ts,
-                f"Monthly budget exceeded (${used:.4f} / ${limit:.4f} USD). Contact an administrator.",
-            )
-            return
-        allowance_status = await check_premium_allowance(str(user.id), get_current_tenant())
-
         transcript = await _build_transcript(slack, channel, thread_ts)
 
         history_result = await db.execute(
@@ -315,8 +304,6 @@ async def _handle(connector_id: str, event: dict) -> None:
             "conversation_id": str(conversation.id),
             "agent_message_id": message_id,
             "trace_id": trace_id,
-            "plus_exhausted": allowance_status.plus.exhausted,
-            "pro_exhausted": allowance_status.pro.exhausted,
             "pending_attachments": None,
         }
 

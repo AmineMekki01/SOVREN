@@ -39,7 +39,7 @@ export interface DisplayMessage {
   draft?: boolean;
   awaitingClarification?: boolean;
   has_trace?: boolean;
-  status?: "success" | "error";
+  status?: "success" | "error" | "blocked";
   error_category?: string | null;
   workflow_runs?: WorkflowRunTrace[] | null;
   chart_data?: Record<string, unknown> | null;
@@ -168,10 +168,14 @@ function AssistantMessage({
 
   return (
     <div
-      data-testid={m.status === "error" ? "assistant-error-message" : undefined}
+      data-testid={
+        m.status === "error" ? "assistant-error-message" : m.status === "blocked" ? "assistant-blocked-message" : undefined
+      }
       className={
         m.status === "error"
           ? "prose-chat text-sm leading-relaxed text-warning"
+          : m.status === "blocked"
+          ? "prose-chat text-sm leading-relaxed text-primary border-l-2 border-warning bg-warning-soft px-3 py-2"
           : "prose-chat text-sm leading-relaxed text-primary"
       }
     >

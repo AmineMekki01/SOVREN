@@ -29,7 +29,7 @@ OWNED = [
     "agent_eval_tests", "agent_eval_test_sets", "agent_eval_runs", "agent_eval_results",
     "agent_eval_schedules", "conversations", "conversation_folders", "messages",
     "chat_attachments", "message_feedback", "feedback_attachments", "connectors",
-    "secrets", "knowledge_sources", "token_usage", "token_budgets", "upload_settings",
+    "secrets", "knowledge_sources", "token_usage", "upload_settings",
 ]
 
 NOT_NULL = [
@@ -38,7 +38,7 @@ NOT_NULL = [
     "agent_eval_tests", "agent_eval_test_sets", "agent_eval_runs", "agent_eval_results",
     "agent_eval_schedules", "conversations", "conversation_folders", "messages",
     "chat_attachments", "message_feedback", "feedback_attachments", "connectors",
-    "secrets", "knowledge_sources", "token_usage", "token_budgets", "upload_settings",
+    "secrets", "knowledge_sources", "token_usage", "upload_settings",
     "llm_settings",
 ]
 
@@ -418,10 +418,7 @@ def upgrade() -> None:
         sa.Column("slug", sa.String(50), nullable=False, unique=True),
         sa.Column("name", sa.String(200), nullable=False),
         sa.Column("status", sa.String(20), nullable=False, server_default="active"),
-        sa.Column("platform_fee_eur", sa.Float(), nullable=False, server_default="0"),
-        sa.Column("seat_price_eur", sa.Float(), nullable=False, server_default="0"),
-        sa.Column("plus_allowance_eur_per_seat", sa.Float(), nullable=False, server_default="6"),
-        sa.Column("pro_allowance_eur_per_seat", sa.Float(), nullable=False, server_default="3"),
+        sa.Column("contract_price_eur", sa.Float(), nullable=False, server_default="0"),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
     )
     op.bulk_insert(
@@ -504,6 +501,37 @@ def upgrade() -> None:
     op.create_index(
         "uq_workflow_paused_runs_conversation", "workflow_paused_runs", ["conversation_id"], unique=True
     )
+
+    # tenant_credit_plans
+    op.create_table(
+        "tenant_credit_plans",
+        sa.Column("id", sa.Uuid(), primary_key=True, nullable=False),
+        sa.Column("tenant_id", sa.Uuid(), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("monthly_credits", sa.Integer(), nullable=False),
+        sa.Column("alert_threshold_pct", sa.Integer(), nullable=False, server_default="80"),
+        sa.Column("overage_enabled", sa.Boolean(), nullable=False, server_default="0"),
+        sa.Column("threshold_alerted_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("cutoff_alerted_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+    )
+    op.create_index("ix_tenant_credit_plans_tenant_id", "tenant_credit_plans", ["tenant_id"])
+    op.create_unique_constraint("uq_tenant_credit_plans_tenant", "tenant_credit_plans", ["tenant_id"])
+
+    # notifications
+    op.create_table(
+        "notifications",
+        sa.Column("id", sa.Uuid(), primary_key=True, nullable=False),
+        sa.Column("tenant_id", sa.Uuid(), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("user_id", sa.Uuid(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("type", sa.String(length=50), nullable=False),
+        sa.Column("title", sa.String(length=200), nullable=False),
+        sa.Column("body", sa.Text(), nullable=False),
+        sa.Column("read_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+    )
+    op.create_index("ix_notifications_tenant_id", "notifications", ["tenant_id"])
+    op.create_index("ix_notifications_user_id", "notifications", ["user_id"])
 
     op.create_table(
         "conversation_folders",
@@ -829,18 +857,6 @@ def upgrade() -> None:
         sa.Column("total_tokens", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("estimated_cost_usd", sa.Float(), nullable=False, server_default="0"),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False, index=True),
-    )
-
-    # token_budgets
-    op.create_table(
-        "token_budgets",
-        sa.Column("id", sa.Uuid(), primary_key=True),
-        sa.Column("scope", sa.String(10), nullable=False),
-        sa.Column("scope_id", sa.String(255), nullable=False),
-        sa.Column("monthly_cost_limit_usd", sa.Float(), nullable=False, server_default="0.0"),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.UniqueConstraint("scope", "scope_id", name="uq_token_budgets_scope_scope_id"),
     )
 
     # skills
@@ -1179,7 +1195,6 @@ def downgrade() -> None:
     op.drop_table("skills")
     op.drop_table("llm_settings")
     op.drop_table("platform_llm_settings")
-    op.drop_table("token_budgets")
     op.drop_table("token_usage")
     op.drop_table("agent_eval_schedules")
     op.drop_table("agent_eval_results")
@@ -1198,6 +1213,11 @@ def downgrade() -> None:
     op.drop_index("uq_workflow_paused_runs_conversation", table_name="workflow_paused_runs")
     op.drop_index("ix_workflow_paused_runs_tenant_id", table_name="workflow_paused_runs")
     op.drop_table("workflow_paused_runs")
+    op.drop_index("ix_notifications_user_id", table_name="notifications")
+    op.drop_index("ix_notifications_tenant_id", table_name="notifications")
+    op.drop_table("notifications")
+    op.drop_index("ix_tenant_credit_plans_tenant_id", table_name="tenant_credit_plans")
+    op.drop_table("tenant_credit_plans")
     op.drop_constraint("fk_agent_workflows_published_version", "agent_workflows", type_="foreignkey")
     op.drop_index("uq_agent_workflow_versions_number", table_name="agent_workflow_versions")
     op.drop_index("ix_agent_workflow_versions_agent_workflow_id", table_name="agent_workflow_versions")

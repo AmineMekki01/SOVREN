@@ -1,15 +1,17 @@
 import { useEffect, useState, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { BarChart3, Cpu, RefreshCw, AlertTriangle, ChevronLeft, ChevronRight } from "lucide-react";
-import { api, type UsageSummary, type UsageTimeseriesPoint, type RecentUsageItem } from "@/lib/api";
+import { api, type UsageSummary, type UsageTimeseriesPoint, type RecentUsageItem, type CreditPlan } from "@/lib/api";
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import Select from "@/components/ui/Select";
 import Segmented from "@/components/ui/Segmented";
+import Input from "@/components/ui/Input";
+import Tag from "@/components/ui/Tag";
 import { Table, THead, TH, TRow, TCell } from "@/components/ui/Table";
 
-type BreakdownTab = "agent" | "user" | "model";
+type BreakdownTab = "agent" | "user" | "model" | "credits";
 
 const RECENT_PAGE_SIZE = 15;
 
@@ -92,14 +94,14 @@ function MiniBarChart({ data }: { data: UsageTimeseriesPoint[] }) {
   );
 }
 
-function BreakdownTable({ tab, summary }: { tab: BreakdownTab; summary: UsageSummary }) {
+function BreakdownTable({ tab, summary }: { tab: Exclude<BreakdownTab, "credits">; summary: UsageSummary }) {
   const { t } = useTranslation("admin");
   const rows =
     tab === "agent"
-      ? summary.by_agent.map((r) => ({ id: r.agent_slug, label: r.agent_slug, requests: r.requests }))
+      ? summary.by_agent.map((r) => ({ id: r.agent_slug, label: r.agent_slug, credits: r.credits }))
       : tab === "user"
-      ? summary.by_user.map((r) => ({ id: r.user_id, label: r.user_email || r.user_id.slice(0, 8), requests: r.requests }))
-      : summary.by_model.map((r) => ({ id: r.model, label: r.model, requests: r.requests }));
+      ? summary.by_user.map((r) => ({ id: r.user_id, label: r.user_email || r.user_id.slice(0, 8), credits: r.credits }))
+      : summary.by_model.map((r) => ({ id: r.model, label: r.model, credits: r.credits }));
 
   if (rows.length === 0) {
     return <p className="py-8 text-center text-sm text-tertiary">{t("usage.noDataForPeriod")}</p>;
@@ -110,19 +112,104 @@ function BreakdownTable({ tab, summary }: { tab: BreakdownTab; summary: UsageSum
       <Table>
         <THead>
           <TH>{tab === "agent" ? t("usage.colAgent") : tab === "user" ? t("usage.colUser") : t("usage.colModel")}</TH>
-          <TH align="right">{t("usage.colRequests")}</TH>
+          <TH align="right">{t("usage.colCredits")}</TH>
         </THead>
         <tbody>
           {rows.map((r) => (
             <TRow key={r.id} className="hover:bg-hover">
               <TCell className="font-medium text-primary">{r.label}</TCell>
               <TCell align="right" numeric className="text-secondary">
-                {r.requests}
+                {r.credits}
               </TCell>
             </TRow>
           ))}
         </tbody>
       </Table>
+    </div>
+  );
+}
+
+function CreditsPanel({ summary }: { summary: UsageSummary }) {
+  const { t } = useTranslation("admin");
+  const [plan, setPlan] = useState<CreditPlan | null>(null);
+  const [draft, setDraft] = useState<CreditPlan>({ monthly_credits: 0, alert_threshold_pct: 80, overage_enabled: false });
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    api.getCreditPlan()
+      .then((p) => { setPlan(p); setDraft(p); })
+      .catch(() => setPlan(null));
+  }, []);
+
+  async function save() {
+    setSaving(true);
+    try {
+      const updated = await api.updateCreditPlan(draft);
+      setPlan(updated);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const pct = summary.used_pct;
+  const remaining = Math.max(summary.credits_included - summary.credits_used, 0);
+  const barColor = pct >= 100 ? "bg-danger" : pct >= (plan?.alert_threshold_pct ?? 80) ? "bg-warning" : "bg-success";
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <div className="mb-1.5 flex items-baseline justify-between">
+          <span className="text-sm font-medium text-primary">
+            {summary.credits_used} / {summary.credits_included}
+          </span>
+          <span className="text-xs text-tertiary">{pct}%</span>
+        </div>
+        <div className="h-2 w-full bg-line">
+          <div className={`h-2 ${barColor}`} style={{ width: `${Math.min(pct, 100)}%` }} />
+        </div>
+        <div className="mt-2 flex items-center gap-2">
+          <span className="text-xs font-medium text-secondary">{t("usage.creditsRemaining", { count: remaining })}</span>
+          <Tag variant={summary.overage_enabled ? "warning" : "neutral"}>
+            {summary.overage_enabled ? t("usage.overageEnabled") : t("usage.overageDisabled")}
+          </Tag>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-end gap-3 border-t border-line pt-4">
+        <label className="block">
+          <span className="eyebrow">{t("usage.monthlyCreditsLabel")}</span>
+          <Input
+            type="number"
+            min={0}
+            value={draft.monthly_credits}
+            onChange={(e) => setDraft({ ...draft, monthly_credits: Number(e.target.value) })}
+            className="mt-1 w-32"
+          />
+        </label>
+        <label className="block">
+          <span className="eyebrow">{t("usage.alertThresholdLabel")}</span>
+          <Input
+            type="number"
+            min={1}
+            max={100}
+            value={draft.alert_threshold_pct}
+            onChange={(e) => setDraft({ ...draft, alert_threshold_pct: Number(e.target.value) })}
+            className="mt-1 w-24"
+          />
+        </label>
+        <label className="flex items-center gap-2 pb-2">
+          <input
+            type="checkbox"
+            role="switch"
+            checked={draft.overage_enabled}
+            onChange={(e) => setDraft({ ...draft, overage_enabled: e.target.checked })}
+          />
+          <span className="text-sm text-secondary">{t("usage.overageToggleLabel")}</span>
+        </label>
+        <Button variant="primary" size="sm" onClick={save} disabled={saving} className="ml-auto">
+          {saving ? t("usage.saving") : t("usage.save")}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -194,10 +281,10 @@ export default function AdminUsage() {
           <Card padding="sm">
             <div className="mb-2 flex items-center gap-2 text-tertiary">
               <Cpu className="h-4 w-4" />
-              <span className="eyebrow">{t("usage.requests")}</span>
+              <span className="eyebrow">{t("usage.creditsUsedCard")}</span>
             </div>
-            <p className="text-2xl font-extrabold tabular-nums tracking-tight text-primary">{summary.total_requests}</p>
-            <p className="mt-1 text-xs text-tertiary">{t("usage.llmCalls")}</p>
+            <p className="text-2xl font-extrabold tabular-nums tracking-tight text-primary">{summary.credits_used}</p>
+            <p className="mt-1 text-xs text-tertiary">{t("usage.ofCreditsIncluded", { count: summary.credits_included })}</p>
           </Card>
           <Card padding="sm">
             <div className="mb-2 flex items-center gap-2 text-tertiary">
@@ -237,12 +324,13 @@ export default function AdminUsage() {
                 { value: "agent", label: t("usage.byAgent") },
                 { value: "user", label: t("usage.byUser") },
                 { value: "model", label: t("usage.byModel") },
+                { value: "credits", label: t("usage.byCredits") },
               ]}
               value={breakdownTab}
               onChange={(v) => setBreakdownTab(v as BreakdownTab)}
             />
           </div>
-          <BreakdownTable tab={breakdownTab} summary={summary} />
+          {breakdownTab === "credits" ? <CreditsPanel summary={summary} /> : <BreakdownTable tab={breakdownTab} summary={summary} />}
         </Card>
       )}
 

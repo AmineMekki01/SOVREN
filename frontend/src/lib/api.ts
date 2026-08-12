@@ -9,6 +9,7 @@ import { connectorsApi } from "@/pages/admin/connectors/api";
 import { adminHealthApi } from "@/pages/admin/health/api";
 import { knowledgeSourcesApi } from "@/pages/admin/knowledge-sources/api";
 import { llmModelsApi } from "@/pages/admin/llm-models/api";
+import { notificationsApi } from "@/pages/admin/notifications/api";
 import { secretsApi } from "@/pages/admin/secrets/api";
 import { skillsApi } from "@/pages/admin/skills/api";
 import { ssoApi } from "@/pages/admin/sso/api";
@@ -35,6 +36,7 @@ export const api = {
   ...adminHealthApi,
   ...knowledgeSourcesApi,
   ...llmModelsApi,
+  ...notificationsApi,
   ...secretsApi,
   ...skillsApi,
   ...ssoApi,
@@ -65,6 +67,7 @@ export * from "@/pages/admin/connectors/api";
 export * from "@/pages/admin/health/api";
 export * from "@/pages/admin/knowledge-sources/api";
 export * from "@/pages/admin/llm-models/api";
+export * from "@/pages/admin/notifications/api";
 export * from "@/pages/admin/secrets/api";
 export * from "@/pages/admin/skills/api";
 export * from "@/pages/admin/sso/api";

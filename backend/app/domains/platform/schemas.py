@@ -52,31 +52,26 @@ class TenantMetrics(BaseModel):
     documents: int = 0
     tokens_30d: int = 0
     cost_30d_usd: float = 0.0
+    credits_used_30d: int = 0
+    credits_value_eur_30d: float = 0.0
     last_activity_at: datetime | None = None
 
 
 class TenantBilling(BaseModel):
-    """Tenant billing: platform fee, seat price, seats, MRR, COGS, margin, FX rate, allowances, min margin."""
+    """Tenant billing: one negotiated contract price, seats (informational
+    usage count only, not a pricing input), MRR, COGS, margin, FX rate."""
 
-    platform_fee_eur: float = 0.0
-    seat_price_eur: float = 0.0
+    contract_price_eur: float = 0.0
     seats: int = 0
     mrr_eur: float = 0.0
     cogs_30d_eur: float = 0.0
     margin_eur: float = 0.0
     margin_pct: float | None = None
     fx_rate: float = 1.0
-    plus_allowance_eur_per_seat: float = 0.0
-    pro_allowance_eur_per_seat: float = 0.0
-    max_cogs_eur: float = 0.0
-    min_margin_pct: float | None = None
 
 
 class TenantBillingUpdate(BaseModel):
-    platform_fee_eur: float = Field(ge=0)
-    seat_price_eur: float = Field(ge=0)
-    plus_allowance_eur_per_seat: float = Field(default=6.0, ge=0)
-    pro_allowance_eur_per_seat: float = Field(default=3.0, ge=0)
+    contract_price_eur: float = Field(ge=0)
 
 
 class TenantOut(BaseModel):

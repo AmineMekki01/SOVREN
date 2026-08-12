@@ -104,6 +104,23 @@ describe("MessageList", () => {
     expect(screen.getByTestId("assistant-error-message")).toBeInTheDocument();
   });
 
+  it("renders a blocked-status assistant message with its own style, distinct from error", () => {
+    const messages: DisplayMessage[] = [
+      { id: "m1", role: "user", content: "Can you help?", agent_id: null },
+      {
+        id: "m2",
+        role: "assistant",
+        content: "Your organization has used all of its included Sovren credits for this billing period.",
+        agent_id: "hr",
+        status: "blocked",
+      },
+    ];
+    renderList({ messages });
+
+    expect(screen.getByTestId("assistant-blocked-message")).toBeInTheDocument();
+    expect(screen.queryByTestId("assistant-error-message")).not.toBeInTheDocument();
+  });
+
   it("shows a handoff banner when consecutive assistant messages come from different agents", () => {
     const messages: DisplayMessage[] = [
       { id: "m1", role: "assistant", content: "Ask finance about that.", agent_id: "hr" },

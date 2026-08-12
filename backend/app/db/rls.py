@@ -7,8 +7,9 @@ RLS_TABLES = [
     "agent_eval_tests", "agent_eval_test_sets", "agent_eval_runs", "agent_eval_results",
     "agent_eval_schedules", "conversations", "conversation_folders", "messages",
     "chat_attachments", "message_feedback", "feedback_attachments", "connectors",
-    "secrets", "knowledge_sources", "token_usage", "token_budgets", "upload_settings",
+    "secrets", "knowledge_sources", "token_usage", "upload_settings",
     "llm_settings", "issue_reports", "audit_logs", "slack_conversations", "workflow_paused_runs",
+    "tenant_credit_plans", "notifications",
 ]
 
 _PREDICATE = "tenant_id = current_setting('app.tenant_id', true)::uuid"

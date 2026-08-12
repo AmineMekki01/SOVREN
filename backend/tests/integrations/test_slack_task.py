@@ -21,15 +21,6 @@ from app.domains.integrations.tasks import slack as slack_task
 from app.models import Connector, Conversation, Message, Secret, SlackConversation, User
 
 
-class _AllowanceTier:
-    exhausted = False
-
-
-class _Allowance:
-    plus = _AllowanceTier()
-    pro = _AllowanceTier()
-
-
 class _FakeGraph:
     def __init__(self, response_text: str):
         self._response_text = response_text
@@ -88,8 +79,6 @@ def _patch_common(monkeypatch, session_factory, response_text="Q3 revenue was $5
 
     monkeypatch.setattr(slack_task, "build_graph_config", _fake_build_graph_config)
     monkeypatch.setattr(slack_task, "build_graph", lambda **kw: _FakeGraph(response_text))
-    monkeypatch.setattr(slack_task, "check_budget", AsyncMock(return_value=(False, 0, 0)))
-    monkeypatch.setattr(slack_task, "check_premium_allowance", AsyncMock(return_value=_Allowance()))
     monkeypatch.setattr(slack_task, "generate_title", AsyncMock(return_value="Q3 revenue"))
     return mock_slack
 

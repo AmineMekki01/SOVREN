@@ -3,27 +3,44 @@
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, Query
-from pydantic import BaseModel
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func, select, text
 
 from app.api.deps import AIAdminUser, DbSession
-from app.models import TokenUsage, User
+from app.models import TenantCreditPlan, TokenUsage, User
 
 router = APIRouter(prefix="/admin/usage", tags=["admin"])
 
 
 class UsageSummary(BaseModel):
-    """Tenant-facing usage shape. Deliberately excludes token counts and
-    cost -- tenants are billed a flat platform+seat price, not per-token, so
-    surfacing our internal token/cost figures would expose margin and invite
-    scrutiny of a number that isn't actually their bill. See PlatformStaff's
-    own cross-tenant COGS view (app/domains/platform/routers/tenants.py) for
-    where that data legitimately belongs."""
+    """Tenant-facing usage shape. Unlike the old flat platform+seat pricing,
+    the Sovren-credit system bills tenants directly on token cost, so credit
+    consumption is surfaced here rather than hidden -- it IS their bill now.
+    See PlatformStaff's own cross-tenant COGS view
+    (app/domains/platform/routers/tenants.py) for the internal margin view."""
     total_requests: int
     by_agent: list[dict[str, Any]]
     by_user: list[dict[str, Any]]
     by_model: list[dict[str, Any]]
+    credits_used: int = 0
+    credits_included: int = 0
+    used_pct: float = 0.0
+    overage_enabled: bool = False
+
+
+class CreditPlanOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    monthly_credits: int
+    alert_threshold_pct: int
+    overage_enabled: bool
+
+
+class CreditPlanUpdate(BaseModel):
+    monthly_credits: int
+    alert_threshold_pct: int = 80
+    overage_enabled: bool = False
 
 
 class TimeseriesPoint(BaseModel):
@@ -65,6 +82,7 @@ async def get_usage_summary(
         select(
             TokenUsage.agent_slug,
             func.count(TokenUsage.id).label("requests"),
+            func.coalesce(func.sum(TokenUsage.estimated_cost_usd), 0.0).label("cost_usd"),
         )
         .where(*base_filter)
         .group_by(TokenUsage.agent_slug)
@@ -77,6 +95,7 @@ async def get_usage_summary(
             TokenUsage.user_id,
             User.email.label("user_email"),
             func.count(TokenUsage.id).label("requests"),
+            func.coalesce(func.sum(TokenUsage.estimated_cost_usd), 0.0).label("cost_usd"),
         )
         .outerjoin(User, TokenUsage.user_id == User.id)
         .where(*base_filter)
@@ -89,6 +108,7 @@ async def get_usage_summary(
         select(
             TokenUsage.model,
             func.count(TokenUsage.id).label("requests"),
+            func.coalesce(func.sum(TokenUsage.estimated_cost_usd), 0.0).label("cost_usd"),
         )
         .where(*base_filter)
         .group_by(TokenUsage.model)
@@ -96,12 +116,68 @@ async def get_usage_summary(
     )
     by_model = [dict(r._mapping) for r in by_model_rows]
 
+    from app.core.config import settings
+    from app.core.pricing import usd_cost_to_credits
+    from app.core.tenant_context import get_current_tenant
+
+    fx = settings.usd_to_eur_rate
+    tenant_id = get_current_tenant()
+    plan = None
+    tenant_spend_usd = 0.0
+    if tenant_id:
+        plan = await db.scalar(select(TenantCreditPlan).where(TenantCreditPlan.tenant_id == tenant_id))
+        tenant_spend_usd = await db.scalar(
+            select(func.coalesce(func.sum(TokenUsage.estimated_cost_usd), 0.0)).where(
+                TokenUsage.tenant_id == tenant_id, TokenUsage.created_at >= _month_start()
+            )
+        )
+    credits_used = usd_cost_to_credits(float(tenant_spend_usd or 0.0), fx)
+    credits_included = plan.monthly_credits if plan else 0
+    used_pct = round((credits_used / credits_included * 100), 1) if credits_included else 0.0
+    overage_enabled = plan.overage_enabled if plan else False
+
+    def _row_with_credits(row: dict) -> dict:
+        cost_usd = row.pop("cost_usd")
+        return {**row, "requests": int(row["requests"]), "credits": usd_cost_to_credits(float(cost_usd), fx)}
+
     return UsageSummary(
         total_requests=int(requests or 0),
-        by_agent=[{**a, "requests": int(a["requests"])} for a in by_agent],
-        by_user=[{**u, "requests": int(u["requests"])} for u in by_user],
-        by_model=[{**m, "requests": int(m["requests"])} for m in by_model],
+        by_agent=[_row_with_credits(a) for a in by_agent],
+        by_user=[_row_with_credits(u) for u in by_user],
+        by_model=[_row_with_credits(m) for m in by_model],
+        credits_used=credits_used,
+        credits_included=credits_included,
+        used_pct=used_pct,
+        overage_enabled=overage_enabled,
     )
+
+
+@router.get("/credit-plan", response_model=CreditPlanOut)
+async def get_credit_plan(user: AIAdminUser, db: DbSession) -> TenantCreditPlan:
+    from app.core.tenant_context import get_current_tenant
+
+    tenant_id = get_current_tenant()
+    plan = await db.scalar(select(TenantCreditPlan).where(TenantCreditPlan.tenant_id == tenant_id))
+    if plan is None:
+        raise HTTPException(status_code=404, detail="No credit plan configured for this tenant")
+    return plan
+
+
+@router.put("/credit-plan", response_model=CreditPlanOut)
+async def update_credit_plan(body: CreditPlanUpdate, user: AIAdminUser, db: DbSession) -> TenantCreditPlan:
+    from app.core.tenant_context import get_current_tenant
+
+    tenant_id = get_current_tenant()
+    plan = await db.scalar(select(TenantCreditPlan).where(TenantCreditPlan.tenant_id == tenant_id))
+    if plan is None:
+        plan = TenantCreditPlan(tenant_id=tenant_id, monthly_credits=body.monthly_credits)
+        db.add(plan)
+    plan.monthly_credits = body.monthly_credits
+    plan.alert_threshold_pct = body.alert_threshold_pct
+    plan.overage_enabled = body.overage_enabled
+    await db.commit()
+    await db.refresh(plan)
+    return plan
 
 
 @router.get("/timeseries", response_model=list[TimeseriesPoint])

@@ -2,13 +2,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import AdminUsage from "./AdminUsagePage";
-import type { RecentUsageItem, UsageSummary, UsageTimeseriesPoint } from "@/lib/api";
+import type { CreditPlan, RecentUsageItem, UsageSummary, UsageTimeseriesPoint } from "@/lib/api";
 
 vi.mock("@/lib/api", () => ({
   api: {
     getUsageSummary: vi.fn(),
     getUsageTimeseries: vi.fn(),
     getRecentUsage: vi.fn(),
+    getCreditPlan: vi.fn(),
+    updateCreditPlan: vi.fn(),
   },
 }));
 
@@ -17,11 +19,19 @@ import { api } from "@/lib/api";
 function makeSummary(overrides: Partial<UsageSummary> = {}): UsageSummary {
   return {
     total_requests: 120,
-    by_agent: [{ agent_slug: "hr", requests: 80 }],
-    by_user: [{ user_id: "user-1", user_email: "jane@example.com", requests: 60 }],
-    by_model: [{ model: "gpt-mini", requests: 100 }],
+    by_agent: [{ agent_slug: "hr", requests: 80, credits: 40 }],
+    by_user: [{ user_id: "user-1", user_email: "jane@example.com", requests: 60, credits: 30 }],
+    by_model: [{ model: "gpt-mini", requests: 100, credits: 50 }],
+    credits_used: 250,
+    credits_included: 1000,
+    used_pct: 25,
+    overage_enabled: false,
     ...overrides,
   };
+}
+
+function makeCreditPlan(overrides: Partial<CreditPlan> = {}): CreditPlan {
+  return { monthly_credits: 1000, alert_threshold_pct: 80, overage_enabled: false, ...overrides };
 }
 
 function makeTimeseries(): UsageTimeseriesPoint[] {
@@ -48,6 +58,7 @@ describe("AdminUsagePage", () => {
     vi.mocked(api.getUsageSummary).mockResolvedValue(makeSummary());
     vi.mocked(api.getUsageTimeseries).mockResolvedValue(makeTimeseries());
     vi.mocked(api.getRecentUsage).mockResolvedValue([makeRecentItem()]);
+    vi.mocked(api.getCreditPlan).mockResolvedValue(makeCreditPlan());
   });
 
   it("shows a loading state before data resolves", () => {
@@ -60,7 +71,7 @@ describe("AdminUsagePage", () => {
   it("loads and renders the summary cards and the agent breakdown by default", async () => {
     render(<AdminUsage />);
 
-    expect(await screen.findByText("120")).toBeInTheDocument();
+    expect(await screen.findByText("250")).toBeInTheDocument();
     expect(screen.getAllByText("hr").length).toBeGreaterThan(0);
   });
 
@@ -75,7 +86,7 @@ describe("AdminUsagePage", () => {
     const user = userEvent.setup();
     render(<AdminUsage />);
 
-    await screen.findByText("120");
+    await screen.findByText("250");
     await user.click(screen.getByRole("button", { name: "usage.byUser" }));
 
     expect(screen.getAllByText("jane@example.com").length).toBeGreaterThan(0);
@@ -85,7 +96,7 @@ describe("AdminUsagePage", () => {
     const user = userEvent.setup();
     render(<AdminUsage />);
 
-    await screen.findByText("120");
+    await screen.findByText("250");
     await user.selectOptions(screen.getByDisplayValue("usage.days30"), "7");
 
     await waitFor(() =>
@@ -112,7 +123,7 @@ describe("AdminUsagePage", () => {
     vi.mocked(api.getRecentUsage).mockResolvedValue(fullPage);
     render(<AdminUsage />);
 
-    await screen.findByText("120");
+    await screen.findByText("250");
     await user.click(screen.getByText("usage.nextPage"));
 
     await waitFor(() =>
@@ -124,7 +135,7 @@ describe("AdminUsagePage", () => {
     const user = userEvent.setup();
     render(<AdminUsage />);
 
-    await screen.findByText("120");
+    await screen.findByText("250");
     await user.click(screen.getByText("usage.refresh"));
 
     await waitFor(() => expect(api.getUsageSummary).toHaveBeenCalledTimes(2));
@@ -135,5 +146,38 @@ describe("AdminUsagePage", () => {
     render(<AdminUsage />);
 
     expect(await screen.findByText("Usage unavailable")).toBeInTheDocument();
+  });
+
+  it("Credits tab shows used/included/percent and the plan form", async () => {
+    const user = userEvent.setup();
+    render(<AdminUsage />);
+
+    await screen.findByText("250");
+    await user.click(screen.getByRole("button", { name: "usage.byCredits" }));
+
+    expect(await screen.findByText("250 / 1000")).toBeInTheDocument();
+    expect(screen.getByText("usage.creditsRemaining")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("1000")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("80")).toBeInTheDocument();
+  });
+
+  it("saving the credit plan form calls updateCreditPlan", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.updateCreditPlan).mockResolvedValue(makeCreditPlan({ monthly_credits: 2000 }));
+    render(<AdminUsage />);
+
+    await screen.findByText("250");
+    await user.click(screen.getByRole("button", { name: "usage.byCredits" }));
+    await screen.findByDisplayValue("1000");
+
+    await user.clear(screen.getByLabelText("usage.monthlyCreditsLabel"));
+    await user.type(screen.getByLabelText("usage.monthlyCreditsLabel"), "2000");
+    await user.click(screen.getByRole("button", { name: "usage.save" }));
+
+    expect(api.updateCreditPlan).toHaveBeenCalledWith({
+      monthly_credits: 2000,
+      alert_threshold_pct: 80,
+      overage_enabled: false,
+    });
   });
 });

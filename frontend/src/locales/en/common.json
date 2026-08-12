@@ -6,6 +6,10 @@
     "cancel": "Cancel",
     "loading": "Loading…"
   },
+  "notifications": {
+    "bellLabel": "Notifications",
+    "empty": "No notifications yet"
+  },
   "errorBoundary": {
     "title": "Something went wrong",
     "reload": "Reload",

@@ -115,6 +115,34 @@ async def test_summary_aggregates_across_tenants(
 
 
 @pytest.mark.asyncio
+async def test_summary_includes_sovren_credit_figures_overall_and_per_tenant(
+    client, staff_headers, default_tenant_row, other_tenant, session_factory
+):
+    """Real cost (what it's costing us) and the Sovren-credit value of that
+    same spend (what it represents to the client) shown side by side, both
+    overall and per tenant."""
+    from app.core.pricing import credits_to_eur
+    from app.core.config import settings
+
+    # Seed USD spends that convert to exactly 100/200 credits via the fx rate.
+    fx = settings.usd_to_eur_rate
+    await _seed_usage(session_factory, default_tenant_row, tokens=150, cost=credits_to_eur(100) / fx)
+    await _seed_usage(session_factory, other_tenant, tokens=300, cost=credits_to_eur(200) / fx)
+
+    r = await client.get("/api/platform/usage/summary", headers=staff_headers)
+    assert r.status_code == 200
+    data = r.json()
+
+    assert data["credits_used"] == 300
+    assert data["credits_value_eur"] == pytest.approx(credits_to_eur(300), abs=0.01)
+
+    by_tenant = {row["tenant_slug"]: row for row in data["by_tenant"]}
+    assert by_tenant["default-test"]["credits"] == 100
+    assert by_tenant["other-co"]["credits"] == 200
+    assert by_tenant["default-test"]["credits_value_eur"] == pytest.approx(credits_to_eur(100), abs=0.01)
+
+
+@pytest.mark.asyncio
 async def test_summary_can_filter_to_a_single_tenant(
     client, staff_headers, default_tenant_row, other_tenant, session_factory
 ):

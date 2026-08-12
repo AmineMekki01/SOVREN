@@ -14,7 +14,6 @@ export interface DeepResearchCallbacks {
   onSources?: (sources: any[]) => void;
   onDone?: (messageId: string, title?: string) => void;
   onError?: (detail: string) => void;
-  onBudgetWarning?: (message: string) => void;
 }
 
 export function useDeepResearchChat() {
@@ -70,8 +69,6 @@ export function useDeepResearchChat() {
             cb.onDone?.(data.message_id || "", data.title);
             ws.close();
             wsRef.current = null;
-          } else if (type === "budget_warning") {
-            cb.onBudgetWarning?.(data.message || "");
           } else if (type === "error") {
             setStreaming(false);
             cb.onError?.(data.detail || "Unknown error");

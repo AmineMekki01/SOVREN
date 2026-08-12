@@ -2,9 +2,19 @@ import { request } from "@/lib/api-client";
 
 export interface UsageSummary {
   total_requests: number;
-  by_agent: { agent_slug: string; requests: number }[];
-  by_user: { user_id: string; user_email: string | null; requests: number }[];
-  by_model: { model: string; requests: number }[];
+  by_agent: { agent_slug: string; requests: number; credits: number }[];
+  by_user: { user_id: string; user_email: string | null; requests: number; credits: number }[];
+  by_model: { model: string; requests: number; credits: number }[];
+  credits_used: number;
+  credits_included: number;
+  used_pct: number;
+  overage_enabled: boolean;
+}
+
+export interface CreditPlan {
+  monthly_credits: number;
+  alert_threshold_pct: number;
+  overage_enabled: boolean;
 }
 
 export interface UsageTimeseriesPoint {
@@ -34,4 +44,7 @@ export const usageApi = {
     const qs = params ? `?${new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)])).toString()}` : "";
     return request<RecentUsageItem[]>(`/admin/usage/recent${qs}`);
   },
+  getCreditPlan: () => request<CreditPlan>("/admin/usage/credit-plan"),
+  updateCreditPlan: (body: CreditPlan) =>
+    request<CreditPlan>("/admin/usage/credit-plan", { method: "PUT", body: JSON.stringify(body) }),
 };

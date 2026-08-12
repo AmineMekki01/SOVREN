@@ -24,10 +24,7 @@ describe("platformTenantsApi", () => {
 
   it("updateTenantBilling PATCHes the billing body", () => {
     const body = {
-      platform_fee_eur: 100,
-      seat_price_eur: 20,
-      plus_allowance_eur_per_seat: 6,
-      pro_allowance_eur_per_seat: 3,
+      contract_price_eur: 100,
     };
 
     platformTenantsApi.updateTenantBilling("tenant-1", body);

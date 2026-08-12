@@ -21,13 +21,14 @@ from app.models.knowledge_source import KnowledgeSource
 from app.models.llm_settings import LLMSettings
 from app.models.message import Message
 from app.models.message_feedback import MessageFeedback
+from app.models.notification import Notification
 from app.models.platform_llm_settings import PlatformLLMSettings
 from app.models.secret import Secret
 from app.models.skill import Skill
 from app.models.slack_conversation import SlackConversation
 from app.models.tenant import Tenant
+from app.models.tenant_credit_plan import TenantCreditPlan
 from app.models.tenant_sso_config import TenantSSOConfig
-from app.models.token_budget import TokenBudget
 from app.models.token_usage import TokenUsage
 from app.models.upload_settings import UploadSettings
 from app.models.user import User, UserRole
@@ -57,13 +58,14 @@ __all__ = [
     "LLMSettings",
     "Message",
     "MessageFeedback",
+    "Notification",
     "PlatformLLMSettings",
     "Secret",
     "Skill",
     "SlackConversation",
     "Tenant",
+    "TenantCreditPlan",
     "TenantSSOConfig",
-    "TokenBudget",
     "TokenUsage",
     "UploadSettings",
     "User",
