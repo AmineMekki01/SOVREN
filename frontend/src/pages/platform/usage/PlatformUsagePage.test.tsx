@@ -62,15 +62,13 @@ describe("PlatformUsagePage", () => {
     expect(screen.getByText("Acme Ltd")).toBeInTheDocument();
   });
 
-  it("shows Sovren credit figures overall and per tenant, alongside the real cost", async () => {
+  it("shows the Sovren-credit equivalent paired with the real cost, overall and per tenant", async () => {
     vi.mocked(api.getPlatformUsageSummary).mockResolvedValue(makeSummary());
     vi.mocked(api.getPlatformUsageTimeseries).mockResolvedValue(makeTimeseries());
     render(<PlatformUsagePage />);
 
-    expect(await screen.findByText("4250")).toBeInTheDocument();
-    expect(screen.getByText("€39.10")).toBeInTheDocument();
-    expect(screen.getByText("2000")).toBeInTheDocument();
-    expect(screen.getByText("€18.40")).toBeInTheDocument();
+    expect(await screen.findByText("usage.creditsEquivalentSub")).toBeInTheDocument();
+    expect(screen.getByText("usage.creditsEquivalentInline")).toBeInTheDocument();
   });
 
   it("shows an error message when loading fails", async () => {

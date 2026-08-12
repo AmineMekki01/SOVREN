@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { BarChart3, Cpu, RefreshCw, AlertTriangle, ChevronLeft, ChevronRight } from "lucide-react";
+import { BarChart3, RefreshCw, AlertTriangle, ChevronLeft, ChevronRight, Wallet } from "lucide-react";
 import { api, type UsageSummary, type UsageTimeseriesPoint, type RecentUsageItem, type CreditPlan } from "@/lib/api";
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
 import Button from "@/components/ui/Button";
@@ -22,7 +22,7 @@ function formatDate(s: string): string {
 }
 
 function MiniBarChart({ data }: { data: UsageTimeseriesPoint[] }) {
-  const values = data.map((d) => Number(d.request_count));
+  const values = data.map((d) => Number(d.credits));
   const maxVal = values.length > 0 ? Math.max(...values) : 1;
   const gridCount = 5;
 
@@ -62,7 +62,7 @@ function MiniBarChart({ data }: { data: UsageTimeseriesPoint[] }) {
           {/* Bars */}
           <div className="absolute inset-0 flex items-end justify-around gap-1 px-2">
             {data.map((d, i) => {
-              const val = Number(d.request_count);
+              const val = Number(d.credits);
               const pct = maxVal > 0 ? (val / maxVal) * 100 : 0;
               const dateLabel = fmtDate(d.date);
               return (
@@ -129,87 +129,101 @@ function BreakdownTable({ tab, summary }: { tab: Exclude<BreakdownTab, "credits"
   );
 }
 
-function CreditsPanel({ summary }: { summary: UsageSummary }) {
+/** Always visible (not tab-gated) -- credit status is the single most
+ * consequential number on this page, since it can block the whole team's
+ * access. Tinted by urgency so it reads at a glance without opening anything. */
+function CreditStatusBanner({ summary, plan }: { summary: UsageSummary; plan: CreditPlan | null }) {
   const { t } = useTranslation("admin");
-  const [plan, setPlan] = useState<CreditPlan | null>(null);
-  const [draft, setDraft] = useState<CreditPlan>({ monthly_credits: 0, alert_threshold_pct: 80, overage_enabled: false });
+  const pct = summary.used_pct;
+  const remaining = Math.max(summary.credits_included - summary.credits_used, 0);
+  const threshold = plan?.alert_threshold_pct ?? 80;
+  const urgency = pct >= 100 ? "danger" : pct >= threshold ? "warning" : "success";
+  const tone = {
+    danger: { border: "border-danger/40", bg: "bg-danger-soft", bar: "bg-danger" },
+    warning: { border: "border-warning/40", bg: "bg-warning-soft", bar: "bg-warning" },
+    success: { border: "border-line", bg: "bg-card", bar: "bg-success" },
+  }[urgency];
+
+  return (
+    <div className={`border p-4 ${tone.border} ${tone.bg}`}>
+      <div className="flex items-center gap-2 text-tertiary">
+        <Wallet className="h-4 w-4" />
+        <span className="eyebrow">{t("usage.creditStatusTitle")}</span>
+      </div>
+      <div className="mt-2 flex flex-wrap items-baseline justify-between gap-2">
+        <span className="text-2xl font-extrabold tabular-nums tracking-tight text-primary">
+          {summary.credits_used} / {summary.credits_included}
+        </span>
+        <span className="text-sm font-medium text-secondary">{pct}%</span>
+      </div>
+      <div className="mt-2 h-2 w-full bg-line">
+        <div className={`h-2 ${tone.bar}`} style={{ width: `${Math.min(pct, 100)}%` }} />
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <span className="text-xs font-medium text-secondary">{t("usage.creditsRemaining", { count: remaining })}</span>
+        <Tag variant={summary.overage_enabled ? "warning" : "neutral"}>
+          {summary.overage_enabled ? t("usage.overageEnabled") : t("usage.overageDisabled")}
+        </Tag>
+      </div>
+    </div>
+  );
+}
+
+/** The settings form only -- status display lives in CreditStatusBanner now,
+ * always visible above, so this tab is purely for configuring the plan. */
+function CreditPlanSettings({ plan, onSaved }: { plan: CreditPlan | null; onSaved: (p: CreditPlan) => void }) {
+  const { t } = useTranslation("admin");
+  const [draft, setDraft] = useState<CreditPlan>(plan ?? { monthly_credits: 0, alert_threshold_pct: 80, overage_enabled: false });
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    api.getCreditPlan()
-      .then((p) => { setPlan(p); setDraft(p); })
-      .catch(() => setPlan(null));
-  }, []);
+    if (plan) setDraft(plan);
+  }, [plan]);
 
   async function save() {
     setSaving(true);
     try {
-      const updated = await api.updateCreditPlan(draft);
-      setPlan(updated);
+      onSaved(await api.updateCreditPlan(draft));
     } finally {
       setSaving(false);
     }
   }
 
-  const pct = summary.used_pct;
-  const remaining = Math.max(summary.credits_included - summary.credits_used, 0);
-  const barColor = pct >= 100 ? "bg-danger" : pct >= (plan?.alert_threshold_pct ?? 80) ? "bg-warning" : "bg-success";
-
   return (
-    <div className="space-y-4">
-      <div>
-        <div className="mb-1.5 flex items-baseline justify-between">
-          <span className="text-sm font-medium text-primary">
-            {summary.credits_used} / {summary.credits_included}
-          </span>
-          <span className="text-xs text-tertiary">{pct}%</span>
-        </div>
-        <div className="h-2 w-full bg-line">
-          <div className={`h-2 ${barColor}`} style={{ width: `${Math.min(pct, 100)}%` }} />
-        </div>
-        <div className="mt-2 flex items-center gap-2">
-          <span className="text-xs font-medium text-secondary">{t("usage.creditsRemaining", { count: remaining })}</span>
-          <Tag variant={summary.overage_enabled ? "warning" : "neutral"}>
-            {summary.overage_enabled ? t("usage.overageEnabled") : t("usage.overageDisabled")}
-          </Tag>
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-end gap-3 border-t border-line pt-4">
-        <label className="block">
-          <span className="eyebrow">{t("usage.monthlyCreditsLabel")}</span>
-          <Input
-            type="number"
-            min={0}
-            value={draft.monthly_credits}
-            onChange={(e) => setDraft({ ...draft, monthly_credits: Number(e.target.value) })}
-            className="mt-1 w-32"
-          />
-        </label>
-        <label className="block">
-          <span className="eyebrow">{t("usage.alertThresholdLabel")}</span>
-          <Input
-            type="number"
-            min={1}
-            max={100}
-            value={draft.alert_threshold_pct}
-            onChange={(e) => setDraft({ ...draft, alert_threshold_pct: Number(e.target.value) })}
-            className="mt-1 w-24"
-          />
-        </label>
-        <label className="flex items-center gap-2 pb-2">
-          <input
-            type="checkbox"
-            role="switch"
-            checked={draft.overage_enabled}
-            onChange={(e) => setDraft({ ...draft, overage_enabled: e.target.checked })}
-          />
-          <span className="text-sm text-secondary">{t("usage.overageToggleLabel")}</span>
-        </label>
-        <Button variant="primary" size="sm" onClick={save} disabled={saving} className="ml-auto">
-          {saving ? t("usage.saving") : t("usage.save")}
-        </Button>
-      </div>
+    <div className="flex flex-wrap items-end gap-3">
+      <label className="block">
+        <span className="eyebrow">{t("usage.monthlyCreditsLabel")}</span>
+        <Input
+          type="number"
+          min={0}
+          value={draft.monthly_credits}
+          onChange={(e) => setDraft({ ...draft, monthly_credits: Number(e.target.value) })}
+          className="mt-1 w-32"
+        />
+      </label>
+      <label className="block">
+        <span className="eyebrow">{t("usage.alertThresholdLabel")}</span>
+        <Input
+          type="number"
+          min={1}
+          max={100}
+          value={draft.alert_threshold_pct}
+          onChange={(e) => setDraft({ ...draft, alert_threshold_pct: Number(e.target.value) })}
+          className="mt-1 w-24"
+        />
+      </label>
+      <label className="flex items-center gap-2 pb-2">
+        <input
+          type="checkbox"
+          role="switch"
+          checked={draft.overage_enabled}
+          onChange={(e) => setDraft({ ...draft, overage_enabled: e.target.checked })}
+        />
+        <span className="text-sm text-secondary">{t("usage.overageToggleLabel")}</span>
+      </label>
+      <Button variant="primary" size="sm" onClick={save} disabled={saving} className="ml-auto">
+        {saving ? t("usage.saving") : t("usage.save")}
+      </Button>
     </div>
   );
 }
@@ -219,6 +233,7 @@ export default function AdminUsage() {
   const [summary, setSummary] = useState<UsageSummary | null>(null);
   const [timeseries, setTimeseries] = useState<UsageTimeseriesPoint[]>([]);
   const [recent, setRecent] = useState<RecentUsageItem[]>([]);
+  const [plan, setPlan] = useState<CreditPlan | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [breakdownTab, setBreakdownTab] = useState<BreakdownTab>("agent");
@@ -229,14 +244,16 @@ export default function AdminUsage() {
     setLoading(true);
     setError(null);
     try {
-      const [s, ts, r] = await Promise.all([
+      const [s, ts, r, p] = await Promise.all([
         api.getUsageSummary(),
         api.getUsageTimeseries({ days: chartDays }),
         api.getRecentUsage({ limit: RECENT_PAGE_SIZE, offset: recentPage * RECENT_PAGE_SIZE }),
+        api.getCreditPlan().catch(() => null),
       ]);
       setSummary(s);
       setTimeseries(ts);
       setRecent(r);
+      setPlan(p);
     } catch (e: any) {
       setError(e.message || t("usage.loadFailed"));
     } finally {
@@ -275,17 +292,12 @@ export default function AdminUsage() {
         </div>
       )}
 
-      {/* Summary cards */}
+      {/* Credit status - always visible, the most consequential number on this page */}
+      {summary && <CreditStatusBanner summary={summary} plan={plan} />}
+
+      {/* Secondary stats */}
       {summary && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Card padding="sm">
-            <div className="mb-2 flex items-center gap-2 text-tertiary">
-              <Cpu className="h-4 w-4" />
-              <span className="eyebrow">{t("usage.creditsUsedCard")}</span>
-            </div>
-            <p className="text-2xl font-extrabold tabular-nums tracking-tight text-primary">{summary.credits_used}</p>
-            <p className="mt-1 text-xs text-tertiary">{t("usage.ofCreditsIncluded", { count: summary.credits_included })}</p>
-          </Card>
           <Card padding="sm">
             <div className="mb-2 flex items-center gap-2 text-tertiary">
               <BarChart3 className="h-4 w-4" />
@@ -324,13 +336,17 @@ export default function AdminUsage() {
                 { value: "agent", label: t("usage.byAgent") },
                 { value: "user", label: t("usage.byUser") },
                 { value: "model", label: t("usage.byModel") },
-                { value: "credits", label: t("usage.byCredits") },
+                { value: "credits", label: t("usage.planSettingsTab") },
               ]}
               value={breakdownTab}
               onChange={(v) => setBreakdownTab(v as BreakdownTab)}
             />
           </div>
-          {breakdownTab === "credits" ? <CreditsPanel summary={summary} /> : <BreakdownTable tab={breakdownTab} summary={summary} />}
+          {breakdownTab === "credits" ? (
+            <CreditPlanSettings plan={plan} onSaved={setPlan} />
+          ) : (
+            <BreakdownTable tab={breakdownTab} summary={summary} />
+          )}
         </Card>
       )}
 

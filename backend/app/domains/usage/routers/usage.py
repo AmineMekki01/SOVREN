@@ -46,6 +46,7 @@ class CreditPlanUpdate(BaseModel):
 class TimeseriesPoint(BaseModel):
     date: str
     request_count: int
+    credits: int = 0
 
 
 class RecentUsageItem(BaseModel):
@@ -206,16 +207,23 @@ async def get_usage_timeseries(
         select(
             func.date(TokenUsage.created_at).label("date"),
             func.count(TokenUsage.id).label("request_count"),
+            func.coalesce(func.sum(TokenUsage.estimated_cost_usd), 0.0).label("cost_usd"),
         )
         .where(*filters)
         .group_by(text("date"))
         .order_by(text("date"))
     )
 
+    from app.core.config import settings
+    from app.core.pricing import usd_cost_to_credits
+
+    fx = settings.usd_to_eur_rate
+
     return [
         TimeseriesPoint(
             date=str(r.date),
             request_count=int(r.request_count),
+            credits=usd_cost_to_credits(float(r.cost_usd), fx),
         )
         for r in rows
     ]

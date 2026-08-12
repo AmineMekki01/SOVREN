@@ -114,6 +114,30 @@ async def test_usage_timeseries_agent_filter(client, admin_headers):
     assert isinstance(res.json(), list)
 
 
+async def test_usage_timeseries_includes_credits(client, admin_headers, session_factory):
+    from app.core.config import settings
+    from app.core.pricing import credits_to_eur
+
+    async with session_factory() as session:
+        admin = await session.scalar(select(User).where(User.email == "admin@example.com"))
+        session.add(TokenUsage(
+            user_id=admin.id,
+            agent_slug="hr",
+            model="gpt-5.4-nano",
+            input_tokens=100,
+            output_tokens=50,
+            total_tokens=150,
+            estimated_cost_usd=credits_to_eur(60) / settings.usd_to_eur_rate,
+        ))
+        await session.commit()
+
+    res = await client.get("/api/admin/usage/timeseries?days=7", headers=admin_headers)
+    assert res.status_code == 200
+    points = res.json()
+    assert len(points) == 1
+    assert points[0]["credits"] == 60
+
+
 async def test_recent_usage(client, admin_headers, session_factory):
     async with session_factory() as session:
         admin = await session.scalar(select(User).where(User.email == "admin@example.com"))

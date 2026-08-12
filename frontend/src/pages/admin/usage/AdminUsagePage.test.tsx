@@ -36,8 +36,8 @@ function makeCreditPlan(overrides: Partial<CreditPlan> = {}): CreditPlan {
 
 function makeTimeseries(): UsageTimeseriesPoint[] {
   return [
-    { date: "2026-01-01", request_count: 10 },
-    { date: "2026-01-02", request_count: 20 },
+    { date: "2026-01-01", request_count: 10, credits: 5 },
+    { date: "2026-01-02", request_count: 20, credits: 12 },
   ];
 }
 
@@ -68,10 +68,17 @@ describe("AdminUsagePage", () => {
     expect(container.querySelector(".animate-spin")).toBeInTheDocument();
   });
 
-  it("loads and renders the summary cards and the agent breakdown by default", async () => {
+  it("shows the credit status banner always, without needing a tab click", async () => {
     render(<AdminUsage />);
 
-    expect(await screen.findByText("250")).toBeInTheDocument();
+    expect(await screen.findByText("250 / 1000")).toBeInTheDocument();
+    expect(screen.getByText("usage.creditsRemaining")).toBeInTheDocument();
+  });
+
+  it("loads and renders the agent breakdown by default", async () => {
+    render(<AdminUsage />);
+
+    await screen.findByText("250 / 1000");
     expect(screen.getAllByText("hr").length).toBeGreaterThan(0);
   });
 
@@ -86,7 +93,7 @@ describe("AdminUsagePage", () => {
     const user = userEvent.setup();
     render(<AdminUsage />);
 
-    await screen.findByText("250");
+    await screen.findByText("250 / 1000");
     await user.click(screen.getByRole("button", { name: "usage.byUser" }));
 
     expect(screen.getAllByText("jane@example.com").length).toBeGreaterThan(0);
@@ -96,7 +103,7 @@ describe("AdminUsagePage", () => {
     const user = userEvent.setup();
     render(<AdminUsage />);
 
-    await screen.findByText("250");
+    await screen.findByText("250 / 1000");
     await user.selectOptions(screen.getByDisplayValue("usage.days30"), "7");
 
     await waitFor(() =>
@@ -123,7 +130,7 @@ describe("AdminUsagePage", () => {
     vi.mocked(api.getRecentUsage).mockResolvedValue(fullPage);
     render(<AdminUsage />);
 
-    await screen.findByText("250");
+    await screen.findByText("250 / 1000");
     await user.click(screen.getByText("usage.nextPage"));
 
     await waitFor(() =>
@@ -135,7 +142,7 @@ describe("AdminUsagePage", () => {
     const user = userEvent.setup();
     render(<AdminUsage />);
 
-    await screen.findByText("250");
+    await screen.findByText("250 / 1000");
     await user.click(screen.getByText("usage.refresh"));
 
     await waitFor(() => expect(api.getUsageSummary).toHaveBeenCalledTimes(2));
@@ -148,16 +155,14 @@ describe("AdminUsagePage", () => {
     expect(await screen.findByText("Usage unavailable")).toBeInTheDocument();
   });
 
-  it("Credits tab shows used/included/percent and the plan form", async () => {
+  it("the plan settings tab shows the form, seeded with the current plan", async () => {
     const user = userEvent.setup();
     render(<AdminUsage />);
 
-    await screen.findByText("250");
-    await user.click(screen.getByRole("button", { name: "usage.byCredits" }));
+    await screen.findByText("250 / 1000");
+    await user.click(screen.getByRole("button", { name: "usage.planSettingsTab" }));
 
-    expect(await screen.findByText("250 / 1000")).toBeInTheDocument();
-    expect(screen.getByText("usage.creditsRemaining")).toBeInTheDocument();
-    expect(screen.getByDisplayValue("1000")).toBeInTheDocument();
+    expect(await screen.findByDisplayValue("1000")).toBeInTheDocument();
     expect(screen.getByDisplayValue("80")).toBeInTheDocument();
   });
 
@@ -166,8 +171,8 @@ describe("AdminUsagePage", () => {
     vi.mocked(api.updateCreditPlan).mockResolvedValue(makeCreditPlan({ monthly_credits: 2000 }));
     render(<AdminUsage />);
 
-    await screen.findByText("250");
-    await user.click(screen.getByRole("button", { name: "usage.byCredits" }));
+    await screen.findByText("250 / 1000");
+    await user.click(screen.getByRole("button", { name: "usage.planSettingsTab" }));
     await screen.findByDisplayValue("1000");
 
     await user.clear(screen.getByLabelText("usage.monthlyCreditsLabel"));

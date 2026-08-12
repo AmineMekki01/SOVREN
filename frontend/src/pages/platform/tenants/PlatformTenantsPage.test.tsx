@@ -87,7 +87,7 @@ describe("PlatformTenantsPage", () => {
     expect(screen.getByTitle("tenants.usersLabel")).toBeInTheDocument();
   });
 
-  it("expanded row shows Sovren credits used and their EUR value", async () => {
+  it("expanded row shows Sovren credits used and their EUR value, grouped under Economics", async () => {
     const user = userEvent.setup();
     vi.mocked(api.listTenants).mockResolvedValue([makeTenant()]);
     render(<PlatformTenantsPage />);
@@ -95,8 +95,29 @@ describe("PlatformTenantsPage", () => {
     await screen.findByText("Acme Ltd");
     await user.click(screen.getByRole("button", { name: "tenants.detailsToggle" }));
 
+    expect(screen.getByText("tenants.usageSectionLabel")).toBeInTheDocument();
+    expect(screen.getByText("tenants.economicsSectionLabel")).toBeInTheDocument();
     expect(screen.getByTitle("tenants.creditsUsedTooltip")).toBeInTheDocument();
-    expect(screen.getByText("500")).toBeInTheDocument();
+    expect(screen.getByText("tenants.creditsUsedLabel")).toBeInTheDocument();
+  });
+
+  it("collapsed row shows a profitability indicator without expanding", async () => {
+    vi.mocked(api.listTenants).mockResolvedValue([makeTenant()]);
+    render(<PlatformTenantsPage />);
+
+    await screen.findByText("Acme Ltd");
+    // makeTenant: margin_eur=160 (positive) -> profitable indicator
+    expect(screen.getByTitle("tenants.profitable")).toBeInTheDocument();
+  });
+
+  it("shows a losing-money indicator when margin is negative", async () => {
+    vi.mocked(api.listTenants).mockResolvedValue([
+      makeTenant({ billing: { contract_price_eur: 50, seats: 5, mrr_eur: 50, cogs_30d_eur: 100, margin_eur: -50, margin_pct: -100, fx_rate: 1.08 } }),
+    ]);
+    render(<PlatformTenantsPage />);
+
+    await screen.findByText("Acme Ltd");
+    expect(screen.getByTitle("tenants.losingMoney")).toBeInTheDocument();
   });
 
   it("suspending an active tenant calls the API with the suspended status", async () => {

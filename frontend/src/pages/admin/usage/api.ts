@@ -20,6 +20,7 @@ export interface CreditPlan {
 export interface UsageTimeseriesPoint {
   date: string;
   request_count: number;
+  credits: number;
 }
 
 export interface RecentUsageItem {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { BarChart3, Coins, Cpu, Building2, RefreshCw, AlertTriangle, X, Wallet } from "lucide-react";
+import { BarChart3, Coins, Cpu, Building2, RefreshCw, AlertTriangle, X } from "lucide-react";
 import { api, type PlatformUsageSummary, type PlatformUsageTimeseriesPoint } from "@/lib/api";
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
 
@@ -204,15 +204,19 @@ export default function PlatformUsage() {
       )}
 
       {summary && (
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <SummaryCard
             icon={BarChart3}
             label={t("usage.totalTokens")}
             value={formatTokens(summary.total_tokens)}
             sub={t("usage.inOut", { in: formatTokens(summary.input_tokens), out: formatTokens(summary.output_tokens) })}
           />
-          <SummaryCard icon={Coins} label={t("usage.estCost")} value={formatCost(summary.total_cost_usd)} sub={t("usage.realCostSub")} />
-          <SummaryCard icon={Wallet} label={t("usage.sovrenCreditsUsed")} value={String(summary.credits_used)} sub={formatEur(summary.credits_value_eur)} />
+          <SummaryCard
+            icon={Coins}
+            label={t("usage.realCostCard")}
+            value={formatCost(summary.total_cost_usd)}
+            sub={t("usage.creditsEquivalentSub", { count: summary.credits_used, amount: formatEur(summary.credits_value_eur) })}
+          />
           <SummaryCard icon={Cpu} label={t("usage.requests")} value={String(summary.total_requests)} sub={t("usage.llmCalls")} />
           <SummaryCard icon={Building2} label={t("usage.tenantsWithUsage")} value={String(summary.by_tenant.length)} sub={periodLabel} />
         </div>
@@ -258,8 +262,6 @@ export default function PlatformUsage() {
                   <th className="pb-2 pr-4 font-medium">{t("usage.colTenant")}</th>
                   <th className="pb-2 pr-4 font-medium text-right">{t("usage.colTokens")}</th>
                   <th className="pb-2 pr-4 font-medium text-right">{t("usage.colCost")}</th>
-                  <th className="pb-2 pr-4 font-medium text-right">{t("usage.colCredits")}</th>
-                  <th className="pb-2 pr-4 font-medium text-right">{t("usage.colCreditsValue")}</th>
                   <th className="pb-2 font-medium text-right">{t("usage.colRequests")}</th>
                 </tr>
               </thead>
@@ -276,9 +278,12 @@ export default function PlatformUsage() {
                       </button>
                     </td>
                     <td className="py-2 pr-4 text-right text-secondary">{formatTokens(row.tokens)}</td>
-                    <td className="py-2 pr-4 text-right text-secondary">{formatCost(row.cost)}</td>
-                    <td className="py-2 pr-4 text-right text-secondary">{row.credits}</td>
-                    <td className="py-2 pr-4 text-right text-secondary">{formatEur(row.credits_value_eur)}</td>
+                    <td className="py-2 pr-4 text-right text-secondary">
+                      {formatCost(row.cost)}
+                      <span className="ml-1 text-tertiary">
+                        {t("usage.creditsEquivalentInline", { count: row.credits, amount: formatEur(row.credits_value_eur) })}
+                      </span>
+                    </td>
                     <td className="py-2 text-right text-secondary">{row.requests}</td>
                   </tr>
                 ))}
