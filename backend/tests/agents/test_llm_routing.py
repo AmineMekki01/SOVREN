@@ -147,14 +147,40 @@ def test_reasoning_effort_is_ignored_for_openai_models_without_the_flag(monkeypa
     assert m.model_kwargs.get("reasoning_effort") == "none"
 
 
-def test_non_openai_models_do_not_get_reasoning_effort():
-    """Scaleway/Anthropic/Mistral don't have this constraint -- only set the
-    param where it's actually needed."""
+def test_models_without_the_reasoning_flag_never_get_the_param():
+    """glm-5.2 (Scaleway) doesn't declare supports_reasoning_effort, so the
+    param must never be set for it, requested or not."""
     m = _unwrap(get_chat_model("glm-5.2"))
     assert "reasoning_effort" not in m.model_kwargs
 
+    m2 = _unwrap(get_chat_model("glm-5.2", reasoning_effort="high"))
+    assert "reasoning_effort" not in m2.model_kwargs
+
+
+def test_claude_does_not_get_a_none_default_when_reasoning_not_requested():
+    """Unlike OpenAI's reasoning models, Anthropic defaults to thinking off
+    -- no explicit opt-out needed, so plain calls should carry no param."""
     a = _unwrap(get_chat_model("claude-opus-4-8"))
     assert "reasoning_effort" not in a.model_kwargs
+
+
+def test_reasoning_effort_applies_to_claude_models():
+    """litellm 1.92 bridges reasoning_effort to Anthropic's extended-thinking
+    budget for every current Claude entry (verified against litellm's own
+    model_cost map: all four declare supports_reasoning). Not verified live
+    against a real Anthropic key in this environment."""
+    a = _unwrap(get_chat_model("claude-opus-4-8", reasoning_effort="high"))
+    assert a.model_kwargs.get("reasoning_effort") == "high"
+
+
+def test_claude_forces_temperature_to_1_only_when_reasoning_is_engaged():
+    """Anthropic's constraint is narrower than OpenAI's: temperature=1 is
+    required only while extended thinking is actually on, not unconditionally."""
+    plain = _unwrap(get_chat_model("claude-opus-4-8", temperature=0.4))
+    assert plain.temperature == 0.4
+
+    reasoning = _unwrap(get_chat_model("claude-opus-4-8", temperature=0.4, reasoning_effort="high"))
+    assert reasoning.temperature == 1
 
 
 def test_gpt_5_family_forces_temperature_to_1_regardless_of_the_caller():

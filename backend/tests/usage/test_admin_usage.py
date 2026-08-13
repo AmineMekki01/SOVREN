@@ -54,12 +54,12 @@ async def test_usage_summary_with_data(client, admin_headers, session_factory):
     assert res.status_code == 200
     data = res.json()
     assert data["total_requests"] == 3
-    assert data["by_agent"] == [{"agent_slug": "hr", "requests": 3, "credits": 0}]
+    assert data["by_agent"] == [{"agent_slug": "hr", "requests": 3, "credits": 1}]
 
 
 async def test_usage_summary_breakdown_rows_include_credits(client, admin_headers, session_factory):
     from app.core.config import settings
-    from app.core.pricing import credits_to_eur
+    from app.core.pricing import COST_MARKUP, credits_to_eur
 
     async with session_factory() as session:
         admin = await session.scalar(select(User).where(User.email == "admin@example.com"))
@@ -70,7 +70,7 @@ async def test_usage_summary_breakdown_rows_include_credits(client, admin_header
             input_tokens=100,
             output_tokens=50,
             total_tokens=150,
-            estimated_cost_usd=credits_to_eur(40) / settings.usd_to_eur_rate,
+            estimated_cost_usd=credits_to_eur(40) / settings.usd_to_eur_rate / COST_MARKUP,
         ))
         await session.commit()
     res = await client.get("/api/admin/usage/summary", headers=admin_headers)
@@ -116,7 +116,7 @@ async def test_usage_timeseries_agent_filter(client, admin_headers):
 
 async def test_usage_timeseries_includes_credits(client, admin_headers, session_factory):
     from app.core.config import settings
-    from app.core.pricing import credits_to_eur
+    from app.core.pricing import COST_MARKUP, credits_to_eur
 
     async with session_factory() as session:
         admin = await session.scalar(select(User).where(User.email == "admin@example.com"))
@@ -127,7 +127,7 @@ async def test_usage_timeseries_includes_credits(client, admin_headers, session_
             input_tokens=100,
             output_tokens=50,
             total_tokens=150,
-            estimated_cost_usd=credits_to_eur(60) / settings.usd_to_eur_rate,
+            estimated_cost_usd=credits_to_eur(60) / settings.usd_to_eur_rate / COST_MARKUP,
         ))
         await session.commit()
 
@@ -178,7 +178,7 @@ async def test_recent_usage_pagination(client, admin_headers, session_factory):
 async def test_usage_summary_includes_credit_plan_fields(client, ai_admin_headers, session_factory, default_tenant_row):
     from app.models import TenantCreditPlan
     from app.core.config import settings
-    from app.core.pricing import credits_to_eur
+    from app.core.pricing import COST_MARKUP, credits_to_eur
     from app.models import TokenUsage
     import uuid as uuid_mod
 
@@ -187,7 +187,7 @@ async def test_usage_summary_includes_credit_plan_fields(client, ai_admin_header
         session.add(TokenUsage(
             tenant_id=default_tenant_row, user_id=uuid_mod.uuid4(), agent_slug="hr", model="m",
             input_tokens=1, output_tokens=1, total_tokens=2,
-            estimated_cost_usd=credits_to_eur(250) / settings.usd_to_eur_rate,
+            estimated_cost_usd=credits_to_eur(250) / settings.usd_to_eur_rate / COST_MARKUP,
         ))
         await session.commit()
 

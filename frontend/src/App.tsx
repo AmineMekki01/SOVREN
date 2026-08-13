@@ -29,6 +29,7 @@ import AdminUsage from "@/pages/admin/usage/AdminUsagePage";
 import NotificationsPage from "@/pages/admin/notifications/NotificationsPage";
 import AdminTraceView from "@/pages/admin/traces/AdminTraceViewPage";
 import AboutPage from "@/pages/public/AboutPage";
+import PricingPage from "@/pages/public/PricingPage";
 import ChatPage from "@/pages/chat/ChatPage";
 import HomePage from "@/pages/public/HomePage";
 import LoginPage from "@/pages/public/LoginPage";
@@ -72,6 +73,7 @@ export default function App() {
       />
       <Route path="/" element={user ? <ErrorBoundary resetKey={location.pathname}><ChatPage /></ErrorBoundary> : <HomePage />} />
       <Route path="/about" element={<AboutPage />} />
+      <Route path="/pricing" element={<PricingPage />} />
       <Route path="/request-access" element={<RequestAccessPage />} />
       <Route
         path="/accept-invite"

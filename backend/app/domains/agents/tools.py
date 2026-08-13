@@ -124,7 +124,7 @@ async def web_search(
     from app.core.config import settings
 
     if not settings.linkup_api_key:
-        return json.dumps({"text": "Web search is not configured (missing LINKUP_API_KEY).", "sources": []})
+        return json.dumps({"text": "Web search is not configured (missing LINKUP_API_KEY).", "sources": [], "billable": False})
 
     max_results = max(1, min(max_results or 5, 20))
 
@@ -141,7 +141,7 @@ async def web_search(
 
         results = response.results
         if not results:
-            return json.dumps({"text": "No results found on the web.", "sources": []})
+            return json.dumps({"text": "No results found on the web.", "sources": [], "billable": True})
 
         lines = []
         sources = []
@@ -152,10 +152,10 @@ async def web_search(
             lines.append(f"[{i}] {title}\n{url}\n{content[:600]}")
             sources.append({"rank": i, "title": title, "url": url, "id": url})
         formatted = "\n\n---\n\n".join(lines)
-        return json.dumps({"text": _wrap_untrusted(formatted, "web_search"), "sources": sources})
+        return json.dumps({"text": _wrap_untrusted(formatted, "web_search"), "sources": sources, "billable": True})
     except Exception as exc:
         logger.exception("Linkup search failed")
-        return json.dumps({"text": f"Web search error: {exc}", "sources": []})
+        return json.dumps({"text": f"Web search error: {exc}", "sources": [], "billable": False})
 
 
 @tool

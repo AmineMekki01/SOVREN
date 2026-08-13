@@ -259,7 +259,7 @@ async def test_margin_is_revenue_minus_converted_cogs(client, staff_headers, a_t
     await client.patch(
         f"/api/platform/tenants/{a_tenant}/billing",
         headers=staff_headers,
-        json={"contract_price_eur": 100},
+        json={"contract_price_eur": 200},
     )
     r = await client.get("/api/platform/tenants", headers=staff_headers)
     row = next(t for t in r.json() if t["id"] == str(a_tenant))
@@ -283,14 +283,14 @@ async def test_updating_contract_price_provisions_the_tenant_credit_plan(client,
     r = await client.patch(
         f"/api/platform/tenants/{a_tenant}/billing",
         headers=staff_headers,
-        json={"contract_price_eur": 100},
+        json={"contract_price_eur": 200},
     )
     assert r.status_code == 200
 
     async with session_factory() as session:
         plan = await session.scalar(select(TenantCreditPlan).where(TenantCreditPlan.tenant_id == a_tenant))
     assert plan is not None
-    assert plan.monthly_credits == eur_to_credits(100)
+    assert plan.monthly_credits == eur_to_credits(200)
 
 
 @pytest.mark.asyncio
@@ -327,12 +327,13 @@ async def test_updating_contract_price_again_updates_the_existing_plan_without_r
 async def test_tenant_metrics_include_sovren_credit_figures(client, staff_headers, a_tenant, session_factory):
     import uuid as uuid_mod
 
-    from app.core.pricing import credits_to_eur
+    from app.core.pricing import COST_MARKUP, credits_to_eur
     from app.core.config import settings
     from app.models import TokenUsage
 
-    # Seed a USD spend that converts to exactly 500 credits via the fx rate.
-    spend_usd = credits_to_eur(500) / settings.usd_to_eur_rate
+    # Seed a USD spend that converts to exactly 500 billed credits via the
+    # fx rate and the cost markup.
+    spend_usd = credits_to_eur(500) / settings.usd_to_eur_rate / COST_MARKUP
     async with session_factory() as session:
         session.add(TokenUsage(
             tenant_id=a_tenant, user_id=uuid_mod.uuid4(), agent_slug="hr", model="m",
@@ -355,6 +356,44 @@ async def test_negative_prices_are_rejected(client, staff_headers, a_tenant):
         json={"contract_price_eur": -50},
     )
     assert r.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_contract_price_below_minimum_is_rejected(client, staff_headers, a_tenant):
+    """A nonzero contract must clear the sales-assisted-account floor -- a
+    tiny price wouldn't cover the cost of landing and supporting it."""
+    from app.core.pricing import MIN_CONTRACT_PRICE_EUR
+
+    r = await client.patch(
+        f"/api/platform/tenants/{a_tenant}/billing",
+        headers=staff_headers,
+        json={"contract_price_eur": MIN_CONTRACT_PRICE_EUR - 1},
+    )
+    assert r.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_contract_price_of_zero_is_still_allowed_below_the_minimum(client, staff_headers, a_tenant):
+    """Zero means "no contract negotiated yet", a distinct state from "the
+    cheapest possible plan" -- the floor must not block it."""
+    r = await client.patch(
+        f"/api/platform/tenants/{a_tenant}/billing",
+        headers=staff_headers,
+        json={"contract_price_eur": 0},
+    )
+    assert r.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_contract_price_at_the_minimum_is_accepted(client, staff_headers, a_tenant):
+    from app.core.pricing import MIN_CONTRACT_PRICE_EUR
+
+    r = await client.patch(
+        f"/api/platform/tenants/{a_tenant}/billing",
+        headers=staff_headers,
+        json={"contract_price_eur": MIN_CONTRACT_PRICE_EUR},
+    )
+    assert r.status_code == 200
 
 
 @pytest.mark.asyncio

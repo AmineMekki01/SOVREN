@@ -9,13 +9,21 @@ logger = logging.getLogger(__name__)
 _warned: set[str] = set()
 
 CREDIT_VALUE_EUR = 0.01
-"""One Sovren credit = EUR 0.01. Platform-wide, fixed -- not negotiated per
-tenant (see docs/superpowers/specs/2026-08-12-token-credit-system-design.md).
-All tenant-facing pricing (credits, contract price) is EUR-denominated. Real
-provider cost stays tracked in USD (`TokenUsage.estimated_cost_usd`) since
-that's the currency our invoices actually come in -- converting USD spend
-into credits goes through the prevailing USD->EUR rate first via
-`usd_cost_to_credits`, rather than treating a USD cost as if it were EUR."""
+MIN_CONTRACT_PRICE_EUR = 150.0
+"""Floor for a real, negotiated contract -- below this, a sales-assisted
+account likely doesn't clear the cost of landing and supporting it. Zero
+stays valid separately (see TenantBillingUpdate validation): it means "no
+contract negotiated yet", not "the cheapest possible plan"."""
+TOOL_COST_USD = {
+    "web_search": 0.006,
+}
+COST_MARKUP = 2.0
+"""Tenants are billed 2x real provider cost (~50% gross margin before any
+unused-allowance headroom). Applied once, here, in usd_cost_to_billed_eur --
+every credit-debit path (enforcement, dashboards) must route through it so
+what blocks a conversation matches what a tenant's usage page shows as
+"used". Never applied to eur_to_credits, which is the sell side: a
+tenant's contract price buys credits at face value, 1 credit = EUR 0.01."""
 
 
 def eur_to_credits(eur: float) -> int:
@@ -28,10 +36,18 @@ def credits_to_eur(credits: int) -> float:
     return round(credits * CREDIT_VALUE_EUR, 6)
 
 
+def usd_cost_to_billed_eur(usd: float, fx_rate: float) -> float:
+    """Convert real USD provider cost into the marked-up EUR amount actually
+    billed against a tenant's credit allowance."""
+    return usd * fx_rate * COST_MARKUP
+
+
 def usd_cost_to_credits(usd: float, fx_rate: float) -> int:
     """Convert a USD cost (as tracked on TokenUsage.estimated_cost_usd) into
-    Sovren credits, via the prevailing USD->EUR rate (`settings.usd_to_eur_rate`)."""
-    return eur_to_credits(usd * fx_rate)
+    Sovren credits actually debited from a tenant's allowance -- i.e. real
+    cost marked up via usd_cost_to_billed_eur, then priced at
+    CREDIT_VALUE_EUR per credit."""
+    return eur_to_credits(usd_cost_to_billed_eur(usd, fx_rate))
 
 
 def _lookup_pricing(model: str) -> tuple[float, float]:

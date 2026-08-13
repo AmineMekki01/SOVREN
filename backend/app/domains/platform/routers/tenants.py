@@ -18,7 +18,7 @@ from app.models import (
     User,
 )
 from app.core.config import settings
-from app.core.pricing import eur_to_credits, usd_cost_to_credits, credits_to_eur
+from app.core.pricing import MIN_CONTRACT_PRICE_EUR, eur_to_credits, usd_cost_to_credits, credits_to_eur
 from app.domains.platform.schemas import (
     TenantBilling,
     TenantBillingUpdate,
@@ -152,6 +152,12 @@ async def update_tenant_billing(
     tenant = await db.get(Tenant, tenant_id)
     if tenant is None:
         raise HTTPException(status_code=404, detail="Tenant not found")
+
+    if 0 < body.contract_price_eur < MIN_CONTRACT_PRICE_EUR:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Contract price must be €0 (no contract) or at least €{MIN_CONTRACT_PRICE_EUR:.0f}/month.",
+        )
 
     tenant.contract_price_eur = body.contract_price_eur
 

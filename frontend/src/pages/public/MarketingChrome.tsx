@@ -52,6 +52,9 @@ export function MarketingNav() {
           <NavLink to="/about" className={linkClass}>
             {t({ fr: "Notre position", en: "Our position" })}
           </NavLink>
+          <NavLink to="/pricing" className={linkClass}>
+            {t({ fr: "Tarifs", en: "Pricing" })}
+          </NavLink>
 
           <span className="hidden h-4 w-px sm:block" style={{ background: "var(--sov-line)" }} />
 
@@ -94,6 +97,9 @@ export function MarketingFooter() {
           <div className="flex items-center gap-5">
             <Link to="/about" className="sov-muted text-sm transition-colors hover:text-primary">
               {t({ fr: "Notre position", en: "Our position" })}
+            </Link>
+            <Link to="/pricing" className="sov-muted text-sm transition-colors hover:text-primary">
+              {t({ fr: "Tarifs", en: "Pricing" })}
             </Link>
             <Link to="/login" className="sov-muted text-sm transition-colors hover:text-primary">
               {t({ fr: "Se connecter", en: "Sign in" })}

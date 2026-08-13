@@ -86,11 +86,15 @@ def get_chat_model(
         temperature: The temperature for the model
         reasoning_effort: "low" | "medium" | "high" to make the model reason
             harder before answering. Only takes effect for catalogue entries
-            with `supports_reasoning_effort=True` -- litellm bridges those to
-            OpenAI's /v1/responses endpoint transparently (see catalogue.py).
-            Ignored for every other model, silently, so callers that don't
-            care about reasoning depth (internal/infra calls, other
-            providers) don't need to know which models support this.
+            with `supports_reasoning_effort=True` -- litellm bridges the same
+            "reasoning_effort" param to each provider's own mechanism
+            (OpenAI's /v1/responses reasoning effort, Anthropic's
+            extended-thinking budget, and whatever future reasoning-capable
+            providers get added). Enabling a new provider is just setting
+            the catalogue flag; no provider branch needed here. Ignored for
+            every other model, silently, so callers that don't care about
+            reasoning depth (internal/infra calls, non-reasoning models)
+            don't need to know which models support this.
 
     Returns:
         A concurrency-limited ChatLiteLLM instance
@@ -105,13 +109,19 @@ def get_chat_model(
             f"app/agents/catalogue.py with an explicit provider and jurisdiction."
         )
 
+    is_openai = entry.litellm_model.startswith("openai/")
+    reasoning_engaged = bool(entry.supports_reasoning_effort and reasoning_effort)
+
     model_kwargs: dict[str, Any] = {}
     effective_temperature = temperature
-    if entry.litellm_model.startswith("openai/"):
-        if reasoning_effort and entry.supports_reasoning_effort:
-            model_kwargs["reasoning_effort"] = reasoning_effort
-        else:
-            model_kwargs["reasoning_effort"] = "none"
+    if reasoning_engaged:
+        model_kwargs["reasoning_effort"] = reasoning_effort
+    elif is_openai:
+        model_kwargs["reasoning_effort"] = "none"
+
+    if is_openai:
+        effective_temperature = 1
+    elif reasoning_engaged:
         effective_temperature = 1
 
     raw = ChatLiteLLM(

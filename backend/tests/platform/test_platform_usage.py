@@ -121,13 +121,14 @@ async def test_summary_includes_sovren_credit_figures_overall_and_per_tenant(
     """Real cost (what it's costing us) and the Sovren-credit value of that
     same spend (what it represents to the client) shown side by side, both
     overall and per tenant."""
-    from app.core.pricing import credits_to_eur
+    from app.core.pricing import COST_MARKUP, credits_to_eur
     from app.core.config import settings
 
-    # Seed USD spends that convert to exactly 100/200 credits via the fx rate.
+    # Seed USD spends that convert to exactly 100/200 billed credits via the
+    # fx rate and the cost markup.
     fx = settings.usd_to_eur_rate
-    await _seed_usage(session_factory, default_tenant_row, tokens=150, cost=credits_to_eur(100) / fx)
-    await _seed_usage(session_factory, other_tenant, tokens=300, cost=credits_to_eur(200) / fx)
+    await _seed_usage(session_factory, default_tenant_row, tokens=150, cost=credits_to_eur(100) / fx / COST_MARKUP)
+    await _seed_usage(session_factory, other_tenant, tokens=300, cost=credits_to_eur(200) / fx / COST_MARKUP)
 
     r = await client.get("/api/platform/usage/summary", headers=staff_headers)
     assert r.status_code == 200

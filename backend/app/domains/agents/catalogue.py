@@ -44,22 +44,33 @@ CATALOGUE: tuple[ModelEntry, ...] = (
                supports_reasoning_effort=True),
     ModelEntry("claude-fable-5", "anthropic/claude-fable-5", FRONTIER, _L2,
                1_000_000, "Claude Fable 5", "anthropic_api_key",
-               cost_per_1k_in=0.010, cost_per_1k_out=0.050),
+               cost_per_1k_in=0.010, cost_per_1k_out=0.050,
+               supports_reasoning_effort=True),
     ModelEntry("claude-opus-4-8", "anthropic/claude-opus-4-8", FRONTIER, _L2,
                200_000, "Claude Opus 4.8", "anthropic_api_key",
-               cost_per_1k_in=0.005, cost_per_1k_out=0.025),
+               cost_per_1k_in=0.005, cost_per_1k_out=0.025,
+               supports_reasoning_effort=True),
     ModelEntry("claude-sonnet-5", "anthropic/claude-sonnet-5", FRONTIER, _L2,
                1_000_000, "Claude Sonnet 5", "anthropic_api_key",
-               cost_per_1k_in=0.002, cost_per_1k_out=0.010),
+               cost_per_1k_in=0.002, cost_per_1k_out=0.010,
+               supports_reasoning_effort=True),
     ModelEntry("claude-haiku-4-5", "anthropic/claude-haiku-4-5", FRONTIER, _L2,
                200_000, "Claude Haiku 4.5", "anthropic_api_key",
-               cost_per_1k_in=0.001, cost_per_1k_out=0.005),
+               cost_per_1k_in=0.001, cost_per_1k_out=0.005,
+               supports_reasoning_effort=True),
 
     # -- EU Sovereign via Scaleway, France (L3). Every id verified against
     ModelEntry("glm-5.2", "scaleway/glm-5.2", EU_SOVEREIGN, _L3,
                262_144, "GLM-5.2 (Scaleway)", "scw_secret_key",
                cost_per_1k_in=0.0018, cost_per_1k_out=0.0055,
                emits_reasoning=True, open_weight=True),
+
+    # add deepseek-v4-flash-0731 fro scalway
+    ModelEntry("deepseek-v4-flash-0731", "scaleway/deepseek-v4-flash-0731", EU_SOVEREIGN, _L3,
+               262_144, "DeepSeek v4 Flash (Scaleway)", "scw_secret_key",
+               cost_per_1k_in=0.00004, cost_per_1k_out=0.00008,
+               emits_reasoning=True, open_weight=True),
+
 
     # -- EU Sovereign via Mistral's own API (L3). Needs MISTRAL_API_KEY, which
     ModelEntry("mistral-large-2512", "mistral/mistral-large-2512",

@@ -51,6 +51,7 @@ from app.core.tracing import (
     set_trace_handler,
 )
 from app.domains.chat.services.history_summary import maintain_history_summary
+from app.domains.usage.services.token_tracker import record_tool_usage as _record_tool_usage
 from app.domains.usage.services.token_tracker import record_usage as _record_token_usage
 from app.integrations.s3 import presigned_get_url, presigned_put_url
 
@@ -2155,6 +2156,13 @@ def make_tools_node(
                 if matched:
                     logger.warning("Injection heuristic matched in web_search output: %r", matched)
                     score_injection_heuristic(trace_id, tool_name="web_search", matched_pattern=matched)
+                if parsed.get("billable"):
+                    _spawn_background(_record_tool_usage(
+                        user_id=state.get("user_id"),
+                        agent_slug=current_agent,
+                        tool_name="web_search",
+                        conversation_id=state.get("conversation_id"),
+                    ))
                 results.append(text)
 
             elif name == "create_jira_ticket":

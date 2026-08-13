@@ -10,7 +10,7 @@ from sqlalchemy import func, select, update
 from sse_starlette.sse import EventSourceResponse
 
 from app.domains.agents.content import as_text
-from app.core.pricing import credits_to_eur
+from app.core.pricing import credits_to_eur, usd_cost_to_billed_eur
 from app.domains.agents.graph import _clean_citations, _spawn_background, build_graph
 from app.domains.usage.services.credit_alerts import notify_tenant_admins
 from app.domains.agents.runtime import RuntimeDep
@@ -275,7 +275,7 @@ def _make_stream_response(
             plan = await get_tenant_credit_plan(tenant_id) if tenant_id else None
             if plan:
                 used_usd = await get_tenant_month_spend(tenant_id)
-                used_eur = used_usd * app_settings.usd_to_eur_rate
+                used_eur = usd_cost_to_billed_eur(used_usd, app_settings.usd_to_eur_rate)
                 cap_eur = credits_to_eur(plan.monthly_credits)
                 # monthly_credits <= 0 on a plan that exists means the admin
                 # explicitly zeroed the tenant's allotment -- that's a hard
