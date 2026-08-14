@@ -25,63 +25,79 @@ class ModelEntry:
     emits_reasoning: bool = False
     open_weight: bool = False
     supports_reasoning_effort: bool = False
+    max_output_tokens: int | None = None
 
 
 
 CATALOGUE: tuple[ModelEntry, ...] = (
     # -- Frontier: US providers, EU data residency + zero retention (L2) --
-    ModelEntry("gpt-5.6-sol", "openai/gpt-5.6-sol", FRONTIER, _L2,
-               1_050_000, "GPT-5.6 Sol", "openai_api_key",
+    ModelEntry(id="gpt-5.6-sol", litellm_model="openai/gpt-5.6-sol",
+               profile=FRONTIER, jurisdiction=_L2, context_window=1_050_000,
+               label="GPT-5.6 Sol", api_key_setting="openai_api_key",
                cost_per_1k_in=0.005, cost_per_1k_out=0.030,
-               supports_reasoning_effort=True),
-    ModelEntry("gpt-5.6-terra", "openai/gpt-5.6-terra", FRONTIER, _L2,
-               1_050_000, "GPT-5.6 Terra", "openai_api_key",
+               supports_reasoning_effort=True, max_output_tokens=128_000),
+    ModelEntry(id="gpt-5.6-terra", litellm_model="openai/gpt-5.6-terra",
+               profile=FRONTIER, jurisdiction=_L2, context_window=1_050_000,
+               label="GPT-5.6 Terra", api_key_setting="openai_api_key",
                cost_per_1k_in=0.0025, cost_per_1k_out=0.015,
-               supports_reasoning_effort=True),
-    ModelEntry("gpt-5.6-luna", "openai/gpt-5.6-luna", FRONTIER, _L2,
-               1_050_000, "GPT-5.6 Luna", "openai_api_key",
+               supports_reasoning_effort=True, max_output_tokens=128_000),
+    ModelEntry(id="gpt-5.6-luna", litellm_model="openai/gpt-5.6-luna",
+               profile=FRONTIER, jurisdiction=_L2, context_window=1_050_000,
+               label="GPT-5.6 Luna", api_key_setting="openai_api_key",
                cost_per_1k_in=0.001, cost_per_1k_out=0.006,
-               supports_reasoning_effort=True),
-    ModelEntry("claude-fable-5", "anthropic/claude-fable-5", FRONTIER, _L2,
-               1_000_000, "Claude Fable 5", "anthropic_api_key",
+               supports_reasoning_effort=True, max_output_tokens=128_000),
+    ModelEntry(id="claude-fable-5", litellm_model="anthropic/claude-fable-5",
+               profile=FRONTIER, jurisdiction=_L2, context_window=1_000_000,
+               label="Claude Fable 5", api_key_setting="anthropic_api_key",
                cost_per_1k_in=0.010, cost_per_1k_out=0.050,
-               supports_reasoning_effort=True),
-    ModelEntry("claude-opus-4-8", "anthropic/claude-opus-4-8", FRONTIER, _L2,
-               200_000, "Claude Opus 4.8", "anthropic_api_key",
+               supports_reasoning_effort=True, max_output_tokens=128_000),
+    ModelEntry(id="claude-opus-4-8", litellm_model="anthropic/claude-opus-4-8",
+               profile=FRONTIER, jurisdiction=_L2, context_window=200_000,
+               label="Claude Opus 4.8", api_key_setting="anthropic_api_key",
                cost_per_1k_in=0.005, cost_per_1k_out=0.025,
-               supports_reasoning_effort=True),
-    ModelEntry("claude-sonnet-5", "anthropic/claude-sonnet-5", FRONTIER, _L2,
-               1_000_000, "Claude Sonnet 5", "anthropic_api_key",
+               supports_reasoning_effort=True, max_output_tokens=128_000),
+    ModelEntry(id="claude-sonnet-5", litellm_model="anthropic/claude-sonnet-5",
+               profile=FRONTIER, jurisdiction=_L2, context_window=1_000_000,
+               label="Claude Sonnet 5", api_key_setting="anthropic_api_key",
                cost_per_1k_in=0.002, cost_per_1k_out=0.010,
-               supports_reasoning_effort=True),
-    ModelEntry("claude-haiku-4-5", "anthropic/claude-haiku-4-5", FRONTIER, _L2,
-               200_000, "Claude Haiku 4.5", "anthropic_api_key",
+               supports_reasoning_effort=True, max_output_tokens=128_000),
+    ModelEntry(id="claude-haiku-4-5", litellm_model="anthropic/claude-haiku-4-5",
+               profile=FRONTIER, jurisdiction=_L2, context_window=200_000,
+               label="Claude Haiku 4.5", api_key_setting="anthropic_api_key",
                cost_per_1k_in=0.001, cost_per_1k_out=0.005,
-               supports_reasoning_effort=True),
+               supports_reasoning_effort=True, max_output_tokens=64_000),
 
-    # -- EU Sovereign via Scaleway, France (L3). Every id verified against
-    ModelEntry("glm-5.2", "scaleway/glm-5.2", EU_SOVEREIGN, _L3,
-               262_144, "GLM-5.2 (Scaleway)", "scw_secret_key",
+    # -- EU Sovereign via Scaleway, France (L3) --
+    ModelEntry(id="glm-5.2", litellm_model="scaleway/glm-5.2",
+               profile=EU_SOVEREIGN, jurisdiction=_L3, context_window=262_144,
+               label="GLM-5.2 (Scaleway)", api_key_setting="scw_secret_key",
                cost_per_1k_in=0.0018, cost_per_1k_out=0.0055,
-               emits_reasoning=True, open_weight=True),
+               emits_reasoning=True, open_weight=True, max_output_tokens=16_000),
 
-    # add deepseek-v4-flash-0731 fro scalway
-    ModelEntry("deepseek-v4-flash-0731", "scaleway/deepseek-v4-flash-0731", EU_SOVEREIGN, _L3,
-               262_144, "DeepSeek v4 Flash (Scaleway)", "scw_secret_key",
+    ModelEntry(id="deepseek-v4-flash-0731", litellm_model="scaleway/deepseek-v4-flash-0731",
+               profile=EU_SOVEREIGN, jurisdiction=_L3, context_window=262_144,
+               label="DeepSeek v4 Flash (Scaleway)", api_key_setting="scw_secret_key",
                cost_per_1k_in=0.00004, cost_per_1k_out=0.00008,
-               emits_reasoning=True, open_weight=True),
+               emits_reasoning=True, open_weight=True, max_output_tokens=32_000),
 
-
-    # -- EU Sovereign via Mistral's own API (L3). Needs MISTRAL_API_KEY, which
-    ModelEntry("mistral-large-2512", "mistral/mistral-large-2512",
-               EU_SOVEREIGN, _L3, 262_144, "Mistral Large", "mistral_api_key",
-               cost_per_1k_in=0.0005, cost_per_1k_out=0.0015),
-    ModelEntry("mistral-medium-3-5", "mistral/mistral-medium-3-5",
-               EU_SOVEREIGN, _L3, 262_144, "Mistral Medium 3.5", "mistral_api_key",
-               cost_per_1k_in=0.0015, cost_per_1k_out=0.0075),
-    ModelEntry("mistral-small-2603", "mistral/mistral-small-2603",
-               EU_SOVEREIGN, _L3, 262_144, "Mistral Small 2603", "mistral_api_key",
-               cost_per_1k_in=0.00015, cost_per_1k_out=0.0006),
+    # -- EU Sovereign via Mistral's own API (L3). GLM-5.2 hosted here comes in
+    ModelEntry(id="glm-5.2-mistral", litellm_model="mistral/zai-glm-5-2",
+               profile=EU_SOVEREIGN, jurisdiction=_L3, context_window=1_000_000,
+               label="GLM-5.2 (Mistral)", api_key_setting="mistral_api_key",
+               cost_per_1k_in=0.00119, cost_per_1k_out=0.00374,
+               emits_reasoning=True, open_weight=True, max_output_tokens=128_000),
+    ModelEntry(id="mistral-large-2512", litellm_model="mistral/mistral-large-2512",
+               profile=EU_SOVEREIGN, jurisdiction=_L3, context_window=262_144,
+               label="Mistral Large", api_key_setting="mistral_api_key",
+               cost_per_1k_in=0.0005, cost_per_1k_out=0.0015, max_output_tokens=262_144),
+    ModelEntry(id="mistral-medium-3-5", litellm_model="mistral/mistral-medium-3-5",
+               profile=EU_SOVEREIGN, jurisdiction=_L3, context_window=262_144,
+               label="Mistral Medium 3.5", api_key_setting="mistral_api_key",
+               cost_per_1k_in=0.0015, cost_per_1k_out=0.0075, max_output_tokens=262_144),
+    ModelEntry(id="mistral-small-2603", litellm_model="mistral/mistral-small-2603",
+               profile=EU_SOVEREIGN, jurisdiction=_L3, context_window=262_144,
+               label="Mistral Small 2603", api_key_setting="mistral_api_key",
+               cost_per_1k_in=0.00015, cost_per_1k_out=0.0006, max_output_tokens=262_144),
 )
 
 
@@ -99,6 +115,12 @@ def get_entry(model_id: str) -> ModelEntry | None:
     canonical `entry.litellm_model` is what actually gets sent.
     """
     return _BY_ID.get(model_id.lower())
+
+
+def effective_max_output_tokens(entry: ModelEntry) -> int:
+    """`entry.max_output_tokens` where published, else the context window as
+    the best available upper bound."""
+    return entry.max_output_tokens or entry.context_window
 
 
 def is_available(entry: ModelEntry) -> bool:

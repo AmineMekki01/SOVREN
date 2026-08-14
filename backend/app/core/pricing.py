@@ -25,6 +25,17 @@ what blocks a conversation matches what a tenant's usage page shows as
 "used". Never applied to eur_to_credits, which is the sell side: a
 tenant's contract price buys credits at face value, 1 credit = EUR 0.01."""
 
+TYPICAL_MESSAGE_INPUT_TOKENS = 800
+TYPICAL_MESSAGE_OUTPUT_TOKENS = 400
+
+REASONING_OUTPUT_MULTIPLIER = {"quick": 1.0, "mid": 1.24, "deep": 2.78}
+"""How much more output a reasoning-capable model produces at each mode,
+relative to quick, on top of its baseline output tokens. Measured live
+against gpt-5.6-luna on a representative reasoning-heavy prompt
+(2026-08-13) and applied uniformly to every model that declares
+supports_reasoning_effort, since they share the same litellm
+reasoning_effort mechanism -- real per-model multipliers will vary somewhat
+from this reference measurement."""
 
 def eur_to_credits(eur: float) -> int:
     """Convert a EUR amount into whole Sovren credits, rounded to the nearest credit."""
@@ -80,3 +91,47 @@ def estimate_cost(model: str, input_tokens: int, output_tokens: int) -> float:
     price_in, price_out = _lookup_pricing(model)
     cost = (input_tokens / 1000.0) * price_in + (output_tokens / 1000.0) * price_out
     return round(cost, 6)
+
+
+def estimate_message_cost_usd(model: str, mode: str) -> float:
+    """Estimate the real USD cost of one typical message in the given mode
+    ("quick" | "mid" | "deep"), for the model-guide page.
+
+    Mode only changes cost for models with supports_reasoning_effort=True
+    (see REASONING_OUTPUT_MULTIPLIER) -- for every other model, quick/mid
+    cost the same, since reasoning_effort has no effect on them. Deep mode
+    additionally triggers a reflection/verification call on every model
+    (graph.py), so it always costs roughly double the single-call estimate.
+    """
+    entry = get_entry(model)
+    if entry is None:
+        return 0.0
+
+    multiplier = REASONING_OUTPUT_MULTIPLIER[mode] if entry.supports_reasoning_effort else 1.0
+    output_tokens = round(TYPICAL_MESSAGE_OUTPUT_TOKENS * multiplier)
+    cost = estimate_cost(model, TYPICAL_MESSAGE_INPUT_TOKENS, output_tokens)
+
+    if mode == "deep":
+        cost *= 2  # + one reflection/verification call of the same shape
+
+    return cost
+
+
+def estimate_message_credits(model: str, mode: str, fx_rate: float, with_search: bool = False) -> int:
+    """Estimate the credits one typical message costs in `mode`, optionally
+    including one web-search tool call, billed the same way real usage is.
+
+    Floored at 1 credit when the model has any real cost -- a cheap model
+    (e.g. Mistral Large) can genuinely round to 0 at "typical message"
+    volume, which reads as "free" rather than "very cheap". Real billing
+    isn't floored this way -- many small real charges are summed across a
+    tenant's month before converting to credits, so sub-credit amounts
+    average out over volume. This is a single-message *estimate* for a
+    human to read, where 0 is never a useful answer.
+    """
+    cost_usd = estimate_message_cost_usd(model, mode)
+    if with_search:
+        cost_usd += TOOL_COST_USD.get("web_search", 0.0)
+    if cost_usd <= 0:
+        return 0
+    return max(1, usd_cost_to_credits(cost_usd, fx_rate))

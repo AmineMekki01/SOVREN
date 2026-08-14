@@ -10,9 +10,12 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import noload
 
 from app.domains.agents.catalogue import (
+    CATALOGUE,
     DEFAULT_MODEL,
     SovereigntyViolation,
+    effective_max_output_tokens,
     is_allowed_for_deep_research,
+    is_available,
     models_for_profile,
     validate_model_allowed,
 )
@@ -28,8 +31,10 @@ from app.domains.agents.schemas.settings import (
     AgentSettingOut,
     AgentSettingUpdate,
     AgentVersionOut,
+    ModelCostEstimate,
     ModelOption,
 )
+from app.core.pricing import estimate_message_credits
 
 router = APIRouter(prefix="/admin/agents", tags=["admin"])
 
@@ -105,7 +110,7 @@ async def _enforce_sovereignty(
 
 
 @router.get("/models", response_model=list[ModelOption])
-async def list_models(user: AIAdminUser, db: DbSession) -> list[ModelOption]:
+async def list_models(user: AIAdminUser, db: DbSession, all: bool = False) -> list[ModelOption]:
     """Models this tenant may select, fenced by its sovereignty profile.
 
     Fencing here is a UI affordance; `get_chat_model` enforces it for real by
@@ -115,15 +120,29 @@ async def list_models(user: AIAdminUser, db: DbSession) -> list[ModelOption]:
 
     `only_available=True` also drops models whose API key is unset, so an admin
     is never offered a choice that would 500 on first use.
+
+    `all=True` (the model-guide page) ignores the sovereignty fence and
+    returns every available model across both profiles, so an admin can
+    compare Frontier and EU-Sovereign options before deciding whether to
+    change their tenant's profile -- each option still carries `selectable`
+    so the guide can show which ones are actually pickable today.
     """
     llm_settings = await _get_llm_settings(db)
     profile = getattr(llm_settings, "sovereignty_profile", None) or "eu_sovereign"
     include_sovereign = getattr(llm_settings, "include_sovereign_models", False)
 
-    entries = models_for_profile(profile, only_available=True, include_sovereign=include_sovereign)
+    selectable_ids = {
+        e.id for e in models_for_profile(profile, only_available=True, include_sovereign=include_sovereign)
+    }
 
+    entries = (
+        tuple(e for e in CATALOGUE if is_available(e))
+        if all
+        else tuple(e for e in CATALOGUE if e.id in selectable_ids)
+    )
     entries = sorted(entries, key=lambda e: (e.id != DEFAULT_MODEL, e.label))
 
+    fx_rate = settings.usd_to_eur_rate
     options = [
         ModelOption(
             name=e.id,
@@ -131,6 +150,17 @@ async def list_models(user: AIAdminUser, db: DbSession) -> list[ModelOption]:
             label=e.label,
             jurisdiction=e.jurisdiction,
             deep_research_allowed=is_allowed_for_deep_research(e.id),
+            context_window=e.context_window,
+            max_output_tokens=effective_max_output_tokens(e),
+            selectable=e.id in selectable_ids,
+            cost_estimate=ModelCostEstimate(
+                quick=estimate_message_credits(e.id, "quick", fx_rate),
+                mid=estimate_message_credits(e.id, "mid", fx_rate),
+                deep=estimate_message_credits(e.id, "deep", fx_rate),
+                quick_with_search=estimate_message_credits(e.id, "quick", fx_rate, with_search=True),
+                mid_with_search=estimate_message_credits(e.id, "mid", fx_rate, with_search=True),
+                deep_with_search=estimate_message_credits(e.id, "deep", fx_rate, with_search=True),
+            ),
         )
         for e in entries
     ]

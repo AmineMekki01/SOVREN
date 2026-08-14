@@ -64,6 +64,68 @@ async def test_list_models(client, admin_headers):
     assert "gpt-5.6-sol" not in names
 
 
+async def test_list_models_includes_the_cost_guide(client, admin_headers):
+    """Each model option carries what an admin needs to choose one: context
+    window, max output tokens, and estimated credits per mode -- with and
+    without a web search call -- so the choice can be made on this page."""
+    res = await client.get("/api/admin/agents/models", headers=admin_headers)
+    models = res.json()
+    glm = next(m for m in models if m["name"] == "glm-5.2")
+
+    assert glm["context_window"] > 0
+    assert glm["max_output_tokens"] > 0
+
+    estimate = glm["cost_estimate"]
+    assert estimate["quick"] > 0
+    assert estimate["quick_with_search"] > estimate["quick"]
+    # glm-5.2 doesn't support_reasoning_effort -- mode alone shouldn't
+    # change cost, only deep's extra reflection call should. The exact 2x
+    # relationship is asserted at the unit level (unrounded USD) in
+    # test_pricing.py; whole-credit rounding can collapse it here.
+    assert estimate["quick"] == estimate["mid"]
+    assert estimate["deep"] >= estimate["quick"]
+
+
+async def test_list_models_max_output_is_not_just_the_context_window(client, admin_headers):
+    """Regression: max_output_tokens must be the model's real published cap,
+    not silently fall back to context_window for every model -- a reasoning
+    model's output cap is well below its context window."""
+    from app.core.config import settings
+
+    if not settings.openai_api_key:
+        return  # gpt-5.6-* only shows up when the tenant can actually use it
+
+    res = await client.get("/api/admin/agents/models?all=true", headers=admin_headers)
+    sol = next(m for m in res.json() if m["name"] == "gpt-5.6-sol")
+    assert sol["max_output_tokens"] < sol["context_window"]
+
+
+async def test_list_models_all_includes_both_profiles_with_a_selectable_flag(client, admin_headers):
+    """The model guide (all=true) shows every model regardless of the
+    tenant's current sovereignty profile, so an admin can compare before
+    deciding whether to change it -- but flags which ones they can actually
+    pick today, since that's still fenced."""
+    from app.core.config import settings
+
+    if not settings.openai_api_key:
+        return  # frontier entries are dropped by is_available without a key
+
+    default_res = await client.get("/api/admin/agents/models", headers=admin_headers)
+    default_names = {m["name"] for m in default_res.json()}
+    assert "gpt-5.6-sol" not in default_names  # default tenant profile is eu_sovereign
+
+    res = await client.get("/api/admin/agents/models?all=true", headers=admin_headers)
+    models = res.json()
+    names = {m["name"] for m in models}
+    assert "gpt-5.6-sol" in names
+    assert "glm-5.2" in names
+
+    sol = next(m for m in models if m["name"] == "gpt-5.6-sol")
+    glm = next(m for m in models if m["name"] == "glm-5.2")
+    assert sol["selectable"] is False
+    assert glm["selectable"] is True
+
+
 async def test_list_agent_settings(client, admin_headers, session_factory):
     await _seed_agent(session_factory, slug="hr", name="HR")
     res = await client.get("/api/admin/agents", headers=admin_headers)

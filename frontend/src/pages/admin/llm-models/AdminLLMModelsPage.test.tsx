@@ -2,12 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import AdminLLMModels from "./AdminLLMModelsPage";
-import type { LLMSettings } from "@/lib/api";
+import type { LLMSettings, ModelOption } from "@/lib/api";
 
 vi.mock("@/lib/api", () => ({
   api: {
     getLLMSettings: vi.fn(),
     updateLLMSettings: vi.fn(),
+    listModels: vi.fn(),
   },
 }));
 
@@ -23,10 +24,33 @@ function makeSettings(overrides: Partial<LLMSettings> = {}): LLMSettings {
   };
 }
 
+function makeModel(overrides: Partial<ModelOption> = {}): ModelOption {
+  return {
+    name: "glm-5.2",
+    provider: "scaleway",
+    label: "GLM-5.2 (Scaleway)",
+    jurisdiction: "EU jurisdiction, CLOUD Act immune",
+    deep_research_allowed: true,
+    context_window: 262_144,
+    max_output_tokens: 262_144,
+    selectable: true,
+    cost_estimate: {
+      quick: 1,
+      mid: 2,
+      deep: 4,
+      quick_with_search: 3,
+      mid_with_search: 5,
+      deep_with_search: 7,
+    },
+    ...overrides,
+  };
+}
+
 describe("AdminLLMModelsPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(api.getLLMSettings).mockResolvedValue(makeSettings());
+    vi.mocked(api.listModels).mockResolvedValue([makeModel()]);
   });
 
   it("shows a loading state before settings resolve", () => {
@@ -109,5 +133,51 @@ describe("AdminLLMModelsPage", () => {
     await user.click(screen.getByText("llmModels.saveSettings"));
 
     expect(await screen.findByText("Save rejected")).toBeInTheDocument();
+  });
+
+  it("switching to the model guide tab shows each model's context window and per-mode cost", async () => {
+    const user = userEvent.setup();
+    render(<AdminLLMModels />);
+
+    await screen.findByText("llmModels.euSovereignLabel");
+    await user.click(screen.getByRole("button", { name: "llmModels.guideTab" }));
+
+    expect(await screen.findByText("GLM-5.2 (Scaleway)")).toBeInTheDocument();
+    expect(screen.getByText("1 llmModels.creditsShort")).toBeInTheDocument(); // quick
+    expect(screen.getByText("4 llmModels.creditsShort")).toBeInTheDocument(); // deep
+  });
+
+  it("fetches the guide with all=true and flags models outside the current profile as not selectable", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listModels).mockResolvedValue([
+      makeModel({ name: "glm-5.2", selectable: true }),
+      makeModel({ name: "gpt-5.6-sol", label: "GPT-5.6 Sol", selectable: false }),
+    ]);
+    render(<AdminLLMModels />);
+
+    await screen.findByText("llmModels.euSovereignLabel");
+    expect(api.listModels).toHaveBeenCalledWith({ all: true });
+
+    await user.click(screen.getByRole("button", { name: "llmModels.guideTab" }));
+
+    await screen.findByText("GPT-5.6 Sol");
+    expect(screen.getByText("llmModels.notSelectable")).toBeInTheDocument();
+  });
+
+  it("including web search cost swaps the guide table to the with-search estimates", async () => {
+    const user = userEvent.setup();
+    render(<AdminLLMModels />);
+
+    await screen.findByText("llmModels.euSovereignLabel");
+    await user.click(screen.getByRole("button", { name: "llmModels.guideTab" }));
+    await screen.findByText("GLM-5.2 (Scaleway)");
+
+    expect(screen.getByText("1 llmModels.creditsShort")).toBeInTheDocument();
+
+    await user.click(screen.getByText("llmModels.includeSearchCost"));
+
+    expect(screen.queryByText("1 llmModels.creditsShort")).not.toBeInTheDocument();
+    expect(screen.getByText("3 llmModels.creditsShort")).toBeInTheDocument(); // quick_with_search
+    expect(screen.getByText("7 llmModels.creditsShort")).toBeInTheDocument(); // deep_with_search
   });
 });

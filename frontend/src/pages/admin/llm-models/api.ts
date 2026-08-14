@@ -17,16 +17,30 @@ export interface LLMSettingsUpdate {
   include_sovereign_models: boolean;
 }
 
+export interface ModelCostEstimate {
+  quick: number;
+  mid: number;
+  deep: number;
+  quick_with_search: number;
+  mid_with_search: number;
+  deep_with_search: number;
+}
+
 export interface ModelOption {
   name: string;
   provider: string;
   label: string;
   jurisdiction: string;
   deep_research_allowed: boolean;
+  context_window: number;
+  max_output_tokens: number;
+  selectable: boolean;
+  cost_estimate: ModelCostEstimate | null;
 }
 
 export const llmModelsApi = {
-  listModels: () => request<ModelOption[]>("/admin/agents/models"),
+  listModels: (opts?: { all?: boolean }) =>
+    request<ModelOption[]>(opts?.all ? "/admin/agents/models?all=true" : "/admin/agents/models"),
   getLLMSettings: () => request<LLMSettings>("/admin/llm-settings"),
   updateLLMSettings: (body: LLMSettingsUpdate) =>
     request<LLMSettings>("/admin/llm-settings", { method: "PUT", body: JSON.stringify(body) }),

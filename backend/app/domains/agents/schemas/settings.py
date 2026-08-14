@@ -5,6 +5,19 @@ from uuid import UUID
 from pydantic import BaseModel, Field, ConfigDict
 
 
+class ModelCostEstimate(BaseModel):
+    """Estimated credits for one typical message (see pricing.py's
+    TYPICAL_MESSAGE_INPUT_TOKENS/OUTPUT_TOKENS), by response mode, with and
+    without a web-search tool call. Illustrative only -- real usage is
+    metered per actual token, this is not a billing guarantee."""
+    quick: int
+    mid: int
+    deep: int
+    quick_with_search: int
+    mid_with_search: int
+    deep_with_search: int
+
+
 class ModelOption(BaseModel):
     """A selectable LLM model option with provider and jurisdiction metadata."""
     name: str
@@ -12,6 +25,10 @@ class ModelOption(BaseModel):
     label: str
     jurisdiction: str = ""
     deep_research_allowed: bool = True
+    context_window: int = 0
+    max_output_tokens: int = 0
+    selectable: bool = True
+    cost_estimate: ModelCostEstimate | None = None
 
 
 class AgentSettingOut(BaseModel):
