@@ -105,10 +105,12 @@ def test_sync_model_pricing_registers_open_weight_and_mistral_models():
     with patch("app.domains.usage.services.langfuse_admin._client", return_value=client):
         created = sync_model_pricing()
 
-    assert created == 4
+    assert created == 6
     registered = {c.kwargs["model_name"] for c in client.api.models.create.call_args_list}
     assert registered == {
         "scaleway/glm-5.2",
+        "scaleway/deepseek-v4-flash-0731",
+        "mistral/zai-glm-5-2",
         "mistral/mistral-large-2512",
         "mistral/mistral-medium-3-5",
         "mistral/mistral-small-2603",
@@ -123,7 +125,7 @@ def test_sync_model_pricing_skips_already_registered():
     with patch("app.domains.usage.services.langfuse_admin._client", return_value=client):
         created = sync_model_pricing()
 
-    assert created == 3
+    assert created == 5
     registered = {c.kwargs["model_name"] for c in client.api.models.create.call_args_list}
     assert "scaleway/glm-5.2" not in registered
 

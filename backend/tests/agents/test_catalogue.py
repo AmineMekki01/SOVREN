@@ -166,25 +166,27 @@ def test_agent_templates_do_not_pin_model_ids():
 
 
 def test_cheapest_model_id_picks_the_lowest_blended_cost(monkeypatch):
-    """mistral-small-2603 is cheapest on both input and output within
+    """deepseek-v4-flash-0731 is cheapest on both input and output within
     eu_sovereign, so the ranking shouldn't depend on the input/output mix.
     Credentials aren't configured in this sandbox, so every model is made
     available here to isolate the cost-ranking logic from that."""
     import app.domains.agents.catalogue as catalogue_module
 
     monkeypatch.setattr(catalogue_module, "is_available", lambda entry: True)
-    assert cheapest_model_id("eu_sovereign") == "mistral-small-2603"
+    assert cheapest_model_id("eu_sovereign") == "deepseek-v4-flash-0731"
 
 
 def test_cheapest_model_id_only_considers_available_models(monkeypatch):
+    """Excluding the cheapest model (deepseek-v4-flash-0731) must fall
+    through to the next-cheapest (mistral-small-2603), not skip further."""
     import app.domains.agents.catalogue as catalogue_module
 
     monkeypatch.setattr(
         catalogue_module,
         "is_available",
-        lambda entry: entry.id != "mistral-small-2603",
+        lambda entry: entry.id != "deepseek-v4-flash-0731",
     )
-    assert cheapest_model_id("eu_sovereign") == "mistral-large-2512"
+    assert cheapest_model_id("eu_sovereign") == "mistral-small-2603"
 
 
 def test_cheapest_model_id_falls_back_to_default_when_profile_is_unusable(monkeypatch):
