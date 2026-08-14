@@ -5,7 +5,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import func, select, text
+from sqlalchemy import distinct, func, select, text
 
 from app.api.deps import AIAdminUser, DbSession
 from app.models import TenantCreditPlan, TokenUsage, User
@@ -55,6 +55,8 @@ class RecentUsageItem(BaseModel):
     agent_slug: str
     model: str
     created_at: str
+    call_count: int = 1
+    credits: int = 0
 
 
 def _month_start() -> datetime:
@@ -237,22 +239,49 @@ async def get_recent_usage(
     offset: int = Query(0, ge=0),
     agent_slug: str | None = Query(None),
 ) -> list[RecentUsageItem]:
-    """Get paginated recent token usage records."""
-    q = select(TokenUsage, User.email.label("user_email")).outerjoin(
-        User, TokenUsage.user_id == User.id
+    """Recent activity, grouped by conversation rather than by raw LLM call.
+
+    A single workflow-driven exchange can trigger many real calls (retrieve,
+    reflect, multi-step reasoning) -- listing each one as its own row reads
+    as "why was this agent called 11 times?" rather than the one real
+    conversation it actually was. Calls with no conversation_id (rare --
+    non-chat usage) fall back to grouping by their own id, so they never
+    collapse into each other.
+    """
+    from app.core.config import settings
+    from app.core.pricing import usd_cost_to_credits
+
+    group_key = func.coalesce(TokenUsage.conversation_id, TokenUsage.id)
+
+    q = (
+        select(
+            group_key.label("group_id"),
+            TokenUsage.agent_slug,
+            User.email.label("user_email"),
+            func.max(TokenUsage.created_at).label("created_at"),
+            func.count(TokenUsage.id).label("call_count"),
+            func.sum(TokenUsage.estimated_cost_usd).label("cost_usd"),
+            func.max(TokenUsage.model).label("a_model"),
+            func.count(distinct(TokenUsage.model)).label("model_count"),
+        )
+        .outerjoin(User, TokenUsage.user_id == User.id)
+        .group_by(group_key, TokenUsage.agent_slug, User.email)
     )
     if agent_slug:
         q = q.where(TokenUsage.agent_slug == agent_slug)
-    q = q.order_by(TokenUsage.created_at.desc()).limit(limit).offset(offset)
+    q = q.order_by(func.max(TokenUsage.created_at).desc()).limit(limit).offset(offset)
 
     rows = await db.execute(q)
+    fx = settings.usd_to_eur_rate
     return [
         RecentUsageItem(
-            id=str(r.TokenUsage.id),
+            id=str(r.group_id),
             user_email=r.user_email,
-            agent_slug=r.TokenUsage.agent_slug,
-            model=r.TokenUsage.model,
-            created_at=r.TokenUsage.created_at.isoformat() if r.TokenUsage.created_at else "",
+            agent_slug=r.agent_slug,
+            model=r.a_model if r.model_count == 1 else f"{r.model_count} models",
+            created_at=r.created_at.isoformat() if r.created_at else "",
+            call_count=int(r.call_count),
+            credits=usd_cost_to_credits(float(r.cost_usd or 0.0), fx),
         )
         for r in rows
     ]

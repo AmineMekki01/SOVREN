@@ -175,6 +175,87 @@ async def test_recent_usage_pagination(client, admin_headers, session_factory):
     assert len(res.json()) == 2
 
 
+async def test_recent_usage_groups_calls_from_the_same_conversation(client, admin_headers, session_factory):
+    """A workflow turn can trigger many real LLM calls (retrieve, reflect,
+    multi-step reasoning) -- listing each one as its own row reads as a bug
+    ("why was this called 11 times?") rather than the one real conversation
+    it was. They must collapse into a single row with an accurate count."""
+    from app.models import Conversation
+
+    async with session_factory() as session:
+        admin = await session.scalar(select(User).where(User.email == "admin@example.com"))
+        convo = Conversation(user_id=admin.id, title="offboarding")
+        session.add(convo)
+        await session.commit()
+        await session.refresh(convo)
+
+        for cost in (0.001, 0.002, 0.0015):
+            session.add(TokenUsage(
+                user_id=admin.id, agent_slug="hr", model="gpt-5.6-luna",
+                conversation_id=convo.id,
+                input_tokens=100, output_tokens=50, total_tokens=150,
+                estimated_cost_usd=cost,
+            ))
+        await session.commit()
+
+    res = await client.get("/api/admin/usage/recent", headers=admin_headers)
+    assert res.status_code == 200
+    items = res.json()
+    assert len(items) == 1
+    assert items[0]["call_count"] == 3
+    assert items[0]["model"] == "gpt-5.6-luna"
+    assert items[0]["credits"] > 0
+
+
+async def test_recent_usage_shows_distinct_model_count_when_a_conversation_used_more_than_one(
+    client, admin_headers, session_factory,
+):
+    from app.models import Conversation
+
+    async with session_factory() as session:
+        admin = await session.scalar(select(User).where(User.email == "admin@example.com"))
+        convo = Conversation(user_id=admin.id, title="mixed models")
+        session.add(convo)
+        await session.commit()
+        await session.refresh(convo)
+
+        for model in ("gpt-5.6-luna", "mistral-large-2512"):
+            session.add(TokenUsage(
+                user_id=admin.id, agent_slug="hr", model=model,
+                conversation_id=convo.id,
+                input_tokens=100, output_tokens=50, total_tokens=150,
+                estimated_cost_usd=0.001,
+            ))
+        await session.commit()
+
+    res = await client.get("/api/admin/usage/recent", headers=admin_headers)
+    items = res.json()
+    assert len(items) == 1
+    assert items[0]["model"] == "2 models"
+
+
+async def test_recent_usage_calls_without_a_conversation_do_not_collapse_together(
+    client, admin_headers, session_factory,
+):
+    """Two unrelated calls with no conversation_id must stay two separate
+    rows -- grouping by a shared NULL would wrongly merge them."""
+    async with session_factory() as session:
+        admin = await session.scalar(select(User).where(User.email == "admin@example.com"))
+        for _ in range(2):
+            session.add(TokenUsage(
+                user_id=admin.id, agent_slug="hr", model="gpt-5.6-luna",
+                conversation_id=None,
+                input_tokens=100, output_tokens=50, total_tokens=150,
+                estimated_cost_usd=0.001,
+            ))
+        await session.commit()
+
+    res = await client.get("/api/admin/usage/recent", headers=admin_headers)
+    items = res.json()
+    assert len(items) == 2
+    assert all(item["call_count"] == 1 for item in items)
+
+
 async def test_usage_summary_includes_credit_plan_fields(client, ai_admin_headers, session_factory, default_tenant_row):
     from app.models import TenantCreditPlan
     from app.core.config import settings

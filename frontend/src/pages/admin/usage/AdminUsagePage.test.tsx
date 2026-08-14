@@ -48,6 +48,8 @@ function makeRecentItem(overrides: Partial<RecentUsageItem> = {}): RecentUsageIt
     agent_slug: "hr",
     model: "gpt-mini",
     created_at: "2026-01-01T00:00:00Z",
+    call_count: 1,
+    credits: 3,
     ...overrides,
   };
 }
@@ -115,6 +117,17 @@ describe("AdminUsagePage", () => {
     render(<AdminUsage />);
 
     expect(await screen.findByText("gpt-mini")).toBeInTheDocument();
+  });
+
+  it("shows the call count and credits for a conversation that triggered several real LLM calls", async () => {
+    vi.mocked(api.getRecentUsage).mockResolvedValue([
+      makeRecentItem({ agent_slug: "hr_specialist-1", model: "gpt-5.6-luna", call_count: 11, credits: 6 }),
+    ]);
+    render(<AdminUsage />);
+
+    await screen.findByText("gpt-5.6-luna");
+    expect(screen.getByText("11")).toBeInTheDocument();
+    expect(screen.getByText("6")).toBeInTheDocument();
   });
 
   it("shows the recent-usage empty state when there are none", async () => {

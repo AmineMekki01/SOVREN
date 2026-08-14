@@ -350,9 +350,10 @@ export default function AdminUsage() {
         </Card>
       )}
 
-      {/* Recent requests */}
+      {/* Recent activity */}
       <Card padding="sm">
-        <h3 className="mb-4 text-sm font-semibold text-primary">{t("usage.recentRequests")}</h3>
+        <h3 className="mb-1 text-sm font-semibold text-primary">{t("usage.recentRequests")}</h3>
+        <p className="mb-4 text-xs text-tertiary">{t("usage.recentRequestsHint")}</p>
         {recent.length === 0 ? (
           <p className="py-4 text-center text-sm text-tertiary">{t("usage.noRecentUsage")}</p>
         ) : (
@@ -363,6 +364,8 @@ export default function AdminUsage() {
                 <TH>{t("usage.colUser")}</TH>
                 <TH>{t("usage.colAgent")}</TH>
                 <TH>{t("usage.colModel")}</TH>
+                <TH align="right">{t("usage.colCalls")}</TH>
+                <TH align="right">{t("usage.colCreditsShort")}</TH>
               </THead>
               <tbody>
                 {recent.map((r) => (
@@ -371,6 +374,8 @@ export default function AdminUsage() {
                     <TCell className="text-xs text-secondary">{r.user_email || "—"}</TCell>
                     <TCell className="text-secondary">{r.agent_slug}</TCell>
                     <TCell className="font-mono text-xs text-secondary">{r.model}</TCell>
+                    <TCell align="right" numeric className="text-xs text-secondary">{r.call_count}</TCell>
+                    <TCell align="right" numeric className="text-xs text-secondary">{r.credits}</TCell>
                   </TRow>
                 ))}
               </tbody>

@@ -29,6 +29,8 @@ export interface RecentUsageItem {
   agent_slug: string;
   model: string;
   created_at: string;
+  call_count: number;
+  credits: number;
 }
 
 export const usageApi = {
