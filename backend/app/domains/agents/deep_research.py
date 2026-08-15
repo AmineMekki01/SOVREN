@@ -726,6 +726,7 @@ async def run_deep_research(
     thread_id: str,
     checkpointer=None,
     resume_answer: str | None = None,
+    langfuse_handler=None,
 ) -> AsyncIterator[dict]:
     """Run the deep research workflow and yield progress events.
 
@@ -739,6 +740,9 @@ async def run_deep_research(
         thread_id: Unique thread ID for checkpointing
         checkpointer: LangGraph checkpointer
         resume_answer: If resuming from clarification, the user's answer
+        langfuse_handler: Pinned-trace-id handler from new_langfuse_handler(), so
+            the caller can build a "view trace" link afterward via
+            trace_url_from_id() without racing the shared cached handler.
 
     Yields:
         Progress events:
@@ -757,6 +761,7 @@ async def run_deep_research(
         conversation_id=config.conversation_id,
         user_id=config.user_id,
         agent_slug="deep_research",
+        handler=langfuse_handler,
     )
 
     try:

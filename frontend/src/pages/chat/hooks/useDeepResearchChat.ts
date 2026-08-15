@@ -12,7 +12,7 @@ export interface DeepResearchCallbacks {
   onClarification?: (question: string, messageId?: string) => void;
   onToken: (delta: string) => void;
   onSources?: (sources: any[]) => void;
-  onDone?: (messageId: string, title?: string) => void;
+  onDone?: (messageId: string, title?: string, hasTrace?: boolean) => void;
   onError?: (detail: string) => void;
 }
 
@@ -66,7 +66,7 @@ export function useDeepResearchChat() {
             cb.onToken(data.delta || "");
           } else if (type === "done") {
             setStreaming(false);
-            cb.onDone?.(data.message_id || "", data.title);
+            cb.onDone?.(data.message_id || "", data.title, data.has_trace);
             ws.close();
             wsRef.current = null;
           } else if (type === "error") {

@@ -309,11 +309,13 @@ export default function ChatPage() {
             )
           );
         },
-        onDone: (messageId, title) => {
-          console.log("[DR-CB] onDone", { placeholderId, messageId, title });
+        onDone: (messageId, title, hasTrace) => {
+          console.log("[DR-CB] onDone", { placeholderId, messageId, title, hasTrace });
           setMessages((ms) =>
             ms.map((m) =>
-              m.id === placeholderId ? { ...m, serverId: messageId, streaming: false, step: undefined, awaitingClarification: false } : m
+              m.id === placeholderId
+                ? { ...m, serverId: messageId, streaming: false, step: undefined, awaitingClarification: false, has_trace: hasTrace }
+                : m
             )
           );
           if (title) {
@@ -707,10 +709,12 @@ export default function ChatPage() {
           )
         );
       },
-      onDone: (messageId) => {
+      onDone: (messageId, _title, hasTrace) => {
         setMessages((ms) =>
           ms.map((m) =>
-            m.id === placeholderId ? { ...m, serverId: messageId, streaming: false, step: undefined } : m
+            m.id === placeholderId
+              ? { ...m, serverId: messageId, streaming: false, step: undefined, has_trace: hasTrace }
+              : m
           )
         );
         loadConversations();

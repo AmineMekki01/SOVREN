@@ -114,10 +114,10 @@ describe("useDeepResearchChat", () => {
     const ws = MockWebSocket.instances[0];
 
     act(() => {
-      ws.emit({ type: "done", message_id: "msg-1", title: "Research summary" });
+      ws.emit({ type: "done", message_id: "msg-1", title: "Research summary", has_trace: true });
     });
 
-    expect(onDone).toHaveBeenCalledWith("msg-1", "Research summary");
+    expect(onDone).toHaveBeenCalledWith("msg-1", "Research summary", true);
     expect(result.current.streaming).toBe(false);
   });
 

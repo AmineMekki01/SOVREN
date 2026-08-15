@@ -391,6 +391,59 @@ async def test_handle_message_full_report_flow(session_factory, monkeypatch):
         assert report_msg.agent_type == "deep_research"
 
 
+async def test_handle_message_persists_trace_url_when_tracing_enabled(session_factory, monkeypatch):
+    """Deep research previously never attached a pinned-trace-id Langfuse
+    handler to the graph run, so the persisted report message's trace_url
+    stayed None forever and the "view trace" button never appeared for
+    research agents -- unlike the SSE chat path, which has always pinned one.
+    """
+    from unittest.mock import MagicMock
+    from sqlalchemy import select
+    from app.db import session as db_session
+
+    monkeypatch.setattr(db_session, "async_session_factory", session_factory)
+    monkeypatch.setattr(chat_ws, "check_rate_limit", lambda *a, **k: True)
+
+    fake_handler = MagicMock()
+    monkeypatch.setattr(chat_ws, "new_langfuse_handler", lambda trace_id=None: fake_handler)
+    monkeypatch.setattr(chat_ws, "trace_url_from_id", lambda trace_id: f"http://localhost:3000/trace/{trace_id}")
+
+    captured_kwargs = {}
+
+    def _capturing_run_deep_research(events):
+        async def _gen(**kwargs):
+            captured_kwargs.update(kwargs)
+            for e in events:
+                yield e
+
+        return _gen
+
+    monkeypatch.setattr(
+        chat_ws, "run_deep_research", _capturing_run_deep_research([{"type": "report", "content": "Hello world"}])
+    )
+
+    user = await _seed_user(session_factory)
+    conv = await _seed_conversation(session_factory, user)
+    await _seed_agent(session_factory, slug="researcher")
+    ws = FakeWebSocket()
+
+    await chat_ws._handle_message(ws, {"content": "hi", "agent": "researcher"}, user, conv.id)
+
+    assert captured_kwargs["langfuse_handler"] is fake_handler
+
+    async with session_factory() as session:
+        report_msg = await session.scalar(
+            select(Message).where(Message.conversation_id == conv.id, Message.role == "assistant")
+        )
+        assert report_msg.trace_url is not None
+        assert report_msg.trace_url.startswith("http://localhost:3000/trace/")
+        assert report_msg.has_trace is True
+
+    done = ws.sent[-1]
+    assert done["type"] == "done"
+    assert done["has_trace"] is True
+
+
 async def test_handle_message_title_generation_failure_is_swallowed(session_factory, monkeypatch):
     from app.db import session as db_session
 

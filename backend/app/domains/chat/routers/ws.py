@@ -16,6 +16,7 @@ from app.domains.agents.deep_research import DeepResearchConfig, run_deep_resear
 from app.domains.agents.runtime import AgentRuntime
 from app.core.config import settings
 from app.core.rate_limit import check_rate_limit
+from app.core.tracing import new_langfuse_handler, trace_url_from_id
 from app.db.session import async_session_factory, tenant_scoped_session
 from app.models import AgentSettings, Conversation, Message, UserRole
 from app.models.user import User
@@ -83,7 +84,7 @@ async def chat_ws(websocket: WebSocket, conversation_id: uuid.UUID):
             {"type": "clarification", "question": "..."}
             {"type": "token", "delta": "final report text"}
             {"type": "sources", "sources": [...]}
-            {"type": "done", "message_id": "..."}
+            {"type": "done", "message_id": "...", "has_trace": true}
             {"type": "error", "detail": "..."}
     """
     auth = await _authenticate_ws(websocket)
@@ -228,6 +229,11 @@ async def _handle_message(
 
         thread_id = f"{conversation_id}:{agent_slug}:research"
 
+        message_id = str(uuid.uuid4())
+        trace_id = message_id.replace("-", "")
+        langfuse_handler = new_langfuse_handler(trace_id=trace_id)
+        trace_url = trace_url_from_id(trace_id) if langfuse_handler is not None else None
+
         report_text = ""
         collected_sources: list[dict] = []
         clarification_needed = False
@@ -237,6 +243,7 @@ async def _handle_message(
             config=dr_config,
             thread_id=thread_id,
             checkpointer=checkpointer,
+            langfuse_handler=langfuse_handler,
         ):
             evt_type = event.get("type")
 
@@ -245,11 +252,13 @@ async def _handle_message(
 
                 question = event.get("question", "")
                 ai_msg = Message(
+                    id=uuid.UUID(message_id),
                     conversation_id=conversation_id,
                     role="assistant",
                     content=question,
                     agent_id=agent_slug,
                     agent_type="deep_research",
+                    trace_url=trace_url,
                 )
                 db.add(ai_msg)
                 await db.commit()
@@ -302,11 +311,13 @@ async def _handle_message(
 
         if report_text:
             ai_msg = Message(
+                id=uuid.UUID(message_id),
                 conversation_id=conversation_id,
                 role="assistant",
                 content=report_text,
                 agent_id=agent_slug,
                 agent_type="deep_research",
+                trace_url=trace_url,
                 citations=collected_sources if collected_sources else None,
             )
             db.add(ai_msg)
@@ -333,6 +344,7 @@ async def _handle_message(
             "type": "done",
             "message_id": str(ai_msg.id) if report_text else str(uuid.uuid4()),
             "title": title if conv.title is None else None,
+            "has_trace": ai_msg.has_trace if report_text else False,
         }))
 
 
@@ -405,6 +417,11 @@ async def _handle_clarification_response(
 
         thread_id = f"{conversation_id}:{agent_slug}:research"
 
+        message_id = str(uuid.uuid4())
+        trace_id = message_id.replace("-", "")
+        langfuse_handler = new_langfuse_handler(trace_id=trace_id)
+        trace_url = trace_url_from_id(trace_id) if langfuse_handler is not None else None
+
         report_text = ""
         collected_sources: list[dict] = []
         async for event in run_deep_research(
@@ -413,6 +430,7 @@ async def _handle_clarification_response(
             thread_id=thread_id,
             checkpointer=checkpointer,
             resume_answer=answer,
+            langfuse_handler=langfuse_handler,
         ):
             evt_type = event.get("type")
 
@@ -450,11 +468,13 @@ async def _handle_clarification_response(
         title: str | None = None
         if report_text:
             ai_msg = Message(
+                id=uuid.UUID(message_id),
                 conversation_id=conversation_id,
                 role="assistant",
                 content=report_text,
                 agent_id=agent_slug,
                 agent_type="deep_research",
+                trace_url=trace_url,
                 citations=collected_sources if collected_sources else None,
             )
             db.add(ai_msg)
@@ -486,4 +506,5 @@ async def _handle_clarification_response(
             "type": "done",
             "message_id": str(ai_msg.id) if report_text else str(uuid.uuid4()),
             "title": title,
+            "has_trace": ai_msg.has_trace if report_text else False,
         }))
