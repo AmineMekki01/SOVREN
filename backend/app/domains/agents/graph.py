@@ -1879,6 +1879,9 @@ def make_agent_node(
                 contract_text=pending["extracted_text"],
                 contract_filename=pending["filename"],
                 config=review_config,
+                agent_slug=spec.slug,
+                user_id=state.get("user_id"),
+                conversation_id=state.get("conversation_id"),
             )
             summary = (
                 f"Reviewed {pending['filename']}: {review.critical_count} critical, "
