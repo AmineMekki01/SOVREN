@@ -10,6 +10,7 @@ from app.domains.chat.services.parsers import (
     _detect_file_type,
     _format_tabular,
     _format_tabular_batches,
+    _parse_docx,
     _parse_image,
     _parse_pdf,
     _parse_xlsx,
@@ -17,6 +18,16 @@ from app.domains.chat.services.parsers import (
     parse_upload_chunks,
     parse_upload_with_metadata,
 )
+
+
+def _build_docx(build) -> bytes:
+    from docx import Document
+
+    doc = Document()
+    build(doc)
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
 
 pytestmark = pytest.mark.asyncio
 
@@ -89,6 +100,46 @@ async def test_parse_markdown():
 async def test_parse_unknown_falls_back_to_text():
     text = await parse_upload(b"Just plain text", "application/octet-stream", "file.xyz")
     assert "Just plain text" in text
+
+
+def test_parse_docx_extracts_paragraphs():
+    def build(doc):
+        doc.add_paragraph("Clause 1: Scope of Services")
+        doc.add_paragraph("Clause 2: Payment Terms")
+
+    text = _parse_docx(_build_docx(build))
+    assert "Clause 1: Scope of Services" in text
+    assert "Clause 2: Payment Terms" in text
+
+
+def test_parse_docx_extracts_table_content():
+    """Regression: doc.paragraphs alone skips tables entirely, so a fee
+    schedule or SLA matrix in a Word table used to vanish with no error."""
+    def build(doc):
+        doc.add_paragraph("Fee Schedule")
+        table = doc.add_table(rows=2, cols=2)
+        table.rows[0].cells[0].text = "Tier"
+        table.rows[0].cells[1].text = "Monthly Fee"
+        table.rows[1].cells[0].text = "Essential"
+        table.rows[1].cells[1].text = "450 MAD"
+
+    text = _parse_docx(_build_docx(build))
+    assert "Tier" in text
+    assert "Monthly Fee" in text
+    assert "Essential" in text
+    assert "450 MAD" in text
+
+
+def test_parse_docx_preserves_document_order_across_tables_and_paragraphs():
+    def build(doc):
+        doc.add_paragraph("Before the table")
+        table = doc.add_table(rows=1, cols=1)
+        table.rows[0].cells[0].text = "Inside the table"
+        doc.add_paragraph("After the table")
+
+    text = _parse_docx(_build_docx(build))
+    assert text.index("Before the table") < text.index("Inside the table")
+    assert text.index("Inside the table") < text.index("After the table")
 
 
 def test_detect_file_type_docx():

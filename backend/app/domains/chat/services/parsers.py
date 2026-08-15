@@ -185,7 +185,7 @@ async def _parse_image(content: bytes, mime_type: str) -> str:
 
 def _parse_docx(content: bytes) -> str:
     """
-    Extract text from a DOCX file.
+    Extract text from a DOCX file, including tables.
 
     Args:
         content: DOCX file content as bytes
@@ -198,13 +198,35 @@ def _parse_docx(content: bytes) -> str:
     """
     try:
         from docx import Document
+        from docx.table import Table
+        from docx.text.paragraph import Paragraph
 
         doc = Document(io.BytesIO(content))
-        paragraphs = [p.text for p in doc.paragraphs if p.text.strip()]
-        return "\n\n".join(paragraphs)
+        blocks: list[str] = []
+        for block in doc.iter_inner_content():
+            if isinstance(block, Paragraph):
+                if block.text.strip():
+                    blocks.append(block.text)
+            elif isinstance(block, Table):
+                table_text = _render_docx_table(block)
+                if table_text:
+                    blocks.append(table_text)
+        return "\n\n".join(blocks)
     except Exception as exc:
         logger.warning("DOCX parse failed: %s", exc)
         raise
+
+
+def _render_docx_table(table) -> str:
+    """Render a docx Table as a markdown table so an LLM reading the
+    extracted text can still tell which cell belongs to which row/column."""
+    rows = [[cell.text.strip() for cell in row.cells] for row in table.rows]
+    rows = [r for r in rows if any(r)]
+    if not rows:
+        return ""
+    lines = ["| " + " | ".join(r) + " |" for r in rows]
+    lines.insert(1, "| " + " | ".join(["---"] * len(rows[0])) + " |")
+    return "\n".join(lines)
 
 
 def _detect_file_type(ct: str, fn: str) -> str:
