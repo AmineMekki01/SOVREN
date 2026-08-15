@@ -13,8 +13,8 @@ from app.domains.agents.catalogue import (
     CATALOGUE,
     DEFAULT_MODEL,
     SovereigntyViolation,
+    cheapest_model_id,
     effective_max_output_tokens,
-    is_allowed_for_deep_research,
     is_available,
     models_for_profile,
     validate_model_allowed,
@@ -82,6 +82,38 @@ async def _fetch_agent_settings(db: DbSession, slug: str | None = None) -> list[
 
 async def _get_llm_settings(db: DbSession) -> LLMSettings | None:
     return await db.scalar(select(LLMSettings))
+
+
+async def _default_llm_model(db: DbSession) -> str:
+    """The model a newly created agent should start with: the cheapest
+    option in the tenant's own sovereignty profile, not left unset -- an
+    unset llm_model resolves to the platform's single global default at
+    runtime, which is an EU-sovereign model regardless of the tenant's
+    profile, so a frontier tenant's new agent would silently run on it."""
+    llm_settings = await _get_llm_settings(db)
+    profile = getattr(llm_settings, "sovereignty_profile", None) or "eu_sovereign"
+    return cheapest_model_id(profile)
+
+
+def _fill_missing_model_defaults(data: dict, default_model: str) -> None:
+    """Stamp `default_model` into any per-step model field a deep-research or
+    legal config leaves unset.
+
+    Templates like deep_research.json don't set clarification_model/
+    research_model/compression_model/final_report_model at all -- left unset,
+    DeepResearchConfig's own dataclass defaults kick in at run time, which is
+    the single global EU-sovereign DEFAULT_MODEL regardless of the tenant's
+    sovereignty profile. Same story for legal_config's review_model. Mutates
+    `data` in place; a no-op for any field the caller already set explicitly.
+    """
+    research_config = data.get("research_config")
+    if isinstance(research_config, dict):
+        for field in _RESEARCH_MODEL_FIELDS:
+            if not research_config.get(field):
+                research_config[field] = default_model
+    legal_config = data.get("legal_config")
+    if isinstance(legal_config, dict) and not legal_config.get("review_model"):
+        legal_config["review_model"] = default_model
 
 
 async def _enforce_sovereignty(
@@ -152,7 +184,6 @@ async def list_models(user: AIAdminUser, db: DbSession, all: bool = False) -> li
             provider=e.litellm_model.split("/", 1)[0],
             label=e.label,
             jurisdiction=e.jurisdiction,
-            deep_research_allowed=is_allowed_for_deep_research(e.id),
             context_window=e.context_window,
             max_output_tokens=effective_max_output_tokens(e),
             selectable=e.id in selectable_ids,
@@ -255,6 +286,9 @@ async def create_agent_setting(
     if "suggested_prompts" in data:
         data["suggested_prompts"] = _normalize_suggested_prompts(data["suggested_prompts"])
     await _validate_upload_settings(db, data.get("allow_uploads", True))
+    if not data.get("llm_model"):
+        data["llm_model"] = await _default_llm_model(db)
+    _fill_missing_model_defaults(data, data["llm_model"])
     await _enforce_sovereignty(db, data.get("llm_model"), data.get("research_config"))
     data["retrieval_enabled"] = bool(data.get("connected_sources"))
     data["created_by"] = (data.get("created_by") or user.email).strip().lower()

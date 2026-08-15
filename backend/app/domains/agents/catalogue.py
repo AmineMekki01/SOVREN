@@ -247,21 +247,3 @@ def is_premium_model(model_id: str) -> bool:
     either tier. Kept as the one place callers ask "is this metered at all",
     so most of the codebase does not need to know there are two tiers."""
     return model_tier(model_id) != "included"
-
-
-def is_allowed_for_deep_research(model_id: str) -> bool:
-    """Research may use any included model, and no metered one -- of either
-    tier. Deliberately not "included or plus": a research run is ~124 LLM
-    calls, so even a Plus-tier model (up to 7x the included cost) could burn
-    a meaningful fraction of that allowance in a single run, whereas the
-    included tier costs cents regardless of run count.
-    """
-    return get_entry(model_id) is not None and model_tier(model_id) == "included"
-
-
-def models_for_deep_research(profile: str, include_sovereign: bool = False) -> tuple[ModelEntry, ...]:
-    """Research-eligible models within a sovereignty profile."""
-    return tuple(
-        e for e in models_for_profile(profile, include_sovereign=include_sovereign)
-        if is_allowed_for_deep_research(e.id)
-    )

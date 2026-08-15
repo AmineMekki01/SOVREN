@@ -24,7 +24,6 @@ class ModelOption(BaseModel):
     provider: str
     label: str
     jurisdiction: str = ""
-    deep_research_allowed: bool = True
     context_window: int = 0
     max_output_tokens: int = 0
     selectable: bool = True

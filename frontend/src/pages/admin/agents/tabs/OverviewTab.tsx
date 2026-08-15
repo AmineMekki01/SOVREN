@@ -20,12 +20,6 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
   const { t } = useTranslation("adminAgents");
   const providers = [...new Set(models.map((m) => m.provider))];
 
-  // Research models are a stricter subset: one run makes ~124 LLM calls, so the
-  // backend caps them by cost and silently substitutes anything above it.
-  // Offering a model here that the server will replace would be a lie.
-  const researchModels = models.filter((m) => m.deep_research_allowed);
-  const researchProviders = [...new Set(researchModels.map((m) => m.provider))];
-
   return (
     <div className="max-w-[920px] space-y-6">
       <div className="grid grid-cols-2 gap-4">
@@ -210,9 +204,9 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
                   setSelected({ ...selected, research_config: rc });
                 }}
               >
-                {researchProviders.map((prov) => (
+                {providers.map((prov) => (
                   <optgroup key={prov} label={prov.charAt(0).toUpperCase() + prov.slice(1)}>
-                    {researchModels.filter((m) => m.provider === prov).map((m) => (
+                    {models.filter((m) => m.provider === prov).map((m) => (
                       <option key={m.name} value={m.name}>{m.label}</option>
                     ))}
                   </optgroup>
@@ -227,9 +221,9 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
                   setSelected({ ...selected, research_config: rc });
                 }}
               >
-                {researchProviders.map((prov) => (
+                {providers.map((prov) => (
                   <optgroup key={prov} label={prov.charAt(0).toUpperCase() + prov.slice(1)}>
-                    {researchModels.filter((m) => m.provider === prov).map((m) => (
+                    {models.filter((m) => m.provider === prov).map((m) => (
                       <option key={m.name} value={m.name}>{m.label}</option>
                     ))}
                   </optgroup>
@@ -244,9 +238,9 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
                   setSelected({ ...selected, research_config: rc });
                 }}
               >
-                {researchProviders.map((prov) => (
+                {providers.map((prov) => (
                   <optgroup key={prov} label={prov.charAt(0).toUpperCase() + prov.slice(1)}>
-                    {researchModels.filter((m) => m.provider === prov).map((m) => (
+                    {models.filter((m) => m.provider === prov).map((m) => (
                       <option key={m.name} value={m.name}>{m.label}</option>
                     ))}
                   </optgroup>
@@ -261,9 +255,9 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
                   setSelected({ ...selected, research_config: rc });
                 }}
               >
-                {researchProviders.map((prov) => (
+                {providers.map((prov) => (
                   <optgroup key={prov} label={prov.charAt(0).toUpperCase() + prov.slice(1)}>
-                    {researchModels.filter((m) => m.provider === prov).map((m) => (
+                    {models.filter((m) => m.provider === prov).map((m) => (
                       <option key={m.name} value={m.name}>{m.label}</option>
                     ))}
                   </optgroup>

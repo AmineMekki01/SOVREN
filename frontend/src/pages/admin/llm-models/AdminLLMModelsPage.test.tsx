@@ -30,7 +30,6 @@ function makeModel(overrides: Partial<ModelOption> = {}): ModelOption {
     provider: "scaleway",
     label: "GLM-5.2 (Scaleway)",
     jurisdiction: "EU jurisdiction, CLOUD Act immune",
-    deep_research_allowed: true,
     context_window: 262_144,
     max_output_tokens: 262_144,
     selectable: true,

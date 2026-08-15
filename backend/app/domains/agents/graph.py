@@ -22,7 +22,6 @@ from pydantic import create_model, Field as PydanticField
 from app.domains.agents.catalogue import (
     DEFAULT_MODEL,
     get_entry,
-    is_allowed_for_deep_research,
 )
 from app.domains.agents.content import as_text, strip_json_fence
 from app.domains.agents.context import (
@@ -1794,14 +1793,6 @@ def make_agent_node(
         from app.domains.agents.deep_research import DeepResearchConfig, run_deep_research
 
         dr_config = DeepResearchConfig.from_dict(research_config)
-
-        clamped = dr_config.clamped_to_ceiling()
-        if clamped != dr_config:
-            logger.info(
-                "Deep research agent=%s: models above the research cost ceiling "
-                "replaced with %s", spec.slug, DEFAULT_MODEL,
-            )
-        dr_config = clamped
 
         if source_ids and not dr_config.connected_sources:
             dr_config.connected_sources = source_ids

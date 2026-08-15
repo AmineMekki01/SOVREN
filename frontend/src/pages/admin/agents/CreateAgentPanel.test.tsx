@@ -37,7 +37,6 @@ function makeModel(overrides: Partial<ModelOption> = {}): ModelOption {
     provider: "openai",
     label: "GPT Mini",
     jurisdiction: "US",
-    deep_research_allowed: true,
     context_window: 128_000,
     max_output_tokens: 16_000,
     selectable: true,

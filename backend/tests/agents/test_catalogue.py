@@ -235,10 +235,10 @@ def test_validate_model_allowed_ignores_flag_for_sovereign_profile():
         validate_model_allowed("gpt-5.6-sol", EU_SOVEREIGN, include_sovereign=True)
 
 
-def test_models_for_deep_research_includes_sovereign_when_opted_in():
-    from app.domains.agents.catalogue import models_for_deep_research
+def test_models_for_profile_includes_sovereign_when_opted_in():
+    from app.domains.agents.catalogue import models_for_profile
 
-    ids_default = {e.id for e in models_for_deep_research("frontier_eu_resident")}
-    ids_opted_in = {e.id for e in models_for_deep_research("frontier_eu_resident", include_sovereign=True)}
+    ids_default = {e.id for e in models_for_profile("frontier_eu_resident")}
+    ids_opted_in = {e.id for e in models_for_profile("frontier_eu_resident", include_sovereign=True)}
     assert ids_default <= ids_opted_in
-    assert ids_default != ids_opted_in, "opting in must actually widen the research-eligible set"
+    assert ids_default != ids_opted_in, "opting in must actually widen the frontier tenant's model set"

@@ -64,6 +64,59 @@ async def test_deploy_template(client, admin_headers, monkeypatch):
     assert res.json()["slug"] == "deployed-test"
 
 
+async def test_deploy_template_defaults_llm_model_when_template_omits_it(client, admin_headers, monkeypatch):
+    """Templates like deep_research.json/legal.json don't set llm_model --
+    the deployed agent must still get a real, profile-appropriate model, not
+    be left unset."""
+    monkeypatch.setattr("app.domains.agents.routers.templates.load_template", lambda tid: {
+        "id": tid,
+        "name": "Test Template",
+        "agent_config": {"slug": "test", "name": "Test", "tools": []},
+        "workflows": [],
+    })
+    res = await client.post(
+        "/api/admin/agent-templates/test/deploy",
+        headers=admin_headers,
+        json={"slug": "deployed-no-model"},
+    )
+    assert res.status_code == 201
+    from app.domains.agents.catalogue import cheapest_model_id
+    assert res.json()["llm_model"] == cheapest_model_id("eu_sovereign")
+
+
+async def test_deploy_deep_research_template_fills_in_per_step_model_defaults(client, admin_headers, monkeypatch):
+    """deep_research.json's research_config sets iteration limits and search
+    tools but never the four per-step models -- left unset, they fall back
+    to DeepResearchConfig's own default (the global EU-sovereign
+    DEFAULT_MODEL) regardless of the tenant's sovereignty profile, and the
+    admin's per-step model dropdowns show no selected value at all."""
+    monkeypatch.setattr("app.domains.agents.routers.templates.load_template", lambda tid: {
+        "id": tid,
+        "name": "Deep Research Agent",
+        "agent_config": {
+            "slug": "test", "name": "Test", "agent_type": "deep_research", "tools": ["web_search"],
+            "research_config": {
+                "max_researcher_iterations": 5, "max_concurrent_research_units": 3,
+                "max_react_tool_calls": 8, "search_tools": ["web_search"], "connected_sources": [],
+            },
+        },
+        "workflows": [],
+    })
+    res = await client.post(
+        "/api/admin/agent-templates/test/deploy",
+        headers=admin_headers,
+        json={"slug": "deployed-dr"},
+    )
+    assert res.status_code == 201
+    body = res.json()
+    from app.domains.agents.catalogue import cheapest_model_id
+    cheapest = cheapest_model_id("eu_sovereign")
+    for field in ("clarification_model", "research_model", "compression_model", "final_report_model"):
+        assert body["research_config"][field] == cheapest, field
+    # non-model fields from the template are untouched
+    assert body["research_config"]["max_researcher_iterations"] == 5
+
+
 async def test_deploy_template_refreshes_runtime(client, admin_headers, monkeypatch, mock_runtime):
     """Regression test: a newly deployed agent must be usable immediately, not
     only after a process restart - the runtime's in-memory registry is a cached
@@ -134,6 +187,8 @@ async def test_deploy_legal_template(client, admin_headers, mock_runtime):
     body = res.json()
     assert body["agent_type"] == "legal"
     assert body["allow_uploads"] is True
+    from app.domains.agents.catalogue import cheapest_model_id
     assert body["legal_config"] == {
         "guidelines_text": "", "guidelines_filename": "", "template_text": "", "template_filename": "",
+        "review_model": cheapest_model_id("eu_sovereign"),
     }

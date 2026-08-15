@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException, Request, status
 from sqlalchemy import select
 
 from app.api.deps import AIAdminUser, DbSession
+from app.domains.agents.routers.admin import _default_llm_model, _fill_missing_model_defaults
 from app.domains.agents.templates import load_all_templates, load_template
 from app.models import AgentSettings, AgentWorkflow
 from app.domains.agents.schemas.settings import (
@@ -74,6 +75,9 @@ async def deploy_agent_template(
         agent_config["created_by"] = user.email.strip().lower()
     if "retrieval_enabled" not in agent_config:
         agent_config["retrieval_enabled"] = bool(agent_config.get("connected_sources"))
+    if not agent_config.get("llm_model"):
+        agent_config["llm_model"] = await _default_llm_model(db)
+    _fill_missing_model_defaults(agent_config, agent_config["llm_model"])
 
     tools = agent_config.get("tools") or []
     if isinstance(tools, list):

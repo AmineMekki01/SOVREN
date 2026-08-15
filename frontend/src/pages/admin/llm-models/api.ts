@@ -31,7 +31,6 @@ export interface ModelOption {
   provider: string;
   label: string;
   jurisdiction: string;
-  deep_research_allowed: boolean;
   context_window: number;
   max_output_tokens: number;
   selectable: boolean;

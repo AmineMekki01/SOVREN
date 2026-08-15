@@ -209,6 +209,40 @@ async def test_create_agent_setting(client, admin_headers, session_factory, monk
     assert res.json()["slug"] == "new-agent"
 
 
+async def test_create_agent_defaults_llm_model_to_cheapest_in_profile(client, admin_headers, session_factory, monkeypatch):
+    """A new agent must not be left with llm_model unset -- an unset model
+    resolves to the platform's single global default at runtime, which is an
+    EU-sovereign model regardless of the tenant's actual sovereignty profile."""
+    await _seed_upload_settings(session_factory, monkeypatch)
+    res = await client.post(
+        "/api/admin/agents",
+        headers=admin_headers,
+        json={"slug": "no-model-agent", "name": "No Model Agent"},
+    )
+    assert res.status_code == 201
+    from app.domains.agents.catalogue import cheapest_model_id
+    assert res.json()["llm_model"] == cheapest_model_id("eu_sovereign")
+
+
+async def test_create_agent_fills_missing_research_config_model_fields(client, admin_headers, session_factory, monkeypatch):
+    await _seed_upload_settings(session_factory, monkeypatch)
+    res = await client.post(
+        "/api/admin/agents",
+        headers=admin_headers,
+        json={
+            "slug": "dr-agent", "name": "DR Agent", "agent_type": "deep_research",
+            "research_config": {"max_researcher_iterations": 5, "search_tools": ["web_search"]},
+        },
+    )
+    assert res.status_code == 201
+    from app.domains.agents.catalogue import cheapest_model_id
+    cheapest = cheapest_model_id("eu_sovereign")
+    research_config = res.json()["research_config"]
+    for field in ("clarification_model", "research_model", "compression_model", "final_report_model"):
+        assert research_config[field] == cheapest, field
+    assert research_config["max_researcher_iterations"] == 5
+
+
 async def test_create_agent_setting_with_suggested_prompts(client, admin_headers, session_factory, monkeypatch):
     await _seed_upload_settings(session_factory, monkeypatch)
     res = await client.post(
