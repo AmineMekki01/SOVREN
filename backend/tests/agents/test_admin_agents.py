@@ -126,6 +126,58 @@ async def test_list_models_all_includes_both_profiles_with_a_selectable_flag(cli
     assert glm["selectable"] is True
 
 
+async def test_parse_legal_config_upload_admin_only(client, auth_headers):
+    res = await client.post(
+        "/api/admin/agents/legal-config/parse-upload",
+        headers=auth_headers,
+        files={"file": ("guidelines.txt", b"No unlimited liability.", "text/plain")},
+    )
+    assert res.status_code == 403
+
+
+async def test_parse_legal_config_upload_extracts_text(client, admin_headers):
+    res = await client.post(
+        "/api/admin/agents/legal-config/parse-upload",
+        headers=admin_headers,
+        files={"file": ("guidelines.txt", b"No unlimited liability.", "text/plain")},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["text"] == "No unlimited liability."
+    assert body["filename"] == "guidelines.txt"
+
+
+async def test_parse_legal_config_upload_rejects_oversized_file(client, admin_headers, monkeypatch):
+    monkeypatch.setattr(
+        "app.domains.agents.routers.admin.MAX_LEGAL_CONFIG_UPLOAD_BYTES", 10
+    )
+    res = await client.post(
+        "/api/admin/agents/legal-config/parse-upload",
+        headers=admin_headers,
+        files={"file": ("guidelines.txt", b"this is more than ten bytes", "text/plain")},
+    )
+    assert res.status_code == 413
+
+
+async def test_parse_legal_config_upload_routes_through_shared_parser(client, admin_headers, monkeypatch):
+    """PDF/DOCX extraction is the same parse_upload used for chat attachments --
+    verify the endpoint dispatches to it rather than reimplementing extraction."""
+    from unittest.mock import AsyncMock
+
+    mock_parse = AsyncMock(return_value="extracted contract guideline text")
+    monkeypatch.setattr("app.domains.agents.routers.admin.parse_upload", mock_parse)
+
+    res = await client.post(
+        "/api/admin/agents/legal-config/parse-upload",
+        headers=admin_headers,
+        files={"file": ("guidelines.pdf", b"%PDF-fake-bytes", "application/pdf")},
+    )
+    assert res.status_code == 200
+    assert res.json()["text"] == "extracted contract guideline text"
+    mock_parse.assert_awaited_once()
+    assert mock_parse.await_args.args[1:] == ("application/pdf", "guidelines.pdf")
+
+
 async def test_list_agent_settings(client, admin_headers, session_factory):
     await _seed_agent(session_factory, slug="hr", name="HR")
     res = await client.get("/api/admin/agents", headers=admin_headers)

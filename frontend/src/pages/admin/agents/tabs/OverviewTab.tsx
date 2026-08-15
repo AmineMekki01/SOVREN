@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Workflow } from "lucide-react";
-import type { AgentSetting, DbUser, ModelOption } from "@/lib/api";
+import { FileText, Scale, Workflow } from "lucide-react";
+import { api } from "@/lib/api";
+import type { AgentSetting, DbUser, LegalConfig, ModelOption } from "@/lib/api";
 import { formatUserLabel } from "../agentUtils";
 import Field from "@/components/ui/Field";
 import Input from "@/components/ui/Input";
@@ -92,6 +94,8 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
               ? t("overviewTab.deepResearchAgent")
               : selected.agent_type === "data_analysis"
               ? t("overviewTab.dataAnalysisAgent")
+              : selected.agent_type === "legal"
+              ? t("overviewTab.legalAgent")
               : t("overviewTab.standardAgent")}
           </p>
           <p className="mt-0.5 text-[11px] text-tertiary">{t("overviewTab.agentTypeLocked")}</p>
@@ -270,6 +274,10 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
         </div>
       )}
 
+      {selected.agent_type === "legal" && (
+        <LegalConfigSection selected={selected} setSelected={setSelected} />
+      )}
+
       {selected.agent_type !== "deep_research" && (
         <div className="flex flex-col gap-1.5">
           <div className="flex items-baseline justify-between">
@@ -293,6 +301,104 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
             placeholder={t("overviewTab.systemPromptPlaceholder")}
           />
         </div>
+      )}
+    </div>
+  );
+}
+
+const EMPTY_LEGAL_CONFIG: LegalConfig = {
+  guidelines_text: "", guidelines_filename: "", template_text: "", template_filename: "",
+};
+
+interface LegalConfigSectionProps {
+  selected: AgentSetting;
+  setSelected: (a: AgentSetting) => void;
+}
+
+function LegalConfigSection({ selected, setSelected }: LegalConfigSectionProps) {
+  const { t } = useTranslation("adminAgents");
+  const legalConfig = selected.legal_config || EMPTY_LEGAL_CONFIG;
+  const [uploadingField, setUploadingField] = useState<"guidelines" | "template" | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  const handleFileChange = async (
+    field: "guidelines" | "template",
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setUploadError(null);
+    setUploadingField(field);
+    try {
+      const { text, filename } = await api.parseLegalConfigUpload(file);
+      setSelected({
+        ...selected,
+        legal_config: {
+          ...legalConfig,
+          [`${field}_text`]: text,
+          [`${field}_filename`]: filename,
+        },
+      });
+    } catch (err: any) {
+      setUploadError(err?.message || t("overviewTab.legalUploadFailed"));
+    } finally {
+      setUploadingField(null);
+    }
+  };
+
+  const renderUploadField = (
+    field: "guidelines" | "template",
+    label: string,
+    hint: string,
+    filename: string
+  ) => {
+    const isUploading = uploadingField === field;
+    return (
+      <Field label={label}>
+        <p className="mb-2 text-[11px] text-tertiary">{hint}</p>
+        <div className="flex items-center gap-3">
+          <label className={`flex items-center gap-1.5 border border-line bg-canvas px-3 py-1.5 text-xs font-medium text-primary transition hover:bg-hover ${isUploading ? "opacity-50" : "cursor-pointer"}`}>
+            <FileText className="h-3.5 w-3.5" />
+            {isUploading
+              ? t("overviewTab.legalUploading")
+              : filename ? t("overviewTab.legalReplaceFile") : t("overviewTab.legalUploadFile")}
+            <input
+              type="file"
+              accept=".pdf,.docx,.doc,.txt,.md"
+              className="hidden"
+              disabled={isUploading}
+              onChange={(e) => handleFileChange(field, e)}
+            />
+          </label>
+          <span className="text-xs text-secondary">
+            {filename || t("overviewTab.legalNoFileUploaded")}
+          </span>
+        </div>
+      </Field>
+    );
+  };
+
+  return (
+    <div className="space-y-4 border border-brand-border bg-brand-soft p-4">
+      <div className="flex items-center gap-2 text-sm font-semibold text-brand">
+        <Scale className="h-4 w-4" />
+        {t("overviewTab.legalConfiguration")}
+      </div>
+      {uploadError && (
+        <p className="text-xs text-danger">{uploadError}</p>
+      )}
+      {renderUploadField(
+        "guidelines",
+        t("overviewTab.legalGuidelinesDocument"),
+        t("overviewTab.legalGuidelinesHint"),
+        legalConfig.guidelines_filename
+      )}
+      {renderUploadField(
+        "template",
+        t("overviewTab.legalTemplateDocument"),
+        t("overviewTab.legalTemplateHint"),
+        legalConfig.template_filename
       )}
     </div>
   );

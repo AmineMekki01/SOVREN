@@ -68,6 +68,7 @@ class AgentSettingOut(BaseModel):
     beta_users: list[str] | None
     agent_type: str = "standard"
     research_config: dict[str, Any] | None = None
+    legal_config: dict[str, Any] | None = None
     memory_enabled: bool = False
     created_at: datetime
     updated_at: datetime
@@ -113,6 +114,7 @@ class AgentSettingUpdate(BaseModel):
     beta_users: list[str] | None = None
     agent_type: str = "standard"
     research_config: dict[str, Any] | None = None
+    legal_config: dict[str, Any] | None = None
     memory_enabled: bool = False
 
 
@@ -149,6 +151,7 @@ class AgentSettingCreate(BaseModel):
     beta_users: list[str] | None = None
     agent_type: str = "standard"
     research_config: dict[str, Any] | None = None
+    legal_config: dict[str, Any] | None = None
     memory_enabled: bool = False
 
 
@@ -203,6 +206,7 @@ class AgentDraftSave(BaseModel):
     beta_users: list[str] | None = None
     agent_type: str = "standard"
     research_config: dict[str, Any] | None = None
+    legal_config: dict[str, Any] | None = None
     memory_enabled: bool = False
 
 

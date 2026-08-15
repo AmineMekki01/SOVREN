@@ -1,8 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import OverviewTab from "./OverviewTab";
 import type { AgentSetting, DbUser, ModelOption, ResearchConfig } from "@/lib/api";
+
+const mockParseLegalConfigUpload = vi.hoisted(() => vi.fn());
+
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api")>();
+  return { ...actual, api: { ...actual.api, parseLegalConfigUpload: mockParseLegalConfigUpload } };
+});
 
 function makeAgent(overrides: Partial<AgentSetting> = {}): AgentSetting {
   return {
@@ -31,6 +38,7 @@ function makeAgent(overrides: Partial<AgentSetting> = {}): AgentSetting {
     beta_users: [],
     agent_type: "standard",
     research_config: null,
+    legal_config: null,
     memory_enabled: false,
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
@@ -275,5 +283,56 @@ describe("OverviewTab", () => {
         research_config: expect.objectContaining({ max_researcher_iterations: 8 }),
       })
     );
+  });
+
+  it("uploading a guidelines file parses it through the backend and stores the extracted text", async () => {
+    mockParseLegalConfigUpload.mockResolvedValueOnce({
+      text: "No unlimited liability.",
+      filename: "guidelines.pdf",
+    });
+    const setSelected = vi.fn();
+    const { container } = render(
+      <OverviewTab
+        selected={makeAgent({ agent_type: "legal", legal_config: null })}
+        setSelected={setSelected}
+        users={[]}
+        models={[makeModel()]}
+      />
+    );
+
+    const file = new File(["%PDF-fake-bytes"], "guidelines.pdf", { type: "application/pdf" });
+    const fileInput = container.querySelectorAll<HTMLInputElement>('input[type="file"]')[0];
+    await userEvent.upload(fileInput, file);
+
+    await waitFor(() => expect(setSelected).toHaveBeenCalled());
+    expect(mockParseLegalConfigUpload).toHaveBeenCalledWith(file);
+    expect(setSelected).toHaveBeenCalledWith(
+      expect.objectContaining({
+        legal_config: expect.objectContaining({
+          guidelines_text: "No unlimited liability.",
+          guidelines_filename: "guidelines.pdf",
+        }),
+      })
+    );
+  });
+
+  it("shows an error message when the upload fails and does not update legal_config", async () => {
+    mockParseLegalConfigUpload.mockRejectedValueOnce(new Error("Upload bucket not configured"));
+    const setSelected = vi.fn();
+    const { container } = render(
+      <OverviewTab
+        selected={makeAgent({ agent_type: "legal", legal_config: null })}
+        setSelected={setSelected}
+        users={[]}
+        models={[makeModel()]}
+      />
+    );
+
+    const file = new File(["bad"], "guidelines.pdf", { type: "application/pdf" });
+    const fileInput = container.querySelectorAll<HTMLInputElement>('input[type="file"]')[0];
+    await userEvent.upload(fileInput, file);
+
+    await waitFor(() => expect(screen.getByText("Upload bucket not configured")).toBeInTheDocument());
+    expect(setSelected).not.toHaveBeenCalled();
   });
 });

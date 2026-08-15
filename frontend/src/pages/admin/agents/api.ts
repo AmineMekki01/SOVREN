@@ -13,6 +13,19 @@ export interface ResearchConfig {
   connected_sources: string[];
 }
 
+export interface LegalConfigParseResult {
+  text: string;
+  filename: string;
+}
+
+export interface LegalConfig {
+  review_model?: string;
+  guidelines_text: string;
+  guidelines_filename: string;
+  template_text: string;
+  template_filename: string;
+}
+
 export interface AgentSetting {
   id: string;
   slug: string;
@@ -39,6 +52,7 @@ export interface AgentSetting {
   beta_users: string[] | null;
   agent_type: string;
   research_config: ResearchConfig | null;
+  legal_config: LegalConfig | null;
   memory_enabled: boolean;
   created_at: string;
   updated_at: string;
@@ -99,6 +113,7 @@ export interface AgentSettingUpdate {
   beta_users?: string[];
   agent_type?: string;
   research_config?: ResearchConfig | null;
+  legal_config?: LegalConfig | null;
   memory_enabled?: boolean;
 }
 
@@ -127,6 +142,7 @@ export interface AgentSettingCreate {
   beta_users?: string[];
   agent_type?: string;
   research_config?: ResearchConfig | null;
+  legal_config?: LegalConfig | null;
   memory_enabled?: boolean;
 }
 
@@ -490,6 +506,14 @@ export const agentsApi = {
     request<AgentSetting>(`/admin/agents/${encodeURIComponent(slug)}/restore/${encodeURIComponent(versionId)}`, { method: "POST" }),
   getAgentSetting: (slug: string) =>
     request<AgentSetting>(`/admin/agents/${encodeURIComponent(slug)}`),
+  parseLegalConfigUpload: (file: File) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    return request<LegalConfigParseResult>("/admin/agents/legal-config/parse-upload", {
+      method: "POST",
+      body: formData,
+    });
+  },
 
   // Agent workflows (an agent can own several, each its own draft/publish lifecycle)
   listAgentWorkflows: (agentSlug: string) =>

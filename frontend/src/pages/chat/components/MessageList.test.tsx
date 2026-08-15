@@ -340,6 +340,33 @@ describe("MessageList", () => {
     expect(screen.getByText("Paris")).toBeInTheDocument();
   });
 
+  it("renders ContractReviewReport instead of markdown when contract_review is present", () => {
+    const messages: DisplayMessage[] = [
+      {
+        id: "m1", serverId: "server-1", role: "assistant",
+        content: "Reviewed vendor.pdf: 1 critical, 0 moderate, 0 compliant clause(s). See the report below.",
+        agent_id: "legal",
+        contract_review: {
+          critical_count: 1, moderate_count: 0, compliant_count: 0,
+          findings: [
+            {
+              clause_id: "4.2", clause_title: "Limitation of Liability",
+              contract_text_excerpt: "Liability capped at fees paid.",
+              verdict: "critical", issue_explanation: "Cap too low.",
+              citations: [{ source: "guidelines", locator: "Guidelines §3.1" }],
+              suggested_text: "Liability shall not exceed 2x annual contract value.",
+            },
+          ],
+        },
+      },
+    ];
+
+    renderList({ messages, conversationId: "conv-1" });
+
+    expect(screen.getByText("Limitation of Liability")).toBeInTheDocument();
+    expect(screen.queryByText(/See the report below/)).not.toBeInTheDocument();
+  });
+
   it("clicking edit on a user message reveals a textarea, and Enter submits the edit", async () => {
     const user = userEvent.setup();
     const onEditMessage = vi.fn();

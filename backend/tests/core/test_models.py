@@ -51,6 +51,24 @@ async def test_message_fields(session_factory):
         assert msg.citations is None
 
 
+async def test_contract_review_column(session_factory):
+    async with session_factory() as session:
+        user = User(email="legal@example.com", password_hash="x")
+        session.add(user)
+        await session.commit()
+        await session.refresh(user)
+        convo = Conversation(user_id=user.id)
+        session.add(convo)
+        await session.commit()
+        await session.refresh(convo)
+        review = {"critical_count": 1, "moderate_count": 0, "compliant_count": 2, "findings": []}
+        msg = Message(conversation_id=convo.id, role="assistant", content="Reviewed.", contract_review=review)
+        session.add(msg)
+        await session.commit()
+        await session.refresh(msg)
+        assert msg.contract_review == review
+
+
 async def test_agent_settings_defaults(session_factory):
     async with session_factory() as session:
         agent = AgentSettings(slug="test-agent", is_published=False, allow_uploads=True)
@@ -60,6 +78,16 @@ async def test_agent_settings_defaults(session_factory):
         assert agent.slug == "test-agent"
         assert agent.visibility == "all"
         assert agent.is_published is False
+
+
+async def test_legal_config_column(session_factory):
+    async with session_factory() as session:
+        config = {"guidelines_text": "Do not accept unlimited liability.", "guidelines_filename": "guidelines.pdf"}
+        agent = AgentSettings(slug="legal-agent", agent_type="legal", legal_config=config)
+        session.add(agent)
+        await session.commit()
+        await session.refresh(agent)
+        assert agent.legal_config == config
 
 
 async def test_token_usage_cost_calculation(session_factory):

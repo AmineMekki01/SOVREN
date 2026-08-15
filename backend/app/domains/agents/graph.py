@@ -1503,7 +1503,7 @@ def make_memory_check_node(agent_slug: str, memory_enabled: bool = True):
     return node
 
 
-def make_agent_node(
+def _build_standard_agent_node(
     spec: AgentSpec,
     source_ids: list[str] | None = None,
     model: str | None = None,
@@ -1512,11 +1512,14 @@ def make_agent_node(
     registry: dict[str, AgentSpec] | None = None,
     workflow_tools: list[StructuredTool] | None = None,
     settings_map: dict[str, dict] | None = None,
-    agent_type: str = "standard",
-    research_config: dict | None = None,
     skills: list[dict] | None = None,
+    agent_type: str = "standard",
 ):
-    """Build an agent node that reasons and may emit tool_calls (ReAct pattern).
+    """Build the standard ReAct-pattern agent node (reasons, may emit tool_calls).
+
+    This is the fallback body for every agent_type except the ones with their own
+    dedicated pipeline (deep_research; legal falls back here when no contract is
+    attached to the turn).
 
     Args:
         spec: Agent specification
@@ -1531,86 +1534,11 @@ def make_agent_node(
             exact same tool objects via its own agent-keyed lookup, instead
             of only being known to the LLM's bind_tools schema.
         settings_map: Agent settings map for sub-agent invocation in workflows
+        agent_type: Only used here to gate the data_analysis schema-injection block
 
     Returns:
         Agent node function
     """
-    if agent_type == "deep_research":
-        from app.domains.agents.deep_research import DeepResearchConfig, run_deep_research
-
-        dr_config = DeepResearchConfig.from_dict(research_config)
-
-        clamped = dr_config.clamped_to_ceiling()
-        if clamped != dr_config:
-            logger.info(
-                "Deep research agent=%s: models above the research cost ceiling "
-                "replaced with %s", spec.slug, DEFAULT_MODEL,
-            )
-        dr_config = clamped
-
-        # No separate allowance-exhaustion downgrade here: clamped_to_ceiling
-        # already forces every slot to a research-eligible (included-tier)
-        # model, and included models are never metered by either tier, so
-        # there is nothing left for an allowance check to downgrade.
-        if source_ids and not dr_config.connected_sources:
-            dr_config.connected_sources = source_ids
-
-        async def _deep_research_node(state: AgentState) -> dict:
-            dr_config.user_id = state.get("user_id")
-            dr_config.conversation_id = state.get("conversation_id")
-            last_user_msg = ""
-            for m in reversed(state["messages"]):
-                if getattr(m, "type", None) == "human" or getattr(m, "role", None) == "user":
-                    last_user_msg = as_text(getattr(m, "content", ""))
-                    break
-
-            logger.info("Deep research agent=%s starting research", spec.slug)
-            report_text = ""
-            dr_sources: list[dict] = []
-            async for event in run_deep_research(
-                user_message=last_user_msg,
-                config=dr_config,
-                thread_id=f"{spec.slug}-research",
-            ):
-                if event.get("type") == "report":
-                    report_text = event["content"]
-                elif event.get("type") == "sources":
-                    dr_sources = event.get("sources", [])
-                elif event.get("type") == "clarification":
-                    question = event.get("question", "")
-                    logger.info("Deep research agent=%s clarification needed (SSE mode - auto-answering)", spec.slug)
-
-                    async for event2 in run_deep_research(
-                        user_message=last_user_msg,
-                        config=dr_config,
-                        thread_id=f"{spec.slug}-research-resume",
-                        resume_answer="Please proceed with a broad research approach covering all aspects mentioned.",
-                    ):
-                        if event2.get("type") == "report":
-                            report_text = event2["content"]
-                        elif event2.get("type") == "sources":
-                            dr_sources = event2.get("sources", [])
-                        elif event2.get("type") == "error":
-                            report_text = f"Deep research failed: {event2.get('detail', 'unknown error')}"
-                elif event.get("type") == "error":
-                    report_text = f"Deep research failed: {event.get('detail', 'unknown error')}"
-                    logger.error("Deep research error: %s", event.get("detail"))
-
-            if not report_text:
-                report_text = "Deep research completed but no report was generated."
-
-            logger.info("Deep research agent=%s report_len=%d sources=%d", spec.slug, len(report_text), len(dr_sources))
-            return {
-                "messages": [AIMessage(content=report_text)],
-                "response_text": report_text,
-                "sources": dr_sources if dr_sources else state.get("sources"),
-                "step_count": (state.get("step_count") or 0) + 1,
-                "mode": state.get("mode") or "auto",
-            }
-
-        _deep_research_node.__name__ = f"{spec.slug}_deep_research"
-        return _deep_research_node
-
     llm = get_chat_model(model or spec.default_model)
     prompt = system_prompt or spec.system_prompt or _FALLBACK_PROMPT
     model_name = model or spec.default_model
@@ -1835,6 +1763,143 @@ def make_agent_node(
 
     node.__name__ = f"{spec.slug}_agent"
     return node
+
+
+def make_agent_node(
+    spec: AgentSpec,
+    source_ids: list[str] | None = None,
+    model: str | None = None,
+    system_prompt: str | None = None,
+    retrieval_top_k: int = 5,
+    registry: dict[str, AgentSpec] | None = None,
+    workflow_tools: list[StructuredTool] | None = None,
+    settings_map: dict[str, dict] | None = None,
+    agent_type: str = "standard",
+    research_config: dict | None = None,
+    legal_config: dict | None = None,
+    skills: list[dict] | None = None,
+):
+    """Build an agent node, dispatching to the right pipeline for agent_type.
+
+    `deep_research` and `legal` each get their own dedicated pipeline (own
+    subgraph/own call, not the generic ReAct tool loop); every other
+    agent_type -- including `legal` when the turn has no contract attached --
+    falls back to the standard ReAct agent node built by
+    _build_standard_agent_node.
+
+    Returns:
+        Agent node function
+    """
+    if agent_type == "deep_research":
+        from app.domains.agents.deep_research import DeepResearchConfig, run_deep_research
+
+        dr_config = DeepResearchConfig.from_dict(research_config)
+
+        clamped = dr_config.clamped_to_ceiling()
+        if clamped != dr_config:
+            logger.info(
+                "Deep research agent=%s: models above the research cost ceiling "
+                "replaced with %s", spec.slug, DEFAULT_MODEL,
+            )
+        dr_config = clamped
+
+        if source_ids and not dr_config.connected_sources:
+            dr_config.connected_sources = source_ids
+
+        async def _deep_research_node(state: AgentState) -> dict:
+            dr_config.user_id = state.get("user_id")
+            dr_config.conversation_id = state.get("conversation_id")
+            last_user_msg = ""
+            for m in reversed(state["messages"]):
+                if getattr(m, "type", None) == "human" or getattr(m, "role", None) == "user":
+                    last_user_msg = as_text(getattr(m, "content", ""))
+                    break
+
+            logger.info("Deep research agent=%s starting research", spec.slug)
+            report_text = ""
+            dr_sources: list[dict] = []
+            async for event in run_deep_research(
+                user_message=last_user_msg,
+                config=dr_config,
+                thread_id=f"{spec.slug}-research",
+            ):
+                if event.get("type") == "report":
+                    report_text = event["content"]
+                elif event.get("type") == "sources":
+                    dr_sources = event.get("sources", [])
+                elif event.get("type") == "clarification":
+                    question = event.get("question", "")
+                    logger.info("Deep research agent=%s clarification needed (SSE mode - auto-answering)", spec.slug)
+
+                    async for event2 in run_deep_research(
+                        user_message=last_user_msg,
+                        config=dr_config,
+                        thread_id=f"{spec.slug}-research-resume",
+                        resume_answer="Please proceed with a broad research approach covering all aspects mentioned.",
+                    ):
+                        if event2.get("type") == "report":
+                            report_text = event2["content"]
+                        elif event2.get("type") == "sources":
+                            dr_sources = event2.get("sources", [])
+                        elif event2.get("type") == "error":
+                            report_text = f"Deep research failed: {event2.get('detail', 'unknown error')}"
+                elif event.get("type") == "error":
+                    report_text = f"Deep research failed: {event.get('detail', 'unknown error')}"
+                    logger.error("Deep research error: %s", event.get("detail"))
+
+            if not report_text:
+                report_text = "Deep research completed but no report was generated."
+
+            logger.info("Deep research agent=%s report_len=%d sources=%d", spec.slug, len(report_text), len(dr_sources))
+            return {
+                "messages": [AIMessage(content=report_text)],
+                "response_text": report_text,
+                "sources": dr_sources if dr_sources else state.get("sources"),
+                "step_count": (state.get("step_count") or 0) + 1,
+                "mode": state.get("mode") or "auto",
+            }
+
+        _deep_research_node.__name__ = f"{spec.slug}_deep_research"
+        return _deep_research_node
+
+    if agent_type == "legal":
+        from app.domains.agents.legal_review import LegalReviewConfig, run_legal_review
+
+        review_config = LegalReviewConfig.from_dict(legal_config)
+        _standard_node = _build_standard_agent_node(
+            spec, source_ids, model, system_prompt, retrieval_top_k,
+            registry, workflow_tools, settings_map, skills, agent_type=agent_type,
+        )
+
+        async def _legal_review_node(state: AgentState) -> dict:
+            pending = state.get("pending_contract_review")
+            if not pending:
+                return await _standard_node(state)
+            review = await run_legal_review(
+                contract_text=pending["extracted_text"],
+                contract_filename=pending["filename"],
+                config=review_config,
+            )
+            summary = (
+                f"Reviewed {pending['filename']}: {review.critical_count} critical, "
+                f"{review.moderate_count} moderate, {review.compliant_count} compliant "
+                "clause(s). See the report below."
+            )
+            return {
+                "contract_review": review.model_dump(),
+                "response_text": summary,
+                "messages": [AIMessage(content=summary)],
+                "step_count": (state.get("step_count") or 0) + 1,
+                "mode": state.get("mode") or "auto",
+            }
+
+        _legal_review_node.__name__ = f"legal_review_{spec.slug}"
+        return _legal_review_node
+
+    return _build_standard_agent_node(
+        spec, source_ids, model, system_prompt, retrieval_top_k,
+        registry, workflow_tools, settings_map, skills, agent_type=agent_type,
+    )
 
 
 def _has_tool_calls(state: AgentState) -> bool:
@@ -2432,6 +2497,7 @@ def build_graph(
         )
         agent_type = cfg.get("agent_type") or spec.agent_type or "standard"
         research_config = cfg.get("research_config") or spec.research_config
+        legal_config = cfg.get("legal_config") or spec.legal_config
         skills = cfg.get("skills") or []
         builder.add_node(
             slug,
@@ -2446,6 +2512,7 @@ def build_graph(
                 settings_map=settings_map,
                 agent_type=agent_type,
                 research_config=research_config,
+                legal_config=legal_config,
                 skills=skills,
             ),
         )

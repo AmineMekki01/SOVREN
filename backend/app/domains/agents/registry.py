@@ -27,3 +27,4 @@ class AgentSpec:
     routes_to: list[str] = field(default_factory=list)
     agent_type: str = "standard"
     research_config: dict | None = None
+    legal_config: dict | None = None

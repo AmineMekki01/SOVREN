@@ -60,6 +60,28 @@ export interface NewPendingQuestionPayload {
   pending_question: PendingQuestion;
 }
 
+export interface ClauseCitation {
+  source: "guidelines" | "template";
+  locator: string;
+}
+
+export interface ClauseFinding {
+  clause_id: string;
+  clause_title: string;
+  contract_text_excerpt: string;
+  verdict: "critical" | "moderate" | "compliant";
+  issue_explanation: string;
+  citations: ClauseCitation[];
+  suggested_text: string | null;
+}
+
+export interface ContractReview {
+  critical_count: number;
+  moderate_count: number;
+  compliant_count: number;
+  findings: ClauseFinding[];
+}
+
 export interface Message {
   id: string;
   role: "user" | "assistant";
@@ -69,6 +91,7 @@ export interface Message {
   chart_data?: Record<string, unknown> | null;
   workflow_runs?: WorkflowRunTrace[] | null;
   pending_question?: PendingQuestion | null;
+  contract_review?: ContractReview | null;
   has_trace: boolean;
   status?: "success" | "error";
   error_category?: string | null;

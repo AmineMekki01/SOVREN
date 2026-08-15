@@ -56,6 +56,7 @@ function makeAgent(overrides: Partial<AgentSetting> = {}): AgentSetting {
     beta_users: [],
     agent_type: "standard",
     research_config: null,
+    legal_config: null,
     memory_enabled: false,
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",

@@ -281,7 +281,8 @@
     "standardAgent": "Agent standard",
     "deepResearchAgent": "Agent de recherche approfondie",
     "dataAnalysisAgent": "Agent d'analyse de données",
-    "agentTypeLocked": "Défini à la création de l'agent, ne peut pas être modifié ici. Les agents de recherche approfondie proviennent de la galerie de modèles.",
+    "legalAgent": "Agent juridique",
+    "agentTypeLocked": "Défini à la création de l'agent, ne peut pas être modifié ici. Les agents de recherche approfondie et juridiques proviennent de la galerie de modèles.",
     "enableMemory": "Activer la mémoire",
     "enableMemoryDescription": "Se souvient des faits, préférences et engagements à travers les conversations, reste cohérent avec ce qui lui a été dit (vérifie ses propres brouillons par rapport à sa mémoire avant de les envoyer), et peut se rappeler d'échanges passés précis.",
     "deepResearchConfiguration": "Configuration de la recherche approfondie",
@@ -296,7 +297,17 @@
     "compressionModel": "Modèle de compression",
     "finalReportModel": "Modèle du rapport final",
     "instructionsSystemPrompt": "Instructions (prompt système)",
-    "systemPromptPlaceholder": "Définissez comment cet agent se comporte, ce qu'il peut faire, et comment il doit répondre..."
+    "systemPromptPlaceholder": "Définissez comment cet agent se comporte, ce qu'il peut faire, et comment il doit répondre...",
+    "legalConfiguration": "Configuration de la revue juridique",
+    "legalGuidelinesDocument": "Règles de l'entreprise",
+    "legalGuidelinesHint": "Les règles qu'un contrat examiné doit respecter. Téléversées une fois, injectées en entier dans chaque revue.",
+    "legalTemplateDocument": "Modèle de référence",
+    "legalTemplateHint": "Un exemple de contrat de bonnes pratiques que le relecteur peut citer et dont il peut s'inspirer pour proposer des remplacements.",
+    "legalUploadFile": "Téléverser un fichier",
+    "legalReplaceFile": "Remplacer le fichier",
+    "legalNoFileUploaded": "Aucun fichier téléversé",
+    "legalUploading": "Téléversement...",
+    "legalUploadFailed": "Impossible d'extraire le texte de ce fichier. Essayez un autre fichier ou format."
   },
   "skillsTab": {
     "agentSkills": "Compétences de l'agent",

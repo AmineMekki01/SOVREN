@@ -193,6 +193,8 @@ export default function AgentDetailPanel(props: Props) {
   const allTabs = getAllTabs(t);
   const visibleTabs = s.agent_type === "deep_research"
     ? allTabs.filter((tab) => ["overview", "knowledge", "deploy", "versions", "feedback"].includes(tab.key))
+    : s.agent_type === "legal"
+    ? allTabs.filter((tab) => ["overview", "tools", "skills", "knowledge", "deploy", "versions", "feedback"].includes(tab.key))
     : allTabs;
   const showDiscardAndTest = s.is_published && hasDraftChanges(s);
   const metaExtra = {

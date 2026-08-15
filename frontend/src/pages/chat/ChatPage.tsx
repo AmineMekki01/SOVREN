@@ -134,6 +134,7 @@ export default function ChatPage() {
             workflow_runs: m.workflow_runs,
             pending_question: m.pending_question,
             chart_data: m.chart_data,
+            contract_review: m.contract_review,
             sources: (m.citations as SourceInfo[] | undefined) ?? undefined,
             attachments: m.attachments?.map((att) => ({
               filename: att.filename,
@@ -365,6 +366,12 @@ export default function ChatPage() {
         setMessages((ms) =>
           ms.map((m) =>
             m.id === placeholderId ? { ...m, chart_data: charts } : m
+          )
+        ),
+      onContractReview: (review) =>
+        setMessages((ms) =>
+          ms.map((m) =>
+            m.id === placeholderId ? { ...m, contract_review: review } : m
           )
         ),
       onDone: ({ message_id, title, user_message_id, has_trace, workflow_runs, new_pending_question }) => {

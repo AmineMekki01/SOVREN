@@ -162,6 +162,7 @@ class AgentRuntime:
                 routes_to=row.routes_to or [],
                 agent_type=row.agent_type if row.agent_type else "standard",
                 research_config=row.research_config,
+                legal_config=row.legal_config,
             )
 
         if CHAT_AGENT_SLUG not in registry:
@@ -332,6 +333,7 @@ async def build_graph_config(
         jira_tickets_limit = _val("jira_tickets_limit", row.jira_tickets_limit)
         agent_type = _val("agent_type", row.agent_type) if (draft and "agent_type" in draft) else (row.agent_type or "standard")
         research_config = _val("research_config", row.research_config) if (draft and "research_config" in draft) else row.research_config
+        legal_config = _val("legal_config", row.legal_config) if (draft and "legal_config" in draft) else row.legal_config
         memory_enabled = _val("memory_enabled", row.memory_enabled) if (draft and "memory_enabled" in draft) else (row.memory_enabled if row.memory_enabled is not None else False)
 
         registry[row.slug] = AgentSpec(
@@ -346,6 +348,7 @@ async def build_graph_config(
             routes_to=routes_to or [],
             agent_type=agent_type,
             research_config=research_config,
+            legal_config=legal_config,
         )
 
         raw_sources = connected_sources
@@ -359,6 +362,7 @@ async def build_graph_config(
             "connected_sources": sources,
             "agent_type": agent_type,
             "research_config": research_config,
+            "legal_config": legal_config,
             "skills": skills_map.get(row.slug, []),
             "memory_enabled": bool(memory_enabled),
         }
@@ -380,6 +384,7 @@ async def build_graph_config(
             "connected_sources": [],
             "agent_type": "standard",
             "research_config": None,
+            "legal_config": None,
             "skills": [],
             "memory_enabled": True,
         }

@@ -167,6 +167,20 @@
       "send": "Envoyer",
       "composerDisabledHint": "Répondez à la question ci-dessus pour continuer"
     },
+    "contractReview": {
+      "criticalCount_one": "{{count}} critique",
+      "criticalCount_other": "{{count}} critiques",
+      "moderateCount_one": "{{count}} modérée",
+      "moderateCount_other": "{{count}} modérées",
+      "compliantCount_one": "{{count}} conforme",
+      "compliantCount_other": "{{count}} conformes",
+      "suggestedText": "Remplacement suggéré",
+      "verdict": {
+        "critical": "Critique",
+        "moderate": "Modérée",
+        "compliant": "Conforme"
+      }
+    },
     "modes": {
       "autoLabel": "Auto",
       "autoDescription": "Profondeur adaptative selon la complexité de la question",

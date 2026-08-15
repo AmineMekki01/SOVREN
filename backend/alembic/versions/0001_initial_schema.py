@@ -122,6 +122,7 @@ def upgrade() -> None:
         sa.Column("trace_url", sa.String(length=500), nullable=True),
         sa.Column("chart_data", sa.JSON(), nullable=True),
         sa.Column("pending_question", sa.JSON(), nullable=True),
+        sa.Column("contract_review", sa.JSON(), nullable=True),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
@@ -155,6 +156,7 @@ def upgrade() -> None:
         sa.Column("visibility", sa.String(length=20), nullable=False, server_default="all"),
         sa.Column("agent_type", sa.String(length=20), nullable=False, server_default="standard"),
         sa.Column("research_config", sa.JSON(), nullable=True),
+        sa.Column("legal_config", sa.JSON(), nullable=True),
         sa.Column("created_by", sa.String(length=255), nullable=True),
         sa.Column("allow_uploads", sa.Boolean(), nullable=False, server_default=sa.true()),
         sa.Column("allowed_users", sa.JSON(), nullable=True, server_default="[]"),

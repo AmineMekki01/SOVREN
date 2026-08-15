@@ -213,6 +213,7 @@ def _make_stream_response(
     user_message_id: str | None = None,
     input_messages: list | None = None,
     pending_attachments: list[dict] | None = None,
+    pending_contract_review: dict | None = None,
 ) -> EventSourceResponse:
     """Build an SSE EventSourceResponse for agent streaming.
 
@@ -259,6 +260,7 @@ def _make_stream_response(
                 "agent_message_id": message_id,
                 "trace_id": trace_id,
                 "pending_attachments": pending_attachments,
+                "pending_contract_review": pending_contract_review,
                 "pending_new_question": None,
                 "pending_charts": None,
                 "pending_workflow_runs": None,
@@ -310,6 +312,7 @@ def _make_stream_response(
             charts: dict = {}
             workflow_runs: list[dict] = []
             new_pending_question: dict | None = None
+            contract_review_result: dict | None = None
             title: str | None = None
             agent_slugs = set(draft_registry.keys())
             tool_calls_log: list[dict] = []
@@ -377,6 +380,8 @@ def _make_stream_response(
                             workflow_runs = output["pending_workflow_runs"]
                         if output.get("pending_new_question"):
                             new_pending_question = output["pending_new_question"]
+                        if output.get("contract_review"):
+                            contract_review_result = output["contract_review"]
 
                         if name == "tools":
                             node_messages = output.get("messages", [])
@@ -459,6 +464,8 @@ def _make_stream_response(
                 yield {"event": "sources", "data": json.dumps({"sources": sources})}
             if charts:
                 yield {"event": "chart", "data": json.dumps({"charts": charts})}
+            if contract_review_result:
+                yield {"event": "contract_review", "data": json.dumps({"contract_review": contract_review_result})}
 
             logger.warning("Streaming done for conv=%s", conversation_id)
             trace_url = trace_url_from_id(trace_id) if langfuse_handler is not None else None
@@ -497,6 +504,7 @@ def _make_stream_response(
                                 workflow_runs=workflow_runs if workflow_runs else None,
                                 trace_url=trace_url,
                                 chart_data=charts if charts else None,
+                                contract_review=contract_review_result if contract_review_result else None,
                             )
                         )
                     if needs_title:
@@ -688,7 +696,9 @@ async def chat_stream(
 
     llm_content = body.content
     pending_attachments: list[dict] = []
+    pending_contract_review: dict | None = None
     is_data_analysis_agent = agent_row is not None and agent_row.agent_type == "data_analysis"
+    is_legal_agent = agent_row is not None and agent_row.agent_type == "legal"
     if body.attachment_ids:
         new_attachments = [att for att in all_attachments if att.id in body.attachment_ids]
         if is_data_analysis_agent:
@@ -700,9 +710,14 @@ async def chat_stream(
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 ) or att.filename.lower().endswith((".csv", ".xlsx", ".xls"))
             ]
+        elif is_legal_agent and new_attachments:
+            first = new_attachments[0]
+            pending_contract_review = {"filename": first.filename, "extracted_text": first.extracted_text or ""}
         file_blocks = []
         for i, att in enumerate(new_attachments, start=1):
             if is_data_analysis_agent and any(p["id"] == str(att.id) for p in pending_attachments):
+                continue
+            if pending_contract_review is not None and att.id == new_attachments[0].id:
                 continue
             header = f"[{i}] {att.filename}"
             if att.extracted_text:
@@ -746,6 +761,7 @@ async def chat_stream(
         title_content=body.content,
         user_message_id=str(msg.id),
         pending_attachments=pending_attachments,
+        pending_contract_review=pending_contract_review,
     )
 
 

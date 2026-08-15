@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 
 import { getToken } from "@/lib/api";
-import type { NewPendingQuestionPayload, WorkflowRunTrace } from "@/pages/chat/api";
+import type { ContractReview, NewPendingQuestionPayload, WorkflowRunTrace } from "@/pages/chat/api";
 
 export interface SourceInfo {
   rank: number;
@@ -15,6 +15,7 @@ export interface StreamCallbacks {
   onToken: (delta: string) => void;
   onSources?: (sources: SourceInfo[]) => void;
   onChart?: (charts: Record<string, unknown>) => void;
+  onContractReview?: (review: ContractReview) => void;
   onStep?: (step: string) => void;
   onTitle?: (title: string) => void;
   onDone?: (payload: {
@@ -74,6 +75,7 @@ async function _parseSSEStream(
           }
           else if (event === "sources") callbacks.onSources?.(payload.sources);
           else if (event === "chart") callbacks.onChart?.(payload.charts);
+          else if (event === "contract_review") callbacks.onContractReview?.(payload.contract_review);
           else if (event === "step") callbacks.onStep?.(payload.step);
           else if (event === "title") callbacks.onTitle?.(payload.title);
           else if (event === "done") {

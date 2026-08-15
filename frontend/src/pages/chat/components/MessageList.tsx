@@ -7,11 +7,12 @@ import remarkGfm from "remark-gfm";
 import { ChevronDown, ChevronRight, ExternalLink, Loader2, Paperclip, Pencil, RotateCcw, ThumbsUp, ThumbsDown, ArrowRight, Workflow, X, SendHorizonal } from "lucide-react";
 
 import type { Agent } from "@/lib/api";
-import type { PendingQuestion, WorkflowRunTrace } from "@/pages/chat/api";
+import type { ContractReview, PendingQuestion, WorkflowRunTrace } from "@/pages/chat/api";
 import i18n from "@/lib/i18n";
 import WorkflowStepTraceCard from "@/pages/admin/agents/WorkflowStepTraceCard";
 import Tag from "@/components/ui/Tag";
 import AskUserCard from "./AskUserCard";
+import ContractReviewReport from "./ContractReviewReport";
 import FeedbackModal from "./FeedbackModal";
 
 export interface SourceInfo {
@@ -44,6 +45,7 @@ export interface DisplayMessage {
   workflow_runs?: WorkflowRunTrace[] | null;
   chart_data?: Record<string, unknown> | null;
   pending_question?: PendingQuestion | null;
+  contract_review?: ContractReview | null;
 }
 
 interface MessageListProps {
@@ -165,6 +167,7 @@ function AssistantMessage({
   const trimmedContent = stripTrailingSourcesBlock(m.content, dedupedSources.length > 0);
   const processed = linkifyCitations(trimmedContent, rankMap);
   const contentDuplicatesPendingQuestion = !!m.pending_question;
+  const contentDuplicatesContractReview = !!m.contract_review;
 
   return (
     <div
@@ -179,7 +182,7 @@ function AssistantMessage({
           : "prose-chat text-sm leading-relaxed text-primary"
       }
     >
-      {!contentDuplicatesPendingQuestion && (
+      {!contentDuplicatesPendingQuestion && !contentDuplicatesContractReview && (
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         urlTransform={(url) => (url.startsWith("chart:") ? url : defaultUrlTransform(url))}
@@ -330,6 +333,11 @@ function AssistantMessage({
             disabled={false}
             onSubmit={(answer) => onAnswerPendingQuestion?.(m.serverId || m.id, answer)}
           />
+        </div>
+      )}
+      {m.contract_review && (
+        <div className="mt-3">
+          <ContractReviewReport review={m.contract_review} />
         </div>
       )}
       {renderAction && !m.streaming && (

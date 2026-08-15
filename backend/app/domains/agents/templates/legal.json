@@ -1,0 +1,34 @@
+{
+  "name": "Legal Agent",
+  "description": "Answers legal questions grounded in your connected knowledge sources, and reviews uploaded contracts clause-by-clause against your company's guidelines and gold-standard template, producing a cited report of what to fix and why.",
+  "tags": [
+    "legal",
+    "contracts",
+    "compliance"
+  ],
+  "agent_config": {
+    "slug": "",
+    "name": "",
+    "description": "",
+    "system_prompt": "",
+    "agent_type": "legal",
+    "tools": [],
+    "retrieval_enabled": false,
+    "web_search_enabled": false,
+    "connected_sources": [],
+    "is_orchestrator": false,
+    "is_router": false,
+    "routes_to": [],
+    "visibility": "restricted",
+    "allow_uploads": true,
+    "allowed_users": [],
+    "beta_users": [],
+    "legal_config": {
+      "guidelines_text": "",
+      "guidelines_filename": "",
+      "template_text": "",
+      "template_filename": ""
+    }
+  },
+  "workflows": []
+}

@@ -122,3 +122,18 @@ async def test_deploy_data_analyst_template(client, admin_headers, mock_runtime)
     assert body["agent_type"] == "data_analysis"
     assert "execute_code" in body["tools"]
     assert body["allow_uploads"] is True
+
+
+async def test_deploy_legal_template(client, admin_headers, mock_runtime):
+    res = await client.post(
+        "/api/admin/agent-templates/legal/deploy",
+        headers=admin_headers,
+        json={"slug": "legal-1"},
+    )
+    assert res.status_code == 201
+    body = res.json()
+    assert body["agent_type"] == "legal"
+    assert body["allow_uploads"] is True
+    assert body["legal_config"] == {
+        "guidelines_text": "", "guidelines_filename": "", "template_text": "", "template_filename": "",
+    }

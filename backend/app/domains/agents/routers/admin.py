@@ -4,7 +4,7 @@ import json
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Request, UploadFile, status
 from pydantic import BaseModel
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import noload
@@ -35,8 +35,11 @@ from app.domains.agents.schemas.settings import (
     ModelOption,
 )
 from app.core.pricing import estimate_message_credits
+from app.domains.chat.services.parsers import parse_upload
 
 router = APIRouter(prefix="/admin/agents", tags=["admin"])
+
+MAX_LEGAL_CONFIG_UPLOAD_BYTES = 20 * 1024 * 1024
 
 MAX_SUGGESTED_PROMPTS = 6
 MAX_SUGGESTED_PROMPT_LENGTH = 300
@@ -167,6 +170,26 @@ async def list_models(user: AIAdminUser, db: DbSession, all: bool = False) -> li
 
 
     return options
+
+
+@router.post("/legal-config/parse-upload")
+async def parse_legal_config_upload(user: AIAdminUser, file: UploadFile) -> dict[str, str]:
+    """Extract plain text from an uploaded legal-agent reference document (PDF, DOCX, TXT).
+
+    Reuses the same parser as chat attachments, but only returns the extracted
+    text -- unlike a chat upload, legal_config never needs the original file
+    preserved in S3, since the review pipeline only ever reads the text.
+    """
+    content = await file.read()
+    if len(content) > MAX_LEGAL_CONFIG_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="File exceeds 20 MB limit",
+        )
+    filename = file.filename or "upload"
+    text = await parse_upload(content, file.content_type, filename)
+    return {"text": text, "filename": filename}
+
 
 @router.get("", response_model=list[AgentSettingOut])
 async def list_agent_settings(user: AIAdminUser, db: DbSession) -> list[AgentSettingOut]:

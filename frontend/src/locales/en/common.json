@@ -167,6 +167,20 @@
       "send": "Send",
       "composerDisabledHint": "Answer the question above to continue"
     },
+    "contractReview": {
+      "criticalCount_one": "{{count}} critical",
+      "criticalCount_other": "{{count}} critical",
+      "moderateCount_one": "{{count}} moderate",
+      "moderateCount_other": "{{count}} moderate",
+      "compliantCount_one": "{{count}} compliant",
+      "compliantCount_other": "{{count}} compliant",
+      "suggestedText": "Suggested replacement",
+      "verdict": {
+        "critical": "Critical",
+        "moderate": "Moderate",
+        "compliant": "Compliant"
+      }
+    },
     "modes": {
       "autoLabel": "Auto",
       "autoDescription": "Adaptive depth based on query complexity",

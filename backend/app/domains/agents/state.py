@@ -40,3 +40,5 @@ class AgentState(TypedDict):
     pending_workflow_runs: list[dict] | None
     pending_new_question: dict | None
     _execute_code_calls: int | None
+    pending_contract_review: dict | None
+    contract_review: dict | None

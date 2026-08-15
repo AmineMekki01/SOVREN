@@ -281,7 +281,8 @@
     "standardAgent": "Standard Agent",
     "deepResearchAgent": "Deep Research Agent",
     "dataAnalysisAgent": "Data Analysis Agent",
-    "agentTypeLocked": "Set when the agent is created and can't be changed here. Deep Research agents come from the Templates gallery.",
+    "legalAgent": "Legal Agent",
+    "agentTypeLocked": "Set when the agent is created and can't be changed here. Deep Research and Legal agents come from the Templates gallery.",
     "enableMemory": "Enable Memory",
     "enableMemoryDescription": "Remembers facts, preferences, and commitments across conversations, stays consistent with what it's been told (self-checks its own drafts against memory before sending), and can recall specific past exchanges.",
     "deepResearchConfiguration": "Deep Research Configuration",
@@ -296,7 +297,17 @@
     "compressionModel": "Compression Model",
     "finalReportModel": "Final Report Model",
     "instructionsSystemPrompt": "Instructions (System Prompt)",
-    "systemPromptPlaceholder": "Define how this agent behaves, what it can do, and how it should respond..."
+    "systemPromptPlaceholder": "Define how this agent behaves, what it can do, and how it should respond...",
+    "legalConfiguration": "Legal Review Configuration",
+    "legalGuidelinesDocument": "Company Guidelines",
+    "legalGuidelinesHint": "The rules a reviewed contract must follow. Uploaded once, injected in full into every review.",
+    "legalTemplateDocument": "Gold-Standard Template",
+    "legalTemplateHint": "A best-practice example contract the reviewer can cite and draw suggested replacement language from.",
+    "legalUploadFile": "Upload file",
+    "legalReplaceFile": "Replace file",
+    "legalNoFileUploaded": "No file uploaded yet",
+    "legalUploading": "Uploading...",
+    "legalUploadFailed": "Couldn't extract text from that file. Try a different file or format."
   },
   "skillsTab": {
     "agentSkills": "Agent Skills",
