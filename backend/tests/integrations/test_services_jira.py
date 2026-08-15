@@ -316,15 +316,107 @@ async def test_get_jira_service_from_connector():
         settings.fernet_key = old_key
 
 
-async def test_get_first_jira_connector_none():
-    with patch("app.integrations.jira.async_session_factory") as mock_sf:
-        mock_session = AsyncMock()
-        mock_sf.return_value.__aenter__ = AsyncMock(return_value=mock_session)
-        mock_sf.return_value.__aexit__ = AsyncMock(return_value=None)
-        mock_scalars = MagicMock()
-        mock_scalars.first.return_value = None
-        mock_session.scalars = AsyncMock(return_value=mock_scalars)
+async def test_get_first_jira_connector_none(session_factory, monkeypatch):
+    from app.db import session as db_session
+    from app.integrations.jira import get_first_jira_connector
 
-        from app.integrations.jira import get_first_jira_connector
-        result = await get_first_jira_connector()
-        assert result is None
+    monkeypatch.setattr(db_session, "async_session_factory", session_factory)
+
+    result = await get_first_jira_connector()
+    assert result is None
+
+
+async def test_get_first_jira_connector_returns_none_without_tenant_context(session_factory, monkeypatch):
+    """Pins the fix's fail-closed behavior: no tenant in context means no
+    connector is ever returned, rather than falling back to an unscoped
+    cross-tenant query."""
+    import uuid
+    from app.core.tenant_context import reset_current_tenant, set_current_tenant
+    from app.db import session as db_session
+    from app.integrations.jira import get_first_jira_connector
+    from app.models import Connector, Secret, Tenant
+
+    monkeypatch.setattr(db_session, "async_session_factory", session_factory)
+
+    tid = uuid.uuid4()
+    async with session_factory() as session:
+        session.add(Tenant(id=tid, slug="jira-notenant", name="Jira No Tenant"))
+        await session.flush()
+        secret = Secret(
+            tenant_id=tid, slug="jira-secret-nt", name="Jira Secret",
+            secret_type="jira", credentials_encrypted="x",
+        )
+        session.add(secret)
+        await session.flush()
+        session.add(Connector(
+            tenant_id=tid, slug="jira-conn-nt", name="Jira", connector_type="jira", secret_id=secret.id,
+        ))
+        await session.commit()
+
+    no_tenant_token = set_current_tenant(None)
+    try:
+        assert await get_first_jira_connector() is None
+    finally:
+        reset_current_tenant(no_tenant_token)
+
+
+async def test_get_first_jira_connector_is_scoped_to_current_tenant(session_factory, monkeypatch):
+    """The actual regression: previously this query had no tenant filter at
+    all, so tenant B's chat agent could pick up tenant A's Jira connector
+    (and its credentials) just because it happened to sort first."""
+    import uuid
+    from app.core.tenant_context import reset_current_tenant, set_current_tenant
+    from app.db import session as db_session
+    from app.integrations.jira import get_first_jira_connector
+    from app.models import Connector, Secret, Tenant
+
+    monkeypatch.setattr(db_session, "async_session_factory", session_factory)
+
+    tid_a, tid_b = uuid.uuid4(), uuid.uuid4()
+    async with session_factory() as session:
+        session.add_all([
+            Tenant(id=tid_a, slug="jira-tenant-a", name="Jira Tenant A"),
+            Tenant(id=tid_b, slug="jira-tenant-b", name="Jira Tenant B"),
+        ])
+        await session.flush()
+
+        secret_a = Secret(
+            tenant_id=tid_a, slug="jira-secret-a", name="Jira Secret A",
+            secret_type="jira", credentials_encrypted="a",
+        )
+        secret_b = Secret(
+            tenant_id=tid_b, slug="jira-secret-b", name="Jira Secret B",
+            secret_type="jira", credentials_encrypted="b",
+        )
+        session.add_all([secret_a, secret_b])
+        await session.flush()
+
+        session.add_all([
+            Connector(
+                tenant_id=tid_a, slug="jira-conn-a", name="Jira A",
+                connector_type="jira", secret_id=secret_a.id, config={"project_key": "PROJA"},
+            ),
+            Connector(
+                tenant_id=tid_b, slug="jira-conn-b", name="Jira B",
+                connector_type="jira", secret_id=secret_b.id, config={"project_key": "PROJB"},
+            ),
+        ])
+        await session.commit()
+
+    token_a = set_current_tenant(tid_a)
+    try:
+        connector = await get_first_jira_connector()
+    finally:
+        reset_current_tenant(token_a)
+    assert connector is not None
+    assert connector.tenant_id == tid_a
+    assert connector.config["project_key"] == "PROJA"
+
+    token_b = set_current_tenant(tid_b)
+    try:
+        connector = await get_first_jira_connector()
+    finally:
+        reset_current_tenant(token_b)
+    assert connector is not None
+    assert connector.tenant_id == tid_b
+    assert connector.config["project_key"] == "PROJB"

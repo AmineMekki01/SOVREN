@@ -7,7 +7,8 @@ from typing import Any
 import httpx
 
 from app.core.config import settings
-from app.db.session import async_session_factory
+from app.core.tenant_context import get_current_tenant
+from app.db.session import tenant_scoped_session
 from app.models import Connector
 from app.domains.connectors.service import get_connector_credentials
 from sqlalchemy import select
@@ -209,13 +210,25 @@ async def get_jira_service_from_connector(connector: Connector) -> JiraService:
 
 async def get_first_jira_connector() -> Connector | None:
     """
-    Return the first Jira connector from the DB, if any.
-    
+    Return the current tenant's first Jira connector, if any.
+
+    Scoped to whatever tenant is in context (see get_current_tenant) --
+    without this, a raw unscoped query returns whichever Jira connector
+    happens to sort first across ALL tenants, letting one tenant's agent
+    create or read tickets through another tenant's Jira credentials.
+
     Returns:
-        First Jira connector or None if not found
+        First Jira connector for the current tenant, or None if not found
+        or no tenant is in context.
     """
-    async with async_session_factory() as session:
+    tenant_id = get_current_tenant()
+    if tenant_id is None:
+        return None
+    async with tenant_scoped_session() as session:
         result = await session.scalars(
-            select(Connector).where(Connector.connector_type == "jira").limit(1)
+            select(Connector).where(
+                Connector.connector_type == "jira",
+                Connector.tenant_id == tenant_id,
+            ).limit(1)
         )
         return result.first()
