@@ -32,6 +32,7 @@ class Message(Base):
     error_category: Mapped[str | None] = mapped_column(String(50), nullable=True)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     agent_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    agent_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
     citations: Mapped[list[Any] | None] = mapped_column(JSON, nullable=True)
     tool_calls_log: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
     workflow_runs: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)

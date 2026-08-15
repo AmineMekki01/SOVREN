@@ -116,6 +116,7 @@ def upgrade() -> None:
         sa.Column("error_category", sa.String(length=50), nullable=True),
         sa.Column("content", sa.Text(), nullable=False),
         sa.Column("agent_id", sa.String(length=50), nullable=True),
+        sa.Column("agent_type", sa.String(length=50), nullable=True),
         sa.Column("citations", sa.JSON(), nullable=True),
         sa.Column("tool_calls_log", sa.JSON(), nullable=True),
         sa.Column("workflow_runs", sa.JSON(), nullable=True),

@@ -4,7 +4,7 @@ import logging
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Request, Response, status
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from sqlalchemy import func, select, update
 from sse_starlette.sse import EventSourceResponse
@@ -15,10 +15,12 @@ from app.domains.agents.graph import _clean_citations, _spawn_background, build_
 from app.domains.usage.services.credit_alerts import notify_tenant_admins
 from app.domains.agents.runtime import RuntimeDep
 from app.domains.chat.routers.conversations import get_owned_conversation
+from app.domains.chat.routers.uploads import _sanitize_filename
+from app.domains.chat.services.markdown_to_docx import markdown_to_docx
 from app.api.deps import CurrentUser, DbSession
 from app.db.session import async_session_factory
 from app.models import AgentSettings, ChatAttachment, Conversation, Message, UserRole
-from app.domains.chat.schemas import AgentOut, ChatRequest, EditMessageRequest, JiraTicketDraft, JiraTicketCreateRequest, JiraTicketOut, PendingQuestionAnswerRequest, RegenerateRequest
+from app.domains.chat.schemas import AgentOut, ChatRequest, EditMessageRequest, JiraTicketDraft, JiraTicketCreateRequest, JiraTicketOut, PendingQuestionAnswerRequest, RegenerateRequest, ReportExportRequest
 from app.integrations.jira import get_first_jira_connector, get_jira_service_from_connector
 from app.core.config import settings as app_settings
 from app.core.rate_limit import limiter
@@ -541,6 +543,10 @@ def _make_stream_response(
                                 role="assistant",
                                 content=assistant_text,
                                 agent_id=routed_agent,
+                                agent_type=(
+                                    draft_registry.get(routed_agent).agent_type
+                                    if draft_registry.get(routed_agent) else None
+                                ),
                                 citations=sources,
                                 tool_calls_log=tool_calls_log if tool_calls_log else None,
                                 workflow_runs=workflow_runs if workflow_runs else None,
@@ -1372,4 +1378,24 @@ async def create_jira_ticket(
         key=issue_key,
         url=issue_url,
         summary=body.summary,
+    )
+
+
+@router.post("/chat/export/docx")
+@limiter.limit(app_settings.rate_limit_actions)
+async def export_report_docx(request: Request, body: ReportExportRequest, user: CurrentUser) -> Response:
+    """Convert a message's markdown into a downloadable Word document.
+
+    Stateless by design: the caller sends the export-ready markdown directly
+    (citations already relinked to real source URLs, References section
+    already appended) rather than a message id, since the frontend already
+    has all of that assembled for on-screen rendering -- this endpoint's only
+    job is the markdown-to-docx conversion itself.
+    """
+    docx_bytes = markdown_to_docx(body.markdown)
+    filename = _sanitize_filename(body.title) + ".docx"
+    return Response(
+        content=docx_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )

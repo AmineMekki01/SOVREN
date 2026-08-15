@@ -84,6 +84,7 @@ class MessageOut(BaseModel):
     role: str
     content: str
     agent_id: str | None
+    agent_type: str | None = None
     citations: list[Any] | None
     tool_calls_log: list[dict[str, Any]] | None = None
     workflow_runs: list[dict[str, Any]] | None = None
@@ -306,3 +307,15 @@ class EditMessageRequest(BaseModel):
 class RegenerateRequest(BaseModel):
     """Request schema for regenerating an assistant response."""
     mode: Literal["auto", "quick", "mid", "deep"] = "auto"
+
+
+class ReportExportRequest(BaseModel):
+    """Request schema for exporting a message's markdown as a Word document.
+
+    `markdown` is expected export-ready (citations already relinked to real
+    source URLs, a References section already appended) -- the frontend
+    owns that formatting since it already tracks citation/source dedup for
+    on-screen rendering; this endpoint is a pure markdown-to-docx converter.
+    """
+    title: str = Field(min_length=1, max_length=300)
+    markdown: str = Field(min_length=1, max_length=500_000)

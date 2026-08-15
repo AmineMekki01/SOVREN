@@ -281,6 +281,7 @@ async def test_chat_stream_persists_messages_and_title(client, auth_headers, cha
     assert roles == ["user", "assistant"]
     assert detail["messages"][1]["content"] == FAKE_REPLY
     assert detail["messages"][1]["agent_id"] == "hr"
+    assert detail["messages"][1]["agent_type"] == "standard"
 
 
 async def test_chat_stream_includes_has_trace_when_tracing_enabled(client, auth_headers, chat_env, monkeypatch):

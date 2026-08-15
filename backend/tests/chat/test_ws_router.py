@@ -382,6 +382,14 @@ async def test_handle_message_full_report_flow(session_factory, monkeypatch):
     # the socket for the very first message of a conversation.
     assert done["title"] is None
 
+    async with session_factory() as session:
+        from sqlalchemy import select
+
+        report_msg = await session.scalar(
+            select(Message).where(Message.conversation_id == conv.id, Message.role == "assistant")
+        )
+        assert report_msg.agent_type == "deep_research"
+
 
 async def test_handle_message_title_generation_failure_is_swallowed(session_factory, monkeypatch):
     from app.db import session as db_session

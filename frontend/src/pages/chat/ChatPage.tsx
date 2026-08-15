@@ -128,6 +128,7 @@ export default function ChatPage() {
             role: m.role,
             content: m.content,
             agent_id: m.agent_id,
+            agent_type: m.agent_type,
             has_trace: m.has_trace,
             status: m.status,
             error_category: m.error_category,

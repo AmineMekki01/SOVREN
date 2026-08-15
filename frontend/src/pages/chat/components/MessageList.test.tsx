@@ -19,6 +19,18 @@ vi.mock("@/lib/api", () => ({
   },
 }));
 
+const mockBuildExportMarkdown = vi.hoisted(() =>
+  vi.fn((content: string) => ({ title: "Mock Title", markdown: content }))
+);
+const mockDownloadReportAsHtml = vi.hoisted(() => vi.fn());
+const mockDownloadReportAsDocx = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+
+vi.mock("@/pages/chat/reportExport", () => ({
+  buildExportMarkdown: mockBuildExportMarkdown,
+  downloadReportAsHtml: mockDownloadReportAsHtml,
+  downloadReportAsDocx: mockDownloadReportAsDocx,
+}));
+
 function makeAgent(overrides: Partial<Agent> = {}): Agent {
   return {
     slug: "hr",
@@ -432,5 +444,75 @@ describe("MessageList", () => {
     renderList({ messages, renderAction: () => <button>Create ticket</button> });
 
     expect(screen.getByRole("button", { name: "Create ticket" })).toBeInTheDocument();
+  });
+
+  it("shows the download-report button only for a deep-research agent's message", () => {
+    const messages: DisplayMessage[] = [
+      { id: "m1", serverId: "s1", role: "assistant", content: "# Report\n\nBody.", agent_id: "deep-research-1" },
+      { id: "m2", serverId: "s2", role: "assistant", content: "Just a normal reply.", agent_id: "hr" },
+    ];
+    renderList({
+      messages,
+      conversationId: "conv-1",
+      agents: [makeAgent({ slug: "deep-research-1", agent_type: "deep_research" }), makeAgent({ slug: "hr" })],
+    });
+
+    expect(screen.getAllByTitle("chat.messages.downloadReport")).toHaveLength(1);
+  });
+
+  it("shows the download-report button using the message's own agent_type even when its agent no longer exists", () => {
+    const messages: DisplayMessage[] = [
+      {
+        id: "m1",
+        serverId: "s1",
+        role: "assistant",
+        content: "# Report\n\nBody.",
+        agent_id: "deleted-agent",
+        agent_type: "deep_research",
+      },
+    ];
+    renderList({
+      messages,
+      conversationId: "conv-1",
+      agents: [makeAgent({ slug: "hr" })],
+    });
+
+    expect(screen.getByTitle("chat.messages.downloadReport")).toBeInTheDocument();
+  });
+
+  it("downloading as HTML builds the export markdown and calls downloadReportAsHtml", async () => {
+    const user = userEvent.setup();
+    const messages: DisplayMessage[] = [
+      { id: "m1", serverId: "s1", role: "assistant", content: "# Report\n\nBody.", agent_id: "deep-research-1" },
+    ];
+    renderList({
+      messages,
+      conversationId: "conv-1",
+      agents: [makeAgent({ slug: "deep-research-1", agent_type: "deep_research" })],
+    });
+
+    await user.click(screen.getByTitle("chat.messages.downloadReport"));
+    await user.click(screen.getByText("chat.messages.downloadAsHtml"));
+
+    expect(mockBuildExportMarkdown).toHaveBeenCalledWith("# Report\n\nBody.", undefined);
+    expect(mockDownloadReportAsHtml).toHaveBeenCalledWith("Mock Title", "# Report\n\nBody.");
+    expect(mockDownloadReportAsDocx).not.toHaveBeenCalled();
+  });
+
+  it("downloading as Word calls downloadReportAsDocx", async () => {
+    const user = userEvent.setup();
+    const messages: DisplayMessage[] = [
+      { id: "m1", serverId: "s1", role: "assistant", content: "# Report\n\nBody.", agent_id: "deep-research-1" },
+    ];
+    renderList({
+      messages,
+      conversationId: "conv-1",
+      agents: [makeAgent({ slug: "deep-research-1", agent_type: "deep_research" })],
+    });
+
+    await user.click(screen.getByTitle("chat.messages.downloadReport"));
+    await user.click(screen.getByText("chat.messages.downloadAsWord"));
+
+    expect(mockDownloadReportAsDocx).toHaveBeenCalledWith("Mock Title", "# Report\n\nBody.");
   });
 });

@@ -249,6 +249,7 @@ async def _handle_message(
                     role="assistant",
                     content=question,
                     agent_id=agent_slug,
+                    agent_type="deep_research",
                 )
                 db.add(ai_msg)
                 await db.commit()
@@ -305,6 +306,7 @@ async def _handle_message(
                 role="assistant",
                 content=report_text,
                 agent_id=agent_slug,
+                agent_type="deep_research",
                 citations=collected_sources if collected_sources else None,
             )
             db.add(ai_msg)
@@ -452,6 +454,7 @@ async def _handle_clarification_response(
                 role="assistant",
                 content=report_text,
                 agent_id=agent_slug,
+                agent_type="deep_research",
                 citations=collected_sources if collected_sources else None,
             )
             db.add(ai_msg)

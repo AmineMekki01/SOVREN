@@ -87,6 +87,7 @@ export interface Message {
   role: "user" | "assistant";
   content: string;
   agent_id: string | null;
+  agent_type?: string | null;
   citations: unknown[] | null;
   chart_data?: Record<string, unknown> | null;
   workflow_runs?: WorkflowRunTrace[] | null;

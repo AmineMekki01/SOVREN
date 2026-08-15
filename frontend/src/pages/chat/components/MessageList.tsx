@@ -4,23 +4,20 @@ import { useTranslation } from "react-i18next";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import Plot from "react-plotly.js";
 import remarkGfm from "remark-gfm";
-import { ChevronDown, ChevronRight, ExternalLink, Loader2, Paperclip, Pencil, RotateCcw, ThumbsUp, ThumbsDown, ArrowRight, Workflow, X, SendHorizonal } from "lucide-react";
+import { ChevronDown, ChevronRight, Download, ExternalLink, Loader2, Paperclip, Pencil, RotateCcw, ThumbsUp, ThumbsDown, ArrowRight, Workflow, X, SendHorizonal } from "lucide-react";
 
 import type { Agent } from "@/lib/api";
 import type { ContractReview, PendingQuestion, WorkflowRunTrace } from "@/pages/chat/api";
 import i18n from "@/lib/i18n";
 import WorkflowStepTraceCard from "@/pages/admin/agents/WorkflowStepTraceCard";
 import Tag from "@/components/ui/Tag";
+import { dedupeSources, linkifyCitations, stripTrailingSourcesBlock, type SourceInfo } from "@/pages/chat/citations";
+import { downloadReportAsDocx, downloadReportAsHtml, buildExportMarkdown } from "@/pages/chat/reportExport";
 import AskUserCard from "./AskUserCard";
 import ContractReviewReport from "./ContractReviewReport";
 import FeedbackModal from "./FeedbackModal";
 
-export interface SourceInfo {
-  rank: number;
-  title: string;
-  id: string;
-  url: string | null;
-}
+export type { SourceInfo };
 
 export interface AttachmentInfo {
   filename: string;
@@ -33,6 +30,7 @@ export interface DisplayMessage {
   role: "user" | "assistant";
   content: string;
   agent_id: string | null;
+  agent_type?: string | null;
   streaming?: boolean;
   sources?: SourceInfo[];
   step?: string;
@@ -112,42 +110,9 @@ function stepLabel(m: DisplayMessage, t: (key: string, opts?: Record<string, unk
 }
 
 
-function linkifyCitations(content: string, rankMap: Map<number, number>): string {
-  return content.replace(/\[(\d+)\]/g, (_, n) => {
-    const rank = parseInt(n, 10);
-    const canonical = rankMap.get(rank);
-    if (canonical !== undefined) return `[${canonical}](#cite-${canonical})`;
-    return `[${n}]`;
-  });
-}
-
-/**
- * Some agents write out a trailing "Sources\n[1] ...\n[2] ..." block as part
- * of their answer text, on top of the structured citation metadata we
- * already render as source cards. When both are present, the prose block
- * becomes a duplicate rather than useful content, so strip it — sources
- * belong only in the sources section.
- */
-function stripTrailingSourcesBlock(content: string, hasSources: boolean): string {
-  if (!hasSources) return content;
-  const lines = content.split("\n");
-  let i = lines.length - 1;
-  while (i >= 0 && lines[i].trim() === "") i--;
-  let citationLines = 0;
-  while (i >= 0 && /^\[\d+\]/.test(lines[i].trim())) {
-    citationLines++;
-    i--;
-  }
-  if (citationLines === 0) return content;
-  while (i >= 0 && lines[i].trim() === "") i--;
-  if (i >= 0 && /^(#{1,6}\s*)?(\*\*)?sources:?(\*\*)?$/i.test(lines[i].trim())) {
-    return lines.slice(0, i).join("\n").trimEnd();
-  }
-  return content;
-}
-
 function AssistantMessage({
   m,
+  agents,
   renderAction,
   conversationId,
   hasFeedback,
@@ -159,6 +124,7 @@ function AssistantMessage({
   isAdmin,
 }: {
   m: DisplayMessage;
+  agents: Agent[];
   renderAction?: (message: DisplayMessage) => React.ReactNode;
   conversationId?: string;
   hasFeedback?: boolean;
@@ -176,8 +142,29 @@ function AssistantMessage({
   const [modalInitialUp, setModalInitialUp] = useState(true);
   const [sourcesExpanded, setSourcesExpanded] = useState(false);
   const [workflowRunsExpanded, setWorkflowRunsExpanded] = useState<Record<string, boolean>>({});
+  const [downloadMenuOpen, setDownloadMenuOpen] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
   const sourceListRef = useRef<HTMLDivElement>(null);
   const sourceItemRefs = useRef<Map<number, HTMLAnchorElement | HTMLDivElement>>(new Map());
+
+  const isDeepResearchReport =
+    m.agent_type === "deep_research" ||
+    (m.agent_type == null && agents.find((a) => a.slug === m.agent_id)?.agent_type === "deep_research");
+
+  const handleDownload = async (format: "html" | "docx") => {
+    setDownloadMenuOpen(false);
+    setDownloadError(null);
+    try {
+      const { title, markdown } = buildExportMarkdown(m.content, m.sources);
+      if (format === "html") {
+        downloadReportAsHtml(title, markdown);
+      } else {
+        await downloadReportAsDocx(title, markdown);
+      }
+    } catch {
+      setDownloadError(t("chat.messages.downloadFailed"));
+    }
+  };
 
   const handleCitationClick = (rank: number) => {
     setHighlightedRank(rank);
@@ -189,23 +176,7 @@ function AssistantMessage({
   };
 
 
-  const seenTitles = new Set<string>();
-  const dedupedSources: SourceInfo[] = [];
-  const rankMap = new Map<number, number>();
-
-  for (const s of m.sources ?? []) {
-    if (!seenTitles.has(s.title)) {
-      seenTitles.add(s.title);
-      const canonicalRank = dedupedSources.length + 1;
-      rankMap.set(s.rank, canonicalRank);
-      dedupedSources.push({ ...s, rank: canonicalRank });
-    } else {
-      const canonical = dedupedSources.find((d) => d.title === s.title);
-      if (canonical) {
-        rankMap.set(s.rank, canonical.rank);
-      }
-    }
-  }
+  const { dedupedSources, rankMap } = dedupeSources(m.sources);
 
   const trimmedContent = stripTrailingSourcesBlock(m.content, dedupedSources.length > 0);
   const processed = linkifyCitations(trimmedContent, rankMap);
@@ -424,6 +395,34 @@ function AssistantMessage({
               <ExternalLink className="h-4 w-4" />
             </button>
           )}
+          {isDeepResearchReport && (
+            <div className="relative">
+              <button
+                onClick={() => setDownloadMenuOpen((v) => !v)}
+                className="p-1.5 text-tertiary opacity-40 transition hover:bg-hover hover:text-secondary hover:opacity-100"
+                title={t("chat.messages.downloadReport")}
+              >
+                <Download className="h-4 w-4" />
+              </button>
+              {downloadMenuOpen && (
+                <div className="absolute bottom-full left-0 z-10 mb-1 min-w-[160px] border border-line bg-canvas shadow-lg">
+                  <button
+                    onClick={() => handleDownload("html")}
+                    className="block w-full px-3 py-2 text-left text-xs text-secondary transition hover:bg-hover hover:text-primary"
+                  >
+                    {t("chat.messages.downloadAsHtml")}
+                  </button>
+                  <button
+                    onClick={() => handleDownload("docx")}
+                    className="block w-full px-3 py-2 text-left text-xs text-secondary transition hover:bg-hover hover:text-primary"
+                  >
+                    {t("chat.messages.downloadAsWord")}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+          {downloadError && <span className="text-[11px] text-danger">{downloadError}</span>}
         </div>
       )}
       {showModal && conversationId && (
@@ -624,6 +623,7 @@ export default function MessageList({
                   </div>
                   <AssistantMessage
                     m={m}
+                    agents={agents}
                     renderAction={renderAction}
                     conversationId={conversationId}
                     hasFeedback={!!feedbackMap?.[m.serverId || m.id]}
