@@ -86,7 +86,7 @@ describe("useChatStream", () => {
       sseResponse([
         { event: "sources", data: { sources: [{ rank: 1, title: "Doc", id: "d1", url: null }] } },
         { event: "chart", data: { charts: { c1: { data: [], layout: {} } } } },
-        { event: "step", data: { step: "searching" } },
+        { event: "step", data: { step: "tool_call", tool: "web_search", detail: "vendor liability caps" } },
         { event: "title", data: { title: "New title" } },
         { event: "done", data: { message_id: "msg-1" } },
       ])
@@ -106,7 +106,7 @@ describe("useChatStream", () => {
 
     expect(callbacks.onSources).toHaveBeenCalledWith([{ rank: 1, title: "Doc", id: "d1", url: null }]);
     expect(callbacks.onChart).toHaveBeenCalledWith({ c1: { data: [], layout: {} } });
-    expect(callbacks.onStep).toHaveBeenCalledWith("searching");
+    expect(callbacks.onStep).toHaveBeenCalledWith({ step: "tool_call", tool: "web_search", detail: "vendor liability caps" });
     expect(callbacks.onTitle).toHaveBeenCalledWith("New title");
   });
 

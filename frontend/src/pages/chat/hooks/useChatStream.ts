@@ -10,13 +10,19 @@ export interface SourceInfo {
   url: string | null;
 }
 
+export interface StepPayload {
+  step: string;
+  tool?: string;
+  detail?: string | null;
+}
+
 export interface StreamCallbacks {
   onAgent?: (agent: string) => void;
   onToken: (delta: string) => void;
   onSources?: (sources: SourceInfo[]) => void;
   onChart?: (charts: Record<string, unknown>) => void;
   onContractReview?: (review: ContractReview) => void;
-  onStep?: (step: string) => void;
+  onStep?: (payload: StepPayload) => void;
   onTitle?: (title: string) => void;
   onDone?: (payload: {
     message_id: string; title: string | null; user_message_id?: string;
@@ -76,7 +82,7 @@ async function _parseSSEStream(
           else if (event === "sources") callbacks.onSources?.(payload.sources);
           else if (event === "chart") callbacks.onChart?.(payload.charts);
           else if (event === "contract_review") callbacks.onContractReview?.(payload.contract_review);
-          else if (event === "step") callbacks.onStep?.(payload.step);
+          else if (event === "step") callbacks.onStep?.(payload as StepPayload);
           else if (event === "title") callbacks.onTitle?.(payload.title);
           else if (event === "done") {
             callbacks.onDone?.(payload);

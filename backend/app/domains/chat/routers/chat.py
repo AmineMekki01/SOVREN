@@ -31,6 +31,15 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["chat"])
 
+_TOOL_DETAIL_ARG = {
+    "retrieve": "query",
+    "web_search": "query",
+    "read_skill": "skill_name",
+    "create_jira_ticket": "summary",
+    "get_jira_ticket": "ticket_key",
+}
+
+_MAX_STEP_DETAIL_LEN = 100
 
 def _agent_visible(row: AgentSettings, user) -> bool:
     """Return True if the agent is visible to the given user."""
@@ -123,6 +132,28 @@ def _chunk_text(chunk) -> str:
                     parts.append(part.get("text", ""))
         return "".join(parts)
     return ""
+
+
+def _describe_tool_call(tool_name: str, args: dict) -> str | None:
+    """Short, safe-to-show detail for a live 'tool_call' step event.
+
+    Only surfaces args that are inherently short and non-sensitive (a search
+    query, a ticket key/summary) -- never a Jira description body or code, and
+    never anything for a dynamic workflow tool since its arg shape is
+    per-workflow and unknown here.
+    """
+    if not isinstance(args, dict):
+        return None
+    arg_name = _TOOL_DETAIL_ARG.get(tool_name)
+    if not arg_name:
+        return None
+    detail = args.get(arg_name)
+    if not isinstance(detail, str) or not detail.strip():
+        return None
+    detail = detail.strip()
+    if len(detail) > _MAX_STEP_DETAIL_LEN:
+        detail = detail[:_MAX_STEP_DETAIL_LEN].rstrip() + "…"
+    return detail
 
 
 async def get_tenant_credit_plan(tenant_id):
@@ -279,10 +310,6 @@ def _make_stream_response(
                 used_usd = await get_tenant_month_spend(tenant_id)
                 used_eur = usd_cost_to_billed_eur(used_usd, app_settings.usd_to_eur_rate)
                 cap_eur = credits_to_eur(plan.monthly_credits)
-                # monthly_credits <= 0 on a plan that exists means the admin
-                # explicitly zeroed the tenant's allotment -- that's a hard
-                # block, not "no cap configured" (which is what plan=None
-                # already means, handled by the `if plan:` gate above).
                 used_pct = 100.0 if plan.monthly_credits <= 0 else (used_eur / cap_eur * 100)
 
                 if used_pct >= 100 and not plan.overage_enabled:
@@ -343,7 +370,22 @@ def _make_stream_response(
                 elif kind == "on_chain_start" and name == "reflect":
                     yield {"event": "step", "data": json.dumps({"step": "verifying"})}
                 elif kind in ("on_chain_start", "on_chain_stream") and name in agent_slugs:
-                    yield {"event": "step", "data": json.dumps({"step": "thinking"})}
+                    agent_spec = draft_registry.get(name)
+                    yield {
+                        "event": "step",
+                        "data": json.dumps({"step": "thinking", "detail": agent_spec.name if agent_spec else None}),
+                    }
+                elif kind == "on_tool_start":
+                    tool_name = event.get("name") or ""
+                    tool_input = event.get("data", {}).get("input", {})
+                    yield {
+                        "event": "step",
+                        "data": json.dumps({
+                            "step": "tool_call",
+                            "tool": tool_name,
+                            "detail": _describe_tool_call(tool_name, tool_input),
+                        }),
+                    }
                 elif kind == "on_tool_end":
                     data = event.get("data", {})
                     tool_name = event.get("name") or ""

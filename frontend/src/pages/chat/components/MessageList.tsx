@@ -36,6 +36,8 @@ export interface DisplayMessage {
   streaming?: boolean;
   sources?: SourceInfo[];
   step?: string;
+  stepTool?: string;
+  stepDetail?: string | null;
   attachments?: AttachmentInfo[];
   draft?: boolean;
   awaitingClarification?: boolean;
@@ -66,6 +68,47 @@ interface MessageListProps {
 function agentName(agents: Agent[], slug: string | null): string {
   if (!slug) return i18n.t("chat.messages.assistantFallback");
   return agents.find((a) => a.slug === slug)?.name ?? slug;
+}
+
+const TOOL_STEP_KEYS: Record<string, string> = {
+  web_search: "chat.messages.stepToolWebSearch",
+  retrieve: "chat.messages.stepToolRetrieve",
+  read_skill: "chat.messages.stepToolReadSkill",
+  create_jira_ticket: "chat.messages.stepToolJiraCreate",
+  get_jira_ticket: "chat.messages.stepToolJiraGet",
+  get_my_jira_tickets: "chat.messages.stepToolJiraList",
+  execute_code: "chat.messages.stepToolExecuteCode",
+};
+
+function humanizeToolName(tool: string): string {
+  return tool.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+/** Live "what's happening now" label shown under a streaming message.
+ * Prefers concrete detail (which tool, which agent) over the generic step
+ * name when the backend sent it. */
+function stepLabel(m: DisplayMessage, t: (key: string, opts?: Record<string, unknown>) => string): string {
+  if (m.step === "tool_call" && m.stepTool) {
+    const key = TOOL_STEP_KEYS[m.stepTool];
+    if (key) return t(key, { detail: m.stepDetail ?? "" });
+    return t("chat.messages.stepToolGeneric", { detail: humanizeToolName(m.stepTool) });
+  }
+  if (m.step === "thinking" && m.stepDetail) {
+    return t("chat.messages.stepThinkingAgent", { agent: m.stepDetail });
+  }
+  switch (m.step) {
+    case "routing": return t("chat.messages.stepRouting");
+    case "clarifying": return t("chat.messages.stepClarifying");
+    case "planning": return t("chat.messages.stepPlanning");
+    case "supervising": return t("chat.messages.stepSupervising");
+    case "searching": return t("chat.messages.stepSearching");
+    case "compressing": return t("chat.messages.stepCompressing");
+    case "writing_report": return t("chat.messages.stepWritingReport");
+    case "resuming": return t("chat.messages.stepResuming");
+    case "thinking": return t("chat.messages.stepThinking");
+    case "verifying": return t("chat.messages.stepVerifying");
+    default: return t("chat.messages.stepGenerating");
+  }
 }
 
 
@@ -229,17 +272,7 @@ function AssistantMessage({
       {m.streaming && (
         <span className="ml-1 inline-flex items-center gap-1.5 border border-brand-border bg-brand-soft px-2.5 py-1 text-[11px] font-medium text-brand">
           <Loader2 className="h-3 w-3 animate-spin" />
-          {m.step === "routing" && t("chat.messages.stepRouting")}
-          {m.step === "clarifying" && t("chat.messages.stepClarifying")}
-          {m.step === "planning" && t("chat.messages.stepPlanning")}
-          {m.step === "supervising" && t("chat.messages.stepSupervising")}
-          {m.step === "searching" && t("chat.messages.stepSearching")}
-          {m.step === "compressing" && t("chat.messages.stepCompressing")}
-          {m.step === "writing_report" && t("chat.messages.stepWritingReport")}
-          {m.step === "resuming" && t("chat.messages.stepResuming")}
-          {m.step === "thinking" && t("chat.messages.stepThinking")}
-          {m.step === "verifying" && t("chat.messages.stepVerifying")}
-          {(!m.step || m.step === "generating") && t("chat.messages.stepGenerating")}
+          {stepLabel(m, t)}
         </span>
       )}
       {dedupedSources.length > 0 && (

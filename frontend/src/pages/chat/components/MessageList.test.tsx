@@ -143,6 +143,48 @@ describe("MessageList", () => {
     expect(screen.getByText("chat.messages.stepRouting")).toBeInTheDocument();
   });
 
+  it("shows which specific tool is running, not a generic 'searching' label", () => {
+    const messages: DisplayMessage[] = [
+      {
+        id: "m1", role: "assistant", content: "", agent_id: null, streaming: true,
+        step: "tool_call", stepTool: "web_search", stepDetail: "vendor liability caps",
+      },
+    ];
+    renderList({ messages });
+
+    expect(screen.getByText("chat.messages.stepToolWebSearch")).toBeInTheDocument();
+  });
+
+  it("falls back to a generic 'using tool' label for a tool with no dedicated step key", () => {
+    const messages: DisplayMessage[] = [
+      {
+        id: "m1", role: "assistant", content: "", agent_id: null, streaming: true,
+        step: "tool_call", stepTool: "run_offboarding_workflow", stepDetail: null,
+      },
+    ];
+    renderList({ messages });
+
+    expect(screen.getByText("chat.messages.stepToolGeneric")).toBeInTheDocument();
+  });
+
+  it("shows which agent is thinking when the backend sent an agent name", () => {
+    const messages: DisplayMessage[] = [
+      { id: "m1", role: "assistant", content: "", agent_id: null, streaming: true, step: "thinking", stepDetail: "HR Specialist" },
+    ];
+    renderList({ messages });
+
+    expect(screen.getByText("chat.messages.stepThinkingAgent")).toBeInTheDocument();
+  });
+
+  it("falls back to the generic thinking label when no agent detail is present", () => {
+    const messages: DisplayMessage[] = [
+      { id: "m1", role: "assistant", content: "", agent_id: null, streaming: true, step: "thinking" },
+    ];
+    renderList({ messages });
+
+    expect(screen.getByText("chat.messages.stepThinking")).toBeInTheDocument();
+  });
+
   it("expanding sources reveals the list, and clicking a citation link expands and highlights it", async () => {
     const user = userEvent.setup();
     const messages: DisplayMessage[] = [

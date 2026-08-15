@@ -350,10 +350,12 @@ export default function ChatPage() {
             m.id === placeholderId ? { ...m, content: m.content + delta } : m
           )
         ),
-      onStep: (step) =>
+      onStep: (stepPayload) =>
         setMessages((ms) =>
           ms.map((m) =>
-            m.id === placeholderId ? { ...m, step } : m
+            m.id === placeholderId
+              ? { ...m, step: stepPayload.step, stepTool: stepPayload.tool, stepDetail: stepPayload.detail }
+              : m
           )
         ),
       onSources: (sources) =>
@@ -436,10 +438,12 @@ export default function ChatPage() {
             m.id === placeholderId ? { ...m, content: m.content + delta } : m
           )
         ),
-      onStep: (step) =>
+      onStep: (stepPayload) =>
         setMessages((ms) =>
           ms.map((m) =>
-            m.id === placeholderId ? { ...m, step } : m
+            m.id === placeholderId
+              ? { ...m, step: stepPayload.step, stepTool: stepPayload.tool, stepDetail: stepPayload.detail }
+              : m
           )
         ),
       onSources: (sources) =>
@@ -516,10 +520,12 @@ export default function ChatPage() {
             m.id === placeholderId ? { ...m, content: m.content + delta } : m
           )
         ),
-      onStep: (step) =>
+      onStep: (stepPayload) =>
         setMessages((ms) =>
           ms.map((m) =>
-            m.id === placeholderId ? { ...m, step } : m
+            m.id === placeholderId
+              ? { ...m, step: stepPayload.step, stepTool: stepPayload.tool, stepDetail: stepPayload.detail }
+              : m
           )
         ),
       onSources: (sources) =>
@@ -595,10 +601,12 @@ export default function ChatPage() {
             m.id === placeholderId ? { ...m, content: m.content + delta } : m
           )
         ),
-      onStep: (step) =>
+      onStep: (stepPayload) =>
         setMessages((ms) =>
           ms.map((m) =>
-            m.id === placeholderId ? { ...m, step } : m
+            m.id === placeholderId
+              ? { ...m, step: stepPayload.step, stepTool: stepPayload.tool, stepDetail: stepPayload.detail }
+              : m
           )
         ),
       onSources: (sources) =>
