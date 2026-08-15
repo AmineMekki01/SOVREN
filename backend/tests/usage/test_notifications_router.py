@@ -93,11 +93,11 @@ async def test_credit_exhausted_alert_auto_resolves_once_usage_has_dropped_back_
     """An alert was accurate when it fired, but nothing re-checks it after
     that -- if real usage is no longer at 100% (plan raised, month rolled
     over, or the alert was wrong to begin with), it must stop claiming so."""
-    # token_tracker.py imports async_session_factory at module level, so it
+    # token_tracker.py imports tenant_scoped_session at module level, so it
     # has its own already-bound name -- the client fixture's dependency
     # override doesn't reach it (see test_credit_enforcement.py's
     # credit_chat_env fixture for the same gotcha).
-    monkeypatch.setattr("app.domains.usage.services.token_tracker.async_session_factory", session_factory)
+    monkeypatch.setattr("app.domains.usage.services.token_tracker.tenant_scoped_session", session_factory)
 
     user = await create_test_user("notif-resolve1@example.com", "password123")
     headers = {"Authorization": f"Bearer {create_access_token(user.id, user.role, user.tenant_id)}"}
@@ -135,7 +135,7 @@ async def test_credit_exhausted_alert_stays_unread_while_still_actually_exhauste
 async def test_credit_threshold_alert_auto_resolves_below_the_configured_threshold(
     client, create_test_user, session_factory, monkeypatch,
 ):
-    monkeypatch.setattr("app.domains.usage.services.token_tracker.async_session_factory", session_factory)
+    monkeypatch.setattr("app.domains.usage.services.token_tracker.tenant_scoped_session", session_factory)
 
     user = await create_test_user("notif-resolve3@example.com", "password123")
     headers = {"Authorization": f"Bearer {create_access_token(user.id, user.role, user.tenant_id)}"}

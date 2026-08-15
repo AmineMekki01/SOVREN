@@ -12,7 +12,7 @@ pytestmark = pytest.mark.asyncio
 async def test_notify_tenant_admins_creates_a_notification_for_every_admin_and_emails_them(
     session_factory, monkeypatch,
 ):
-    monkeypatch.setattr(credit_alerts, "async_session_factory", session_factory)
+    monkeypatch.setattr(credit_alerts, "tenant_scoped_session", session_factory)
     send_email = AsyncMock(return_value=True)
     monkeypatch.setattr(credit_alerts, "send_credit_alert_email", send_email)
 

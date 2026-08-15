@@ -47,7 +47,7 @@ def _fake_review() -> ContractReview:
 async def legal_chat_env(monkeypatch, session_factory):
     monkeypatch.setattr(chat_module, "async_session_factory", session_factory)
     monkeypatch.setattr("app.db.session.async_session_factory", session_factory)
-    monkeypatch.setattr("app.domains.usage.services.token_tracker.async_session_factory", session_factory)
+    monkeypatch.setattr("app.domains.usage.services.token_tracker.tenant_scoped_session", session_factory)
 
     def fake_chat_model(model: str, temperature: float = 0.3, reasoning_effort=None):
         return GenericFakeChatModel(messages=iter([AIMessage(content="General legal answer.")]))

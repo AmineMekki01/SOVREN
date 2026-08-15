@@ -311,3 +311,33 @@ async def test_update_credit_plan(client, ai_admin_headers, default_tenant_row):
     assert body["monthly_credits"] == 5000
     assert body["alert_threshold_pct"] == 90
     assert body["overage_enabled"] is True
+
+
+async def test_update_credit_plan_rejects_negative_monthly_credits(client, ai_admin_headers):
+    res = await client.put(
+        "/api/admin/usage/credit-plan", headers=ai_admin_headers,
+        json={"monthly_credits": -1, "alert_threshold_pct": 80},
+    )
+    assert res.status_code == 422
+
+
+async def test_update_credit_plan_accepts_zero_monthly_credits_as_a_hard_block(client, ai_admin_headers):
+    res = await client.put(
+        "/api/admin/usage/credit-plan", headers=ai_admin_headers,
+        json={"monthly_credits": 0, "alert_threshold_pct": 80},
+    )
+    assert res.status_code == 200
+
+
+async def test_update_credit_plan_rejects_alert_threshold_out_of_range(client, ai_admin_headers):
+    too_high = await client.put(
+        "/api/admin/usage/credit-plan", headers=ai_admin_headers,
+        json={"monthly_credits": 1000, "alert_threshold_pct": 500},
+    )
+    assert too_high.status_code == 422
+
+    zero = await client.put(
+        "/api/admin/usage/credit-plan", headers=ai_admin_headers,
+        json={"monthly_credits": 1000, "alert_threshold_pct": 0},
+    )
+    assert zero.status_code == 422

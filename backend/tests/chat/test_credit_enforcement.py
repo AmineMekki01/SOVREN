@@ -23,10 +23,10 @@ pytestmark = pytest.mark.asyncio
 async def credit_chat_env(monkeypatch, session_factory):
     monkeypatch.setattr(chat_module, "async_session_factory", session_factory)
     monkeypatch.setattr("app.db.session.async_session_factory", session_factory)
-    # token_tracker.py imports async_session_factory at module level (not
+    # token_tracker.py imports tenant_scoped_session at module level (not
     # locally inside the function), so it has its own already-bound name --
     # patching the source module above doesn't reach it.
-    monkeypatch.setattr("app.domains.usage.services.token_tracker.async_session_factory", session_factory)
+    monkeypatch.setattr("app.domains.usage.services.token_tracker.tenant_scoped_session", session_factory)
 
     def fake_chat_model(model: str, temperature: float = 0.3):
         return GenericFakeChatModel(messages=iter([AIMessage(content="Hello from the fake agent")]))

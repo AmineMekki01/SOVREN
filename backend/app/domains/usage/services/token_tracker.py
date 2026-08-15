@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from sqlalchemy import func, select
 
 from app.core.pricing import TOOL_COST_USD, estimate_cost
-from app.db.session import async_session_factory
+from app.db.session import tenant_scoped_session
 from app.models.token_usage import TokenUsage
 
 logger = logging.getLogger(__name__)
@@ -15,7 +15,7 @@ async def get_tenant_month_spend(tenant_id: str | uuid.UUID) -> float:
     """Sum this tenant's estimated USD cost for the current calendar month."""
     now = datetime.now(UTC)
     month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    async with async_session_factory() as session:
+    async with tenant_scoped_session() as session:
         result = await session.scalar(
             select(func.coalesce(func.sum(TokenUsage.estimated_cost_usd), 0.0)).where(
                 TokenUsage.tenant_id == uuid.UUID(str(tenant_id)),
@@ -52,7 +52,7 @@ async def record_usage(
         uid = uuid.UUID(str(user_id)) if not isinstance(user_id, uuid.UUID) else user_id
         cid = uuid.UUID(str(conversation_id)) if conversation_id else None
 
-        async with async_session_factory() as session:
+        async with tenant_scoped_session() as session:
             session.add(TokenUsage(
                 user_id=uid,
                 agent_slug=agent_slug,
@@ -86,7 +86,7 @@ async def record_tool_usage(
         uid = uuid.UUID(str(user_id)) if not isinstance(user_id, uuid.UUID) else user_id
         cid = uuid.UUID(str(conversation_id)) if conversation_id else None
 
-        async with async_session_factory() as session:
+        async with tenant_scoped_session() as session:
             session.add(TokenUsage(
                 user_id=uid,
                 agent_slug=agent_slug,

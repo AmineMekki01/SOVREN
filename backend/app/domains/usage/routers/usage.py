@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import distinct, func, select, text
 
 from app.api.deps import AIAdminUser, DbSession
@@ -38,8 +38,8 @@ class CreditPlanOut(BaseModel):
 
 
 class CreditPlanUpdate(BaseModel):
-    monthly_credits: int
-    alert_threshold_pct: int = 80
+    monthly_credits: int = Field(ge=0)
+    alert_threshold_pct: int = Field(default=80, ge=1, le=100)
     overage_enabled: bool = False
 
 

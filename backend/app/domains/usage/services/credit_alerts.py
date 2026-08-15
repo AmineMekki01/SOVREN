@@ -3,7 +3,7 @@ import uuid
 
 from sqlalchemy import select
 
-from app.db.session import async_session_factory
+from app.db.session import tenant_scoped_session
 from app.integrations.email import send_credit_alert_email
 from app.models import Notification, User, UserRole
 
@@ -15,7 +15,7 @@ async def notify_tenant_admins(tenant_id: uuid.UUID, *, type: str, title: str, b
     this tenant. Best-effort per recipient -- one admin's email failing
     (or the email service being unconfigured) never blocks the others or
     the in-app notification, which is always created regardless."""
-    async with async_session_factory() as session:
+    async with tenant_scoped_session() as session:
         admins = (await session.scalars(
             select(User).where(
                 User.tenant_id == tenant_id,
