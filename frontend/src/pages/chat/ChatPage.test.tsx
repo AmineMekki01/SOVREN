@@ -275,6 +275,32 @@ describe("ChatPage", () => {
     expect(screen.getByText("Hello there")).toBeInTheDocument();
   });
 
+  it("marks a message as an error live, without needing a reload, when the stream reports onError", async () => {
+    const user = userEvent.setup();
+    const send = vi.fn().mockImplementation(async (_conversationId, _content, _agent, _isNew, _mode, callbacks) => {
+      callbacks.onError("The AI service is temporarily overloaded.");
+    });
+    vi.mocked(useChatStream).mockReturnValue({
+      send,
+      stop: vi.fn(),
+      streaming: false,
+      regenerate: vi.fn(),
+      editMessage: vi.fn(),
+      answerPendingQuestion: vi.fn(),
+    });
+    vi.mocked(api.createConversation).mockResolvedValue(makeConversation({ id: "new-conv" }));
+    renderAt("/");
+
+    await screen.findByText("chat.page.eyebrowAgent");
+    await user.type(screen.getByPlaceholderText("chat.composer.messagePlaceholder"), "Hello there");
+    await user.click(screen.getByRole("button", { name: "chat.composer.sendMessage" }));
+
+    await waitFor(() => expect(send).toHaveBeenCalled());
+    expect(await screen.findByTestId("assistant-error-message")).toHaveTextContent(
+      "The AI service is temporarily overloaded."
+    );
+  });
+
   it("appends a new pending-question card when the done event carries one mid-turn", async () => {
     const user = userEvent.setup();
     const send = vi.fn().mockImplementation(async (_conversationId, _content, _agent, _isNew, _mode, callbacks) => {

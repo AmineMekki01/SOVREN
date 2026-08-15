@@ -332,7 +332,7 @@ export default function ChatPage() {
           setMessages((ms) =>
             ms.map((m) =>
               m.id === placeholderId
-                ? { ...m, content: `⚠️ ${detail}`, streaming: false, step: undefined, awaitingClarification: false }
+                ? { ...m, content: `⚠️ ${detail}`, status: "error", streaming: false, step: undefined, awaitingClarification: false }
                 : m
             )
           );
@@ -404,7 +404,7 @@ export default function ChatPage() {
         setMessages((ms) =>
           ms.map((m) =>
             m.id === placeholderId
-              ? { ...m, content: `⚠️ ${detail}`, streaming: false, step: undefined }
+              ? { ...m, content: `⚠️ ${detail}`, status: "error", streaming: false, step: undefined }
               : m
           )
         ),
@@ -486,7 +486,7 @@ export default function ChatPage() {
         setMessages((ms) =>
           ms.map((m) =>
             m.id === placeholderId
-              ? { ...m, content: `⚠️ ${detail}`, streaming: false, step: undefined }
+              ? { ...m, content: `⚠️ ${detail}`, status: "error", streaming: false, step: undefined }
               : m
           )
         ),
@@ -568,7 +568,7 @@ export default function ChatPage() {
         setMessages((ms) =>
           ms.map((m) =>
             m.id === placeholderId
-              ? { ...m, content: `⚠️ ${detail}`, streaming: false, step: undefined }
+              ? { ...m, content: `⚠️ ${detail}`, status: "error", streaming: false, step: undefined }
               : m
           )
         ),
@@ -653,7 +653,7 @@ export default function ChatPage() {
         setMessages((ms) =>
           ms.map((m) =>
             m.id === placeholderId
-              ? { ...m, content: `⚠️ ${detail}`, streaming: false, step: undefined }
+              ? { ...m, content: `⚠️ ${detail}`, status: "error", streaming: false, step: undefined }
               : m
           )
         ),
@@ -723,7 +723,7 @@ export default function ChatPage() {
         setMessages((ms) =>
           ms.map((m) =>
             m.id === placeholderId
-              ? { ...m, content: `⚠️ ${detail}`, streaming: false, step: undefined }
+              ? { ...m, content: `⚠️ ${detail}`, status: "error", streaming: false, step: undefined }
               : m
           )
         ),
