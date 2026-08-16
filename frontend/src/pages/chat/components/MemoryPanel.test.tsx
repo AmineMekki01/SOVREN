@@ -83,6 +83,69 @@ describe("MemoryPanel", () => {
     expect(await screen.findByText("chat.memoryPanel.nothingRemembered")).toBeInTheDocument();
   });
 
+  it("forgetting everything asks for confirmation first, and does nothing if declined", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, "confirm").mockReturnValue(false);
+    vi.mocked(api.getAgentMemories).mockResolvedValue([makeMemory()]);
+    render(<MemoryPanel agentSlug="hr" agentName="HR" onClose={vi.fn()} />);
+
+    await screen.findByText("Prefers concise answers");
+    await user.click(screen.getByText("chat.memoryPanel.forgetEverything"));
+
+    expect(window.confirm).toHaveBeenCalledWith("chat.memoryPanel.forgetEverythingConfirm");
+    expect(api.deleteAgentMemory).not.toHaveBeenCalled();
+    expect(screen.getByText("Prefers concise answers")).toBeInTheDocument();
+
+    vi.restoreAllMocks();
+  });
+
+  it("confirming forget-everything deletes and clears every memory", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.mocked(api.getAgentMemories).mockResolvedValue([
+      makeMemory({ id: "mem-1", content: "First" }),
+      makeMemory({ id: "mem-2", content: "Second" }),
+    ]);
+    vi.mocked(api.deleteAgentMemory).mockResolvedValue(undefined);
+    render(<MemoryPanel agentSlug="hr" agentName="HR" onClose={vi.fn()} />);
+
+    await screen.findByText("First");
+    await user.click(screen.getByText("chat.memoryPanel.forgetEverything"));
+
+    expect(api.deleteAgentMemory).toHaveBeenCalledWith("hr", "mem-1");
+    expect(api.deleteAgentMemory).toHaveBeenCalledWith("hr", "mem-2");
+    expect(await screen.findByText("chat.memoryPanel.nothingRemembered")).toBeInTheDocument();
+
+    vi.restoreAllMocks();
+  });
+
+  it("a failure partway through forget-everything leaves the UI matching real server state, not the stale full list", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.mocked(api.getAgentMemories).mockResolvedValue([
+      makeMemory({ id: "mem-1", content: "First" }),
+      makeMemory({ id: "mem-2", content: "Second" }),
+      makeMemory({ id: "mem-3", content: "Third" }),
+    ]);
+    vi.mocked(api.deleteAgentMemory).mockImplementation(async (_slug, id) => {
+      if (id === "mem-2") throw new Error("network error");
+    });
+    render(<MemoryPanel agentSlug="hr" agentName="HR" onClose={vi.fn()} />);
+
+    await screen.findByText("First");
+    await user.click(screen.getByText("chat.memoryPanel.forgetEverything"));
+
+    await screen.findByText("chat.memoryPanel.deleteFailed");
+    // mem-1 was actually deleted server-side before the failure -- must not
+    // still be shown, unlike the previous all-or-nothing implementation.
+    expect(screen.queryByText("First")).not.toBeInTheDocument();
+    // mem-2 and mem-3 were never deleted -- must still be shown.
+    expect(screen.getByText("Second")).toBeInTheDocument();
+    expect(screen.getByText("Third")).toBeInTheDocument();
+
+    vi.restoreAllMocks();
+  });
+
   it("clicking close calls onClose", async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();

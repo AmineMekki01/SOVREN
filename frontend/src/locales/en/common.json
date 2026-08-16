@@ -258,7 +258,8 @@
       "learned": "Learned {{date}}",
       "replaced": "Replaced {{date}} · kept as history",
       "forgetting": "Forgetting…",
-      "forgetEverything": "Forget everything about me"
+      "forgetEverything": "Forget everything about me",
+      "forgetEverythingConfirm": "Forget everything this agent remembers about you? This can't be undone."
     },
     "page": {
       "loading": "Loading…",

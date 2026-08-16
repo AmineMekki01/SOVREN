@@ -70,12 +70,13 @@ export default function MemoryPanel({ agentSlug, agentName, onClose }: MemoryPan
   };
 
   const handleClearAll = async () => {
+    if (!confirm(t("chat.memoryPanel.forgetEverythingConfirm"))) return;
     setClearingAll(true);
     try {
       for (const m of memories) {
         await api.deleteAgentMemory(agentSlug, m.id);
+        setMemories((prev) => prev.filter((mem) => mem.id !== m.id));
       }
-      setMemories([]);
     } catch {
       setError(t("chat.memoryPanel.deleteFailed"));
     } finally {

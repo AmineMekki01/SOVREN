@@ -258,7 +258,8 @@
       "learned": "Appris le {{date}}",
       "replaced": "Remplacé le {{date}} · conservé pour l'historique",
       "forgetting": "Oubli en cours…",
-      "forgetEverything": "Tout oublier à mon sujet"
+      "forgetEverything": "Tout oublier à mon sujet",
+      "forgetEverythingConfirm": "Tout oublier de ce que cet agent sait de vous ? Cette action est irréversible."
     },
     "page": {
       "loading": "Chargement…",
