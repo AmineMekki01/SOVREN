@@ -2,7 +2,20 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
+
+_CONNECTOR_CONFIG_STRING_KEYS: dict[str, tuple[str, ...]] = {
+    "jira": ("project_key",),
+    "slack": ("team_id",),
+}
+
+
+def _validate_connector_config(connector_type: str, config: dict[str, Any] | None) -> dict[str, Any] | None:
+    for key in _CONNECTOR_CONFIG_STRING_KEYS.get(connector_type, ()):
+        value = (config or {}).get(key)
+        if value is not None and not isinstance(value, str):
+            raise ValueError(f"config.{key} must be a string, got {type(value).__name__}")
+    return config
 
 
 class SecretCreate(BaseModel):
@@ -51,6 +64,11 @@ class ConnectorCreate(BaseModel):
     connector_type: str
     secret_id: UUID
     config: dict[str, Any] | None = None
+
+    @field_validator("config")
+    @classmethod
+    def _check_config(cls, v: dict[str, Any] | None, info) -> dict[str, Any] | None:
+        return _validate_connector_config(info.data.get("connector_type", ""), v)
 
 
 class ConnectorUpdate(BaseModel):

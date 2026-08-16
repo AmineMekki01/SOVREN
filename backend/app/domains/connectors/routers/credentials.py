@@ -6,7 +6,7 @@ from sqlalchemy import select
 
 from app.api.deps import AIAdminUser, DbSession
 from app.models import Connector, Secret
-from app.domains.connectors.schemas import ConnectorCreate, ConnectorOut, ConnectorUpdate
+from app.domains.connectors.schemas import ConnectorCreate, ConnectorOut, ConnectorUpdate, _validate_connector_config
 from app.domains.usage.services.audit import record_audit
 
 router = APIRouter(prefix="/admin/connectors", tags=["admin"])
@@ -91,6 +91,10 @@ async def update_connector(
             )
         conn.secret_id = body.secret_id
     if body.config is not None:
+        try:
+            _validate_connector_config(conn.connector_type, body.config)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         conn.config = body.config
 
     await db.commit()

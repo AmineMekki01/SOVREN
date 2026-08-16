@@ -164,3 +164,65 @@ async def test_delete_connector(client, admin_headers, monkeypatch):
 async def test_delete_nonexistent_connector(client, admin_headers):
     res = await client.delete("/api/admin/connectors/nonexistent", headers=admin_headers)
     assert res.status_code == 404
+
+
+async def _create_slack_secret(client, admin_headers, slug="slack-secret") -> str:
+    res = await client.post(
+        "/api/admin/secrets",
+        headers=admin_headers,
+        json={
+            "slug": slug, "name": "Slack Secret", "secret_type": "slack",
+            "credentials": {"bot_token": "xoxb-test", "signing_secret": "sig"},
+        },
+    )
+    assert res.status_code == 201, res.text
+    return res.json()["id"]
+
+
+async def test_create_connector_rejects_a_non_string_team_id(client, admin_headers, monkeypatch):
+    monkeypatch.setattr(settings, "fernet_key", Fernet.generate_key().decode())
+    secret_id = await _create_slack_secret(client, admin_headers)
+    res = await client.post(
+        "/api/admin/connectors",
+        headers=admin_headers,
+        json={
+            "slug": "bad-slack", "name": "Bad Slack", "connector_type": "slack",
+            "secret_id": secret_id, "config": {"team_id": 12345},
+        },
+    )
+    assert res.status_code == 422
+    assert "team_id" in res.text
+
+
+async def test_create_connector_accepts_a_string_team_id(client, admin_headers, monkeypatch):
+    monkeypatch.setattr(settings, "fernet_key", Fernet.generate_key().decode())
+    secret_id = await _create_slack_secret(client, admin_headers, slug="ok-slack-secret")
+    res = await client.post(
+        "/api/admin/connectors",
+        headers=admin_headers,
+        json={
+            "slug": "ok-slack", "name": "OK Slack", "connector_type": "slack",
+            "secret_id": secret_id, "config": {"team_id": "T0123"},
+        },
+    )
+    assert res.status_code == 201, res.text
+
+
+async def test_update_connector_rejects_a_non_string_team_id(client, admin_headers, monkeypatch):
+    monkeypatch.setattr(settings, "fernet_key", Fernet.generate_key().decode())
+    secret_id = await _create_slack_secret(client, admin_headers, slug="upd-slack-secret")
+    await client.post(
+        "/api/admin/connectors",
+        headers=admin_headers,
+        json={
+            "slug": "upd-slack", "name": "Upd Slack", "connector_type": "slack",
+            "secret_id": secret_id, "config": {"team_id": "T0123"},
+        },
+    )
+    res = await client.patch(
+        "/api/admin/connectors/upd-slack",
+        headers=admin_headers,
+        json={"config": {"team_id": ["not", "a", "string"]}},
+    )
+    assert res.status_code == 422
+    assert "team_id" in res.text

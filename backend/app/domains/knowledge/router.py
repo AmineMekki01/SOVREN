@@ -10,7 +10,14 @@ from app.api.deps import AIAdminUser, DbSession
 from app.core.config import settings as app_settings
 from app.core.rate_limit import limiter
 from app.models import AgentSettings, Connector, KnowledgeSource
-from app.domains.knowledge.schemas import KnowledgeSourceCreate, KnowledgeSourceOut, KnowledgeSourceUpdate, SyncDocumentStatus, SyncStatusOut
+from app.domains.knowledge.schemas import (
+    KnowledgeSourceCreate,
+    KnowledgeSourceOut,
+    KnowledgeSourceUpdate,
+    SyncDocumentStatus,
+    SyncStatusOut,
+    _validate_knowledge_source_config,
+)
 from app.domains.knowledge.sync.gdrive import sync_gdrive_folder
 from app.domains.knowledge.sync.notion import sync_notion_database, sync_notion_page
 from app.domains.knowledge.rag import get_rag_service
@@ -128,6 +135,11 @@ async def update_knowledge_source(
         raise HTTPException(status_code=404, detail="Knowledge source not found")
 
     data = body.model_dump(exclude_unset=True)
+    if "config" in data:
+        try:
+            _validate_knowledge_source_config(ks.source_type, data["config"])
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     for key, value in data.items():
         setattr(ks, key, value)
 

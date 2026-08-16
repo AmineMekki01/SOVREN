@@ -138,6 +138,39 @@ async def test_create_duplicate_slug(client, admin_headers, monkeypatch):
     assert res.status_code == 409
 
 
+async def test_create_ks_rejects_a_non_string_bucket(client, admin_headers, monkeypatch):
+    monkeypatch.setattr(settings, "fernet_key", Fernet.generate_key().decode())
+    connector_id = await _create_connector_via_api(
+        client, admin_headers, "s3-conn-badtype", "s3", {"access_key": "ak", "secret_key": "sk", "region": "eu-west-3"}
+    )
+    res = await client.post(
+        "/api/admin/knowledge-sources",
+        headers=admin_headers,
+        json={
+            "slug": "bad-bucket-source", "name": "Bad", "source_type": "s3",
+            "config": {"bucket": 12345}, "connector_id": connector_id,
+        },
+    )
+    assert res.status_code == 422
+    assert "bucket" in res.text
+
+
+async def test_create_ks_without_config_still_succeeds(client, admin_headers, monkeypatch):
+    """A source can be created bare and configured/synced later -- see
+    sync_source's own required-key checks, which run at sync time, not
+    create time. Only wrong-typed values are rejected at create time."""
+    monkeypatch.setattr(settings, "fernet_key", Fernet.generate_key().decode())
+    connector_id = await _create_connector_via_api(
+        client, admin_headers, "s3-conn-bare", "s3", {"access_key": "ak", "secret_key": "sk", "region": "eu-west-3"}
+    )
+    res = await client.post(
+        "/api/admin/knowledge-sources",
+        headers=admin_headers,
+        json={"slug": "bare-source", "name": "Bare", "source_type": "s3", "connector_id": connector_id},
+    )
+    assert res.status_code == 201, res.text
+
+
 async def test_sync_notion_missing_connector(client, admin_headers, session_factory):
     async with session_factory() as session:
         ks = KnowledgeSource(
@@ -389,6 +422,20 @@ async def test_update_knowledge_source(client, admin_headers, session_factory):
     body = res.json()
     assert body["name"] == "Renamed"
     assert body["config"]["bucket"] == "b2"
+
+
+async def test_update_knowledge_source_rejects_a_non_string_bucket(client, admin_headers, session_factory):
+    async with session_factory() as session:
+        session.add(KnowledgeSource(slug="update-src-badtype", name="Original", source_type="s3", config={"bucket": "b"}))
+        await session.commit()
+
+    res = await client.patch(
+        "/api/admin/knowledge-sources/update-src-badtype",
+        headers=admin_headers,
+        json={"config": {"bucket": ["not", "a", "string"]}},
+    )
+    assert res.status_code == 422
+    assert "bucket" in res.text
 
 
 # ---------------------------------------------------------------------------
