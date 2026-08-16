@@ -228,6 +228,7 @@ def test_fetch_page_metadata_exception():
         meta = _fetch_page_metadata("page1", "token")
         assert meta["last_edited_time"] == ""
         assert meta["title"] == "page1"
+        assert meta["fetch_failed"] is True
 
 
 def _run_coro_sync(coro):
@@ -382,6 +383,45 @@ def test_sync_notion_page_with_children():
             )
             assert result["status"] == "ok"
             assert mock_rag.ingest_document.call_count == 2
+
+
+def test_sync_notion_page_reports_error_count_when_metadata_fetch_fails():
+    """A 429/permission error fetching one page's metadata mid-tree-walk used to
+    only log and fall back to a page_id title, with the failure never recorded
+    anywhere the admin console or API surfaces. Now it must reach
+    update_source_status's error_count, same as the s3/gdrive/notion-database
+    per-item failure paths."""
+    with patch.object(sync_notion_page, "retry", MagicMock()):
+        page_id = "abc123def45678901234567890123456"
+        child_id = "cdef1234567890abcdef1234567890ab"
+
+        with patch("app.domains.knowledge.sync.notion._resolve_token", return_value="tok"), \
+             patch(
+                 "app.domains.knowledge.sync.notion._fetch_page_metadata",
+                 side_effect=[
+                     {"last_edited_time": "2024-01-01", "title": "Page"},
+                     {"last_edited_time": "", "title": child_id, "fetch_failed": True},
+                 ],
+             ), \
+             patch("app.domains.knowledge.sync.notion.fetch_page_content", return_value="text"), \
+             patch("app.domains.knowledge.sync.notion._find_child_pages", return_value=[{"id": child_id, "title": "Child"}]), \
+             patch("app.domains.knowledge.sync.notion.get_rag_service") as mock_get_rag, \
+             patch("app.domains.knowledge.sync.notion.run_async", side_effect=lambda coro: _run_coro_sync(coro)), \
+             patch("app.domains.knowledge.sync.notion.update_source_status", new=AsyncMock()) as mock_status:
+
+            mock_rag = mock_get_rag.return_value
+            mock_rag.get_source_metadata = AsyncMock(return_value={})
+            mock_rag.ingest_document = AsyncMock(return_value=2)
+            mock_rag.delete_by_source_id = AsyncMock()
+            mock_rag.delete_by_knowledge_source = AsyncMock()
+
+            result = sync_notion_page.run(
+                page_id=page_id, page_title="Page",
+                source_title="Test", connector_credentials="creds",
+                knowledge_source_id="ks-1", slug="test-src",
+            )
+            assert result["status"] == "ok"
+            mock_status.assert_called_once_with("test-src", 4, error_count=1)
 
 
 def test_sync_notion_page_exception_retries():

@@ -163,7 +163,12 @@ def _find_child_pages(page_id: str, token: str) -> list[dict]:
 
 
 def _fetch_page_metadata(page_id: str, token: str) -> dict:
-    """Fetch a Notion page's metadata (last_edited_time, title)."""
+    """Fetch a Notion page's metadata (last_edited_time, title).
+
+    On failure (429, permission error, etc.) degrades to a page_id-as-title
+    placeholder but flags fetch_failed=True so _ingest_page_tree_async can
+    count it instead of only logging it.
+    """
     client = _notion_client(token)
     try:
         page = client.pages.retrieve(page_id)
@@ -180,7 +185,7 @@ def _fetch_page_metadata(page_id: str, token: str) -> dict:
         }
     except Exception:
         logger.exception("Failed to fetch Notion page metadata for %s", page_id)
-        return {"last_edited_time": "", "title": page_id}
+        return {"last_edited_time": "", "title": page_id, "fetch_failed": True}
 
 
 async def _ingest_page_tree_async(
@@ -194,10 +199,10 @@ async def _ingest_page_tree_async(
     knowledge_source_slug: str | None = None,
     existing_metadata: dict[str, dict[str, Any]] | None = None,
     ks_id: str | None = None,
-) -> int:
+) -> tuple[int, int]:
     """
-    Ingest a page and all its subpages recursively. Returns total chunks.
-    
+    Ingest a page and all its subpages recursively.
+
     Args:
         page_id: Notion page ID to ingest
         title: Page title
@@ -209,17 +214,18 @@ async def _ingest_page_tree_async(
         knowledge_source_slug: Optional slug for the knowledge source
         existing_metadata: Existing document metadata from Qdrant for incremental sync
         ks_id: Resolved knowledge source ID for incremental operations
-        
+
     Returns:
-        Total number of chunks ingested
+        (total chunks ingested, total metadata-fetch failures) across this page and its subtree
     """
     if visited is None:
         visited = set()
     if page_id in visited:
-        return 0
+        return 0, 0
     visited.add(page_id)
 
     meta = _fetch_page_metadata(page_id, token)
+    failed = 1 if meta.get("fetch_failed") else 0
     last_edited = meta.get("last_edited_time", "")
     sid_str = str(uuid.UUID(page_id.replace("-", "")))
 
@@ -228,7 +234,7 @@ async def _ingest_page_tree_async(
         prev = existing_metadata.get(sid_str)
         if prev and prev.get("source_modified_at") == last_edited and last_edited:
             # unchanged , we count and skip
-            return prev["chunk_count"]
+            return prev["chunk_count"], failed
 
     text = fetch_page_content(page_id, token)
     total = 0
@@ -260,7 +266,7 @@ async def _ingest_page_tree_async(
         )
 
     for child in _find_child_pages(page_id, token):
-        total += await _ingest_page_tree_async(
+        child_total, child_failed = await _ingest_page_tree_async(
             child["id"],
             child["title"],
             source_title,
@@ -272,8 +278,10 @@ async def _ingest_page_tree_async(
             existing_metadata,
             ks_id,
         )
+        total += child_total
+        failed += child_failed
 
-    return total
+    return total, failed
 
 
 @celery_app.task(bind=True, base=TenantTask, max_retries=3)
@@ -425,14 +433,14 @@ def sync_notion_page(
             else:
                 existing = await rag.get_source_metadata(ks_id)
 
-            total = await _ingest_page_tree_async(
+            total, failed = await _ingest_page_tree_async(
                 page_id, page_title, source_title, token, rag,
                 knowledge_source_id=knowledge_source_id,
                 knowledge_source_slug=slug,
                 existing_metadata=existing,
                 ks_id=ks_id if existing is not None else None,
             )
-            await update_source_status(slug, total)
+            await update_source_status(slug, total, error_count=failed)
             return total
 
         total_chunks = run_async(_sync())
