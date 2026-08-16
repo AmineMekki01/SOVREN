@@ -10,7 +10,8 @@ from sqlalchemy import func, select, update
 from sse_starlette.sse import EventSourceResponse
 
 from app.domains.agents.content import as_text
-from app.core.pricing import credits_to_eur, usd_cost_to_billed_eur
+from app.core.pricing import credits_to_eur, estimate_message_cost_usd, usd_cost_to_billed_eur
+from app.domains.agents.catalogue import DEFAULT_MODEL
 from app.domains.agents.graph import _clean_citations, _spawn_background, build_graph
 from app.domains.usage.services.credit_alerts import notify_tenant_admins
 from app.domains.agents.runtime import RuntimeDep
@@ -167,6 +168,56 @@ async def get_tenant_credit_plan(tenant_id):
         )
 
 
+async def reserve_tenant_credit(tenant_id, used_eur: float, estimate_eur: float, cap_eur: float) -> bool:
+    """Atomically claim `estimate_eur` of headroom against the tenant's cap,
+    counting every other request's still-in-flight reservation alongside
+    this month's already-recorded spend.
+
+    Real usage isn't recorded until a request finishes streaming, so two
+    concurrent requests reading the same pre-write `used_eur` would
+    otherwise both pass the same cutoff check. The WHERE clause here runs
+    server-side as part of the UPDATE, so two concurrent calls can't both
+    see the same pre-update reserved_eur -- exactly one of them (at most)
+    gets the row. Caller must release via release_tenant_credit_reservation
+    exactly once per successful (True) reservation, in a finally block.
+    """
+    from app.models import TenantCreditPlan
+
+    async with async_session_factory() as session:
+        result = await session.execute(
+            update(TenantCreditPlan)
+            .where(
+                TenantCreditPlan.tenant_id == tenant_id,
+                used_eur + TenantCreditPlan.reserved_eur + estimate_eur <= cap_eur,
+            )
+            .values(reserved_eur=TenantCreditPlan.reserved_eur + estimate_eur)
+        )
+        await session.commit()
+    return result.rowcount > 0
+
+
+async def release_tenant_credit_reservation(tenant_id, estimate_eur: float) -> None:
+    """Release a reservation made by reserve_tenant_credit.
+
+    Never raises -- called from a finally block during response streaming,
+    and a lost release just makes this tenant's headroom look estimate_eur
+    smaller than reality until the real usage row lands; it must never
+    itself break the response being streamed back.
+    """
+    from app.models import TenantCreditPlan
+
+    try:
+        async with async_session_factory() as session:
+            await session.execute(
+                update(TenantCreditPlan)
+                .where(TenantCreditPlan.tenant_id == tenant_id)
+                .values(reserved_eur=TenantCreditPlan.reserved_eur - estimate_eur)
+            )
+            await session.commit()
+    except Exception:
+        logger.exception("Failed to release credit reservation for tenant %s", tenant_id)
+
+
 async def maybe_alert_threshold(plan, used_pct: float) -> None:
     from sqlalchemy import or_
 
@@ -257,6 +308,10 @@ def _make_stream_response(
 
     async def event_generator():
         collected: list[str] = []
+        # Set once a reservation is claimed below; released in the finally
+        # at the bottom no matter how this generator exits (success, error,
+        # or client disconnect/cancellation).
+        reserved_credit_eur: float | None = None
         try:
             message_id = str(uuid.uuid4())
             trace_id = message_id.replace("-", "")
@@ -314,7 +369,28 @@ def _make_stream_response(
                 cap_eur = credits_to_eur(plan.monthly_credits)
                 used_pct = 100.0 if plan.monthly_credits <= 0 else (used_eur / cap_eur * 100)
 
-                if used_pct >= 100 and not plan.overage_enabled:
+                hard_blocked = False
+                if not plan.overage_enabled:
+                    if plan.monthly_credits <= 0:
+                        hard_blocked = True
+                    else:
+                        # Estimate this request's cost and atomically claim it
+                        # against the cap before doing any real work -- a plain
+                        # used_pct >= 100 check here would let two concurrent
+                        # requests both read the same pre-write spend total and
+                        # both pass (see reserve_tenant_credit's docstring).
+                        spec = draft_registry.get(agent) or draft_registry.get(entry_agent)
+                        model_for_estimate = spec.default_model if spec else DEFAULT_MODEL
+                        estimate_eur = usd_cost_to_billed_eur(
+                            estimate_message_cost_usd(model_for_estimate, mode),
+                            app_settings.usd_to_eur_rate,
+                        )
+                        if await reserve_tenant_credit(tenant_id, used_eur, estimate_eur, cap_eur):
+                            reserved_credit_eur = estimate_eur
+                        else:
+                            hard_blocked = True
+
+                if hard_blocked:
                     await maybe_alert_cutoff(plan)
                     blocked_text = (
                         "Your organization has used all of its included Sovren credits for this "
@@ -614,6 +690,11 @@ def _make_stream_response(
                 "event": "error",
                 "data": json.dumps({"detail": detail}),
             }
+        finally:
+            if reserved_credit_eur is not None:
+                release_tenant_id = get_current_tenant()
+                if release_tenant_id:
+                    await release_tenant_credit_reservation(release_tenant_id, reserved_credit_eur)
 
     return EventSourceResponse(event_generator())
 

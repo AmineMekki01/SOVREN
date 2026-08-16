@@ -512,6 +512,7 @@ def upgrade() -> None:
         sa.Column("monthly_credits", sa.Integer(), nullable=False),
         sa.Column("alert_threshold_pct", sa.Integer(), nullable=False, server_default="80"),
         sa.Column("overage_enabled", sa.Boolean(), nullable=False, server_default="0"),
+        sa.Column("reserved_eur", sa.Float(), nullable=False, server_default="0"),
         sa.Column("threshold_alerted_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("cutoff_alerted_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),

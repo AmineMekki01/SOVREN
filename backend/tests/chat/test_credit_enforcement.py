@@ -125,6 +125,28 @@ async def test_turn_proceeds_past_100_percent_when_overage_is_enabled(client, au
     assert "Hello from the fake agent" in res.text
 
 
+async def test_turn_under_cap_reserves_and_then_releases_its_credit_claim(
+    client, auth_headers, credit_chat_env, default_tenant_row,
+):
+    """End-to-end: a normal turn well under cap must not leave a stale
+    reservation behind once it finishes -- the finally-release has to
+    actually fire on the real streaming path, not just in isolation."""
+    session_factory = credit_chat_env
+    await _seed_plan_and_spend(session_factory, default_tenant_row, monthly_credits=100000, spend_usd=0.0)
+
+    convo = (await client.post("/api/conversations", headers=auth_headers)).json()
+    res = await client.post(
+        f"/api/chat/{convo['id']}/stream", headers=auth_headers, json={"content": "hello", "agent": "hr"},
+    )
+    assert res.status_code == 200
+    assert "Hello from the fake agent" in res.text
+
+    async with session_factory() as session:
+        from sqlalchemy import select
+        plan = await session.scalar(select(TenantCreditPlan).where(TenantCreditPlan.tenant_id == default_tenant_row))
+        assert plan.reserved_eur == pytest.approx(0.0)
+
+
 async def test_concurrent_turns_only_send_one_cutoff_alert(monkeypatch, session_factory, default_tenant_row):
     """Regression: two turns racing (double-submit, retry) can both fetch
     the plan with cutoff_alerted_at=None before either commits. The claim
@@ -150,3 +172,67 @@ async def test_concurrent_turns_only_send_one_cutoff_alert(monkeypatch, session_
     )
 
     assert notify.call_count == 1
+
+
+async def test_reserve_tenant_credit_lets_only_one_of_two_concurrent_reservations_through(
+    monkeypatch, session_factory, default_tenant_row,
+):
+    """Regression: two concurrent requests reading the same pre-write spend
+    total must not both be able to reserve headroom that only fits one of
+    them -- the UPDATE...WHERE has to serialize concurrent reservations
+    against each other, not just guard against a later read."""
+    from app.domains.chat.routers import chat as chat_module
+
+    monkeypatch.setattr(chat_module, "async_session_factory", session_factory)
+
+    async with session_factory() as session:
+        plan = TenantCreditPlan(tenant_id=default_tenant_row, monthly_credits=100, overage_enabled=False)
+        session.add(plan)
+        await session.commit()
+
+    cap_eur = credits_to_eur(100)
+    used_eur = cap_eur * 0.4       # 40% already recorded
+    estimate_eur = cap_eur * 0.35  # each request's estimated cost is 35% -- one fits (75%), two don't (110%)
+
+    import asyncio
+    results = await asyncio.gather(
+        chat_module.reserve_tenant_credit(default_tenant_row, used_eur, estimate_eur, cap_eur),
+        chat_module.reserve_tenant_credit(default_tenant_row, used_eur, estimate_eur, cap_eur),
+    )
+
+    assert sorted(results) == [False, True]
+
+    async with session_factory() as session:
+        from sqlalchemy import select
+        refreshed = await session.scalar(select(TenantCreditPlan).where(TenantCreditPlan.tenant_id == default_tenant_row))
+        assert refreshed.reserved_eur == pytest.approx(estimate_eur)
+
+
+async def test_release_tenant_credit_reservation_frees_the_claimed_headroom(
+    monkeypatch, session_factory, default_tenant_row,
+):
+    from app.domains.chat.routers import chat as chat_module
+
+    monkeypatch.setattr(chat_module, "async_session_factory", session_factory)
+
+    async with session_factory() as session:
+        plan = TenantCreditPlan(tenant_id=default_tenant_row, monthly_credits=100, overage_enabled=False)
+        session.add(plan)
+        await session.commit()
+
+    cap_eur = credits_to_eur(100)
+    estimate_eur = cap_eur * 0.3
+
+    reserved = await chat_module.reserve_tenant_credit(default_tenant_row, 0.0, estimate_eur, cap_eur)
+    assert reserved is True
+
+    await chat_module.release_tenant_credit_reservation(default_tenant_row, estimate_eur)
+
+    async with session_factory() as session:
+        from sqlalchemy import select
+        refreshed = await session.scalar(select(TenantCreditPlan).where(TenantCreditPlan.tenant_id == default_tenant_row))
+        assert refreshed.reserved_eur == pytest.approx(0.0)
+
+    # And a second request can now claim the freed headroom.
+    reserved_again = await chat_module.reserve_tenant_credit(default_tenant_row, 0.0, estimate_eur, cap_eur)
+    assert reserved_again is True
