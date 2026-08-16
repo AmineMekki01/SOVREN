@@ -211,6 +211,7 @@
     "deleteAgentReferencedBy": "These agents route to it and will have it removed from their routing list: {{agents}}",
     "cancel": "Cancel",
     "delete": "Delete",
+    "deleting": "Deleting…",
     "publishChanges": "Publish Changes",
     "publishAgent": "Publish Agent",
     "publishChangesHint": "This will snapshot the current live config and apply your draft changes.",

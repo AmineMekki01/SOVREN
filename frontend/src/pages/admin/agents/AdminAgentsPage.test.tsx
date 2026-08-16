@@ -155,18 +155,20 @@ vi.mock("@/pages/admin/agents/modals/SimpleModals", () => ({
   DeleteConfirmModal: ({
     slug,
     referencedBy,
+    deleting,
     onCancel,
     onConfirm,
   }: {
     slug: string;
     referencedBy?: string[];
+    deleting?: boolean;
     onCancel: () => void;
     onConfirm: () => void;
   }) => (
     <div data-testid="delete-confirm-modal">
       <span>{slug}</span>
       <span data-testid="referenced-by">{(referencedBy ?? []).join(",")}</span>
-      <button onClick={onConfirm}>confirm-delete</button>
+      <button onClick={onConfirm} disabled={deleting}>confirm-delete</button>
       <button onClick={onCancel}>cancel-delete</button>
     </div>
   ),
@@ -511,6 +513,30 @@ describe("AdminAgentsPage", () => {
     await user.click(screen.getByText("confirm-delete"));
 
     await waitFor(() => expect(api.deleteAgentSetting).toHaveBeenCalledWith("hr"));
+    await waitFor(() => expect(screen.queryByTestId("agent-detail-panel")).not.toBeInTheDocument());
+  });
+
+  it("disables the confirm button while a delete is in flight, so a second click can't fire it twice", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listAgentSettings).mockResolvedValueOnce([makeAgent()]).mockResolvedValue([]);
+    let resolveDelete!: () => void;
+    vi.mocked(api.deleteAgentSetting).mockReturnValue(
+      new Promise<void>((resolve) => {
+        resolveDelete = resolve;
+      })
+    );
+    render(<AdminAgentsPage />);
+
+    await user.click(await screen.findByText("HR"));
+    await user.click(screen.getByText("delete-hr"));
+    await user.click(screen.getByText("confirm-delete"));
+
+    await waitFor(() => expect(screen.getByText("confirm-delete")).toBeDisabled());
+    await user.click(screen.getByText("confirm-delete"));
+
+    expect(api.deleteAgentSetting).toHaveBeenCalledTimes(1);
+
+    resolveDelete();
     await waitFor(() => expect(screen.queryByTestId("agent-detail-panel")).not.toBeInTheDocument());
   });
 

@@ -211,6 +211,7 @@
     "deleteAgentReferencedBy": "Ces agents le référencent dans leur liste de routage et il en sera retiré : {{agents}}",
     "cancel": "Annuler",
     "delete": "Supprimer",
+    "deleting": "Suppression…",
     "publishChanges": "Publier les modifications",
     "publishAgent": "Publier l'agent",
     "publishChangesHint": "Ceci créera un instantané de la configuration en production actuelle et appliquera vos modifications de brouillon.",

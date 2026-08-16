@@ -7,11 +7,12 @@ import type { AgentEvalRun, DbUser, EvalGateFailureDetail } from "@/lib/api";
 interface DeleteConfirmProps {
   slug: string;
   referencedBy?: string[];
+  deleting?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
 }
 
-export function DeleteConfirmModal({ slug, referencedBy = [], onCancel, onConfirm }: DeleteConfirmProps) {
+export function DeleteConfirmModal({ slug, referencedBy = [], deleting = false, onCancel, onConfirm }: DeleteConfirmProps) {
   const { t } = useTranslation("adminAgents");
   return (
     <div className="animate-fade-in fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4">
@@ -39,9 +40,11 @@ export function DeleteConfirmModal({ slug, referencedBy = [], onCancel, onConfir
           </button>
           <button
             onClick={onConfirm}
-            className="bg-danger hover:bg-danger-hover px-4 py-2 rounded-lg text-sm font-medium text-white transition shadow-lg shadow-danger/15"
+            disabled={deleting}
+            className="flex items-center gap-1.5 bg-danger hover:bg-danger-hover disabled:opacity-50 px-4 py-2 rounded-lg text-sm font-medium text-white transition shadow-lg shadow-danger/15"
           >
-            {t("simpleModals.delete")}
+            {deleting && <Loader2 className="h-4 w-4 animate-spin" />}
+            {deleting ? t("simpleModals.deleting") : t("simpleModals.delete")}
           </button>
         </div>
       </div>

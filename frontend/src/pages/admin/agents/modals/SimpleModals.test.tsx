@@ -75,6 +75,24 @@ describe("DeleteConfirmModal", () => {
 
     expect(screen.getByText("simpleModals.deleteAgentReferencedBy")).toBeInTheDocument();
   });
+
+  it("disables the delete button and shows a spinner while deleting, so a double click can't fire twice", async () => {
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    render(<DeleteConfirmModal slug="hr" deleting onCancel={vi.fn()} onConfirm={onConfirm} />);
+
+    const deleteButton = screen.getByText("simpleModals.deleting").closest("button");
+    expect(deleteButton).toBeDisabled();
+
+    await user.click(deleteButton!);
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it("the delete button is enabled and reads 'delete' when not deleting", () => {
+    render(<DeleteConfirmModal slug="hr" deleting={false} onCancel={vi.fn()} onConfirm={vi.fn()} />);
+
+    expect(screen.getByText("simpleModals.delete").closest("button")).not.toBeDisabled();
+  });
 });
 
 describe("PublishModal", () => {

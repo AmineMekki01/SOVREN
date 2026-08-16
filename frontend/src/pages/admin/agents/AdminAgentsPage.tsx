@@ -30,6 +30,7 @@ export default function AdminAgents() {
   const [creating, setCreating] = useState(false);
   const [newAgent, setNewAgent] = useState<AgentSettingCreate>(() => makeDefaultNewAgent());
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TabKey>("overview");
   const [versions, setVersions] = useState<AgentVersion[]>([]);
@@ -368,6 +369,7 @@ export default function AdminAgents() {
   };
 
   const remove = async (slug: string) => {
+    setDeleting(true);
     setError(null);
     try {
       await api.deleteAgentSetting(slug);
@@ -376,6 +378,8 @@ export default function AdminAgents() {
       await refresh();
     } catch (e: any) {
       setError(e.message || t("page.deleteFailed"));
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -634,6 +638,7 @@ export default function AdminAgents() {
         <DeleteConfirmModal
           slug={deleteConfirm}
           referencedBy={agents.filter((a) => a.slug !== deleteConfirm && (a.routes_to || []).includes(deleteConfirm)).map((a) => a.slug)}
+          deleting={deleting}
           onCancel={() => setDeleteConfirm(null)}
           onConfirm={() => remove(deleteConfirm)}
         />
