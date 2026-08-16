@@ -6,11 +6,13 @@ interface ModalProps {
   open: boolean;
   onClose: () => void;
   title?: string;
+  ariaLabel?: string;
   children: ReactNode;
   className?: string;
+  overlayClassName?: string;
 }
 
-export default function Modal({ open, onClose, title, children, className }: ModalProps) {
+export default function Modal({ open, onClose, title, ariaLabel, children, className, overlayClassName }: ModalProps) {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -23,13 +25,16 @@ export default function Modal({ open, onClose, title, children, className }: Mod
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
+    <div
+      className={cn("fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4", overlayClassName)}
+      onClick={onClose}
+    >
       <div
         className={cn("w-full max-w-lg border border-line bg-card shadow-lg", className)}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
-        aria-label={title}
+        aria-label={title ?? ariaLabel}
       >
         {title && (
           <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { ContextModal, LaunchRunModal, RunDetailModal } from "./EvalModals";
@@ -127,6 +127,37 @@ describe("LaunchRunModal", () => {
 
     expect(onLaunch).toHaveBeenCalled();
   });
+
+  it("the close button has an accessible label", () => {
+    render(
+      <LaunchRunModal
+        launchRunForm={{ name: "", thresholds: {}, selectedTestSetIds: new Set() }}
+        setLaunchRunForm={vi.fn()}
+        evalTestSets={[]}
+        onClose={vi.fn()}
+        onLaunch={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
+  });
+
+  it("closes on Escape", () => {
+    const onClose = vi.fn();
+    render(
+      <LaunchRunModal
+        launchRunForm={{ name: "", thresholds: {}, selectedTestSetIds: new Set() }}
+        setLaunchRunForm={vi.fn()}
+        evalTestSets={[]}
+        onClose={onClose}
+        onLaunch={vi.fn()}
+      />
+    );
+
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("RunDetailModal", () => {
@@ -246,6 +277,29 @@ describe("RunDetailModal", () => {
 
     expect(onContextClick).toHaveBeenCalledWith("Full context text here");
   });
+
+  it("the close button has an accessible label", () => {
+    render(
+      <MemoryRouter>
+        <RunDetailModal run={makeRunDetail()} agentSlug="hr" onClose={vi.fn()} onContextClick={vi.fn()} />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
+  });
+
+  it("closes on Escape", () => {
+    const onClose = vi.fn();
+    render(
+      <MemoryRouter>
+        <RunDetailModal run={makeRunDetail()} agentSlug="hr" onClose={onClose} onContextClick={vi.fn()} />
+      </MemoryRouter>
+    );
+
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("ContextModal", () => {
@@ -263,5 +317,20 @@ describe("ContextModal", () => {
     await user.click(screen.getByRole("button"));
 
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("the close button has an accessible label", () => {
+    render(<ContextModal context="context" onClose={vi.fn()} />);
+
+    expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
+  });
+
+  it("closes on Escape", () => {
+    const onClose = vi.fn();
+    render(<ContextModal context="context" onClose={onClose} />);
+
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

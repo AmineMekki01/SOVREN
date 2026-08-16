@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronUp, ChevronDown, Eye, FileText, MessageSquare, Rocket, ThumbsUp, Wrench, X } from "lucide-react";
 import type { MessageFeedback } from "@/lib/api";
+import Modal from "@/components/ui/Modal";
 
 interface Props {
   feedback: MessageFeedback;
@@ -32,29 +33,30 @@ export default function FeedbackDetailModal({ feedback, onClose }: Props) {
   };
 
   return (
-    <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4" onClick={onClose}>
-      <div
-        className="bg-canvas border border-line rounded-2xl w-full max-w-3xl max-h-[90vh] overflow-y-auto shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between px-6 py-4 border-b border-line">
-          <div className="flex items-center gap-3">
-            <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${feedback.thumbs_up ? "bg-success-soft" : "bg-danger-soft"}`}>
-              <ThumbsUp className={`h-4 w-4 ${feedback.thumbs_up ? "text-success" : "text-danger"}`} />
-            </div>
-            <div>
-              <h3 className="font-semibold text-sm text-primary">
-                {feedback.thumbs_up ? t("feedbackDetailModal.thumbsUp") : t("feedbackDetailModal.thumbsDown")} — {feedback.user_id.slice(0, 8)}…
-              </h3>
-              <p className="text-xs text-tertiary">{new Date(feedback.created_at).toLocaleString()}</p>
-            </div>
+    <Modal
+      open
+      onClose={onClose}
+      ariaLabel={feedback.thumbs_up ? t("feedbackDetailModal.thumbsUp") : t("feedbackDetailModal.thumbsDown")}
+      className="max-w-3xl max-h-[90vh] overflow-y-auto"
+    >
+      <div className="flex items-center justify-between px-6 py-4 border-b border-line">
+        <div className="flex items-center gap-3">
+          <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${feedback.thumbs_up ? "bg-success-soft" : "bg-danger-soft"}`}>
+            <ThumbsUp className={`h-4 w-4 ${feedback.thumbs_up ? "text-success" : "text-danger"}`} />
           </div>
-          <button onClick={onClose} className="rounded-lg p-1.5 text-tertiary hover:bg-hover hover:text-primary transition">
-            <X className="h-5 w-5" />
-          </button>
+          <div>
+            <h3 className="font-semibold text-sm text-primary">
+              {feedback.thumbs_up ? t("feedbackDetailModal.thumbsUp") : t("feedbackDetailModal.thumbsDown")} — {feedback.user_id.slice(0, 8)}…
+            </h3>
+            <p className="text-xs text-tertiary">{new Date(feedback.created_at).toLocaleString()}</p>
+          </div>
         </div>
+        <button onClick={onClose} className="rounded-lg p-1.5 text-tertiary hover:bg-hover hover:text-primary transition" aria-label="Close">
+          <X className="h-5 w-5" />
+        </button>
+      </div>
 
-        <div className="px-6 py-5 space-y-6">
+      <div className="px-6 py-5 space-y-6">
           {feedback.comment && (
             <div>
               <div className="flex items-center gap-1.5 text-xs font-medium text-secondary mb-1.5">
@@ -237,7 +239,6 @@ export default function FeedbackDetailModal({ feedback, onClose }: Props) {
             </div>
           )}
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }

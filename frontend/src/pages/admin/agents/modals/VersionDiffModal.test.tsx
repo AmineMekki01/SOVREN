@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import VersionDiffModal from "./VersionDiffModal";
 import type { AgentSetting, AgentVersionDetail, KnowledgeSource } from "@/lib/api";
@@ -174,5 +174,24 @@ describe("VersionDiffModal", () => {
     await user.click(screen.getByText("versionDiffModal.close"));
 
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("the X close button has an accessible label", () => {
+    render(
+      <VersionDiffModal versionDetail={makeVersionDetail()} selected={makeAgent()} sources={[]} onClose={vi.fn()} />
+    );
+
+    expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
+  });
+
+  it("closes on Escape", () => {
+    const onClose = vi.fn();
+    render(
+      <VersionDiffModal versionDetail={makeVersionDetail()} selected={makeAgent()} sources={[]} onClose={onClose} />
+    );
+
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

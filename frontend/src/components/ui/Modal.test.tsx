@@ -62,4 +62,24 @@ describe("Modal", () => {
 
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it("uses ariaLabel for the dialog's accessible name when there is no title", () => {
+    render(
+      <Modal open onClose={() => {}} ariaLabel="Custom header modal">
+        Body
+      </Modal>
+    );
+
+    expect(screen.getByRole("dialog")).toHaveAccessibleName("Custom header modal");
+  });
+
+  it("applies overlayClassName to the backdrop", () => {
+    render(
+      <Modal open onClose={() => {}} overlayClassName="z-[60]">
+        Body
+      </Modal>
+    );
+
+    expect(screen.getByRole("dialog").parentElement).toHaveClass("z-[60]");
+  });
 });

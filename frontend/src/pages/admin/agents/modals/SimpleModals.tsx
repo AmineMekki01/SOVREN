@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { AlertTriangle, CheckCircle2, Loader2, Rocket, Trash2 } from "lucide-react";
 
 import type { AgentEvalRun, DbUser, EvalGateFailureDetail } from "@/lib/api";
+import Modal from "@/components/ui/Modal";
 
 interface DeleteConfirmProps {
   slug: string;
@@ -15,8 +16,8 @@ interface DeleteConfirmProps {
 export function DeleteConfirmModal({ slug, referencedBy = [], deleting = false, onCancel, onConfirm }: DeleteConfirmProps) {
   const { t } = useTranslation("adminAgents");
   return (
-    <div className="animate-fade-in fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="animate-scale-in bg-canvas border border-line rounded-2xl p-6 w-full max-w-sm space-y-4 shadow-2xl">
+    <Modal open onClose={onCancel} ariaLabel={t("simpleModals.deleteAgentTitle")} className="max-w-sm">
+      <div className="p-6 space-y-4">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-full bg-danger-soft">
             <Trash2 className="h-5 w-5 text-danger" />
@@ -48,7 +49,7 @@ export function DeleteConfirmModal({ slug, referencedBy = [], deleting = false, 
           </button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -82,8 +83,13 @@ export function PublishModal({
   const latestRunPassed = latestRun ? latestRun.fail_count === 0 : null;
 
   return (
-    <div className="animate-fade-in fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="animate-scale-in bg-canvas border border-line rounded-2xl p-6 w-full max-w-sm space-y-4 shadow-2xl">
+    <Modal
+      open
+      onClose={onCancel}
+      ariaLabel={isPublished ? t("simpleModals.publishChanges") : t("simpleModals.publishAgent")}
+      className="max-w-sm"
+    >
+      <div className="p-6 space-y-4">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-full bg-brand/10">
             <Rocket className="h-5 w-5 text-brand" />
@@ -169,7 +175,7 @@ export function PublishModal({
           )}
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -209,8 +215,8 @@ export function DeployModal({
   };
 
   return (
-    <div className="animate-fade-in fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="animate-scale-in bg-canvas border border-line rounded-2xl p-6 w-full max-w-lg space-y-4 shadow-2xl flex flex-col max-h-[80vh] overflow-y-auto">
+    <Modal open onClose={onCancel} ariaLabel={t("deployModal.title")} className="max-w-lg max-h-[80vh] overflow-y-auto">
+      <div className="p-6 space-y-4">
         <h2 className="font-semibold text-lg text-primary">{t("deployModal.title")}</h2>
         <p className="text-xs text-tertiary">{t("deployModal.hint")}</p>
 
@@ -294,6 +300,6 @@ export function DeployModal({
           </button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

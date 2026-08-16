@@ -2,6 +2,7 @@ import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { X, Rocket, Activity } from "lucide-react";
 import type { AgentEvalTestSetDetail, AgentEvalRunDetail } from "@/lib/api";
+import Modal from "@/components/ui/Modal";
 
 interface LaunchRunModalProps {
   launchRunForm: {
@@ -18,11 +19,11 @@ interface LaunchRunModalProps {
 export function LaunchRunModal({ launchRunForm, setLaunchRunForm, evalTestSets, onClose, onLaunch }: LaunchRunModalProps) {
   const { t } = useTranslation("adminAgents");
   return (
-    <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4" onClick={onClose}>
-      <div className="bg-canvas border border-line rounded-2xl p-6 w-full max-w-lg space-y-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+    <Modal open onClose={onClose} ariaLabel={t("evalModals.launchRunTitle")} className="max-w-lg">
+      <div className="p-6 space-y-4">
         <div className="flex items-center justify-between pb-3 border-b border-line">
           <h2 className="font-semibold text-lg">{t("evalModals.launchRunTitle")}</h2>
-          <button onClick={onClose} className="text-tertiary hover:text-secondary transition"><X className="h-5 w-5" /></button>
+          <button onClick={onClose} className="text-tertiary hover:text-secondary transition" aria-label="Close"><X className="h-5 w-5" /></button>
         </div>
         <div className="space-y-3">
           <label className="block">
@@ -90,7 +91,7 @@ export function LaunchRunModal({ launchRunForm, setLaunchRunForm, evalTestSets, 
           </button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -105,9 +106,8 @@ export function RunDetailModal({ run, agentSlug, onClose, onContextClick }: RunD
   const { t } = useTranslation("adminAgents");
   const navigate = useNavigate();
   return (
-    <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4" onClick={onClose}>
-      <div className="bg-canvas border border-line rounded-2xl w-full max-w-4xl max-h-[90vh] overflow-y-auto shadow-2xl" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between px-6 py-4 border-b border-line">
+    <Modal open onClose={onClose} ariaLabel={run.name} className="max-w-4xl max-h-[90vh] overflow-y-auto">
+      <div className="flex items-center justify-between px-6 py-4 border-b border-line">
           <div>
             <h2 className="font-semibold text-lg flex items-center gap-2">
               {run.name}
@@ -124,7 +124,7 @@ export function RunDetailModal({ run, agentSlug, onClose, onContextClick }: RunD
               {t("evalModals.pass")}: {run.pass_count}/{run.total_tests}
             </p>
           </div>
-          <button onClick={onClose} className="text-tertiary hover:text-secondary transition"><X className="h-5 w-5" /></button>
+          <button onClick={onClose} className="text-tertiary hover:text-secondary transition" aria-label="Close"><X className="h-5 w-5" /></button>
         </div>
         <div className="px-6 py-5 space-y-6">
           {run.results.length === 0 ? (
@@ -196,22 +196,25 @@ export function RunDetailModal({ run, agentSlug, onClose, onContextClick }: RunD
             ))
           )}
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }
 
 export function ContextModal({ context, onClose }: { context: string; onClose: () => void }) {
   const { t } = useTranslation("adminAgents");
   return (
-    <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-[60] p-4" onClick={onClose}>
-      <div className="bg-canvas border border-line rounded-xl w-full max-w-2xl max-h-[80vh] overflow-y-auto shadow-2xl p-4" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between mb-3 pb-2 border-b border-line">
-          <h3 className="text-sm font-medium text-secondary">{t("evalModals.fullRetrievedContext")}</h3>
-          <button onClick={onClose} className="text-tertiary hover:text-secondary transition"><X className="h-4 w-4" /></button>
-        </div>
-        <pre className="text-xs text-secondary font-mono whitespace-pre-wrap break-words">{context}</pre>
+    <Modal
+      open
+      onClose={onClose}
+      ariaLabel={t("evalModals.fullRetrievedContext")}
+      className="max-w-2xl max-h-[80vh] overflow-y-auto p-4"
+      overlayClassName="z-[60]"
+    >
+      <div className="flex items-center justify-between mb-3 pb-2 border-b border-line">
+        <h3 className="text-sm font-medium text-secondary">{t("evalModals.fullRetrievedContext")}</h3>
+        <button onClick={onClose} className="text-tertiary hover:text-secondary transition" aria-label="Close"><X className="h-4 w-4" /></button>
       </div>
-    </div>
+      <pre className="text-xs text-secondary font-mono whitespace-pre-wrap break-words">{context}</pre>
+    </Modal>
   );
 }

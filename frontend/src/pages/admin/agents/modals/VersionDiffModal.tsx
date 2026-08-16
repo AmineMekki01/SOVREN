@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import type { AgentSetting, AgentVersionDetail, KnowledgeSource } from "@/lib/api";
 import { diffWords, resolveSourceNames, formatDateTime } from "../agentUtils";
+import Modal from "@/components/ui/Modal";
 
 interface Props {
   versionDetail: AgentVersionDetail;
@@ -26,8 +27,12 @@ export default function VersionDiffModal({ versionDetail, selected, sources, onC
   ];
 
   return (
-    <div className="animate-fade-in fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="bg-canvas border border-line rounded-2xl p-6 w-full max-w-2xl space-y-4 shadow-2xl max-h-[80vh] flex flex-col">
+    <Modal
+      open
+      onClose={onClose}
+      ariaLabel={t("versionDiffModal.versionTitle", { number: versionDetail.version_number })}
+      className="max-w-2xl max-h-[80vh] flex flex-col space-y-4 p-6"
+    >
         <div className="flex items-center justify-between">
           <div>
             <h2 className="font-semibold text-lg">
@@ -37,7 +42,7 @@ export default function VersionDiffModal({ versionDetail, selected, sources, onC
               {versionDetail.notes || t("versionDiffModal.noNotes")} · {formatDateTime(versionDetail.created_at)}
             </p>
           </div>
-          <button onClick={onClose} className="text-tertiary hover:text-secondary transition">✕</button>
+          <button onClick={onClose} className="text-tertiary hover:text-secondary transition" aria-label="Close">✕</button>
         </div>
 
         <div className="flex-1 overflow-y-auto space-y-3">
@@ -104,7 +109,6 @@ export default function VersionDiffModal({ versionDetail, selected, sources, onC
             {t("versionDiffModal.close")}
           </button>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }

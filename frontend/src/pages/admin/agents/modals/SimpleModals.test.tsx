@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DeleteConfirmModal, DeployModal, PublishModal } from "./SimpleModals";
 import type { AgentEvalRun, DbUser } from "@/lib/api";
@@ -93,6 +93,15 @@ describe("DeleteConfirmModal", () => {
 
     expect(screen.getByText("simpleModals.delete").closest("button")).not.toBeDisabled();
   });
+
+  it("closes on Escape", () => {
+    const onCancel = vi.fn();
+    render(<DeleteConfirmModal slug="hr" onCancel={onCancel} onConfirm={vi.fn()} />);
+
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("PublishModal", () => {
@@ -181,6 +190,15 @@ describe("PublishModal", () => {
     await user.click(screen.getByText("simpleModals.publish"));
     expect(onPublish).toHaveBeenCalled();
   });
+
+  it("closes on Escape", () => {
+    const onCancel = vi.fn();
+    render(<PublishModal {...baseProps()} onCancel={onCancel} />);
+
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("DeployModal", () => {
@@ -239,5 +257,14 @@ describe("DeployModal", () => {
     await user.click(screen.getByText("simpleModals.cancel"));
 
     expect(onCancel).toHaveBeenCalled();
+  });
+
+  it("closes on Escape", () => {
+    const onCancel = vi.fn();
+    render(<DeployModal {...baseProps()} onCancel={onCancel} />);
+
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    expect(onCancel).toHaveBeenCalledTimes(1);
   });
 });

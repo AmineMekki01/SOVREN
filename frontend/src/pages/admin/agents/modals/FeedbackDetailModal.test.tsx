@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import FeedbackDetailModal from "./FeedbackDetailModal";
 import type { MessageFeedback } from "@/lib/api";
@@ -136,5 +136,20 @@ describe("FeedbackDetailModal", () => {
     await user.click(screen.getByRole("button"));
 
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("the close button has an accessible label", () => {
+    render(<FeedbackDetailModal feedback={makeFeedback()} onClose={vi.fn()} />);
+
+    expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
+  });
+
+  it("closes on Escape", () => {
+    const onClose = vi.fn();
+    render(<FeedbackDetailModal feedback={makeFeedback()} onClose={onClose} />);
+
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
