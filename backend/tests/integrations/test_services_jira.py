@@ -283,6 +283,82 @@ def test_adf_to_text_empty():
     assert adf_to_text({}) == ""
 
 
+def test_adf_to_text_mention_resolves_to_name_not_empty_string():
+    doc = {
+        "type": "doc",
+        "content": [
+            {
+                "type": "paragraph",
+                "content": [
+                    {"type": "text", "text": "Hey "},
+                    {"type": "mention", "attrs": {"id": "abc123", "text": "@John Doe"}},
+                    {"type": "text", "text": " can you take this?"},
+                ],
+            },
+        ],
+    }
+    result = adf_to_text(doc)
+    assert "@John Doe" in result
+    assert result.index("Hey") < result.index("@John Doe") < result.index("can you take this?")
+
+
+def test_adf_to_text_mention_falls_back_to_id_when_text_attr_missing():
+    node = {"type": "mention", "attrs": {"id": "abc123"}}
+    assert adf_to_text(node) == "@abc123"
+
+
+def test_adf_to_text_code_block_is_fenced_and_separated_from_surrounding_text():
+    doc = {
+        "type": "doc",
+        "content": [
+            {"type": "paragraph", "content": [{"type": "text", "text": "Before:"}]},
+            {
+                "type": "codeBlock",
+                "attrs": {"language": "python"},
+                "content": [{"type": "text", "text": "def f():\n    return 1"}],
+            },
+            {"type": "paragraph", "content": [{"type": "text", "text": "After."}]},
+        ],
+    }
+    result = adf_to_text(doc)
+    assert "```python\ndef f():\n    return 1\n```" in result
+    assert "return 1 After." not in result
+
+
+def test_adf_to_text_bullet_list_gets_markers_and_stays_separated():
+    doc = {
+        "type": "doc",
+        "content": [
+            {
+                "type": "bulletList",
+                "content": [
+                    {"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "First"}]}]},
+                    {"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Second"}]}]},
+                ],
+            },
+            {"type": "paragraph", "content": [{"type": "text", "text": "After the list."}]},
+        ],
+    }
+    result = adf_to_text(doc)
+
+    assert "- First" in result
+    assert "- Second" in result
+    assert "After the list." in result
+
+
+def test_adf_to_text_ordered_list_numbers_items():
+    doc = {
+        "type": "orderedList",
+        "content": [
+            {"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "One"}]}]},
+            {"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Two"}]}]},
+        ],
+    }
+    result = adf_to_text(doc)
+    assert "1. One" in result
+    assert "2. Two" in result
+
+
 async def test_get_jira_service_from_connector():
     from cryptography.fernet import Fernet
     from app.core.config import settings

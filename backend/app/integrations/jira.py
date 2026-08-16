@@ -179,11 +179,30 @@ def adf_to_text(node: dict[str, Any] | None) -> str:
     """Flatten an Atlassian Document Format node into plain text."""
     if not node:
         return ""
-    if node.get("type") == "text":
+    node_type = node.get("type")
+
+    if node_type == "text":
         return node.get("text", "")
+
+    if node_type == "mention":
+        attrs = node.get("attrs") or {}
+        return attrs.get("text") or (f"@{attrs['id']}" if attrs.get("id") else "")
+
+    if node_type == "codeBlock":
+        code = "".join(adf_to_text(child) for child in node.get("content", []))
+        language = (node.get("attrs") or {}).get("language", "")
+        return f"\n```{language}\n{code}\n```\n"
+
+    if node_type in ("bulletList", "orderedList"):
+        lines = []
+        for i, item in enumerate(node.get("content", []), start=1):
+            marker = f"{i}." if node_type == "orderedList" else "-"
+            lines.append(f"{marker} {adf_to_text(item).strip()}")
+        return "\n" + "\n".join(lines) + "\n"
+
     parts = [adf_to_text(child) for child in node.get("content", [])]
     text = " ".join(p for p in parts if p)
-    if node.get("type") in ("paragraph", "heading"):
+    if node_type in ("paragraph", "heading"):
         text += "\n"
     return text
 
