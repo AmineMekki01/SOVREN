@@ -633,6 +633,7 @@ export default function AdminAgents() {
       {deleteConfirm && (
         <DeleteConfirmModal
           slug={deleteConfirm}
+          referencedBy={agents.filter((a) => a.slug !== deleteConfirm && (a.routes_to || []).includes(deleteConfirm)).map((a) => a.slug)}
           onCancel={() => setDeleteConfirm(null)}
           onConfirm={() => remove(deleteConfirm)}
         />

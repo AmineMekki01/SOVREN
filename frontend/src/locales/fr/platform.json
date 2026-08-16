@@ -23,6 +23,7 @@
     "noTenantsYet": "Aucun locataire pour l'instant",
     "noTenantsHint": "Les clients provisionnés apparaîtront ici.",
     "suspended": "suspendu",
+    "active": "Actif",
     "euSovereignBadgeLabel": "Souverain UE",
     "frontierBadgeLabel": "Frontier",
     "euSovereignTooltip": "Juridiction UE — hors de portée du CLOUD Act",
@@ -70,7 +71,13 @@
     "deleteModalConfirmButton": "Supprimer définitivement",
     "deleteModalDeleting": "Démarrage de l'effacement…",
     "deleteQueued": "Effacement en cours",
-    "deleteFailed": "Échec du démarrage de l'effacement"
+    "deleteFailed": "Échec du démarrage de l'effacement",
+    "suspendModalTitle": "Suspendre {{name}} ?",
+    "suspendModalDescription": "Tous les utilisateurs de ce locataire perdent l'accès immédiatement. Vous pouvez le réactiver à tout moment.",
+    "suspendModalCancel": "Annuler",
+    "suspendModalConfirmButton": "Suspendre",
+    "suspendModalSuspending": "Suspension…",
+    "suspendFailed": "Échec de la suspension du locataire"
   },
   "accessRequests": {
     "title": "Demandes d'accès",

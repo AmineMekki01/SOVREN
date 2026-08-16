@@ -156,10 +156,12 @@ export default function AdminKnowledgeSources() {
     try {
       await api.syncKnowledgeSource(slug);
       // Poll for completion
+      let settled = false;
       const poll = setInterval(async () => {
         const sources = await api.listKnowledgeSources();
         const s = sources.find((x) => x.slug === slug);
         if (s && s.status !== "syncing" && s.status !== "pending") {
+          settled = true;
           clearInterval(poll);
           setSyncingSlugs((prev) => {
             const next = new Set(prev);
@@ -177,8 +179,20 @@ export default function AdminKnowledgeSources() {
           }
         }
       }, 3000);
-      // Safety: stop polling after 2 minutes
-      setTimeout(() => clearInterval(poll), 120_000);
+      // Safety: stop polling after 2 minutes. Also clear syncingSlugs here --
+      // otherwise a sync that legitimately runs past 2 minutes leaves the
+      // button stuck spinning/disabled forever with no way to retry short of
+      // a full page reload, even though we've stopped watching it.
+      setTimeout(() => {
+        clearInterval(poll);
+        if (settled) return;
+        setSyncingSlugs((prev) => {
+          const next = new Set(prev);
+          next.delete(slug);
+          return next;
+        });
+        alert(t("knowledgeSources.syncStillRunning"));
+      }, 120_000);
     } catch (e: any) {
       alert(t("knowledgeSources.syncFailed", { message: e.message }));
       setSyncingSlugs((prev) => {

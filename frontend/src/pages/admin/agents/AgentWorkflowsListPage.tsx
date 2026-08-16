@@ -19,18 +19,39 @@ export default function AgentWorkflowsListPage({ agentSlug, onSelect, onCreateNe
   const { t } = useTranslation("adminAgents");
   const [workflows, setWorkflows] = useState<AgentWorkflowSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [newSlug, setNewSlug] = useState("");
 
-  useEffect(() => {
+  const load = () => {
     setLoading(true);
-    api.listAgentWorkflows(agentSlug).then(setWorkflows).finally(() => setLoading(false));
-  }, [agentSlug]);
+    setError(null);
+    api.listAgentWorkflows(agentSlug)
+      .then(setWorkflows)
+      .catch((e: any) => setError(t("workflowsList.loadFailed", { message: e.message || "Unknown error" })))
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(load, [agentSlug]);
 
   const slugValid = SLUG_PATTERN.test(newSlug) && !workflows.some((w) => w.slug === newSlug);
 
   if (loading) {
     return <div className="text-sm text-tertiary">{t("workflowsList.loading")}</div>;
+  }
+
+  if (error) {
+    return (
+      <div className="max-w-[920px] space-y-3">
+        <div className="flex items-center gap-2 border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger">
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-danger" />
+          {error}
+        </div>
+        <Button variant="secondary" size="sm" onClick={load}>
+          {t("workflowsList.retry")}
+        </Button>
+      </div>
+    );
   }
 
   return (

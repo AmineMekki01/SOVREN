@@ -23,6 +23,7 @@
     "noTenantsYet": "No tenants yet",
     "noTenantsHint": "Provisioned customers will appear here.",
     "suspended": "suspended",
+    "active": "Active",
     "euSovereignBadgeLabel": "EU Sovereign",
     "frontierBadgeLabel": "Frontier",
     "euSovereignTooltip": "EU jurisdiction — CLOUD Act immune",
@@ -70,7 +71,13 @@
     "deleteModalConfirmButton": "Permanently delete",
     "deleteModalDeleting": "Starting erasure…",
     "deleteQueued": "Erasure queued",
-    "deleteFailed": "Failed to start erasure"
+    "deleteFailed": "Failed to start erasure",
+    "suspendModalTitle": "Suspend {{name}}?",
+    "suspendModalDescription": "Every user on this tenant loses access immediately. You can reactivate it at any time.",
+    "suspendModalCancel": "Cancel",
+    "suspendModalConfirmButton": "Suspend",
+    "suspendModalSuspending": "Suspending…",
+    "suspendFailed": "Failed to suspend tenant"
   },
   "accessRequests": {
     "title": "Access requests",

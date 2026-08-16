@@ -294,6 +294,7 @@
     "updateFailed": "Update failed: {{message}}",
     "loadSyncStatusFailed": "Failed to load sync status: {{message}}",
     "syncFailed": "Sync failed: {{message}}",
+    "syncStillRunning": "Still syncing after 2 minutes -- it may still finish in the background. Refresh to check, or try again.",
     "browseFailed": "Browse failed: {{message}}",
     "statusReady": "ready",
     "statusSyncing": "syncing",

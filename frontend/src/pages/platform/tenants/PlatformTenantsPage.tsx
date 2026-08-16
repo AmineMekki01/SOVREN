@@ -85,6 +85,8 @@ export default function PlatformTenants() {
   const [purging, setPurging] = useState(false);
   const [purgeError, setPurgeError] = useState("");
   const [queuedPurgeIds, setQueuedPurgeIds] = useState<Set<string>>(new Set());
+  const [suspendTarget, setSuspendTarget] = useState<TenantOut | null>(null);
+  const [suspendError, setSuspendError] = useState("");
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
 
   function toggleExpanded(id: string) {
@@ -165,6 +167,23 @@ export default function PlatformTenants() {
       );
     } catch (err) {
       setError((err as Error).message || t("tenants.updateTenantFailed"));
+    } finally {
+      setSavingId(null);
+    }
+  }
+
+  async function confirmSuspend() {
+    if (!suspendTarget) return;
+    setSavingId(suspendTarget.id);
+    setSuspendError("");
+    try {
+      const updated = await api.updateTenantStatus(suspendTarget.id, "suspended");
+      setRows((rs) =>
+        rs.map((r) => (r.id === suspendTarget.id ? { ...r, status: updated.status } : r)),
+      );
+      setSuspendTarget(null);
+    } catch (err) {
+      setSuspendError((err as Error).message || t("tenants.suspendFailed"));
     } finally {
       setSavingId(null);
     }
@@ -267,7 +286,7 @@ export default function PlatformTenants() {
                       ) : suspended ? (
                         <Tag variant="neutral">{t("tenants.suspended")}</Tag>
                       ) : (
-                        <Tag variant="success">{t("tenants.today")}</Tag>
+                        <Tag variant="success">{t("tenants.active")}</Tag>
                       )}
                     </TCell>
                     <TCell align="right">
@@ -289,7 +308,11 @@ export default function PlatformTenants() {
                         <Button
                           variant="secondary"
                           size="sm"
-                          onClick={() => setStatus(tenant.id, suspended ? "active" : "suspended")}
+                          onClick={() =>
+                            suspended
+                              ? setStatus(tenant.id, "active")
+                              : setSuspendTarget(tenant)
+                          }
                           disabled={savingId === tenant.id || queued}
                         >
                           {savingId === tenant.id ? (
@@ -451,6 +474,42 @@ export default function PlatformTenants() {
               <Button variant="danger" onClick={confirmPurge} disabled={purging || purgeConfirmText !== purgeTarget.slug}>
                 {purging && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 {purging ? t("tenants.deleteModalDeleting") : t("tenants.deleteModalConfirmButton")}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={!!suspendTarget}
+        onClose={() => {
+          setSuspendTarget(null);
+          setSuspendError("");
+        }}
+        title={suspendTarget ? t("tenants.suspendModalTitle", { name: suspendTarget.name }) : undefined}
+        className="w-full max-w-sm"
+      >
+        {suspendTarget && (
+          <div className="space-y-4 p-5">
+            <p className="text-sm text-secondary">{t("tenants.suspendModalDescription")}</p>
+
+            {suspendError && (
+              <div className="border border-danger/30 bg-danger-soft px-3 py-2 text-xs text-danger">{suspendError}</div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setSuspendTarget(null);
+                  setSuspendError("");
+                }}
+              >
+                {t("tenants.suspendModalCancel")}
+              </Button>
+              <Button variant="danger" onClick={confirmSuspend} disabled={savingId === suspendTarget.id}>
+                {savingId === suspendTarget.id && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {savingId === suspendTarget.id ? t("tenants.suspendModalSuspending") : t("tenants.suspendModalConfirmButton")}
               </Button>
             </div>
           </div>

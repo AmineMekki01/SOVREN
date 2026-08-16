@@ -120,7 +120,20 @@ describe("PlatformTenantsPage", () => {
     expect(screen.getByTitle("tenants.losingMoney")).toBeInTheDocument();
   });
 
-  it("suspending an active tenant calls the API with the suspended status", async () => {
+  it("clicking Suspend opens a confirmation modal without calling the API", async () => {
+    const user = userEvent.setup();
+    const tenant = makeTenant();
+    vi.mocked(api.listTenants).mockResolvedValue([tenant]);
+    render(<PlatformTenantsPage />);
+
+    await screen.findByText("Acme Ltd");
+    await user.click(screen.getByRole("button", { name: "tenants.suspend" }));
+
+    expect(await screen.findByText("tenants.suspendModalDescription")).toBeInTheDocument();
+    expect(api.updateTenantStatus).not.toHaveBeenCalled();
+  });
+
+  it("confirming the suspend modal calls the API with the suspended status", async () => {
     const user = userEvent.setup();
     const tenant = makeTenant();
     vi.mocked(api.listTenants).mockResolvedValue([tenant]);
@@ -129,9 +142,47 @@ describe("PlatformTenantsPage", () => {
 
     await screen.findByText("Acme Ltd");
     await user.click(screen.getByRole("button", { name: "tenants.suspend" }));
+    await user.click(await screen.findByRole("button", { name: "tenants.suspendModalConfirmButton" }));
 
     expect(api.updateTenantStatus).toHaveBeenCalledWith("tenant-1", "suspended");
     expect(await screen.findByText("tenants.suspended")).toBeInTheDocument();
+  });
+
+  it("cancelling the suspend modal leaves the tenant active", async () => {
+    const user = userEvent.setup();
+    const tenant = makeTenant();
+    vi.mocked(api.listTenants).mockResolvedValue([tenant]);
+    render(<PlatformTenantsPage />);
+
+    await screen.findByText("Acme Ltd");
+    await user.click(screen.getByRole("button", { name: "tenants.suspend" }));
+    await user.click(await screen.findByRole("button", { name: "tenants.suspendModalCancel" }));
+
+    expect(api.updateTenantStatus).not.toHaveBeenCalled();
+    expect(screen.queryByText("tenants.suspendModalDescription")).not.toBeInTheDocument();
+    expect(screen.getByText("tenants.active")).toBeInTheDocument();
+  });
+
+  it("reactivating a suspended tenant calls the API directly, without a confirmation modal", async () => {
+    const user = userEvent.setup();
+    const tenant = makeTenant({ status: "suspended" });
+    vi.mocked(api.listTenants).mockResolvedValue([tenant]);
+    vi.mocked(api.updateTenantStatus).mockResolvedValue({ ...tenant, status: "active" });
+    render(<PlatformTenantsPage />);
+
+    await screen.findByText("Acme Ltd");
+    await user.click(screen.getByRole("button", { name: "tenants.reactivate" }));
+
+    expect(api.updateTenantStatus).toHaveBeenCalledWith("tenant-1", "active");
+    expect(await screen.findByText("tenants.active")).toBeInTheDocument();
+  });
+
+  it("shows the Active status badge for a normal tenant", async () => {
+    vi.mocked(api.listTenants).mockResolvedValue([makeTenant()]);
+    render(<PlatformTenantsPage />);
+
+    expect(await screen.findByText("tenants.active")).toBeInTheDocument();
+    expect(screen.queryByText("tenants.today")).not.toBeInTheDocument();
   });
 
   it("opening the pricing editor shows the Sovren-credit equivalent of the contract price", async () => {

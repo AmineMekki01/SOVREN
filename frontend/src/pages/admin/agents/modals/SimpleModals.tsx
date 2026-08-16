@@ -6,11 +6,12 @@ import type { AgentEvalRun, DbUser, EvalGateFailureDetail } from "@/lib/api";
 
 interface DeleteConfirmProps {
   slug: string;
+  referencedBy?: string[];
   onCancel: () => void;
   onConfirm: () => void;
 }
 
-export function DeleteConfirmModal({ slug, onCancel, onConfirm }: DeleteConfirmProps) {
+export function DeleteConfirmModal({ slug, referencedBy = [], onCancel, onConfirm }: DeleteConfirmProps) {
   const { t } = useTranslation("adminAgents");
   return (
     <div className="animate-fade-in fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4">
@@ -24,6 +25,11 @@ export function DeleteConfirmModal({ slug, onCancel, onConfirm }: DeleteConfirmP
         <p className="text-sm text-secondary">
           {t("simpleModals.deleteAgentConfirmPrefix")} <strong className="text-primary">{slug}</strong>{t("simpleModals.deleteAgentConfirmSuffix")}
         </p>
+        {referencedBy.length > 0 && (
+          <p className="border border-warning/30 bg-warning-soft px-3 py-2 text-xs text-warning">
+            {t("simpleModals.deleteAgentReferencedBy", { agents: referencedBy.join(", ") })}
+          </p>
+        )}
         <div className="flex justify-end gap-2 pt-2">
           <button
             onClick={onCancel}

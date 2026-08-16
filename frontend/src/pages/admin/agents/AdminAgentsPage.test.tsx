@@ -154,15 +154,18 @@ vi.mock("@/pages/admin/agents/AgentDetailPanel", () => ({
 vi.mock("@/pages/admin/agents/modals/SimpleModals", () => ({
   DeleteConfirmModal: ({
     slug,
+    referencedBy,
     onCancel,
     onConfirm,
   }: {
     slug: string;
+    referencedBy?: string[];
     onCancel: () => void;
     onConfirm: () => void;
   }) => (
     <div data-testid="delete-confirm-modal">
       <span>{slug}</span>
+      <span data-testid="referenced-by">{(referencedBy ?? []).join(",")}</span>
       <button onClick={onConfirm}>confirm-delete</button>
       <button onClick={onCancel}>cancel-delete</button>
     </div>
@@ -509,6 +512,21 @@ describe("AdminAgentsPage", () => {
 
     await waitFor(() => expect(api.deleteAgentSetting).toHaveBeenCalledWith("hr"));
     await waitFor(() => expect(screen.queryByTestId("agent-detail-panel")).not.toBeInTheDocument());
+  });
+
+  it("passes the delete modal which other agents route to the one being deleted", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listAgentSettings).mockResolvedValue([
+      makeAgent({ slug: "hr", name: "HR" }),
+      makeAgent({ slug: "orchestrator-a", name: "Orchestrator A", routes_to: ["hr", "billing"] }),
+      makeAgent({ slug: "orchestrator-b", name: "Orchestrator B", routes_to: ["billing"] }),
+    ]);
+    render(<AdminAgentsPage />);
+
+    await user.click(await screen.findByText("HR"));
+    await user.click(screen.getByText("delete-hr"));
+
+    expect(screen.getByTestId("referenced-by")).toHaveTextContent("orchestrator-a");
   });
 
   it("toggling a tool and a route on the selected agent updates its lists", async () => {

@@ -31,6 +31,7 @@ logger = logging.getLogger(__name__)
 _MAX_THREAD_MESSAGES = 30
 _MAX_THREAD_CHARS = 4000
 _SLACK_BYTE_LIMIT = 2800
+_MAX_GRAPH_ATTEMPTS = 3
 
 _BOT_MENTION_RE = re.compile(r"^\s*<@[A-Z0-9]+>\s*", re.IGNORECASE)
 
@@ -42,10 +43,17 @@ _STEP_LABELS = {
 }
 
 
-@celery_app.task(bind=True, base=TenantTask, max_retries=2)
+@celery_app.task(bind=True, base=TenantTask)
 def handle_slack_mention(self, tenant_id: str, connector_id: str, event: dict):
     """Entry point enqueued by the Slack events webhook. `tenant_id` sets the
-    tenant context (via TenantTask) before any DB access happens."""
+    tenant context (via TenantTask) before any DB access happens.
+
+    No Celery-level retry here: _handle() already retries the one step
+    that's actually likely to be transient (the LLM/graph call, see
+    _MAX_GRAPH_ATTEMPTS) in-process. A task-level retry would redeliver the
+    whole event and re-run _handle() from the top, duplicating the Slack
+    placeholder message and the user's persisted Message row.
+    """
     run_async(_handle(connector_id, event))
 
 
@@ -312,51 +320,68 @@ async def _handle(connector_id: str, event: dict) -> None:
         sources: list[dict] = []
         charts: dict = {}
         agent_slugs = set(registry.keys())
-        last_step_label = None
+        graph_error: Exception | None = None
+        for attempt in range(_MAX_GRAPH_ATTEMPTS):
+            assistant_text = ""
+            routed_agent = agent_slug
+            sources = []
+            charts = {}
+            last_step_label = None
+            graph_error = None
+            try:
+                async for ev in graph.astream_events(input_state, config, version="v2"):
+                    kind = ev.get("event")
+                    name = ev.get("name", "")
 
-        try:
-            async for ev in graph.astream_events(input_state, config, version="v2"):
-                kind = ev.get("event")
-                name = ev.get("name", "")
+                    step = None
+                    if kind == "on_chain_start" and name == "router":
+                        step = "routing"
+                    elif kind == "on_chain_start" and name == "tools":
+                        step = "searching"
+                    elif kind == "on_chain_start" and name == "reflect":
+                        step = "verifying"
+                    elif kind in ("on_chain_start", "on_chain_stream") and name in agent_slugs:
+                        step = "thinking"
+                    if step and step != last_step_label:
+                        last_step_label = step
+                        try:
+                            await slack.update_message(channel, placeholder_ts, _STEP_LABELS[step])
+                        except Exception:
+                            logger.debug("Slack progress update failed", exc_info=True)
 
-                step = None
-                if kind == "on_chain_start" and name == "router":
-                    step = "routing"
-                elif kind == "on_chain_start" and name == "tools":
-                    step = "searching"
-                elif kind == "on_chain_start" and name == "reflect":
-                    step = "verifying"
-                elif kind in ("on_chain_start", "on_chain_stream") and name in agent_slugs:
-                    step = "thinking"
-                if step and step != last_step_label:
-                    last_step_label = step
-                    try:
-                        await slack.update_message(channel, placeholder_ts, _STEP_LABELS[step])
-                    except Exception:
-                        logger.debug("Slack progress update failed", exc_info=True)
+                    if kind == "on_chain_end":
+                        output = ev.get("data", {}).get("output", {})
+                        if isinstance(output, dict):
+                            if output.get("current_agent"):
+                                routed_agent = output["current_agent"]
+                            if output.get("sources"):
+                                sources = output["sources"]
+                            if output.get("pending_charts"):
+                                charts = output["pending_charts"]
+                            if output.get("response_text"):
+                                assistant_text = _clean_citations(as_text(output["response_text"]))
+                            if not assistant_text:
+                                for msg in reversed(output.get("messages", [])):
+                                    msg_type = getattr(msg, "type", None) if not isinstance(msg, dict) else msg.get("type")
+                                    if msg_type in ("ai", "assistant"):
+                                        content = getattr(msg, "content", None) if not isinstance(msg, dict) else msg.get("content")
+                                        text = as_text(content) if content else ""
+                                        if text:
+                                            assistant_text = _clean_citations(text)
+                                            break
+                break
+            except Exception as exc:
+                graph_error = exc
+                logger.warning(
+                    "Slack agent turn attempt %d/%d failed conv=%s agent=%s",
+                    attempt + 1, _MAX_GRAPH_ATTEMPTS, conversation.id, agent_slug, exc_info=True,
+                )
 
-                if kind == "on_chain_end":
-                    output = ev.get("data", {}).get("output", {})
-                    if isinstance(output, dict):
-                        if output.get("current_agent"):
-                            routed_agent = output["current_agent"]
-                        if output.get("sources"):
-                            sources = output["sources"]
-                        if output.get("pending_charts"):
-                            charts = output["pending_charts"]
-                        if output.get("response_text"):
-                            assistant_text = _clean_citations(as_text(output["response_text"]))
-                        if not assistant_text:
-                            for msg in reversed(output.get("messages", [])):
-                                msg_type = getattr(msg, "type", None) if not isinstance(msg, dict) else msg.get("type")
-                                if msg_type in ("ai", "assistant"):
-                                    content = getattr(msg, "content", None) if not isinstance(msg, dict) else msg.get("content")
-                                    text = as_text(content) if content else ""
-                                    if text:
-                                        assistant_text = _clean_citations(text)
-                                        break
-        except Exception:
-            logger.exception("Slack agent turn failed conv=%s agent=%s", conversation.id, agent_slug)
+        if graph_error is not None:
+            logger.error(
+                "Slack agent turn failed after %d attempts conv=%s agent=%s",
+                _MAX_GRAPH_ATTEMPTS, conversation.id, agent_slug, exc_info=graph_error,
+            )
             await slack.update_message(channel, placeholder_ts, ":warning: Something went wrong answering that. Please try again.")
             return
 
@@ -369,10 +394,19 @@ async def _handle(connector_id: str, event: dict) -> None:
             source_lines = "\n".join(f"• {s.get('title', 'source')}" for s in sources[:5])
             reply_text = f"{reply_text}\n\n*Sources:*\n{source_lines}"
 
+        message_status = "success"
         try:
             await _post_reply(slack, channel, placeholder_ts, thread_ts, reply_text)
         except Exception:
             logger.warning("Failed to post final Slack answer conv=%s", conversation.id, exc_info=True)
+            message_status = "error"
+            try:
+                await slack.update_message(
+                    channel, placeholder_ts,
+                    ":warning: I have an answer but couldn't post it here. Please ask again.",
+                )
+            except Exception:
+                logger.warning("Also failed to post the Slack failure notice conv=%s", conversation.id, exc_info=True)
 
         db.add(Message(
             id=uuid.UUID(message_id),
@@ -383,6 +417,7 @@ async def _handle(connector_id: str, event: dict) -> None:
             citations=sources or None,
             trace_url=trace_url,
             chart_data=charts or None,
+            status=message_status,
         ))
         if needs_title:
             try:

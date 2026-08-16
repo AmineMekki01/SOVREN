@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import AdminKnowledgeSources from "./AdminKnowledgeSourcesPage";
 import type {
@@ -315,5 +315,27 @@ describe("AdminKnowledgeSourcesPage", () => {
 
     await waitFor(() => expect(api.syncKnowledgeSource).toHaveBeenCalledWith("handbook"));
     expect(screen.getByText("knowledgeSources.syncingLabel")).toBeInTheDocument();
+
+    vi.useRealTimers();
+  });
+
+  it("stops spinning and re-enables the sync button after 2 minutes if the source is still syncing", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ delay: null });
+    vi.mocked(api.listKnowledgeSources).mockResolvedValue([makeSource({ status: "syncing" })]);
+    vi.mocked(api.syncKnowledgeSource).mockResolvedValue({ task_id: "task-1", status: "queued" });
+    render(<AdminKnowledgeSources />);
+
+    await user.click(await screen.findByText("knowledgeSources.sync"));
+    await waitFor(() => expect(api.syncKnowledgeSource).toHaveBeenCalledWith("handbook"));
+    expect(screen.getByText("knowledgeSources.syncingLabel")).toBeInTheDocument();
+
+    await act(() => vi.advanceTimersByTimeAsync(121_000));
+
+    await waitFor(() => expect(screen.getByText("knowledgeSources.sync")).toBeInTheDocument());
+    expect(screen.getByText("knowledgeSources.sync").closest("button")).not.toBeDisabled();
+    expect(window.alert).toHaveBeenCalledWith("knowledgeSources.syncStillRunning");
+
+    vi.useRealTimers();
   });
 });

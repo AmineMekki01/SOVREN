@@ -130,6 +130,100 @@ async def test_handle_reuses_conversation_for_same_thread(session_factory, monke
         assert len(messages) == 4  # 2 user + 2 assistant turns in the same conversation
 
 
+class _FakeFlakyGraph:
+    """Raises on its first `fail_times` calls, then behaves like _FakeGraph."""
+
+    def __init__(self, response_text: str, fail_times: int):
+        self._response_text = response_text
+        self._fail_times = fail_times
+        self.calls = 0
+
+    async def astream_events(self, *args, **kwargs):
+        self.calls += 1
+        if self.calls <= self._fail_times:
+            raise TimeoutError("transient LLM timeout")
+        yield {
+            "event": "on_chain_end",
+            "name": "chat",
+            "data": {"output": {
+                "response_text": self._response_text,
+                "sources": [],
+                "current_agent": "chat",
+            }},
+        }
+
+
+async def test_handle_retries_the_graph_call_after_a_transient_failure(session_factory, monkeypatch):
+    """Pins the fix: a transient failure on the first attempt no longer ends
+    the turn -- the in-process retry loop tries again and still delivers the
+    real answer, instead of silently giving up after one failure."""
+    monkeypatch.setattr(settings, "fernet_key", Fernet.generate_key().decode())
+    connector_id, _ = await _seed(session_factory)
+    mock_slack = _patch_common(monkeypatch, session_factory)
+
+    flaky_graph = _FakeFlakyGraph("Q3 revenue was $5M", fail_times=1)
+    monkeypatch.setattr(slack_task, "build_graph", lambda **kw: flaky_graph)
+
+    event = {"channel": "C1", "user": "U1", "text": "<@BOT> what was Q3 revenue?", "ts": "1.1"}
+    await slack_task._handle(str(connector_id), event)
+
+    assert flaky_graph.calls == 2
+    final_texts = [c.args[2] for c in mock_slack.update_message.call_args_list]
+    assert any("Q3 revenue was $5M" in t for t in final_texts)
+
+    async with session_factory() as session:
+        messages = (await session.scalars(select(Message).where(Message.role == "assistant"))).all()
+        assert len(messages) == 1
+        assert messages[0].status == "success"
+
+
+async def test_handle_gives_up_after_max_attempts_and_notifies_the_user(session_factory, monkeypatch):
+    """Pins the other half of the fix: retries are bounded, and once they're
+    exhausted the thread still gets a visible failure message instead of
+    hanging on "Thinking..." forever, and no assistant Message is persisted
+    for a turn that never actually produced an answer."""
+    monkeypatch.setattr(settings, "fernet_key", Fernet.generate_key().decode())
+    connector_id, _ = await _seed(session_factory)
+    mock_slack = _patch_common(monkeypatch, session_factory)
+
+    always_failing = _FakeFlakyGraph("unused", fail_times=99)
+    monkeypatch.setattr(slack_task, "build_graph", lambda **kw: always_failing)
+
+    event = {"channel": "C1", "user": "U1", "text": "<@BOT> what was Q3 revenue?", "ts": "1.1"}
+    await slack_task._handle(str(connector_id), event)
+
+    assert always_failing.calls == slack_task._MAX_GRAPH_ATTEMPTS
+    final_texts = [c.args[2] for c in mock_slack.update_message.call_args_list]
+    assert any("Something went wrong" in t for t in final_texts)
+
+    async with session_factory() as session:
+        messages = (await session.scalars(select(Message).where(Message.role == "assistant"))).all()
+        assert messages == []
+
+
+async def test_handle_marks_the_message_as_error_when_posting_the_final_reply_fails(session_factory, monkeypatch):
+    """Pins the fix: previously a failed _post_reply was logged and
+    swallowed, the assistant Message was still persisted with the default
+    "success" status, and the Slack thread was left stuck on "Thinking..."
+    forever with no visible sign anything went wrong."""
+    monkeypatch.setattr(settings, "fernet_key", Fernet.generate_key().decode())
+    connector_id, _ = await _seed(session_factory)
+    mock_slack = _patch_common(monkeypatch, session_factory)
+    mock_slack.update_message = AsyncMock(side_effect=[ValueError("boom"), None])
+
+    event = {"channel": "C1", "user": "U1", "text": "<@BOT> what was Q3 revenue?", "ts": "1.1"}
+    await slack_task._handle(str(connector_id), event)
+
+    final_texts = [c.args[2] for c in mock_slack.update_message.call_args_list]
+    assert any("couldn't post it here" in t for t in final_texts)
+
+    async with session_factory() as session:
+        messages = (await session.scalars(select(Message).where(Message.role == "assistant"))).all()
+        assert len(messages) == 1
+        assert messages[0].status == "error"
+        assert messages[0].content == "Q3 revenue was $5M"
+
+
 def test_markdown_bold_converted_to_slack_bold():
     assert slack_task._markdown_to_slack_mrkdwn("This is **important** text") == "This is *important* text"
 

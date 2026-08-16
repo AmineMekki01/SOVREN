@@ -46,4 +46,21 @@ describe("AgentWorkflowsListPage", () => {
 
     expect(screen.getByText("workflowsList.create").closest("button")).toBeDisabled();
   });
+
+  it("shows a distinct error state (not the empty state) when the fetch fails, and Retry recovers", async () => {
+    (api.listAgentWorkflows as ReturnType<typeof vi.fn>)
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce([
+        { id: "1", slug: "offboarding", name: "Employee Offboarding", enabled: true, is_published: true, last_run_at: null, updated_at: "2026-01-01T00:00:00Z" },
+      ]);
+    render(<AgentWorkflowsListPage agentSlug="hr_specialist-1" onSelect={vi.fn()} onCreateNew={vi.fn()} />);
+
+    await screen.findByText("workflowsList.loadFailed");
+    expect(screen.queryByText("workflowsList.empty")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByText("workflowsList.retry"));
+
+    await screen.findByText("Employee Offboarding");
+    expect(screen.queryByText("workflowsList.loadFailed")).not.toBeInTheDocument();
+  });
 });

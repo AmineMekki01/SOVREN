@@ -419,6 +419,29 @@ async def test_delete_nonexistent_agent(client, admin_headers):
     assert res.status_code == 404
 
 
+async def test_delete_agent_strips_it_from_other_agents_routes_to(client, admin_headers, session_factory):
+    """The router already filters unknown slugs out of routes_to at request
+    time, so a dangling reference was never a crash -- but it sat there
+    forever as stale data with nothing to clean it up. Deleting the
+    referenced agent should leave every other agent's routes_to consistent."""
+    await _seed_agent(session_factory, slug="billing")
+    await _seed_agent(session_factory, slug="orchestrator-a", is_orchestrator=True, routes_to=["billing", "hr"])
+    await _seed_agent(session_factory, slug="orchestrator-b", is_orchestrator=True, routes_to=["billing"])
+    await _seed_agent(session_factory, slug="unrelated", routes_to=None)
+
+    res = await client.delete("/api/admin/agents/billing", headers=admin_headers)
+    assert res.status_code == 204
+
+    res_a = await client.get("/api/admin/agents/orchestrator-a", headers=admin_headers)
+    assert res_a.json()["routes_to"] == ["hr"]
+
+    res_b = await client.get("/api/admin/agents/orchestrator-b", headers=admin_headers)
+    assert res_b.json()["routes_to"] == []
+
+    res_unrelated = await client.get("/api/admin/agents/unrelated", headers=admin_headers)
+    assert res_unrelated.json()["routes_to"] is None
+
+
 async def test_list_agent_versions(client, admin_headers, session_factory):
     agent = await _seed_agent(session_factory, slug="hr")
     async with session_factory() as session:

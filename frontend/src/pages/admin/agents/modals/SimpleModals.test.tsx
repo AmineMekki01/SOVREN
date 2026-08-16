@@ -56,6 +56,25 @@ describe("DeleteConfirmModal", () => {
     await user.click(screen.getByText("simpleModals.delete"));
     expect(onConfirm).toHaveBeenCalled();
   });
+
+  it("shows no reference warning when nothing routes to this agent", () => {
+    render(<DeleteConfirmModal slug="hr" onCancel={vi.fn()} onConfirm={vi.fn()} />);
+
+    expect(screen.queryByText("simpleModals.deleteAgentReferencedBy")).not.toBeInTheDocument();
+  });
+
+  it("warns which agents route to this one when referencedBy is non-empty", () => {
+    render(
+      <DeleteConfirmModal
+        slug="hr"
+        referencedBy={["orchestrator-a", "orchestrator-b"]}
+        onCancel={vi.fn()}
+        onConfirm={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText("simpleModals.deleteAgentReferencedBy")).toBeInTheDocument();
+  });
 });
 
 describe("PublishModal", () => {

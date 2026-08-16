@@ -294,6 +294,7 @@
     "updateFailed": "Échec de la mise à jour : {{message}}",
     "loadSyncStatusFailed": "Échec du chargement du statut de synchronisation : {{message}}",
     "syncFailed": "Échec de la synchronisation : {{message}}",
+    "syncStillRunning": "Toujours en cours de synchronisation après 2 minutes -- elle peut encore se terminer en arrière-plan. Actualisez pour vérifier, ou réessayez.",
     "browseFailed": "Échec de l'exploration : {{message}}",
     "statusReady": "prêt",
     "statusSyncing": "synchronisation",

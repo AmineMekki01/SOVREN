@@ -431,6 +431,19 @@ async def delete_agent_setting(
     row = await db.scalar(select(AgentSettings).where(AgentSettings.slug == slug))
     if row is None:
         raise HTTPException(status_code=404, detail="Agent not found")
+
+    referencing = (
+        await db.scalars(
+            select(AgentSettings).where(
+                AgentSettings.slug != slug,
+                AgentSettings.routes_to.isnot(None),
+            )
+        )
+    ).all()
+    for other in referencing:
+        if slug in (other.routes_to or []):
+            other.routes_to = [s for s in other.routes_to if s != slug]
+
     await db.delete(row)
     await db.commit()
 
