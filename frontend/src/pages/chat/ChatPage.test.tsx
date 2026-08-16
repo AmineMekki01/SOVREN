@@ -220,6 +220,27 @@ describe("ChatPage", () => {
     expect(await screen.findByText("Welcome back")).toBeInTheDocument();
   });
 
+  it("opening a conversation switches to the agent it was entered with, even after agents load post-mount", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listAgents).mockResolvedValue([
+      makeAgent({ slug: "chat", name: "Chat" }),
+      makeAgent({ slug: "hr", name: "HR" }),
+    ]);
+    vi.mocked(api.listConversations).mockResolvedValue([makeConversation({ entry_agent: "hr" })]);
+    vi.mocked(api.getConversation).mockResolvedValue({
+      ...makeConversation({ entry_agent: "hr" }),
+      messages: [],
+    } as ConversationDetail);
+    renderAt("/");
+
+    // Defaults to "Chat" before the conversation (entered with "hr") is opened.
+    expect(await screen.findByRole("button", { name: "Chat" })).toBeInTheDocument();
+
+    await user.click(await screen.findByText("Existing conversation"));
+
+    expect(await screen.findByRole("button", { name: "HR" })).toBeInTheDocument();
+  });
+
   it("deleting the active conversation starts a new chat", async () => {
     const user = userEvent.setup();
     vi.mocked(api.listConversations).mockResolvedValue([makeConversation()]);

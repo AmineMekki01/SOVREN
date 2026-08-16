@@ -155,7 +155,7 @@ export default function ChatPage() {
       }
       return current;
     });
-  }, []);
+  }, [agents]);
 
   // Auto-open conversation from URL param once on initial load
   useEffect(() => {
