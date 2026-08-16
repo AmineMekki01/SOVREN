@@ -21,6 +21,30 @@ def test_get_langfuse_handler_none_when_unconfigured(monkeypatch):
     assert get_langfuse_handler() is None
 
 
+def test_missing_keys_log_a_warning_once_not_per_call(monkeypatch, caplog):
+    """Previously a missing key silently returned None with no log line at all,
+    so a misconfigured deployment's only symptom was an empty Langfuse
+    dashboard someone had to notice. Also guards against the naive fix
+    (logging unconditionally): new_langfuse_handler/score_injection_heuristic
+    have no caching and run on every LLM/tool call, so that would spam the
+    logs instead of surfacing the problem once."""
+    monkeypatch.setattr(settings, "langfuse_public_key", "")
+    monkeypatch.setattr(settings, "langfuse_secret_key", "")
+    monkeypatch.setattr("app.core.tracing._handler", None)
+    monkeypatch.setattr("app.core.tracing._handler_init_attempted", False)
+    monkeypatch.setattr("app.core.tracing._missing_keys_warned", False)
+
+    with caplog.at_level("WARNING", logger="app.core.tracing"):
+        assert get_langfuse_handler() is None
+        assert new_langfuse_handler() is None
+        assert new_langfuse_handler() is None
+        score_injection_heuristic("trace-1", tool_name="web_search", matched_pattern="x")
+
+    matching = [r for r in caplog.records if "are not set" in r.message]
+    assert len(matching) == 1
+    assert matching[0].levelname == "WARNING"
+
+
 def test_get_langfuse_handler_caches_result(monkeypatch):
     monkeypatch.setattr(settings, "langfuse_public_key", "pk-test")
     monkeypatch.setattr(settings, "langfuse_secret_key", "sk-test")

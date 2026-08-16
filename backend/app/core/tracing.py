@@ -10,6 +10,7 @@ logger = logging.getLogger(__name__)
 
 _handler = None
 _handler_init_attempted = False
+_missing_keys_warned = False
 
 TRACING_MODES = ("full", "masked", "off")
 DEFAULT_TRACING_MODE = "full"
@@ -71,6 +72,20 @@ def _mask(*, data, **kwargs):
     return MASK_PLACEHOLDER
 
 
+def _warn_missing_keys() -> None:
+    """Log once (not per-call, since two of this file's three call sites have
+    no caching and run on every LLM call / tool call) when tracing is enabled
+    but keys are missing, so a misconfigured deployment shows up as a log line
+    instead of only an empty Langfuse dashboard someone has to notice."""
+    global _missing_keys_warned
+    if not _missing_keys_warned:
+        _missing_keys_warned = True
+        logger.warning(
+            "Langfuse tracing is enabled but langfuse_public_key/langfuse_secret_key "
+            "are not set - tracing is disabled for this process"
+        )
+
+
 def _init_client() -> None:
     """Initialize the global Langfuse client with the masking hook installed."""
     from langfuse import Langfuse
@@ -94,6 +109,7 @@ def get_langfuse_handler():
 
     _handler_init_attempted = True
     if not settings.langfuse_public_key or not settings.langfuse_secret_key:
+        _warn_missing_keys()
         return None
 
     try:
@@ -178,6 +194,7 @@ def new_langfuse_handler(trace_id: str | None = None):
     if get_tracing_mode() == "off":
         return None
     if not settings.langfuse_public_key or not settings.langfuse_secret_key:
+        _warn_missing_keys()
         return None
 
     try:
@@ -201,6 +218,7 @@ def score_injection_heuristic(trace_id: str | None, *, tool_name: str, matched_p
     if not trace_id or get_tracing_mode() == "off":
         return
     if not settings.langfuse_public_key or not settings.langfuse_secret_key:
+        _warn_missing_keys()
         return
 
     try:
