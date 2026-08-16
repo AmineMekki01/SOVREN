@@ -20,7 +20,9 @@
     "noConnectorsConfigured": "Aucun connecteur configuré",
     "createFailed": "Échec de la création du connecteur",
     "deleteConfirm": "Supprimer ce connecteur ? Les sources de connaissances liées seront orphelines.",
-    "deleteFailed": "Échec de la suppression du connecteur"
+    "deleteFailed": "Échec de la suppression du connecteur",
+    "loadFailed": "Échec du chargement des connecteurs",
+    "retry": "Réessayer"
   },
   "uploadSettings": {
     "loadFailed": "Échec du chargement des paramètres",

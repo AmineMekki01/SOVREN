@@ -20,7 +20,9 @@
     "noConnectorsConfigured": "No connectors configured",
     "createFailed": "Failed to create connector",
     "deleteConfirm": "Delete this connector? Any linked knowledge sources will be orphaned.",
-    "deleteFailed": "Failed to delete connector"
+    "deleteFailed": "Failed to delete connector",
+    "loadFailed": "Failed to load connectors",
+    "retry": "Retry"
   },
   "uploadSettings": {
     "loadFailed": "Failed to load settings",

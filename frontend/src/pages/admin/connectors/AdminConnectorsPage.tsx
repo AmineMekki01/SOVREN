@@ -42,10 +42,13 @@ export default function AdminConnectors() {
 
   const refresh = async () => {
     setLoading(true);
+    setError(null);
     try {
       const [conns, secs] = await Promise.all([api.listConnectors(), api.listSecrets()]);
       setConnectors(conns);
       setSecrets(secs);
+    } catch (e: any) {
+      setError(e.message || t("connectors.loadFailed"));
     } finally {
       setLoading(false);
     }
@@ -113,8 +116,12 @@ export default function AdminConnectors() {
       </AdminPageHeader>
 
       {error && (
-        <div className="mb-4 border border-danger/30 bg-danger-soft px-4 py-2.5 text-sm text-danger">
-          {error}
+        <div className="mb-4 flex items-center gap-3 border border-danger/30 bg-danger-soft px-4 py-2.5 text-sm text-danger">
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-danger" />
+          <span className="flex-1">{error}</span>
+          <Button variant="secondary" size="sm" onClick={refresh}>
+            {t("connectors.retry")}
+          </Button>
         </div>
       )}
 
@@ -226,7 +233,7 @@ export default function AdminConnectors() {
             </button>
           </div>
         ))}
-        {!loading && connectors.length === 0 && (
+        {!loading && !error && connectors.length === 0 && (
           <div className="flex flex-col items-center justify-center py-12 text-tertiary">
             <Plug className="mb-3 h-10 w-10 text-tertiary" />
             <p className="text-sm">{t("connectors.noConnectorsConfigured")}</p>

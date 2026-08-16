@@ -159,6 +159,35 @@ describe("AdminConnectorsPage", () => {
     await waitFor(() => expect(api.deleteConnector).toHaveBeenCalledWith("notion-main"));
   });
 
+  it("shows an error banner instead of the empty state when the initial load fails", async () => {
+    vi.mocked(api.listConnectors).mockRejectedValue(new Error("Network error"));
+    renderPage();
+
+    expect(await screen.findByText("Network error")).toBeInTheDocument();
+    expect(screen.queryByText("connectors.noConnectorsConfigured")).not.toBeInTheDocument();
+  });
+
+  it("falls back to the loadFailed copy when the error has no message", async () => {
+    vi.mocked(api.listConnectors).mockRejectedValue({});
+    renderPage();
+
+    expect(await screen.findByText("connectors.loadFailed")).toBeInTheDocument();
+  });
+
+  it("clicking retry after a failed load re-fetches and clears the error", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listConnectors)
+      .mockRejectedValueOnce(new Error("Network error"))
+      .mockResolvedValueOnce([makeConnector()]);
+    renderPage();
+
+    await screen.findByText("Network error");
+    await user.click(screen.getByText("connectors.retry"));
+
+    expect(await screen.findByText("Notion Main")).toBeInTheDocument();
+    expect(screen.queryByText("Network error")).not.toBeInTheDocument();
+  });
+
   it("shows an error banner when creating a connector fails", async () => {
     const user = userEvent.setup();
     vi.mocked(api.listSecrets).mockResolvedValue([makeSecret()]);
