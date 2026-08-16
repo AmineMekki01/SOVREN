@@ -252,6 +252,53 @@ async def test_sync_memory_to_qdrant_payload_includes_provenance_metadata(sessio
 
 
 @pytest.mark.asyncio
+async def test_qdrant_sync_failure_logs_at_warning_not_debug(session_factory, create_test_user, caplog):
+    """A swallowed Qdrant failure used to log at debug, which is exactly what let
+    the feature go dark with zero signal (see memory.py's ensure_memories_collection
+    et al.) -- this must be visible at warning or above."""
+    from app.domains.agents.services.memory import create_memory
+
+    user = await create_test_user("qdrantwarninguser@example.com", "pass123")
+
+    async with session_factory() as session:
+        with patch(
+            "app.domains.agents.services.memory._get_qdrant",
+            side_effect=RuntimeError("Qdrant unreachable"),
+        ), caplog.at_level("WARNING", logger="app.domains.agents.services.memory"):
+            await create_memory(session, user.id, "chat", "fact", "Uses Neovim", 0.5, [])
+        await session.commit()
+
+    assert any(
+        record.levelname == "WARNING" and "Qdrant sync failed" in record.message
+        for record in caplog.records
+    )
+
+
+@pytest.mark.asyncio
+async def test_memory_calls_never_construct_a_real_qdrant_client_without_an_explicit_mock(
+    session_factory, create_test_user
+):
+    """Regression guard for the _no_real_qdrant autouse fixture (tests/conftest.py):
+    QDRANT_URL in this container points at the real dev Qdrant instance, so a
+    memory.py call made without its own mock must be caught by that fixture, not
+    silently reach the real service."""
+    from app.domains.agents.services.memory import create_memory, ensure_memories_collection
+
+    user = await create_test_user("noreqlqdrantuser@example.com", "pass123")
+
+    with patch("app.domains.agents.services.memory.AsyncQdrantClient") as mock_qdrant_ctor, patch(
+        "app.domains.agents.services.memory.ScalewayEmbeddings"
+    ) as mock_embeddings_ctor:
+        await ensure_memories_collection()
+        async with session_factory() as session:
+            await create_memory(session, user.id, "chat", "fact", "Uses Neovim", 0.5, [])
+            await session.commit()
+
+    mock_qdrant_ctor.assert_not_called()
+    mock_embeddings_ctor.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_hydrate_source_exchange_found(session_factory, create_test_user):
     from app.domains.agents.services.memory import hydrate_source_exchange
 

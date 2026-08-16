@@ -127,7 +127,9 @@ async def ensure_memories_collection() -> None:
             )
             logger.info("Created Qdrant collection: %s", MEMORIES_COLLECTION)
     except Exception:
-        logger.debug("Could not ensure memories collection", exc_info=True)
+        # warning, not debug: a swallowed failure here means memory silently
+        # no-ops for the whole tenant with nothing ever reaching an alert.
+        logger.warning("Could not ensure memories collection", exc_info=True)
 
 
 async def create_memory(
@@ -161,7 +163,7 @@ async def create_memory(
     try:
         await _sync_memory_to_qdrant(memory, session)
     except Exception:
-        logger.debug("Qdrant sync failed for memory %s", memory.id, exc_info=True)
+        logger.warning("Qdrant sync failed for memory %s", memory.id, exc_info=True)
 
     return memory
 
@@ -201,7 +203,7 @@ async def _find_merge_candidate(
             return None
         return existing, hits[0].score
     except Exception:
-        logger.debug("Similarity lookup failed", exc_info=True)
+        logger.warning("Similarity lookup failed", exc_info=True)
         return None
 
 
@@ -227,7 +229,7 @@ async def _same_underlying_memory(existing_content: str, new_content: str) -> bo
         text = as_text(getattr(response, "content", response)).strip().lower()
         return text.startswith("same")
     except Exception:
-        logger.debug("Merge confirmation check failed", exc_info=True)
+        logger.warning("Merge confirmation check failed", exc_info=True)
         return False
 
 
@@ -269,7 +271,7 @@ async def consolidate_and_store_memory(
             try:
                 await _sync_memory_to_qdrant(existing, session)
             except Exception:
-                logger.debug("Qdrant re-sync failed for merged memory %s", existing.id, exc_info=True)
+                logger.warning("Qdrant re-sync failed for merged memory %s", existing.id, exc_info=True)
             logger.info(
                 "Consolidated memory %s for agent=%s (merged duplicate, score=%.3f)",
                 existing.id, agent_slug, score,
@@ -359,7 +361,7 @@ async def delete_memory(session: AsyncSession, memory_id: str) -> None:
                 points_selector=models.PointIdsList(points=[memory.qdrant_point_id]),
             )
         except Exception:
-            logger.debug("Qdrant point delete failed for memory %s", memory_id, exc_info=True)
+            logger.warning("Qdrant point delete failed for memory %s", memory_id, exc_info=True)
 
     await session.delete(memory)
     await session.flush()
@@ -440,7 +442,7 @@ async def retrieve_memories_qdrant(
                 ordered.append(m)
         return ordered
     except Exception:
-        logger.debug("Qdrant memory retrieval failed", exc_info=True)
+        logger.warning("Qdrant memory retrieval failed", exc_info=True)
         return []
 
 

@@ -72,6 +72,38 @@ def real_send(monkeypatch):
     monkeypatch.setattr(_email_module, "_send", _REAL_EMAIL_SEND)
 
 
+@pytest.fixture(autouse=True)
+def _no_real_qdrant(monkeypatch):
+    """Same story as _no_real_email but for agent memory: QDRANT_URL and
+    SCW_SECRET_KEY in this container point at the real dev Qdrant instance and
+    live Scaleway embeddings credentials, so any memory.py test that doesn't
+    mock these itself would silently read/write the real "agent_memories"
+    collection with throwaway fixture data. Stubbing the getters (rather than
+    the classes) makes every call a safe no-op by default; tests that assert on
+    the actual Qdrant payload patch these same getters themselves, which simply
+    overrides this stub for their own scope."""
+    from unittest.mock import AsyncMock, MagicMock
+
+    from app.domains.knowledge.embeddings import EMBED_DIM
+
+    raw_client = MagicMock()
+    raw_client.get_collections = AsyncMock(return_value=MagicMock(collections=[]))
+    raw_client.create_collection = AsyncMock()
+    raw_client.create_payload_index = AsyncMock()
+
+    scoped_client = MagicMock()
+    scoped_client.search = AsyncMock(return_value=[])
+    scoped_client.upsert = AsyncMock()
+    scoped_client.delete = AsyncMock()
+
+    embeddings = MagicMock()
+    embeddings.aembed_query = AsyncMock(return_value=[0.0] * EMBED_DIM)
+
+    monkeypatch.setattr("app.domains.agents.services.memory._get_raw_qdrant", lambda: raw_client)
+    monkeypatch.setattr("app.domains.agents.services.memory._get_qdrant", lambda: scoped_client)
+    monkeypatch.setattr("app.domains.agents.services.memory._get_embeddings", lambda: embeddings)
+
+
 @pytest.fixture
 async def db_engine():
     engine = create_async_engine(
