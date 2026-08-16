@@ -3,11 +3,35 @@
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
 import pytest
 
 from app.integrations.jira import JiraService, adf_to_text, get_jira_service_from_connector
 
 pytestmark = pytest.mark.asyncio
+
+
+async def test_jira_request_uses_an_explicit_timeout_not_httpxs_5s_default():
+    """httpx's own default (5s connect/read/write/pool) is too tight for Jira
+    Cloud and turns a slow-but-successful response into a spurious failure."""
+    svc = JiraService("https://test.atlassian.net", "user@test.com", "token")
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.text = "{}"
+    mock_resp.json.return_value = {}
+
+    with patch("httpx.AsyncClient") as mock_client_cls:
+        mock_client = mock_client_cls.return_value
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=None)
+        mock_client.request = AsyncMock(return_value=mock_resp)
+
+        await svc._request("GET", "/issue/PROJ-1")
+
+        _, kwargs = mock_client_cls.call_args
+        timeout = kwargs.get("timeout")
+        assert timeout is not None
+        assert timeout != httpx.Timeout(timeout=5.0)
 
 
 async def test_jira_request_success():

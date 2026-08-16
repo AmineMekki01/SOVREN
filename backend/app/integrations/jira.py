@@ -15,6 +15,8 @@ from sqlalchemy import select
 
 logger = logging.getLogger(__name__)
 
+_JIRA_REQUEST_TIMEOUT = httpx.Timeout(connect=10.0, read=30.0, write=10.0, pool=10.0)
+
 
 class JiraService:
     """
@@ -53,7 +55,7 @@ class JiraService:
             Response data as a dictionary
         """
         url = f"{self.base_url}/rest/api/3{path}"
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=_JIRA_REQUEST_TIMEOUT) as client:
             resp = await client.request(
                 method, url, auth=self._auth, headers={"Content-Type": "application/json"}, **kwargs
             )
