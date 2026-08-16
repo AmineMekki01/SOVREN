@@ -50,7 +50,6 @@ export function useDeepResearchChat() {
         try {
           const data = JSON.parse(event.data);
           const type = data.type;
-          console.log('[DR] WS received:', type, data);
           const cb = callbacksRef.current ?? callbacks;
 
           if (type === "step") {
@@ -85,14 +84,12 @@ export function useDeepResearchChat() {
         wsRef.current = null;
       };
 
-      ws.onclose = (event) => {
-        console.log('[DR] WebSocket closed:', event.code, event.reason);
+      ws.onclose = () => {
         setStreaming(false);
         wsRef.current = null;
       };
 
       ws.onopen = () => {
-        console.log('[DR] WebSocket connected, sending message');
         ws.send(JSON.stringify({
           type: "message",
           content,
