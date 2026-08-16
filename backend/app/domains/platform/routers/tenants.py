@@ -131,7 +131,7 @@ async def update_tenant_billing(
     tenant_id: uuid.UUID,
     body: TenantBillingUpdate,
     user: PlatformStaff,
-    db: DbSession,
+    db: PlatformDb,
 ) -> TenantOut:
     """Set what a tenant pays.
 
@@ -148,6 +148,13 @@ async def update_tenant_billing(
     here rather than leaving the tenant's own admin to separately notice and
     update it. `alert_threshold_pct`/`overage_enabled` are left untouched --
     those are the tenant's own settings, not ours to reset on re-pricing.
+
+    Uses PlatformDb (RLS-bypassing), not DbSession: this writes a
+    TenantCreditPlan row -- an RLS-protected, tenant-owned table -- for
+    whatever tenant_id is in the URL, which is essentially never the calling
+    platform staff member's own tenant. A tenant-scoped DbSession stamps
+    app.tenant_id to the caller's own tenant, so the INSERT/UPDATE here would
+    violate the RLS policy on every tenant but the operator's own.
     """
     tenant = await db.get(Tenant, tenant_id)
     if tenant is None:

@@ -404,3 +404,85 @@ async def test_customer_admin_cannot_set_pricing(client, admin_headers, a_tenant
         json={"contract_price_eur": 0},
     )
     assert r.status_code == 403
+
+
+@pytest.mark.pg
+async def test_update_tenant_billing_provisions_credit_plan_for_a_different_tenant(pg_session_factory, monkeypatch):
+    """Real bug, only reproducible against real Postgres RLS (SQLite can't
+    enforce it, which is exactly why the whole rest of this file -- including
+    test_contract_price_at_the_minimum_is_accepted, which exercises the same
+    INSERT path -- never caught it).
+
+    update_tenant_billing used to take a tenant-scoped DbSession. A platform
+    staff member's own JWT carries THEIR tenant_id, so that session's
+    app.tenant_id gets set to the staff member's own tenant -- not the
+    tenant_id in the URL, which is essentially always a different tenant.
+    Writing a TenantCreditPlan row for that other tenant then violates the
+    RLS policy on every real request. Confirms the broken shape still fails
+    this way, and that the fixed endpoint (PlatformDb, no tenant scoping)
+    succeeds across tenants.
+    """
+    import uuid
+    from sqlalchemy import select
+    from app.core.tenant_context import reset_current_tenant, set_current_tenant
+    from app.db import session as db_session
+    from app.domains.platform.routers import tenants as tenants_router
+    from app.domains.platform.schemas import TenantBillingUpdate
+    from app.models import Tenant, TenantCreditPlan
+
+    monkeypatch.setattr(db_session, "async_session_factory", pg_session_factory)
+
+    staff_tenant_id = uuid.uuid4()
+    target_tenant_id = uuid.uuid4()
+    async with pg_session_factory() as s:
+        s.add_all([
+            Tenant(id=staff_tenant_id, slug="staff-home", name="Staff Home"),
+            Tenant(id=target_tenant_id, slug="acme-pg", name="Acme PG"),
+        ])
+        await s.commit()
+
+    token = set_current_tenant(staff_tenant_id)
+    try:
+        with pytest.raises(Exception):
+            async with db_session.tenant_scoped_session() as scoped_db:
+                await tenants_router.update_tenant_billing(
+                    tenant_id=target_tenant_id,
+                    body=TenantBillingUpdate(contract_price_eur=500),
+                    user=None,
+                    db=scoped_db,
+                )
+    finally:
+        reset_current_tenant(token)
+
+    token = set_current_tenant(staff_tenant_id)
+    try:
+        async with pg_session_factory() as platform_db:
+            result = await tenants_router.update_tenant_billing(
+                tenant_id=target_tenant_id,
+                body=TenantBillingUpdate(contract_price_eur=500),
+                user=None,
+                db=platform_db,
+            )
+    finally:
+        reset_current_tenant(token)
+
+    assert result.billing.contract_price_eur == 500
+
+    async with pg_session_factory() as s:
+        plan = await s.scalar(select(TenantCreditPlan).where(TenantCreditPlan.tenant_id == target_tenant_id))
+        assert plan is not None
+        assert plan.monthly_credits > 0
+
+
+def test_update_tenant_billing_is_wired_to_the_platform_db_dependency():
+    """The test above calls update_tenant_billing directly with an explicit
+    `db` argument, so it can't see which dependency FastAPI actually
+    resolves -- passing PlatformDb explicitly would look identical to
+    passing DbSession explicitly. This is the one guard that would catch
+    someone reverting the annotation back to DbSession, which is exactly
+    what broke this endpoint for every tenant but the operator's own."""
+    import inspect
+    from app.api.deps import PlatformDb
+    from app.domains.platform.routers.tenants import update_tenant_billing
+
+    assert inspect.signature(update_tenant_billing).parameters["db"].annotation is PlatformDb
