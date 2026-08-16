@@ -182,14 +182,30 @@ describe("Sidebar", () => {
     expect(screen.getByText("chat.sidebar.adminPanel")).toBeInTheDocument();
   });
 
-  it("deleting a conversation via its options menu calls onDelete", async () => {
+  it("deleting a conversation via its options menu confirms first, then calls onDelete", async () => {
     const user = userEvent.setup();
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const onDelete = vi.fn();
+    renderSidebar({ conversations: [makeConversation({ title: "Project plan" })], onDelete });
+
+    await user.click(screen.getByRole("button", { name: "chat.sidebar.conversationOptions" }));
+    await user.click(screen.getByText("chat.sidebar.delete"));
+
+    expect(confirmSpy).toHaveBeenCalledWith("chat.sidebar.deleteConfirm");
+    expect(onDelete).toHaveBeenCalledWith("conv-1");
+    confirmSpy.mockRestore();
+  });
+
+  it("declining the delete confirmation does not call onDelete", async () => {
+    const user = userEvent.setup();
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
     const onDelete = vi.fn();
     renderSidebar({ conversations: [makeConversation()], onDelete });
 
     await user.click(screen.getByRole("button", { name: "chat.sidebar.conversationOptions" }));
     await user.click(screen.getByText("chat.sidebar.delete"));
 
-    expect(onDelete).toHaveBeenCalledWith("conv-1");
+    expect(onDelete).not.toHaveBeenCalled();
+    confirmSpy.mockRestore();
   });
 });

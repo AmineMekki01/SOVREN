@@ -111,6 +111,7 @@
       "rename": "Rename…",
       "moveToFolder": "Move to folder…",
       "delete": "Delete",
+      "deleteConfirm": "Delete \"{{title}}\"? This can't be undone.",
       "deleteFolder": "Delete folder",
       "conversationTitlePlaceholder": "Conversation title…",
       "newConversationTitle": "New conversation",

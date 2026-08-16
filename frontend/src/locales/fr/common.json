@@ -111,6 +111,7 @@
       "rename": "Renommer…",
       "moveToFolder": "Déplacer vers un dossier…",
       "delete": "Supprimer",
+      "deleteConfirm": "Supprimer « {{title}} » ? Cette action est irréversible.",
       "deleteFolder": "Supprimer le dossier",
       "conversationTitlePlaceholder": "Titre de la conversation…",
       "newConversationTitle": "Nouvelle conversation",

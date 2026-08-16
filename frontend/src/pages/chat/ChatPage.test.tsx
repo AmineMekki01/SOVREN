@@ -243,6 +243,7 @@ describe("ChatPage", () => {
 
   it("deleting the active conversation starts a new chat", async () => {
     const user = userEvent.setup();
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     vi.mocked(api.listConversations).mockResolvedValue([makeConversation()]);
     vi.mocked(api.getConversation).mockResolvedValue({
       ...makeConversation(),
@@ -260,6 +261,7 @@ describe("ChatPage", () => {
 
     expect(api.deleteConversation).toHaveBeenCalledWith("conv-1");
     await waitFor(() => expect(screen.queryByText("Existing conversation")).not.toBeInTheDocument());
+    confirmSpy.mockRestore();
   });
 
   it("sending a message with no active conversation creates one and streams via useChatStream", async () => {

@@ -248,8 +248,10 @@ export default function Sidebar({
             <button
               onClick={(e) => {
                 e.stopPropagation();
-                onDelete(c.id);
                 setMenuOpen(null);
+                if (confirm(t("chat.sidebar.deleteConfirm", { title: c.title ?? t("chat.sidebar.newConversationTitle") }))) {
+                  onDelete(c.id);
+                }
               }}
               className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs text-danger hover:bg-danger-soft"
             >
