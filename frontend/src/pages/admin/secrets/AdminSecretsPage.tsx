@@ -59,32 +59,38 @@ function CredentialFields({
     return (
       <div className="space-y-2">
         {customFields.map((f, i) => (
-          <div key={i} className="flex items-center gap-2">
-            <input
-              value={f.key}
-              onChange={(e) => {
-                const next = [...customFields];
-                next[i] = { ...next[i], key: e.target.value };
-                onCustomFieldsChange(next);
-              }}
-              placeholder={t("secrets.key")}
-              className={inputClass}
-            />
-            <input
-              value={f.value}
-              onChange={(e) => {
-                const next = [...customFields];
-                next[i] = { ...next[i], value: e.target.value };
-                onCustomFieldsChange(next);
-              }}
-              placeholder={isEdit ? t("secrets.leaveBlankToKeep") : t("secrets.value")}
-              type="password"
-              className={inputClass}
-            />
+          <div key={i} className="flex items-end gap-2">
+            <label className="flex-1 block">
+              <span className="text-xs font-medium text-secondary">{t("secrets.key")}</span>
+              <input
+                value={f.key}
+                onChange={(e) => {
+                  const next = [...customFields];
+                  next[i] = { ...next[i], key: e.target.value };
+                  onCustomFieldsChange(next);
+                }}
+                className={`${inputClass} mt-1`}
+              />
+            </label>
+            <label className="flex-1 block">
+              <span className="text-xs font-medium text-secondary">{t("secrets.value")}</span>
+              <input
+                value={f.value}
+                onChange={(e) => {
+                  const next = [...customFields];
+                  next[i] = { ...next[i], value: e.target.value };
+                  onCustomFieldsChange(next);
+                }}
+                placeholder={isEdit ? t("secrets.leaveBlankToKeep") : undefined}
+                type="password"
+                className={`${inputClass} mt-1`}
+              />
+            </label>
             <button
               type="button"
               onClick={() => onCustomFieldsChange(customFields.filter((_, idx) => idx !== i))}
               className="shrink-0 rounded-md p-2 text-tertiary hover:text-danger hover:bg-danger-soft transition"
+              aria-label={t("secrets.removeField")}
             >
               <X className="h-4 w-4" />
             </button>
@@ -105,16 +111,19 @@ function CredentialFields({
   return (
     <div className="space-y-3">
       {schema.map((field) => (
-        <input
-          key={field.key}
-          value={values[field.key] ?? ""}
-          onChange={(e) => onChange(field.key, e.target.value)}
-          placeholder={
-            field.label + (field.required ? "" : ` ${t("secrets.optional")}`) + (isEdit && field.sensitive ? ` ${t("secrets.leaveBlankToKeepShort")}` : "")
-          }
-          type={field.sensitive ? "password" : "text"}
-          className={inputClass}
-        />
+        <label key={field.key} className="block">
+          <span className="text-xs font-medium text-secondary">
+            {field.label}
+            {!field.required && ` ${t("secrets.optional")}`}
+          </span>
+          <input
+            value={values[field.key] ?? ""}
+            onChange={(e) => onChange(field.key, e.target.value)}
+            placeholder={isEdit && field.sensitive ? t("secrets.leaveBlankToKeepShort") : undefined}
+            type={field.sensitive ? "password" : "text"}
+            className={`${inputClass} mt-1`}
+          />
+        </label>
       ))}
     </div>
   );

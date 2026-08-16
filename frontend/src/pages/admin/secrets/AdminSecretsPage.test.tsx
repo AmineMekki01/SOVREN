@@ -76,9 +76,21 @@ describe("AdminSecretsPage", () => {
     await screen.findByText("secrets.noSecretsConfigured");
     await user.click(screen.getByText("secrets.addSecret"));
 
-    expect(screen.getByPlaceholderText("Base URL")).toBeInTheDocument();
-    expect(screen.getByPlaceholderText("Account Email")).toBeInTheDocument();
-    expect(screen.getByPlaceholderText("API Token")).toBeInTheDocument();
+    expect(screen.getByLabelText("Base URL")).toBeInTheDocument();
+    expect(screen.getByLabelText("Account Email")).toBeInTheDocument();
+    expect(screen.getByLabelText("API Token")).toBeInTheDocument();
+  });
+
+  it("marks optional schema fields in the accessible label, and required ones without a suffix", async () => {
+    const user = userEvent.setup();
+    render(<AdminSecrets />);
+
+    await screen.findByText("secrets.noSecretsConfigured");
+    await user.click(screen.getByText("secrets.addSecret"));
+    await user.selectOptions(screen.getByDisplayValue("Jira"), "s3");
+
+    expect(screen.getByLabelText("Access Key ID")).toBeInTheDocument();
+    expect(screen.getByLabelText(/Region secrets\.optional/)).toBeInTheDocument();
   });
 
   it("creating a secret builds credentials from the filled schema fields and calls createSecret", async () => {
@@ -90,8 +102,8 @@ describe("AdminSecretsPage", () => {
     await user.click(screen.getByText("secrets.addSecret"));
     await user.type(screen.getByPlaceholderText("secrets.slugPlaceholder"), "jira-main");
     await user.type(screen.getByPlaceholderText("secrets.namePlaceholder"), "Jira Main");
-    await user.type(screen.getByPlaceholderText("Base URL"), "https://acme.atlassian.net");
-    await user.type(screen.getByPlaceholderText("API Token"), "tok-123");
+    await user.type(screen.getByLabelText("Base URL"), "https://acme.atlassian.net");
+    await user.type(screen.getByLabelText("API Token"), "tok-123");
     await user.click(screen.getByText("secrets.saveSecret"));
 
     await waitFor(() =>
@@ -113,8 +125,8 @@ describe("AdminSecretsPage", () => {
     await user.click(screen.getByText("secrets.addSecret"));
     await user.selectOptions(screen.getByDisplayValue("Jira"), "custom");
     await user.click(screen.getByText("secrets.addField"));
-    await user.type(screen.getByPlaceholderText("secrets.key"), "webhook_url");
-    await user.type(screen.getByPlaceholderText("secrets.value"), "https://hooks.example.com");
+    await user.type(screen.getByLabelText("secrets.key"), "webhook_url");
+    await user.type(screen.getByLabelText("secrets.value"), "https://hooks.example.com");
     await user.type(screen.getByPlaceholderText("secrets.slugPlaceholder"), "custom-hook");
     await user.type(screen.getByPlaceholderText("secrets.namePlaceholder"), "Custom Hook");
     await user.click(screen.getByText("secrets.saveSecret"));
@@ -138,12 +150,11 @@ describe("AdminSecretsPage", () => {
     await user.selectOptions(screen.getByDisplayValue("Jira"), "custom");
     await user.click(screen.getByText("secrets.addField"));
 
-    expect(screen.getByPlaceholderText("secrets.key")).toBeInTheDocument();
+    expect(screen.getByLabelText("secrets.key")).toBeInTheDocument();
 
-    const removeButton = screen.getByPlaceholderText("secrets.key").closest("div")!.querySelector("button")!;
-    await user.click(removeButton);
+    await user.click(screen.getByRole("button", { name: "secrets.removeField" }));
 
-    expect(screen.queryByPlaceholderText("secrets.key")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("secrets.key")).not.toBeInTheDocument();
   });
 
   it("shows an error message when creating a secret fails", async () => {

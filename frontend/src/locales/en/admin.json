@@ -124,6 +124,7 @@
   },
   "secrets": {
     "addField": "Add field",
+    "removeField": "Remove field",
     "key": "Key",
     "leaveBlankToKeep": "Leave blank to keep current value",
     "value": "Value",
