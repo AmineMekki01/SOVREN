@@ -514,3 +514,59 @@ async def test_test_run_continue_rejects_a_garbage_token(client, admin_headers, 
         json={"continuation_token": "not-a-real-token", "answer": "Paris", "definition": ASK_USER_WORKFLOW_DEFINITION},
     )
     assert r.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_test_run_is_rate_limited(client, admin_headers, owner_agent, helper_agent, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from app.core.config import settings as app_settings
+
+    monkeypatch.setattr(app_settings, "rate_limit_expensive", "2/minute")
+
+    async def fake_execute_workflow(workflow_def, user_message, registry, settings_map, input_values=None):
+        from app.domains.agents.graph import WorkflowExecutionResult
+
+        return WorkflowExecutionResult(status="completed", output="hello back", step_trace=[])
+
+    monkeypatch.setattr(
+        "app.domains.agents.routers.workflows._execute_workflow", AsyncMock(side_effect=fake_execute_workflow),
+    )
+    monkeypatch.setattr(
+        "app.domains.agents.routers.workflows.build_graph_config",
+        AsyncMock(return_value=({}, {}, {})),
+    )
+
+    for _ in range(2):
+        r = await client.post(
+            f"/api/admin/agents/{owner_agent}/workflows/main/test-run", headers=admin_headers, json=TEST_RUN_WORKFLOW_BODY,
+        )
+        assert r.status_code == 200
+
+    r = await client.post(
+        f"/api/admin/agents/{owner_agent}/workflows/main/test-run", headers=admin_headers, json=TEST_RUN_WORKFLOW_BODY,
+    )
+    assert r.status_code == 429
+
+
+@pytest.mark.asyncio
+async def test_test_run_continue_is_rate_limited(client, admin_headers, owner_agent, monkeypatch):
+    from app.core.config import settings as app_settings
+
+    monkeypatch.setattr(app_settings, "rate_limit_expensive", "2/minute")
+
+    for _ in range(2):
+        r = await client.post(
+            f"/api/admin/agents/{owner_agent}/workflows/main/test-run/continue", headers=admin_headers,
+            json={
+                "continuation_token": "not-a-real-token", "answer": "Paris",
+                "definition": ASK_USER_WORKFLOW_DEFINITION,
+            },
+        )
+        assert r.status_code == 422  # rate limiter runs before the token is decoded, but request still counts
+
+    r = await client.post(
+        f"/api/admin/agents/{owner_agent}/workflows/main/test-run/continue", headers=admin_headers,
+        json={"continuation_token": "not-a-real-token", "answer": "Paris", "definition": ASK_USER_WORKFLOW_DEFINITION},
+    )
+    assert r.status_code == 429

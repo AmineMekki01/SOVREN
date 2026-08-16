@@ -10,6 +10,8 @@ from fastapi import APIRouter, HTTPException, Path, Request
 from sqlalchemy import func, select
 
 from app.api.deps import AIAdminUser, DbSession
+from app.core.config import settings as app_settings
+from app.core.rate_limit import limiter
 from app.core.security import (
     create_workflow_test_run_continuation_token,
     decode_workflow_test_run_continuation_token,
@@ -262,7 +264,9 @@ async def discard_agent_workflow_draft(
 
 
 @router.post("/{agent_slug}/workflows/{workflow_slug}/test-run", response_model=WorkflowTestRunResult)
+@limiter.limit(lambda: app_settings.rate_limit_expensive)
 async def test_run_agent_workflow(
+    request: Request,
     agent_slug: str,
     user: AIAdminUser,
     db: DbSession,
@@ -320,7 +324,9 @@ class _TestRunPausedState:
 
 
 @router.post("/{agent_slug}/workflows/{workflow_slug}/test-run/continue", response_model=WorkflowTestRunResult)
+@limiter.limit(lambda: app_settings.rate_limit_expensive)
 async def continue_test_run_agent_workflow(
+    request: Request,
     agent_slug: str,
     user: AIAdminUser,
     db: DbSession,
