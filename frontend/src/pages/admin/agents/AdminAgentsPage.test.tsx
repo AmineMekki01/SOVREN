@@ -147,6 +147,7 @@ vi.mock("@/pages/admin/agents/AgentDetailPanel", () => ({
       <button onClick={() => props.onDeleteRun({ id: "run-1" })}>delete-run</button>
       <button onClick={() => props.toggleTool(props.selected, "web_search")}>toggle-tool</button>
       <button onClick={() => props.toggleRoute(props.selected, "billing")}>toggle-route</button>
+      <button onClick={() => props.onDeleteAgentSkill("s1").catch(() => {})}>delete-agent-skill</button>
     </div>
   ),
 }));
@@ -380,6 +381,17 @@ describe("AdminAgentsPage", () => {
       expect(api.listAgentSkills).toHaveBeenCalledWith("hr");
       expect(api.listAllSkills).toHaveBeenCalled();
     });
+  });
+
+  it("shows an error banner when a skill action fails, instead of failing silently", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.deleteAgentSkill).mockRejectedValue(new Error("Skill is in use"));
+    render(<AdminAgentsPage />);
+
+    await user.click(await screen.findByText("HR"));
+    await user.click(screen.getByText("delete-agent-skill"));
+
+    expect(await screen.findByText("Skill is in use")).toBeInTheDocument();
   });
 
   it("editing the selected agent marks it dirty, and saving strips readonly fields before calling updateAgentSetting", async () => {

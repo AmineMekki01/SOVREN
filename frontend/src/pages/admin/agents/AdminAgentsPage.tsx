@@ -221,32 +221,62 @@ export default function AdminAgents() {
 
   const handleCreateAgentSkill = async (body: SkillCreate) => {
     if (!selected) return;
-    await api.createAgentSkill(selected.slug, body);
-    await loadSkills(selected.slug);
+    setError(null);
+    try {
+      await api.createAgentSkill(selected.slug, body);
+      await loadSkills(selected.slug);
+    } catch (e) {
+      setError((e as Error).message || t("page.skillCreateFailed"));
+      throw e;
+    }
   };
 
   const handleUpdateAgentSkill = async (skillId: string, body: Partial<SkillCreate>) => {
     if (!selected) return;
-    await api.updateAgentSkill(selected.slug, skillId, body);
-    await loadSkills(selected.slug);
+    setError(null);
+    try {
+      await api.updateAgentSkill(selected.slug, skillId, body);
+      await loadSkills(selected.slug);
+    } catch (e) {
+      setError((e as Error).message || t("page.skillUpdateFailed"));
+      throw e;
+    }
   };
 
   const handleDeleteAgentSkill = async (skillId: string) => {
     if (!selected) return;
-    await api.deleteAgentSkill(selected.slug, skillId);
-    await loadSkills(selected.slug);
+    setError(null);
+    try {
+      await api.deleteAgentSkill(selected.slug, skillId);
+      await loadSkills(selected.slug);
+    } catch (e) {
+      setError((e as Error).message || t("page.skillDeleteFailed"));
+      throw e;
+    }
   };
 
   const handleToggleAgentSkill = async (skillId: string) => {
     if (!selected) return;
-    await api.toggleAgentSkill(selected.slug, skillId);
-    await loadSkills(selected.slug);
+    setError(null);
+    try {
+      await api.toggleAgentSkill(selected.slug, skillId);
+      await loadSkills(selected.slug);
+    } catch (e) {
+      setError((e as Error).message || t("page.skillToggleFailed"));
+      throw e;
+    }
   };
 
   const handleBatchAssignSkills = async (assign: string[], unassign: string[]) => {
     if (!selected) return;
-    await api.batchUpdateAgentSkills(selected.slug, { assign, unassign });
-    await loadSkills(selected.slug);
+    setError(null);
+    try {
+      await api.batchUpdateAgentSkills(selected.slug, { assign, unassign });
+      await loadSkills(selected.slug);
+    } catch (e) {
+      setError((e as Error).message || t("page.skillAssignFailed"));
+      throw e;
+    }
   };
 
   const publishAgent = async (force: boolean) => {

@@ -166,7 +166,14 @@ export default function SkillsTab({
                 onClick={() => setViewing(skill)}
               >
                 <button
-                  onClick={(e) => { e.stopPropagation(); onToggleSkill(skill.id); }}
+                  onClick={async (e) => {
+                    e.stopPropagation();
+                    try {
+                      await onToggleSkill(skill.id);
+                    } catch {
+                      // surfaced via the page-level error banner
+                    }
+                  }}
                   className={`h-4 w-4 shrink-0 border transition ${
                     skill.is_enabled ? "border-brand bg-brand" : "border-line bg-card hover:border-brand/50"
                   }`}
@@ -271,10 +278,13 @@ export default function SkillsTab({
               <div className="flex justify-end gap-2 border-t border-line px-5 py-4">
                 <Button
                   variant="danger"
-                  onClick={() => {
-                    if (confirm(t("skillsTab.deleteSkillConfirm", { name: viewing.name }))) {
-                      onDeleteSkill(viewing.id);
+                  onClick={async () => {
+                    if (!confirm(t("skillsTab.deleteSkillConfirm", { name: viewing.name }))) return;
+                    try {
+                      await onDeleteSkill(viewing.id);
                       setViewing(null);
+                    } catch {
+                      // surfaced via the page-level error banner; keep the modal open
                     }
                   }}
                 >

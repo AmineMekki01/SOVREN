@@ -475,7 +475,12 @@
     "failedToLaunchRun": "Failed to launch run",
     "failedToLoadRunDetails": "Failed to load run details",
     "deleteRunConfirm": "Delete this run?",
-    "failedToDeleteRun": "Failed to delete run"
+    "failedToDeleteRun": "Failed to delete run",
+    "skillCreateFailed": "Failed to create skill",
+    "skillUpdateFailed": "Failed to update skill",
+    "skillDeleteFailed": "Failed to delete skill",
+    "skillToggleFailed": "Failed to toggle skill",
+    "skillAssignFailed": "Failed to update skill assignments"
   },
   "workflowEditor": {
     "newWorkflow": "New Workflow",

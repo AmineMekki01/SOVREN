@@ -123,6 +123,19 @@ describe("SkillsTab", () => {
     expect(onDeleteSkill).toHaveBeenCalledWith("skill-1");
   });
 
+  it("keeps the popup open when deleting an agent skill fails, instead of closing it as if it worked", async () => {
+    const user = userEvent.setup();
+    const onDeleteSkill = vi.fn().mockRejectedValue(new Error("network error"));
+    const skill = makeSkill();
+    render(<SkillsTab {...baseProps()} agentSkills={[skill]} onDeleteSkill={onDeleteSkill} />);
+
+    await user.click(screen.getByText("Refund policy"));
+    await user.click(screen.getByText("skillsTab.delete"));
+
+    expect(onDeleteSkill).toHaveBeenCalledWith("skill-1");
+    expect(await screen.findByText("skillsTab.description")).toBeInTheDocument();
+  });
+
   it("checking a shared skill marks it pending and shows the save/discard bar", async () => {
     const user = userEvent.setup();
     const skill = makeSkill({ id: "shared-1", name: "Escalation steps", scope: "shared", agent_slug: null });

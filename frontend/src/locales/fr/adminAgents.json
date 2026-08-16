@@ -475,7 +475,12 @@
     "failedToLaunchRun": "Échec du lancement de l'exécution",
     "failedToLoadRunDetails": "Échec du chargement des détails de l'exécution",
     "deleteRunConfirm": "Supprimer cette exécution ?",
-    "failedToDeleteRun": "Échec de la suppression de l'exécution"
+    "failedToDeleteRun": "Échec de la suppression de l'exécution",
+    "skillCreateFailed": "Échec de la création de la compétence",
+    "skillUpdateFailed": "Échec de la mise à jour de la compétence",
+    "skillDeleteFailed": "Échec de la suppression de la compétence",
+    "skillToggleFailed": "Échec de l'activation/désactivation de la compétence",
+    "skillAssignFailed": "Échec de la mise à jour des affectations de compétences"
   },
   "workflowEditor": {
     "newWorkflow": "Nouveau workflow",
