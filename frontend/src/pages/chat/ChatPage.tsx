@@ -40,6 +40,10 @@ export default function ChatPage() {
   const [showMemoryPanel, setShowMemoryPanel] = useState(false);
   const { send, stop, streaming, regenerate, editMessage, answerPendingQuestion } = useChatStream();
   const dr = useDeepResearchChat();
+  // A response is in flight over either the SSE (streaming) or WebSocket
+  // (dr.streaming) transport -- every "is something already running" guard
+  // in this component should check this, not either flag alone.
+  const isBusy = streaming || dr.streaming;
   const { isAdmin, isAIAdmin } = useAuth();
   const draftAgentPreview = useDraftAgentPreview(testDraft, selectedAgent, isAdmin() || isAIAdmin());
   const didAutoOpen = useRef(false);
@@ -405,7 +409,7 @@ export default function ChatPage() {
   }
 
   async function handleRegenerate() {
-    if (!activeId || streaming) return;
+    if (!activeId || isBusy) return;
 
     const placeholderId = `local-assistant-${Date.now()}`;
     setMessages((ms) => {
@@ -487,7 +491,7 @@ export default function ChatPage() {
   }
 
   async function handleEditMessage(messageId: string, newContent: string) {
-    if (!activeId || streaming) return;
+    if (!activeId || isBusy) return;
 
     const placeholderId = `local-assistant-${Date.now()}`;
     setMessages((ms) => {
@@ -569,7 +573,7 @@ export default function ChatPage() {
   }
 
   async function handleAnswerPendingQuestion(messageId: string, answer: string) {
-    if (!activeId || streaming) return;
+    if (!activeId || isBusy) return;
 
     setMessages((ms) =>
       ms.map((m) =>
@@ -847,7 +851,7 @@ export default function ChatPage() {
               onRegenerate={handleRegenerate}
               onEditMessage={handleEditMessage}
               onAnswerPendingQuestion={handleAnswerPendingQuestion}
-              canRegenerate={!streaming && !!activeId}
+              canRegenerate={!isBusy && !!activeId}
               isAdmin={isAdmin() || isAIAdmin()}
               renderAction={(msg) => {
                 if (!activeId || msg.role !== "assistant" || msg.streaming || !msg.agent_id) {
@@ -933,8 +937,8 @@ export default function ChatPage() {
             <Composer
               agents={agents}
               selectedAgent={selectedAgent}
-              disabled={(streaming || dr.streaming) && !dr.clarification}
-              streaming={streaming || dr.streaming}
+              disabled={isBusy && !dr.clarification}
+              streaming={isBusy}
               focusKey={focusKey}
               onSend={handleSend}
               onStop={dr.streaming ? dr.stop : stop}

@@ -488,6 +488,55 @@ describe("ChatPage", () => {
     );
   });
 
+  it("shows the Regenerate action once a response has finished streaming", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listConversations).mockResolvedValue([makeConversation()]);
+    vi.mocked(api.getConversation).mockResolvedValue({
+      ...makeConversation(),
+      messages: [
+        {
+          id: "msg-1", role: "assistant", content: "Done answer", agent_id: "chat",
+          citations: null, has_trace: false, attachments: [], created_at: "2026-01-01T00:00:00Z",
+        },
+      ],
+    } as ConversationDetail);
+    renderAt("/");
+
+    await screen.findByText("Existing conversation");
+    await user.click(screen.getByText("Existing conversation"));
+
+    expect(await screen.findByTitle("chat.messages.regenerateResponse")).toBeInTheDocument();
+  });
+
+  it("hides the Regenerate action while a deep-research response is still streaming over the WebSocket", async () => {
+    const user = userEvent.setup();
+    vi.mocked(useDeepResearchChat).mockReturnValue({
+      send: vi.fn().mockResolvedValue(undefined),
+      stop: vi.fn(),
+      sendClarificationResponse: vi.fn().mockResolvedValue(undefined),
+      streaming: true,
+      clarification: null,
+      steps: [],
+    });
+    vi.mocked(api.listConversations).mockResolvedValue([makeConversation()]);
+    vi.mocked(api.getConversation).mockResolvedValue({
+      ...makeConversation(),
+      messages: [
+        {
+          id: "msg-1", role: "assistant", content: "Done answer", agent_id: "chat",
+          citations: null, has_trace: false, attachments: [], created_at: "2026-01-01T00:00:00Z",
+        },
+      ],
+    } as ConversationDetail);
+    renderAt("/");
+
+    await screen.findByText("Existing conversation");
+    await user.click(screen.getByText("Existing conversation"));
+    await screen.findByText("Done answer");
+
+    expect(screen.queryByTitle("chat.messages.regenerateResponse")).not.toBeInTheDocument();
+  });
+
   it("only shows the test-draft toggle for admins", async () => {
     useAuth.setState({ user: makeUser({ role: "user" }) });
     renderAt("/");
