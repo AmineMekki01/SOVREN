@@ -225,6 +225,7 @@ export default function AdminAgents() {
     try {
       await api.createAgentSkill(selected.slug, body);
       await loadSkills(selected.slug);
+      await refresh();
     } catch (e) {
       setError((e as Error).message || t("page.skillCreateFailed"));
       throw e;
@@ -237,6 +238,7 @@ export default function AdminAgents() {
     try {
       await api.updateAgentSkill(selected.slug, skillId, body);
       await loadSkills(selected.slug);
+      await refresh();
     } catch (e) {
       setError((e as Error).message || t("page.skillUpdateFailed"));
       throw e;
@@ -249,6 +251,7 @@ export default function AdminAgents() {
     try {
       await api.deleteAgentSkill(selected.slug, skillId);
       await loadSkills(selected.slug);
+      await refresh();
     } catch (e) {
       setError((e as Error).message || t("page.skillDeleteFailed"));
       throw e;
@@ -261,6 +264,7 @@ export default function AdminAgents() {
     try {
       await api.toggleAgentSkill(selected.slug, skillId);
       await loadSkills(selected.slug);
+      await refresh();
     } catch (e) {
       setError((e as Error).message || t("page.skillToggleFailed"));
       throw e;
@@ -273,6 +277,7 @@ export default function AdminAgents() {
     try {
       await api.batchUpdateAgentSkills(selected.slug, { assign, unassign });
       await loadSkills(selected.slug);
+      await refresh();
     } catch (e) {
       setError((e as Error).message || t("page.skillAssignFailed"));
       throw e;

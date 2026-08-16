@@ -584,6 +584,55 @@ async def test_publish_with_draft(client, admin_headers, session_factory, monkey
     assert data["system_prompt"] == "draft prompt"
 
 
+async def test_publish_agent_materializes_staged_skill_changes(client, admin_headers, session_factory, monkeypatch):
+    """Per-agent skill create/update/delete on a published agent stages into
+    draft_config (see skills.py) instead of touching real Skill rows -- this
+    confirms publish_agent is what actually applies staged skill changes,
+    same as it already does for shared-skill assignment (skill_ids)."""
+    import uuid
+    from sqlalchemy import select
+    from app.models import Skill
+
+    await _seed_upload_settings(session_factory, monkeypatch)
+    await _seed_agent(session_factory, slug="hr", name="HR", is_published=True)
+
+    async with session_factory() as session:
+        to_edit = Skill(name="Old Name", description="old desc", content="old", scope="agent", agent_slug="hr", is_enabled=True, created_by="a@example.com")
+        to_delete = Skill(name="Doomed", description="d", content="c", scope="agent", agent_slug="hr", is_enabled=True, created_by="a@example.com")
+        session.add_all([to_edit, to_delete])
+        await session.commit()
+        await session.refresh(to_edit)
+        await session.refresh(to_delete)
+        edit_id, delete_id = str(to_edit.id), str(to_delete.id)
+
+    create_res = await client.post(
+        "/api/admin/agents/hr/skills", headers=admin_headers,
+        json={"name": "New Skill", "description": "brand new"},
+    )
+    assert create_res.status_code == 201
+    pending_create_id = create_res.json()["id"]
+
+    await client.put(f"/api/admin/agents/hr/skills/{edit_id}", headers=admin_headers, json={"name": "Renamed"})
+    await client.delete(f"/api/admin/agents/hr/skills/{delete_id}", headers=admin_headers)
+
+    async with session_factory() as session:
+        assert await session.get(Skill, uuid.UUID(pending_create_id)) is None
+        live_edit = await session.get(Skill, uuid.UUID(edit_id))
+        assert live_edit.name == "Old Name"
+        assert await session.get(Skill, uuid.UUID(delete_id)) is not None
+
+    res = await client.post("/api/admin/agents/hr/publish", headers=admin_headers, json={"notes": "publish skills"})
+    assert res.status_code == 200
+    assert res.json()["draft_config"] is None
+
+    async with session_factory() as session:
+        created = await session.scalar(select(Skill).where(Skill.name == "New Skill"))
+        assert created is not None
+        edited = await session.get(Skill, uuid.UUID(edit_id))
+        assert edited.name == "Renamed"
+        assert await session.get(Skill, uuid.UUID(delete_id)) is None
+
+
 async def test_publish_agent_is_audited(client, admin_headers, session_factory, monkeypatch):
     """Publishing changes what a live agent actually says and does -- exactly
     the kind of action a security review asks "who did this and when"."""

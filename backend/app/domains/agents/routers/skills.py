@@ -1,6 +1,7 @@
 """Admin skills API."""
 
 import uuid
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request, status
@@ -36,6 +37,23 @@ async def _save_draft_skill_ids(db, slug: str, skill_ids: list[str]) -> None:
     draft["skill_ids"] = skill_ids
     row.draft_config = draft
     await db.commit()
+
+
+def _skill_out_from_body(skill_id: UUID, body: dict, agent_slug: str, created_by: str | None, created_at: datetime, updated_at: datetime) -> SkillOut:
+    """Build a SkillOut for a skill that only exists as a staged draft.create/edit
+    (no real Skill row backing it yet, or the real row's content is stale)."""
+    return SkillOut(
+        id=skill_id,
+        name=body["name"],
+        description=body["description"],
+        content=body.get("content", ""),
+        scope="agent",
+        agent_slug=agent_slug,
+        is_enabled=body.get("is_enabled", True),
+        created_by=created_by,
+        created_at=created_at,
+        updated_at=updated_at,
+    )
 
 
 @router.get("/admin/skills", response_model=list[SkillOut])
@@ -87,14 +105,50 @@ async def delete_skill(user: AIAdminUser, db: DbSession, request: Request, skill
 
 @router.get("/admin/agents/{slug}/skills", response_model=list[SkillOut])
 async def list_agent_skills(user: AIAdminUser, db: DbSession, slug: str):
-    per_agent = await db.execute(
+    """List the skills visible to this agent in the admin console.
+
+    For a published agent with pending skill_creates/skill_edits/skill_deletes
+    in draft_config, per-agent skills are shown as they'd look AFTER publish
+    (mirroring how shared-skill assignment already shows the draft skill_ids
+    view rather than the live AgentSkill links) -- the underlying Skill rows
+    aren't touched until publish_agent applies the draft.
+    """
+    agent = await db.scalar(select(AgentSettings).where(AgentSettings.slug == slug))
+
+    per_agent_result = await db.execute(
         select(Skill).where(Skill.agent_slug == slug, Skill.scope == "agent").order_by(Skill.created_at.desc())
     )
+    per_agent_skills = list(per_agent_result.scalars().all())
 
-    agent = await db.scalar(select(AgentSettings).where(AgentSettings.slug == slug))
+    draft = agent.draft_config if (agent and agent.is_published and agent.draft_config) else None
+
+    if draft and (draft.get("skill_creates") or draft.get("skill_edits") or draft.get("skill_deletes")):
+        deletes = set(draft.get("skill_deletes", []))
+        edits = draft.get("skill_edits", {})
+        per_agent_out: list[SkillOut] = []
+        for skill in per_agent_skills:
+            sid = str(skill.id)
+            if sid in deletes:
+                continue
+            if sid in edits:
+                merged = {
+                    "name": skill.name, "description": skill.description,
+                    "content": skill.content, "is_enabled": skill.is_enabled,
+                    **edits[sid],
+                }
+                per_agent_out.append(_skill_out_from_body(skill.id, merged, slug, skill.created_by, skill.created_at, skill.updated_at))
+            else:
+                per_agent_out.append(SkillOut.model_validate(skill))
+
+        now = datetime.now(timezone.utc)
+        for pending_id, body in draft.get("skill_creates", {}).items():
+            per_agent_out.append(_skill_out_from_body(uuid.UUID(pending_id), body, slug, user.email, now, now))
+    else:
+        per_agent_out = [SkillOut.model_validate(s) for s in per_agent_skills]
+
     draft_skill_ids = None
-    if agent and agent.is_published and agent.draft_config and "skill_ids" in agent.draft_config:
-        draft_skill_ids = agent.draft_config["skill_ids"]
+    if draft and "skill_ids" in draft:
+        draft_skill_ids = draft["skill_ids"]
 
     if draft_skill_ids is not None:
         draft_uuids = [uuid.UUID(sid) for sid in draft_skill_ids if sid]
@@ -115,11 +169,36 @@ async def list_agent_skills(user: AIAdminUser, db: DbSession, slug: str):
                 select(Skill).where(Skill.id.in_(assigned_id_list)).order_by(Skill.created_at.desc())
             )
             shared_skills = shared_result.scalars().all()
-    return list(per_agent.scalars().all()) + shared_skills
+    return per_agent_out + list(shared_skills)
 
 
 @router.post("/admin/agents/{slug}/skills", response_model=SkillOut, status_code=status.HTTP_201_CREATED)
 async def create_agent_skill(user: AIAdminUser, db: DbSession, request: Request, slug: str, body: SkillCreate):
+    """Create a per-agent skill.
+
+    On a published agent this doesn't touch the live agent at all: the skill
+    body is staged in draft_config["skill_creates"] (same pattern already
+    used for shared-skill assignment's skill_ids) and only becomes a real
+    Skill row -- and takes effect on the running agent -- when the draft is
+    published. This is what makes the agent show "unpublished changes" after
+    adding a skill, instead of the change silently going live immediately.
+    """
+    agent = await db.scalar(select(AgentSettings).where(AgentSettings.slug == slug))
+
+    if agent is not None and agent.is_published:
+        draft = dict(agent.draft_config or {})
+        creates = dict(draft.get("skill_creates", {}))
+        pending_id = str(uuid.uuid4())
+        creates[pending_id] = {
+            "name": body.name, "description": body.description,
+            "content": body.content, "is_enabled": body.is_enabled,
+        }
+        draft["skill_creates"] = creates
+        agent.draft_config = draft
+        await db.commit()
+        now = datetime.now(timezone.utc)
+        return _skill_out_from_body(uuid.UUID(pending_id), creates[pending_id], slug, user.email, now, now)
+
     skill = Skill(
         name=body.name,
         description=body.description,
@@ -138,6 +217,42 @@ async def create_agent_skill(user: AIAdminUser, db: DbSession, request: Request,
 
 @router.put("/admin/agents/{slug}/skills/{skill_id}", response_model=SkillOut)
 async def update_agent_skill(user: AIAdminUser, db: DbSession, request: Request, slug: str, skill_id: UUID, body: SkillUpdate):
+    agent = await db.scalar(select(AgentSettings).where(AgentSettings.slug == slug))
+
+    if agent is not None and agent.is_published:
+        draft = dict(agent.draft_config or {})
+        sid = str(skill_id)
+        creates = dict(draft.get("skill_creates", {}))
+
+        if sid in creates:
+            creates[sid] = {**creates[sid], **body.model_dump(exclude_unset=True)}
+            draft["skill_creates"] = creates
+            agent.draft_config = draft
+            await db.commit()
+            now = datetime.now(timezone.utc)
+            return _skill_out_from_body(skill_id, creates[sid], slug, user.email, now, now)
+
+        skill = await db.get(Skill, skill_id)
+        if not skill or skill.agent_slug != slug:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Skill not found")
+
+        edits = dict(draft.get("skill_edits", {}))
+        base = edits.get(sid, {
+            "name": skill.name, "description": skill.description,
+            "content": skill.content, "is_enabled": skill.is_enabled,
+        })
+        merged = {**base, **body.model_dump(exclude_unset=True)}
+        edits[sid] = merged
+        draft["skill_edits"] = edits
+        remaining_deletes = [d for d in draft.get("skill_deletes", []) if d != sid]
+        if remaining_deletes:
+            draft["skill_deletes"] = remaining_deletes
+        elif "skill_deletes" in draft:
+            del draft["skill_deletes"]
+        agent.draft_config = draft
+        await db.commit()
+        return _skill_out_from_body(skill_id, merged, slug, skill.created_by, skill.created_at, datetime.now(timezone.utc))
+
     skill = await db.get(Skill, skill_id)
     if not skill or skill.agent_slug != slug:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Skill not found")
@@ -151,6 +266,38 @@ async def update_agent_skill(user: AIAdminUser, db: DbSession, request: Request,
 
 @router.delete("/admin/agents/{slug}/skills/{skill_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_agent_skill(user: AIAdminUser, db: DbSession, request: Request, slug: str, skill_id: UUID):
+    agent = await db.scalar(select(AgentSettings).where(AgentSettings.slug == slug))
+
+    if agent is not None and agent.is_published:
+        draft = dict(agent.draft_config or {})
+        sid = str(skill_id)
+        creates = dict(draft.get("skill_creates", {}))
+
+        if sid in creates:
+            del creates[sid]
+            draft["skill_creates"] = creates
+            agent.draft_config = draft
+            await db.commit()
+            return
+
+        skill = await db.get(Skill, skill_id)
+        if not skill or skill.agent_slug != slug:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Skill not found")
+
+        edits = dict(draft.get("skill_edits", {}))
+        edits.pop(sid, None)
+        if edits:
+            draft["skill_edits"] = edits
+        elif "skill_edits" in draft:
+            del draft["skill_edits"]
+        deletes = list(draft.get("skill_deletes", []))
+        if sid not in deletes:
+            deletes.append(sid)
+        draft["skill_deletes"] = deletes
+        agent.draft_config = draft
+        await db.commit()
+        return
+
     skill = await db.get(Skill, skill_id)
     if not skill or skill.agent_slug != slug:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Skill not found")
@@ -164,6 +311,21 @@ async def toggle_agent_skill(user: AIAdminUser, db: DbSession, request: Request,
     import logging as _log
     _logger = _log.getLogger("app.domains.agents.routers.skills")
 
+    agent = await db.scalar(select(AgentSettings).where(AgentSettings.slug == slug))
+
+    if agent is not None and agent.is_published:
+        draft = dict(agent.draft_config or {})
+        sid = str(skill_id)
+        creates = dict(draft.get("skill_creates", {}))
+
+        if sid in creates:
+            creates[sid] = {**creates[sid], "is_enabled": not creates[sid].get("is_enabled", True)}
+            draft["skill_creates"] = creates
+            agent.draft_config = draft
+            await db.commit()
+            now = datetime.now(timezone.utc)
+            return _skill_out_from_body(skill_id, creates[sid], slug, user.email, now, now)
+
     skill = await db.get(Skill, skill_id)
     if not skill:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Skill not found")
@@ -171,8 +333,22 @@ async def toggle_agent_skill(user: AIAdminUser, db: DbSession, request: Request,
     if skill.scope == "agent" and skill.agent_slug != slug:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Skill not found for this agent")
 
+    if skill.scope == "agent" and agent is not None and agent.is_published:
+        draft = dict(agent.draft_config or {})
+        sid = str(skill_id)
+        edits = dict(draft.get("skill_edits", {}))
+        base = edits.get(sid, {
+            "name": skill.name, "description": skill.description,
+            "content": skill.content, "is_enabled": skill.is_enabled,
+        })
+        merged = {**base, "is_enabled": not base.get("is_enabled", skill.is_enabled)}
+        edits[sid] = merged
+        draft["skill_edits"] = edits
+        agent.draft_config = draft
+        await db.commit()
+        return _skill_out_from_body(skill_id, merged, slug, skill.created_by, skill.created_at, datetime.now(timezone.utc))
+
     if skill.scope == "shared":
-        agent = await db.scalar(select(AgentSettings).where(AgentSettings.slug == slug))
         if agent is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent not found")
 

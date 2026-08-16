@@ -164,6 +164,33 @@ async def test_create_agent_skill(client, admin_headers, session_factory, mock_r
     mock_runtime.refresh_graph.assert_awaited_once()
 
 
+async def test_create_agent_skill_on_published_agent_stages_as_draft(client, admin_headers, session_factory, mock_runtime):
+    """Adding a skill to an already-published agent must not go live
+    immediately -- it should stage in draft_config, same as every other
+    field edit, so the agent shows unpublished changes until published."""
+    await _seed_agent(session_factory, slug="hr", is_published=True)
+
+    res = await client.post(
+        "/api/admin/agents/hr/skills",
+        headers=admin_headers,
+        json={"name": "Agent Skill", "description": "desc"},
+    )
+    assert res.status_code == 201
+    body = res.json()
+    assert body["scope"] == "agent"
+    mock_runtime.refresh_graph.assert_not_awaited()
+
+    async with session_factory() as session:
+        from sqlalchemy import select
+        no_real_row = await session.scalar(select(Skill).where(Skill.name == "Agent Skill"))
+        assert no_real_row is None
+
+        agent = await session.scalar(select(AgentSettings).where(AgentSettings.slug == "hr"))
+        assert agent.draft_config is not None
+        assert body["id"] in agent.draft_config["skill_creates"]
+        assert agent.draft_config["skill_creates"][body["id"]]["name"] == "Agent Skill"
+
+
 async def test_update_agent_skill_wrong_slug_not_found(client, admin_headers, session_factory):
     await _seed_agent(session_factory, slug="hr")
     skill = await _seed_skill(session_factory, scope="agent", agent_slug="sales")
@@ -187,6 +214,28 @@ async def test_update_agent_skill(client, admin_headers, session_factory, mock_r
     mock_runtime.refresh_graph.assert_awaited_once()
 
 
+async def test_update_agent_skill_on_published_agent_stages_edit_not_live(client, admin_headers, session_factory, mock_runtime):
+    await _seed_agent(session_factory, slug="hr", is_published=True)
+    skill = await _seed_skill(session_factory, scope="agent", agent_slug="hr", name="Old Name")
+
+    res = await client.put(
+        f"/api/admin/agents/hr/skills/{skill.id}",
+        headers=admin_headers,
+        json={"name": "Renamed"},
+    )
+    assert res.status_code == 200
+    assert res.json()["name"] == "Renamed"
+    mock_runtime.refresh_graph.assert_not_awaited()
+
+    async with session_factory() as session:
+        from sqlalchemy import select
+        live = await session.get(Skill, skill.id)
+        assert live.name == "Old Name"
+
+        agent = await session.scalar(select(AgentSettings).where(AgentSettings.slug == "hr"))
+        assert agent.draft_config["skill_edits"][str(skill.id)]["name"] == "Renamed"
+
+
 async def test_delete_agent_skill_wrong_slug_not_found(client, admin_headers, session_factory):
     skill = await _seed_skill(session_factory, scope="agent", agent_slug="sales")
     res = await client.delete(f"/api/admin/agents/hr/skills/{skill.id}", headers=admin_headers)
@@ -198,6 +247,39 @@ async def test_delete_agent_skill(client, admin_headers, session_factory, mock_r
     res = await client.delete(f"/api/admin/agents/hr/skills/{skill.id}", headers=admin_headers)
     assert res.status_code == 204
     mock_runtime.refresh_graph.assert_awaited_once()
+
+
+async def test_delete_agent_skill_on_published_agent_stages_delete_not_live(client, admin_headers, session_factory, mock_runtime):
+    await _seed_agent(session_factory, slug="hr", is_published=True)
+    skill = await _seed_skill(session_factory, scope="agent", agent_slug="hr")
+
+    res = await client.delete(f"/api/admin/agents/hr/skills/{skill.id}", headers=admin_headers)
+    assert res.status_code == 204
+    mock_runtime.refresh_graph.assert_not_awaited()
+
+    async with session_factory() as session:
+        from sqlalchemy import select
+        still_there = await session.get(Skill, skill.id)
+        assert still_there is not None
+
+        agent = await session.scalar(select(AgentSettings).where(AgentSettings.slug == "hr"))
+        assert str(skill.id) in agent.draft_config["skill_deletes"]
+
+
+async def test_list_agent_skills_merges_pending_creates_edits_and_deletes(client, admin_headers, session_factory):
+    kept = await _seed_skill(session_factory, scope="agent", agent_slug="hr", name="Kept")
+    edited = await _seed_skill(session_factory, scope="agent", agent_slug="hr", name="Old Name")
+    deleted = await _seed_skill(session_factory, scope="agent", agent_slug="hr", name="Doomed")
+    await _seed_agent(session_factory, slug="hr", is_published=True, draft_config={
+        "skill_creates": {"11111111-1111-1111-1111-111111111111": {"name": "Pending", "description": "d"}},
+        "skill_edits": {str(edited.id): {"name": "New Name"}},
+        "skill_deletes": [str(deleted.id)],
+    })
+
+    res = await client.get("/api/admin/agents/hr/skills", headers=admin_headers)
+    assert res.status_code == 200
+    names = {s["name"] for s in res.json()}
+    assert names == {"Kept", "New Name", "Pending"}
 
 
 # ---------------------------------------------------------------------------

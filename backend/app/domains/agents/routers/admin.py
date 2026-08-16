@@ -1,6 +1,7 @@
 """Admin agent settings API."""
 
 import json
+import uuid
 from datetime import datetime
 from typing import Any
 
@@ -633,8 +634,42 @@ async def publish_agent(
             for sid in draft["skill_ids"]:
                 db.add(AgentSkill(agent_slug=slug, skill_id=sid))
 
+        if draft.get("skill_creates"):
+            for body in draft["skill_creates"].values():
+                db.add(Skill(
+                    name=body["name"], description=body["description"], content=body.get("content", ""),
+                    scope="agent", agent_slug=slug, is_enabled=body.get("is_enabled", True),
+                    created_by=user.email,
+                ))
+
+        if draft.get("skill_edits"):
+            edit_ids = [uuid.UUID(sid) for sid in draft["skill_edits"]]
+            edited_skills = (await db.execute(
+                select(Skill).where(Skill.id.in_(edit_ids))
+            )).scalars().all()
+            for skill in edited_skills:
+                edit = draft["skill_edits"].get(str(skill.id))
+                if not edit:
+                    continue
+                if "name" in edit:
+                    skill.name = edit["name"]
+                if "description" in edit:
+                    skill.description = edit["description"]
+                if "content" in edit:
+                    skill.content = edit["content"]
+                if "is_enabled" in edit:
+                    skill.is_enabled = edit["is_enabled"]
+
+        if draft.get("skill_deletes"):
+            delete_ids = [uuid.UUID(sid) for sid in draft["skill_deletes"]]
+            to_delete = (await db.execute(
+                select(Skill).where(Skill.id.in_(delete_ids))
+            )).scalars().all()
+            for skill in to_delete:
+                await db.delete(skill)
+
         for key, value in draft.items():
-            if key == "skill_ids":
+            if key in ("skill_ids", "skill_creates", "skill_edits", "skill_deletes"):
                 continue
             if hasattr(row, key):
                 setattr(row, key, value)
