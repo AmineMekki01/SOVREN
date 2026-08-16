@@ -100,6 +100,21 @@ describe("AdminAuditLogPage", () => {
     expect(screen.getByText("auditLog.nextPage").closest("button")).toBeDisabled();
   });
 
+  it("shows an inline note when the actor list fails to load, without blocking the log table", async () => {
+    vi.mocked(api.listUsers).mockRejectedValue(new Error("network down"));
+    render(<AdminAuditLog />);
+
+    expect(await screen.findByText("jane@example.com")).toBeInTheDocument();
+    expect(await screen.findByText("auditLog.actorsLoadFailed")).toBeInTheDocument();
+  });
+
+  it("does not show the actor-load note when the actor list loads fine", async () => {
+    render(<AdminAuditLog />);
+
+    await screen.findByText("jane@example.com");
+    expect(screen.queryByText("auditLog.actorsLoadFailed")).not.toBeInTheDocument();
+  });
+
   it("advances to the next page when a full page of results implies more exist", async () => {
     const user = userEvent.setup();
     const fullPage = Array.from({ length: 20 }, (_, i) => makeEntry({ id: `log-${i}` }));

@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 
 import { getToken } from "@/lib/api";
+import type { SourceInfo } from "@/pages/chat/hooks/useChatStream";
 
 export interface DeepResearchStep {
   step: string;
@@ -11,7 +12,7 @@ export interface DeepResearchCallbacks {
   onStep?: (step: DeepResearchStep) => void;
   onClarification?: (question: string, messageId?: string) => void;
   onToken: (delta: string) => void;
-  onSources?: (sources: any[]) => void;
+  onSources?: (sources: SourceInfo[]) => void;
   onDone?: (messageId: string, title?: string, hasTrace?: boolean) => void;
   onError?: (detail: string) => void;
 }

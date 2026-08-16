@@ -403,6 +403,7 @@
     "prevPage": "Précédent",
     "nextPage": "Suivant",
     "loadFailed": "Échec du chargement du journal d'audit",
+    "actorsLoadFailed": "Impossible de charger les acteurs — le filtrage par acteur est indisponible",
     "empty": "Aucune entrée pour le moment.",
     "columnWhen": "Quand",
     "columnActor": "Acteur",

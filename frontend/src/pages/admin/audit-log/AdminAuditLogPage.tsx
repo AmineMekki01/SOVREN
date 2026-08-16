@@ -27,6 +27,7 @@ export default function AdminAuditLog() {
   const [actionFilter, setActionFilter] = useState<string>("");
   const [actorFilter, setActorFilter] = useState<string>("");
   const [users, setUsers] = useState<DbUser[]>([]);
+  const [usersError, setUsersError] = useState(false);
 
   const refresh = useCallback(async (action: string, actorEmail: string, pageNum: number) => {
     setPageLoading(true);
@@ -55,7 +56,7 @@ export default function AdminAuditLog() {
   };
 
   useEffect(() => {
-    api.listUsers().then(setUsers).catch(() => {});
+    api.listUsers().then(setUsers).catch(() => setUsersError(true));
   }, []);
 
   useEffect(() => {
@@ -94,6 +95,9 @@ export default function AdminAuditLog() {
             </option>
           ))}
         </select>
+        {usersError && (
+          <span className="text-xs text-danger">{t("auditLog.actorsLoadFailed")}</span>
+        )}
 
         <div className="flex flex-wrap items-center gap-2">
           <button

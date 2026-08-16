@@ -403,6 +403,7 @@
     "prevPage": "Previous",
     "nextPage": "Next",
     "loadFailed": "Failed to load audit log",
+    "actorsLoadFailed": "Couldn't load actors — filtering by actor is unavailable",
     "empty": "No audit entries yet.",
     "columnWhen": "When",
     "columnActor": "Actor",
