@@ -723,7 +723,7 @@ async def test_restore_agent_version(client, admin_headers, session_factory):
         v1 = AgentVersion(
             agent_settings_id=agent.id,
             version_number=1,
-            config={"name": "HR", "system_prompt": "old prompt", "llm_model": "glm-5.2", "retrieval_top_k": 5, "retrieval_enabled": True, "web_search_enabled": False, "connected_sources": [], "tools": [], "is_orchestrator": False, "routes_to": [], "mode_profile": None, "visibility": "all", "created_by": None, "allow_uploads": True, "allowed_users": [], "agent_type": "standard", "research_config": None},
+            config={"name": "HR", "system_prompt": "old prompt", "llm_model": "glm-5.2", "retrieval_top_k": 5, "retrieval_enabled": True, "web_search_enabled": False, "connected_sources": [], "tools": [], "is_orchestrator": False, "routes_to": [], "visibility": "all", "created_by": None, "allow_uploads": True, "allowed_users": [], "agent_type": "standard", "research_config": None},
             notes="v1",
         )
         session.add(v1)

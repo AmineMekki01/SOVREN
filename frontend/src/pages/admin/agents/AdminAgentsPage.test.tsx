@@ -193,7 +193,6 @@ function makeAgent(overrides: Partial<AgentSetting> = {}): AgentSetting {
     is_router: false,
     routes_to: [],
     suggested_prompts: [],
-    mode_profile: null,
     visibility: "all",
     created_by: null,
     allow_uploads: true,

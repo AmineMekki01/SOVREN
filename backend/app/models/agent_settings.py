@@ -18,7 +18,6 @@ class AgentSettings(Base):
     - Retrieval settings
     - Web search settings
     - Connected knowledge sources
-    - Mode-specific profiles
     - Draft/publish versioning support
     """
     __tablename__ = "agent_settings"
@@ -46,7 +45,6 @@ class AgentSettings(Base):
     is_orchestrator: Mapped[bool] = mapped_column(nullable=False, server_default="0")
     is_router: Mapped[bool] = mapped_column(nullable=False, server_default="0")
     routes_to: Mapped[list[str] | None] = mapped_column(JSON(), nullable=True)
-    mode_profile: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
     visibility: Mapped[str] = mapped_column(
         String(20), nullable=False, server_default="all"
     )

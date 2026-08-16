@@ -59,7 +59,6 @@ class AgentSettingOut(BaseModel):
     - Configuration settings
     - Retrieval and search settings
     - Connected knowledge sources
-    - Mode-specific profiles
     """
     id: UUID
     slug: str
@@ -78,7 +77,6 @@ class AgentSettingOut(BaseModel):
     is_router: bool
     routes_to: list[str] | None
     suggested_prompts: list[str] | None
-    mode_profile: dict[str, Any] | None
     visibility: str
     created_by: str | None
     allow_uploads: bool
@@ -107,7 +105,6 @@ class AgentSettingUpdate(BaseModel):
     - Configuration settings
     - Retrieval and search settings
     - Connected knowledge sources
-    - Mode-specific profiles
     """
     name: str | None = None
     description: str | None = None
@@ -124,7 +121,6 @@ class AgentSettingUpdate(BaseModel):
     is_router: bool = False
     routes_to: list[str] | None = None
     suggested_prompts: list[str] | None = None
-    mode_profile: dict[str, Any] | None = None
     visibility: str | None = "all"
     created_by: str | None = None
     allow_uploads: bool = True
@@ -163,7 +159,6 @@ class AgentSettingCreate(BaseModel):
     is_router: bool = False
     routes_to: list[str] | None = None
     suggested_prompts: list[str] | None = None
-    mode_profile: dict[str, Any] | None = None
     visibility: str | None = "all"
     created_by: str | None = None
     allow_uploads: bool = True
@@ -220,7 +215,6 @@ class AgentDraftSave(BaseModel):
     is_router: bool = False
     routes_to: list[str] | None = None
     suggested_prompts: list[str] | None = None
-    mode_profile: dict[str, Any] | None = None
     visibility: str | None = "all"
     created_by: str | None = None
     allow_uploads: bool = True

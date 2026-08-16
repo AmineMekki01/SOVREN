@@ -49,7 +49,7 @@ function makeAgent(overrides: Partial<AgentSetting> = {}): AgentSetting {
     id: "agent-1", slug: "existing-agent", name: "Existing", description: "", llm_model: null,
     system_prompt: "", retrieval_top_k: 5, retrieval_enabled: true, web_search_enabled: false,
     web_search_max_results: 5, jira_tickets_limit: 20, connected_sources: [], tools: [],
-    is_orchestrator: false, is_router: false, routes_to: [], suggested_prompts: [], mode_profile: null,
+    is_orchestrator: false, is_router: false, routes_to: [], suggested_prompts: [],
     visibility: "all", created_by: null, allow_uploads: true, allowed_users: [], beta_users: [],
     agent_type: "standard", research_config: null,
     legal_config: null, memory_enabled: false,

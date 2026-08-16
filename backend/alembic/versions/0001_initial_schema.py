@@ -150,7 +150,6 @@ def upgrade() -> None:
         sa.Column("connected_sources", sa.JSON(), nullable=True, server_default="[]"),
         sa.Column("tools", sa.JSON(), nullable=True, server_default="[]"),
         sa.Column("suggested_prompts", sa.JSON(), nullable=True, server_default="[]"),
-        sa.Column("mode_profile", sa.JSON(), nullable=True),
         sa.Column("is_orchestrator", sa.Boolean(), nullable=False, server_default=sa.false()),
         sa.Column("is_router", sa.Boolean(), nullable=False, server_default=sa.false()),
         sa.Column("routes_to", sa.JSON(), nullable=True),
