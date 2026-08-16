@@ -177,7 +177,7 @@ def _extract_and_record_tokens(
             )
         )
     except Exception:
-        logger.debug("Could not extract/record token usage", exc_info=True)
+        logger.warning("Could not extract/record token usage", exc_info=True)
 
 
 def set_workflow_usage_context(*, user_id, conversation_id, agent_slug: str) -> Token:
@@ -223,7 +223,7 @@ def _record_usage_from_context(response, model_name: str) -> None:
             )
         )
     except Exception:
-        logger.debug("Could not extract/record token usage for internal call", exc_info=True)
+        logger.warning("Could not extract/record token usage for internal call", exc_info=True)
 
 
 def get_builtin_chat_spec() -> AgentSpec:

@@ -664,6 +664,11 @@ def _make_stream_response(
                 elif isinstance(exc, (litellm.exceptions.Timeout, litellm.exceptions.ServiceUnavailableError, litellm.exceptions.APIConnectionError)):
                     detail = "The AI service took too long to respond. Please try again."
                     category = "timeout"
+                elif isinstance(exc, litellm.exceptions.AuthenticationError):
+                    # A rotated/expired key fails deterministically -- telling the
+                    # user to retry would just have them hit this again.
+                    detail = "The AI service is not configured correctly. Please contact an administrator."
+                    category = "authentication"
             except Exception:
                 pass
 

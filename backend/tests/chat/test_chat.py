@@ -409,6 +409,50 @@ async def test_chat_stream_persists_timeout_error(client, auth_headers, chat_env
         assert msg.error_category == "timeout"
 
 
+async def test_chat_stream_persists_authentication_error(client, auth_headers, chat_env, monkeypatch, session_factory):
+    """A rotated/expired key fails deterministically -- the user must not be
+    told to just retry, unlike the rate-limit/timeout cases above."""
+    import uuid as uuid_mod
+    import litellm
+    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+    from sqlalchemy import select
+    from app.models import Message
+
+    async def raising_agenerate(self, *args, **kwargs):
+        raise litellm.exceptions.AuthenticationError(
+            message="invalid api key", model="mistral-large-2512", llm_provider="mistral"
+        )
+
+    async def raising_astream(self, *args, **kwargs):
+        raise litellm.exceptions.AuthenticationError(
+            message="invalid api key", model="mistral-large-2512", llm_provider="mistral"
+        )
+        yield
+
+    monkeypatch.setattr(GenericFakeChatModel, "_agenerate", raising_agenerate)
+    monkeypatch.setattr(GenericFakeChatModel, "_astream", raising_astream)
+
+    convo = (await client.post("/api/conversations", headers=auth_headers)).json()
+    res = await client.post(
+        f"/api/chat/{convo['id']}/stream",
+        headers=auth_headers,
+        json={"content": "What is the vacation policy?"},
+    )
+    assert res.status_code == 200
+    assert "event: error" in res.text
+    assert "try again" not in res.text.lower()
+
+    async with session_factory() as session:
+        result = await session.execute(
+            select(Message).where(
+                Message.conversation_id == uuid_mod.UUID(convo["id"]), Message.role == "assistant"
+            )
+        )
+        msg = result.scalar_one()
+        assert msg.status == "error"
+        assert msg.error_category == "authentication"
+
+
 async def test_chat_stream_persists_unknown_error(client, auth_headers, chat_env, monkeypatch, session_factory):
     import uuid as uuid_mod
     from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
