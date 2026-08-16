@@ -174,6 +174,31 @@ describe("AdminUsersPage", () => {
     await waitFor(() => expect(screen.queryByText("jane@example.com")).not.toBeInTheDocument());
   });
 
+  it("disables the deactivate button while the request is in flight, preventing a second click from firing it again", async () => {
+    // Re-query the button at each step rather than holding one DOM reference:
+    // the suite's non-memoized `t` mock (see the invite test's comment above)
+    // makes `refresh` refire on every render, and each refire's `setLoading(true)`
+    // unmounts the table behind a spinner and remounts a fresh one -- a held
+    // reference from before that would go stale (detached) across the remount.
+    const user = userEvent.setup();
+    let resolveUpdate: (u: DbUser) => void;
+    vi.mocked(api.updateUser).mockImplementation(
+      () => new Promise((resolve) => { resolveUpdate = resolve; })
+    );
+    const getToggleButton = () => screen.getByRole("button", { name: /^users\.(de)?activate$/ });
+    renderPage();
+
+    await screen.findByText("jane@example.com");
+    await user.click(getToggleButton());
+
+    await waitFor(() => expect(getToggleButton()).toBeDisabled());
+    await user.click(getToggleButton());
+    expect(api.updateUser).toHaveBeenCalledTimes(1);
+
+    resolveUpdate!(makeDbUser({ is_active: false }));
+    await waitFor(() => expect(getToggleButton()).not.toBeDisabled());
+  });
+
   it("disables the role select and deactivate button for the current user's own row", async () => {
     vi.mocked(api.listUsers).mockResolvedValue([makeDbUser({ id: "user-1", email: "admin@example.com" })]);
     renderPage();

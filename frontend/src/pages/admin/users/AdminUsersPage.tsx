@@ -27,6 +27,7 @@ export default function AdminUsers() {
   const [inviting, setInviting] = useState(false);
   const [inviteError, setInviteError] = useState("");
   const [inviteSuccess, setInviteSuccess] = useState("");
+  const [savingUserId, setSavingUserId] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -64,29 +65,38 @@ export default function AdminUsers() {
   }
 
   async function handleRoleChange(u: DbUser, role: "user" | "admin" | "ai_admin") {
+    setSavingUserId(u.id);
     try {
       const updated = await api.updateUser(u.id, { role });
       setUsers((rows) => rows.map((r) => (r.id === u.id ? updated : r)));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : t("users.updateFailed"));
+    } finally {
+      setSavingUserId(null);
     }
   }
 
   async function handleToggleActive(u: DbUser) {
+    setSavingUserId(u.id);
     try {
       const updated = await api.updateUser(u.id, { is_active: !u.is_active });
       setUsers((rows) => rows.map((r) => (r.id === u.id ? updated : r)));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : t("users.updateFailed"));
+    } finally {
+      setSavingUserId(null);
     }
   }
 
   async function handleResendInvite(u: DbUser) {
+    setSavingUserId(u.id);
     try {
       const updated = await api.resendInvite(u.id);
       setUsers((rows) => rows.map((r) => (r.id === u.id ? updated : r)));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : t("users.updateFailed"));
+    } finally {
+      setSavingUserId(null);
     }
   }
 
@@ -183,6 +193,7 @@ export default function AdminUsers() {
             <tbody>
               {users.map((u) => {
                 const isSelf = u.id === currentUser?.id;
+                const isSaving = savingUserId === u.id;
                 const isPendingInvite = u.invite_status === "pending" || u.invite_status === "expired";
                 const statusLabel = isPendingInvite
                   ? u.invite_status === "pending"
@@ -204,7 +215,7 @@ export default function AdminUsers() {
                     <TCell>
                       <Select
                         value={u.role}
-                        disabled={isSelf}
+                        disabled={isSelf || isSaving}
                         onChange={(e) => handleRoleChange(u, e.target.value as "user" | "admin" | "ai_admin")}
                         className="h-8 w-auto text-xs"
                       >
@@ -219,7 +230,7 @@ export default function AdminUsers() {
                     <TCell align="right">
                       {isPendingInvite ? (
                         <div className="flex justify-end gap-2">
-                          <Button variant="secondary" size="sm" onClick={() => handleResendInvite(u)}>
+                          <Button variant="secondary" size="sm" onClick={() => handleResendInvite(u)} disabled={isSaving}>
                             {t("users.resendInvite")}
                           </Button>
                           <Button variant="danger" size="sm" onClick={() => handleCancelInvite(u)}>
@@ -227,7 +238,7 @@ export default function AdminUsers() {
                           </Button>
                         </div>
                       ) : (
-                        <Button variant="secondary" size="sm" onClick={() => handleToggleActive(u)} disabled={isSelf}>
+                        <Button variant="secondary" size="sm" onClick={() => handleToggleActive(u)} disabled={isSelf || isSaving}>
                           {u.is_active === false ? t("users.activate") : t("users.deactivate")}
                         </Button>
                       )}
