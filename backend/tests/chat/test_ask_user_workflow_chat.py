@@ -159,6 +159,78 @@ async def test_ask_user_node_pauses_the_turn_and_shows_a_pending_question(client
     assert pq["answer"] is None
 
 
+async def test_pausing_finds_this_tenant_workflow_not_a_same_named_decoy_from_another_tenant(
+    client, auth_headers, ask_user_chat_env, session_factory,
+):
+    """Regression: workflow slugs are only unique per (tenant_id,
+    owner_agent_slug, slug) -- a same-named workflow row belonging to a
+    different tenant must never be the one a paused run gets stamped with.
+    """
+    import uuid
+
+    from sqlalchemy import select
+
+    from app.models import WorkflowPausedRun
+
+    other_tenant_id = uuid.uuid4()
+    async with session_factory() as session:
+        # Delete and re-insert the fixture's real "shipping" row *after* the
+        # decoy, so an unscoped, unordered query (the pre-fix behavior) would
+        # deterministically hit the decoy first on SQLite's rowid-ordered
+        # full table scan -- inserting the decoy second wouldn't actually
+        # exercise the collision, since the real row already has the lower
+        # rowid from the fixture's own setup.
+        real_workflow_before = await session.scalar(
+            select(AgentWorkflow).where(AgentWorkflow.owner_agent_slug == "hr-ask-user-test", AgentWorkflow.slug == "shipping")
+        )
+        await session.delete(real_workflow_before)
+        await session.flush()
+
+        session.add(AgentWorkflow(
+            tenant_id=other_tenant_id,
+            owner_agent_slug="hr-ask-user-test", slug="shipping", name="Shipping (other tenant's decoy)",
+            trigger_description="Use this to arrange shipping.",
+            enabled=True, is_published=True, definition=WORKFLOW_DEFINITION,
+        ))
+        await session.flush()
+
+        session.add(AgentWorkflow(
+            owner_agent_slug="hr-ask-user-test", slug="shipping", name="Shipping",
+            trigger_description="Use this to arrange shipping.",
+            enabled=True, is_published=True, definition=WORKFLOW_DEFINITION,
+        ))
+        await session.commit()
+
+    convo = (await client.post("/api/conversations", headers=auth_headers)).json()
+    res = await client.post(
+        f"/api/chat/{convo['id']}/stream",
+        headers=auth_headers,
+        json={"content": "please arrange shipping", "agent": "hr-ask-user-test"},
+    )
+    assert res.status_code == 200
+
+    async with session_factory() as session:
+        real_workflow = await session.scalar(
+            select(AgentWorkflow).where(
+                AgentWorkflow.owner_agent_slug == "hr-ask-user-test",
+                AgentWorkflow.slug == "shipping",
+                AgentWorkflow.tenant_id != other_tenant_id,
+            )
+        )
+        paused = await session.scalar(
+            select(WorkflowPausedRun).where(WorkflowPausedRun.conversation_id == uuid.UUID(convo["id"]))
+        )
+        assert paused is not None
+        assert paused.agent_workflow_id == real_workflow.id
+
+    # And resuming with the answer must actually work, not 500 -- proving the
+    # paused-run row points at a workflow this tenant can actually load.
+    answer_res = await client.post(
+        f"/api/chat/{convo['id']}/pending-question/answer", headers=auth_headers, json={"answer": "Paris"},
+    )
+    assert answer_res.status_code == 200
+
+
 async def test_ask_user_pause_stops_the_turn_without_a_spurious_extra_reply(client, auth_headers, ask_user_chat_env):
     """Regression: once the tool call pauses on ask_office, the graph must
     stop the turn immediately -- it must not loop back into the agent node

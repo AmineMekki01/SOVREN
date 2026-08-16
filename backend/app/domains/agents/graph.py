@@ -1027,12 +1027,14 @@ async def _create_pending_question_records(
     invocation); AgentState.conversation_id is only available here, at the
     tools-node call site.
     """
+    from app.core.tenant_context import get_current_tenant
     from app.db.session import async_session_factory
     from app.models import AgentWorkflow, Message, WorkflowPausedRun
 
     from sqlalchemy import select
 
     conversation_uuid = uuid.UUID(conversation_id)
+    tenant_id = get_current_tenant()
 
     async with async_session_factory() as session:
         existing = await session.scalar(
@@ -1042,7 +1044,11 @@ async def _create_pending_question_records(
             return "A question is already pending for this conversation -- waiting for the user's answer before continuing.", None
 
         workflow = await session.scalar(
-            select(AgentWorkflow).where(AgentWorkflow.slug == agent_workflow_slug)
+            select(AgentWorkflow).where(
+                AgentWorkflow.tenant_id == tenant_id,
+                AgentWorkflow.owner_agent_slug == owner_agent_slug,
+                AgentWorkflow.slug == agent_workflow_slug,
+            )
         )
         pending_question = {
             "node_id": artifact["paused_at_node_id"],

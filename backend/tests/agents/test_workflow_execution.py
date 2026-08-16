@@ -1510,8 +1510,12 @@ async def test_create_pending_question_records_backs_off_instead_of_crashing_on_
     monkeypatch.setattr("app.db.session.async_session_factory", session_factory)
     conversation_id = await _make_conversation_for_pending_question(session_factory, "wf-pq-agent-2", "shipping")
 
-    first, first_payload = await _create_pending_question_records(str(conversation_id), "shipping", _pending_question_artifact("ask_a"))
-    second, second_payload = await _create_pending_question_records(str(conversation_id), "shipping", _pending_question_artifact("ask_b"))
+    first, first_payload = await _create_pending_question_records(
+        str(conversation_id), "shipping", _pending_question_artifact("ask_a"), owner_agent_slug="wf-pq-agent-2",
+    )
+    second, second_payload = await _create_pending_question_records(
+        str(conversation_id), "shipping", _pending_question_artifact("ask_b"), owner_agent_slug="wf-pq-agent-2",
+    )
 
     assert "follow-up question" in first
     assert first_payload is not None
