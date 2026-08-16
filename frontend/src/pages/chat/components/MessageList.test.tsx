@@ -427,7 +427,7 @@ describe("MessageList", () => {
     const messages: DisplayMessage[] = [
       { id: "m1", serverId: "server-1", role: "user", content: "Original question", agent_id: null },
     ];
-    renderList({ messages, onEditMessage });
+    renderList({ messages, onEditMessage, canEdit: true });
 
     await user.click(screen.getByTitle("chat.messages.editMessage"));
     const textarea = screen.getByDisplayValue("Original question");
@@ -435,6 +435,16 @@ describe("MessageList", () => {
     await user.type(textarea, "Edited question{Enter}");
 
     expect(onEditMessage).toHaveBeenCalledWith("server-1", "Edited question");
+  });
+
+  it("hides the edit button on a user message while a response is streaming elsewhere", () => {
+    const onEditMessage = vi.fn();
+    const messages: DisplayMessage[] = [
+      { id: "m1", serverId: "server-1", role: "user", content: "Original question", agent_id: null },
+    ];
+    renderList({ messages, onEditMessage, canEdit: false });
+
+    expect(screen.queryByTitle("chat.messages.editMessage")).not.toBeInTheDocument();
   });
 
   it("renderAction renders extra content under non-streaming assistant messages", () => {

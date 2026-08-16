@@ -147,6 +147,31 @@ async def test_turn_under_cap_reserves_and_then_releases_its_credit_claim(
         assert plan.reserved_eur == pytest.approx(0.0)
 
 
+async def test_turn_estimates_correctly_for_auto_mode_on_a_reasoning_capable_model(
+    client, auth_headers, credit_chat_env, default_tenant_row,
+):
+    """estimate_message_cost_usd only knows quick/mid/deep -- "auto" (the
+    request default, see ChatRequest.mode) has to be resolved to one of those
+    before it reaches that function, or indexing REASONING_OUTPUT_MULTIPLIER
+    raises KeyError. That branch is only reached for a model with
+    supports_reasoning_effort=True, which the shared fixture's default model
+    (mistral-large-2512) isn't -- hence the dedicated model override here."""
+    session_factory = credit_chat_env
+    fastapi_app.state.runtime.agent_registry["hr"] = AgentSpec(
+        slug="hr", name="HR", description="HR", system_prompt="You are HR.", tools=[],
+        default_model="gpt-5.6-luna",
+    )
+    await _seed_plan_and_spend(session_factory, default_tenant_row, monthly_credits=100000, spend_usd=0.0)
+
+    convo = (await client.post("/api/conversations", headers=auth_headers)).json()
+    res = await client.post(
+        f"/api/chat/{convo['id']}/stream", headers=auth_headers, json={"content": "hello", "agent": "hr"},
+    )
+    assert res.status_code == 200
+    assert "event: error" not in res.text
+    assert "Hello from the fake agent" in res.text
+
+
 async def test_concurrent_turns_only_send_one_cutoff_alert(monkeypatch, session_factory, default_tenant_row):
     """Regression: two turns racing (double-submit, retry) can both fetch
     the plan with cutoff_alerted_at=None before either commits. The claim

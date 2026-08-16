@@ -12,6 +12,7 @@ from sse_starlette.sse import EventSourceResponse
 from app.domains.agents.content import as_text
 from app.core.pricing import credits_to_eur, estimate_message_cost_usd, usd_cost_to_billed_eur
 from app.domains.agents.catalogue import DEFAULT_MODEL
+from app.domains.agents.context import auto_select_mode
 from app.domains.agents.graph import _clean_citations, _spawn_background, build_graph
 from app.domains.usage.services.credit_alerts import notify_tenant_admins
 from app.domains.agents.runtime import RuntimeDep
@@ -312,6 +313,11 @@ def _make_stream_response(
         # at the bottom no matter how this generator exits (success, error,
         # or client disconnect/cancellation).
         reserved_credit_eur: float | None = None
+        # Bound before anything that could raise, so the except block's error-
+        # message persistence never itself crashes with UnboundLocalError and
+        # silently drops the real error (see credit-check estimate below, which
+        # can raise before this would otherwise have been set).
+        routed_agent = agent
         try:
             message_id = str(uuid.uuid4())
             trace_id = message_id.replace("-", "")
@@ -381,8 +387,13 @@ def _make_stream_response(
                         # both pass (see reserve_tenant_credit's docstring).
                         spec = draft_registry.get(agent) or draft_registry.get(entry_agent)
                         model_for_estimate = spec.default_model if spec else DEFAULT_MODEL
+                        # estimate_message_cost_usd only knows quick/mid/deep -- "auto"
+                        # (the request default) isn't resolved to one of those until
+                        # the agent node runs, so resolve it here the same way the
+                        # graph does, rather than guessing or crashing on a KeyError.
+                        estimate_mode = auto_select_mode(llm_content) if mode == "auto" else mode
                         estimate_eur = usd_cost_to_billed_eur(
-                            estimate_message_cost_usd(model_for_estimate, mode),
+                            estimate_message_cost_usd(model_for_estimate, estimate_mode),
                             app_settings.usd_to_eur_rate,
                         )
                         if await reserve_tenant_credit(tenant_id, used_eur, estimate_eur, cap_eur):
@@ -412,7 +423,6 @@ def _make_stream_response(
                     await maybe_alert_threshold(plan, used_pct)
 
             assistant_text = ""
-            routed_agent = agent
             sources: list[dict] = []
             charts: dict = {}
             workflow_runs: list[dict] = []

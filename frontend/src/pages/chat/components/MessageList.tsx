@@ -60,6 +60,7 @@ interface MessageListProps {
   onEditMessage?: (messageId: string, newContent: string) => void;
   onAnswerPendingQuestion?: (messageId: string, answer: string) => void;
   canRegenerate?: boolean;
+  canEdit?: boolean;
   isAdmin?: boolean;
 }
 
@@ -453,6 +454,7 @@ export default function MessageList({
   onEditMessage,
   onAnswerPendingQuestion,
   canRegenerate,
+  canEdit,
   isAdmin,
 }: MessageListProps) {
   const { t } = useTranslation();
@@ -530,7 +532,7 @@ export default function MessageList({
               {m.role === "user" ? (
                 <div className="flex flex-col items-end gap-1.5">
                   <div className="flex items-center gap-2">
-                    {!m.streaming && onEditMessage && editingId !== m.id && (
+                    {!m.streaming && canEdit && onEditMessage && editingId !== m.id && (
                       <button
                         onClick={() => startEdit(m)}
                         className="p-0.5 text-tertiary opacity-0 transition group-hover:opacity-100 hover:bg-hover hover:text-secondary"

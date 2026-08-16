@@ -852,6 +852,7 @@ export default function ChatPage() {
               onEditMessage={handleEditMessage}
               onAnswerPendingQuestion={handleAnswerPendingQuestion}
               canRegenerate={!isBusy && !!activeId}
+              canEdit={!isBusy && !!activeId}
               isAdmin={isAdmin() || isAIAdmin()}
               renderAction={(msg) => {
                 if (!activeId || msg.role !== "assistant" || msg.streaming || !msg.agent_id) {
