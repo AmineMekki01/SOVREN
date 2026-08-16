@@ -243,6 +243,53 @@ async def test_create_agent_fills_missing_research_config_model_fields(client, a
     assert research_config["max_researcher_iterations"] == 5
 
 
+async def test_create_agent_rejects_out_of_range_research_config_numbers(client, admin_headers, session_factory, monkeypatch):
+    """research_config previously had no server-side validation at all --
+    an out-of-range value saved silently and fed straight into the research
+    subgraph's loop counters. These must now be rejected at save time,
+    matching how retrieval_top_k/web_search_max_results already behave."""
+    await _seed_upload_settings(session_factory, monkeypatch)
+
+    res = await client.post(
+        "/api/admin/agents",
+        headers=admin_headers,
+        json={
+            "slug": "dr-agent-bad", "name": "DR Agent Bad", "agent_type": "deep_research",
+            "research_config": {"max_researcher_iterations": -1},
+        },
+    )
+    assert res.status_code == 422
+
+    res = await client.post(
+        "/api/admin/agents",
+        headers=admin_headers,
+        json={
+            "slug": "dr-agent-bad2", "name": "DR Agent Bad 2", "agent_type": "deep_research",
+            "research_config": {"max_react_tool_calls": 9999},
+        },
+    )
+    assert res.status_code == 422
+
+
+async def test_update_agent_rejects_out_of_range_research_config_numbers(client, admin_headers, session_factory):
+    await _seed_agent(session_factory, slug="dr-existing", agent_type="deep_research")
+
+    res = await client.put(
+        "/api/admin/agents/dr-existing",
+        headers=admin_headers,
+        json={"research_config": {"max_concurrent_research_units": 0}},
+    )
+    assert res.status_code == 422
+
+    res = await client.put(
+        "/api/admin/agents/dr-existing",
+        headers=admin_headers,
+        json={"research_config": {"max_concurrent_research_units": 5}},
+    )
+    assert res.status_code == 200
+    assert res.json()["research_config"]["max_concurrent_research_units"] == 5
+
+
 async def test_create_agent_setting_with_suggested_prompts(client, admin_headers, session_factory, monkeypatch):
     await _seed_upload_settings(session_factory, monkeypatch)
     res = await client.post(

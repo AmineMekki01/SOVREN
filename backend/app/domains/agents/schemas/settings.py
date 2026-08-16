@@ -2,7 +2,26 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, field_validator
+
+
+_RESEARCH_CONFIG_BOUNDS: dict[str, tuple[int, int]] = {
+    "max_researcher_iterations": (1, 10),
+    "max_concurrent_research_units": (1, 10),
+    "max_react_tool_calls": (1, 20),
+}
+
+
+def _validate_research_config(value: dict[str, Any] | None) -> dict[str, Any] | None:
+    if value is None:
+        return value
+    for field_name, (lo, hi) in _RESEARCH_CONFIG_BOUNDS.items():
+        if field_name not in value or value[field_name] is None:
+            continue
+        raw = value[field_name]
+        if isinstance(raw, bool) or not isinstance(raw, int) or not (lo <= raw <= hi):
+            raise ValueError(f"research_config.{field_name} must be an integer between {lo} and {hi}")
+    return value
 
 
 class ModelCostEstimate(BaseModel):
@@ -116,6 +135,8 @@ class AgentSettingUpdate(BaseModel):
     legal_config: dict[str, Any] | None = None
     memory_enabled: bool = False
 
+    _check_research_config = field_validator("research_config")(classmethod(lambda cls, v: _validate_research_config(v)))
+
 
 class AgentSettingCreate(BaseModel):
     """
@@ -152,6 +173,8 @@ class AgentSettingCreate(BaseModel):
     research_config: dict[str, Any] | None = None
     legal_config: dict[str, Any] | None = None
     memory_enabled: bool = False
+
+    _check_research_config = field_validator("research_config")(classmethod(lambda cls, v: _validate_research_config(v)))
 
 
 class AgentVersionOut(BaseModel):
@@ -207,6 +230,8 @@ class AgentDraftSave(BaseModel):
     research_config: dict[str, Any] | None = None
     legal_config: dict[str, Any] | None = None
     memory_enabled: bool = False
+
+    _check_research_config = field_validator("research_config")(classmethod(lambda cls, v: _validate_research_config(v)))
 
 
 class AgentTemplateOut(BaseModel):

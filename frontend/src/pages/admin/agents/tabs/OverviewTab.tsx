@@ -164,7 +164,9 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
                 max={10}
                 value={selected.research_config.max_researcher_iterations}
                 onChange={(e) => {
-                  const rc = { ...selected.research_config!, max_researcher_iterations: parseInt(e.target.value) || 5 };
+                  const parsed = parseInt(e.target.value, 10);
+                  const clamped = Math.min(10, Math.max(1, Number.isNaN(parsed) ? 5 : parsed));
+                  const rc = { ...selected.research_config!, max_researcher_iterations: clamped };
                   setSelected({ ...selected, research_config: rc });
                 }}
               />
@@ -176,7 +178,9 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
                 max={10}
                 value={selected.research_config.max_concurrent_research_units}
                 onChange={(e) => {
-                  const rc = { ...selected.research_config!, max_concurrent_research_units: parseInt(e.target.value) || 3 };
+                  const parsed = parseInt(e.target.value, 10);
+                  const clamped = Math.min(10, Math.max(1, Number.isNaN(parsed) ? 3 : parsed));
+                  const rc = { ...selected.research_config!, max_concurrent_research_units: clamped };
                   setSelected({ ...selected, research_config: rc });
                 }}
               />
@@ -188,7 +192,9 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
                 max={20}
                 value={selected.research_config.max_react_tool_calls}
                 onChange={(e) => {
-                  const rc = { ...selected.research_config!, max_react_tool_calls: parseInt(e.target.value) || 8 };
+                  const parsed = parseInt(e.target.value, 10);
+                  const clamped = Math.min(20, Math.max(1, Number.isNaN(parsed) ? 8 : parsed));
+                  const rc = { ...selected.research_config!, max_react_tool_calls: clamped };
                   setSelected({ ...selected, research_config: rc });
                 }}
               />

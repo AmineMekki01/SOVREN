@@ -284,6 +284,52 @@ describe("OverviewTab", () => {
     );
   });
 
+  it("clamps a research numeric field to its declared max instead of saving it as typed", () => {
+    const setSelected = vi.fn();
+    render(
+      <OverviewTab
+        selected={makeAgent({
+          agent_type: "deep_research",
+          research_config: makeResearchConfig({ max_researcher_iterations: 5 }),
+        })}
+        setSelected={setSelected}
+        users={[]}
+        models={[makeModel()]}
+      />
+    );
+
+    fireEvent.change(screen.getByDisplayValue("5"), { target: { value: "9999" } });
+
+    expect(setSelected).toHaveBeenCalledWith(
+      expect.objectContaining({
+        research_config: expect.objectContaining({ max_researcher_iterations: 10 }),
+      })
+    );
+  });
+
+  it("clamps a research numeric field to its declared min instead of saving a negative value", () => {
+    const setSelected = vi.fn();
+    render(
+      <OverviewTab
+        selected={makeAgent({
+          agent_type: "deep_research",
+          research_config: makeResearchConfig({ max_concurrent_research_units: 3 }),
+        })}
+        setSelected={setSelected}
+        users={[]}
+        models={[makeModel()]}
+      />
+    );
+
+    fireEvent.change(screen.getByDisplayValue("3"), { target: { value: "-5" } });
+
+    expect(setSelected).toHaveBeenCalledWith(
+      expect.objectContaining({
+        research_config: expect.objectContaining({ max_concurrent_research_units: 1 }),
+      })
+    );
+  });
+
   it("uploading a guidelines file parses it through the backend and stores the extracted text", async () => {
     mockParseLegalConfigUpload.mockResolvedValueOnce({
       text: "No unlimited liability.",
