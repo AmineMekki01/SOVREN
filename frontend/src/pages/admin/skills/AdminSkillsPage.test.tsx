@@ -132,4 +132,21 @@ describe("AdminSkillsPage", () => {
     expect(window.confirm).toHaveBeenCalled();
     await waitFor(() => expect(api.deleteSkill).toHaveBeenCalledWith("skill-1"));
   });
+
+  it("shows an error and keeps the skill when deleting fails, instead of closing the popup silently", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listAllSkills).mockResolvedValue([makeSkill()]);
+    vi.mocked(api.deleteSkill).mockRejectedValue(new Error("boom"));
+    render(<AdminSkills />);
+
+    await user.click(await screen.findByText("Refund policy"));
+    await user.click(screen.getByText("skills.delete"));
+
+    expect(await screen.findByText("skills.deleteFailed")).toBeInTheDocument();
+    // The popup stays open on failure, unlike the previous unconditional close.
+    expect(screen.getByText("skills.descriptionLabel")).toBeInTheDocument();
+    // The skill is still in the list -- load() was never reached after the failed delete.
+    // (Matches both the card behind the popup and the popup's own title.)
+    expect(screen.getAllByText("Refund policy").length).toBeGreaterThan(0);
+  });
 });

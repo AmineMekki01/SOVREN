@@ -52,6 +52,7 @@
   "skills": {
     "loadFailed": "Échec du chargement des compétences",
     "saveFailed": "Échec de l'enregistrement de la compétence",
+    "deleteFailed": "Échec de la suppression de la compétence",
     "title": "Bibliothèque de compétences",
     "description": "Compétences partagées pouvant être assignées à tout agent. Les compétences sont des instructions Markdown que les agents lisent à la demande.",
     "newSkill": "Nouvelle compétence",

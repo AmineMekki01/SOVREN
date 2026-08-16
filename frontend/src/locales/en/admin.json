@@ -52,6 +52,7 @@
   "skills": {
     "loadFailed": "Failed to load skills",
     "saveFailed": "Failed to save skill",
+    "deleteFailed": "Failed to delete skill",
     "title": "Skills Library",
     "description": "Shared skills that can be assigned to any agent. Skills are markdown instructions agents read on-demand.",
     "newSkill": "New Skill",

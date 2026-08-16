@@ -65,8 +65,14 @@ export default function AdminSkills() {
   };
 
   const handleDelete = async (id: string) => {
-    await api.deleteSkill(id);
-    await load();
+    setError("");
+    try {
+      await api.deleteSkill(id);
+      setViewing(null);
+      await load();
+    } catch {
+      setError(t("skills.deleteFailed"));
+    }
   };
 
   return (
@@ -168,7 +174,6 @@ export default function AdminSkills() {
                 onClick={() => {
                   if (confirm(t("skills.deleteSkillConfirm", { name: viewing.name }))) {
                     handleDelete(viewing.id);
-                    setViewing(null);
                   }
                 }}
                 className="flex items-center gap-1.5 px-3 py-2 text-sm border border-danger/30 text-danger rounded-lg hover:bg-danger-soft transition"
