@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import ChatPage from "./ChatPage";
@@ -294,6 +294,47 @@ describe("ChatPage", () => {
       )
     );
     expect(screen.getByText("Hello there")).toBeInTheDocument();
+  });
+
+  it("double-clicking a suggested prompt before createConversation resolves only creates one conversation", async () => {
+    // Suggested-prompt buttons call handleSend directly with a fixed string and
+    // have no disabled state of their own -- unlike the composer's own send
+    // button, nothing about their content changes between clicks, so this is
+    // the most direct way to exercise handleSend's own re-entrancy guard
+    // without it being masked by Composer clearing its input after the first click.
+    vi.mocked(api.listAgents).mockResolvedValue([
+      makeAgent({ slug: "chat", name: "Chat", suggested_prompts: ["Summarize this quarter"] }),
+    ]);
+    const send = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(useChatStream).mockReturnValue({
+      send,
+      stop: vi.fn(),
+      streaming: false,
+      regenerate: vi.fn(),
+      editMessage: vi.fn(),
+      answerPendingQuestion: vi.fn(),
+    });
+    let resolveCreate!: (c: Conversation) => void;
+    vi.mocked(api.createConversation).mockReturnValue(
+      new Promise<Conversation>((resolve) => {
+        resolveCreate = resolve;
+      })
+    );
+    renderAt("/");
+
+    const promptButton = await screen.findByText("Summarize this quarter");
+
+    // Two clicks dispatched without awaiting between them, before createConversation
+    // resolves -- reproduces a fast double-click landing inside the async gap
+    // where nothing (streaming is still false) marks the UI as busy yet.
+    fireEvent.click(promptButton);
+    fireEvent.click(promptButton);
+
+    resolveCreate(makeConversation({ id: "new-conv" }));
+    await waitFor(() => expect(send).toHaveBeenCalled());
+
+    expect(api.createConversation).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   it("marks a message as an error live, without needing a reload, when the stream reports onError", async () => {

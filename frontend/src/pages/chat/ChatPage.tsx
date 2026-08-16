@@ -43,6 +43,7 @@ export default function ChatPage() {
   const { isAdmin, isAIAdmin } = useAuth();
   const draftAgentPreview = useDraftAgentPreview(testDraft, selectedAgent, isAdmin() || isAIAdmin());
   const didAutoOpen = useRef(false);
+  const sendingRef = useRef(false);
 
   const appendNewPendingQuestion = useCallback((newQuestion?: NewPendingQuestionPayload) => {
     if (!newQuestion) return;
@@ -211,6 +212,16 @@ export default function ChatPage() {
   }
 
   async function handleSend(content: string, forcedAgent: string | null, files: File[] = []) {
+    if (sendingRef.current) return;
+    sendingRef.current = true;
+    try {
+      await handleSendImpl(content, forcedAgent, files);
+    } finally {
+      sendingRef.current = false;
+    }
+  }
+
+  async function handleSendImpl(content: string, forcedAgent: string | null, files: File[] = []) {
     let conversationId = activeId;
     if (!conversationId) {
       const created = await api.createConversation();
@@ -251,13 +262,13 @@ export default function ChatPage() {
     const isSelectedRouter = selectedAgentRow?.is_router || selectedAgentRow?.is_orchestrator;
     const isForced = isMentionForced || (!isMentionForced && !!selectedAgent && !isSelectedRouter);
     const userMsg: DisplayMessage = {
-      id: `local-user-${Date.now()}`,
+      id: `local-user-${crypto.randomUUID()}`,
       role: "user",
       content: content.trim(),
       agent_id: null,
       attachments: uploadedAttachments.length > 0 ? uploadedAttachments : undefined,
     };
-    const placeholderId = `local-assistant-${Date.now()}`;
+    const placeholderId = `local-assistant-${crypto.randomUUID()}`;
     setMessages((ms) => [
       ...ms,
       userMsg,
