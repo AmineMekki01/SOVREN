@@ -73,10 +73,8 @@ async function _parseSSEStream(
 
         try {
           const payload = JSON.parse(data);
-          console.log("[SSE] event=", event, "payload=", payload);
           if (event === "agent") callbacks.onAgent?.(payload.agent);
           else if (event === "token") {
-            console.log("[SSE] token delta_len=", payload.delta?.length ?? 0, "delta_preview=", payload.delta?.substring(0, 100));
             callbacks.onToken(payload.delta);
           }
           else if (event === "sources") callbacks.onSources?.(payload.sources);
