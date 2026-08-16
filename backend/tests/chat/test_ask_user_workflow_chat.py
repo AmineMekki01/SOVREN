@@ -272,6 +272,24 @@ async def test_answer_endpoint_404s_when_nothing_is_pending(client, auth_headers
     assert res.status_code == 404
 
 
+async def test_answer_endpoint_rejects_an_answer_over_8000_chars(client, auth_headers, ask_user_chat_env):
+    convo = (await client.post("/api/conversations", headers=auth_headers)).json()
+
+    res = await client.post(
+        f"/api/chat/{convo['id']}/pending-question/answer", headers=auth_headers, json={"answer": "a" * 8001},
+    )
+    assert res.status_code == 422
+
+
+async def test_answer_endpoint_rejects_an_empty_answer(client, auth_headers, ask_user_chat_env):
+    convo = (await client.post("/api/conversations", headers=auth_headers)).json()
+
+    res = await client.post(
+        f"/api/chat/{convo['id']}/pending-question/answer", headers=auth_headers, json={"answer": ""},
+    )
+    assert res.status_code == 422
+
+
 async def test_answer_endpoint_rejects_an_answer_not_in_options(client, auth_headers, ask_user_chat_env):
     convo = (await client.post("/api/conversations", headers=auth_headers)).json()
     await client.post(

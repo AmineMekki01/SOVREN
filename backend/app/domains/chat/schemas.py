@@ -27,7 +27,7 @@ class ChatRequest(BaseModel):
 
 class PendingQuestionAnswerRequest(BaseModel):
     """Request body for answering a paused workflow's ask_user question."""
-    answer: str = Field(min_length=1)
+    answer: str = Field(min_length=1, max_length=8000)
 
 
 class ConversationOut(BaseModel):
@@ -183,8 +183,8 @@ class JiraTicketCreateRequest(BaseModel):
     - Project key
     - Issue type
     """
-    summary: str
-    description: str
+    summary: str = Field(max_length=255)
+    description: str = Field(max_length=10_000)
     project_key: str | None = None
     issue_type: str = "Task"
 
@@ -242,7 +242,7 @@ class RenameConversationRequest(BaseModel):
 class MessageFeedbackCreate(BaseModel):
     """Schema for creating feedback on an assistant message."""
     thumbs_up: bool
-    comment: str | None = None
+    comment: str | None = Field(default=None, max_length=2000)
     screenshot_attachment_id: uuid.UUID | None = None
 
 

@@ -48,6 +48,18 @@ async def test_submit_feedback_success(client, auth_headers, session_factory):
     assert res.json()["comment"] == "Great answer!"
 
 
+async def test_submit_feedback_rejects_a_comment_over_2000_chars(client, auth_headers, session_factory):
+    async with session_factory() as session:
+        user = await session.scalar(select(User).where(User.email == "tester@example.com"))
+    convo_id, msg_id = await _create_convo_with_messages(session_factory, user.id)
+    res = await client.post(
+        f"/api/chat/{convo_id}/messages/{msg_id}/feedback",
+        headers=auth_headers,
+        json={"thumbs_up": True, "comment": "a" * 2001},
+    )
+    assert res.status_code == 422
+
+
 async def test_submit_feedback_upsert(client, auth_headers, session_factory):
     async with session_factory() as session:
         user = await session.scalar(select(User).where(User.email == "tester@example.com"))
