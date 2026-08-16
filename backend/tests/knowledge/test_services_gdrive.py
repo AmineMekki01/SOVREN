@@ -127,7 +127,7 @@ def test_sync_gdrive_folder_no_files():
         with patch("app.domains.knowledge.sync.gdrive._get_drive_service"), \
              patch("app.domains.knowledge.sync.gdrive._list_folder_files", return_value=[]), \
              patch("app.domains.knowledge.sync.gdrive.run_async", side_effect=lambda coro: _run_coro_sync(coro)), \
-             patch("app.domains.knowledge.sync.gdrive._update_source_status", new=AsyncMock()):
+             patch("app.domains.knowledge.sync.gdrive.update_source_status", new=AsyncMock()):
             result = sync_gdrive_folder.run(
                 folder_id="folder1", source_title="Test",
                 connector_credentials="creds", slug="test-src",
@@ -150,7 +150,7 @@ def test_sync_gdrive_folder_with_files():
              patch("app.domains.knowledge.sync.gdrive._detect_file_type", return_value="pdf"), \
              patch("app.domains.knowledge.sync.gdrive.get_rag_service") as mock_get_rag, \
              patch("app.domains.knowledge.sync.gdrive.run_async", side_effect=lambda coro: _run_coro_sync(coro)), \
-             patch("app.domains.knowledge.sync.gdrive._update_source_status", new=AsyncMock()):
+             patch("app.domains.knowledge.sync.gdrive.update_source_status", new=AsyncMock()):
 
             mock_rag = mock_get_rag.return_value
             mock_rag.get_source_metadata = AsyncMock(return_value={})
@@ -180,7 +180,7 @@ def test_sync_gdrive_folder_force_full():
              patch("app.domains.knowledge.sync.gdrive._detect_file_type", return_value="pdf"), \
              patch("app.domains.knowledge.sync.gdrive.get_rag_service") as mock_get_rag, \
              patch("app.domains.knowledge.sync.gdrive.run_async", side_effect=lambda coro: _run_coro_sync(coro)), \
-             patch("app.domains.knowledge.sync.gdrive._update_source_status", new=AsyncMock()):
+             patch("app.domains.knowledge.sync.gdrive.update_source_status", new=AsyncMock()):
 
             mock_rag = mock_get_rag.return_value
             mock_rag.get_source_metadata = AsyncMock(return_value={})
@@ -202,7 +202,7 @@ def test_sync_gdrive_folder_exception_retries():
     with patch.object(sync_gdrive_folder, "retry", mock_retry):
         with patch("app.domains.knowledge.sync.gdrive._get_drive_service", side_effect=Exception("auth failed")), \
              patch("app.domains.knowledge.sync.gdrive.run_async", side_effect=lambda coro: _run_coro_sync(coro)), \
-             patch("app.domains.knowledge.sync.gdrive._update_source_status", new=AsyncMock()):
+             patch("app.domains.knowledge.sync.gdrive.update_source_status", new=AsyncMock()):
             import pytest
             with pytest.raises(Exception):
                 sync_gdrive_folder.run(

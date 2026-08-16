@@ -303,7 +303,9 @@
     "statusReady": "prêt",
     "statusSyncing": "synchronisation",
     "statusPending": "en attente",
-    "statusError": "erreur"
+    "statusError": "erreur",
+    "statusPartial": "partiel",
+    "failedCount": "{{count}} échec(s)"
   },
   "support": {
     "title": "Support",

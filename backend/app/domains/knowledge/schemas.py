@@ -68,6 +68,7 @@ class KnowledgeSourceOut(BaseModel):
     status: str
     last_sync_at: datetime | None
     chunk_count: int
+    error_count: int = 0
     connector_id: UUID | None
     created_at: datetime
 

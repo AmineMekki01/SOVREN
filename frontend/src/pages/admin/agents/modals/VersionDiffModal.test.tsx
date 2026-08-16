@@ -70,6 +70,7 @@ function makeSource(overrides: Partial<KnowledgeSource> = {}): KnowledgeSource {
     status: "ready",
     last_sync_at: null,
     chunk_count: 42,
+    error_count: 0,
     connector_id: null,
     created_at: "2026-01-01T00:00:00Z",
     ...overrides,

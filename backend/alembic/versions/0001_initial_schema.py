@@ -287,12 +287,13 @@ def upgrade() -> None:
         sa.Column("config", sa.JSON(), nullable=True, server_default="{}"),
         sa.Column(
             "status",
-            sa.Enum("pending", "syncing", "ready", "error", name="knowledge_source_status"),
+            sa.Enum("pending", "syncing", "ready", "error", "partial", name="knowledge_source_status"),
             nullable=False,
             server_default="pending",
         ),
         sa.Column("last_sync_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("chunk_count", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("error_count", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("connector_id", sa.Uuid(), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
     )

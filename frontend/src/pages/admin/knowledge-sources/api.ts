@@ -9,6 +9,7 @@ export interface KnowledgeSource {
   status: string;
   last_sync_at: string | null;
   chunk_count: number;
+  error_count: number;
   connector_id: string | null;
   created_at: string;
 }

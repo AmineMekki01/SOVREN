@@ -38,7 +38,7 @@ class KnowledgeSource(Base):
         JSON(), nullable=True, server_default="{}"
     )
     status: Mapped[str] = mapped_column(
-        Enum("pending", "syncing", "ready", "error", name="knowledge_source_status"),
+        Enum("pending", "syncing", "ready", "error", "partial", name="knowledge_source_status"),
         nullable=False,
         default="pending",
     )
@@ -46,6 +46,11 @@ class KnowledgeSource(Base):
         DateTime(timezone=True), nullable=True
     )
     chunk_count: Mapped[int] = mapped_column(nullable=False, default=0)
+    # Count of items (files/pages) that failed to ingest on the last sync --
+    # a "ready" status downgrades to "partial" whenever this is nonzero, so a
+    # sync that completed but skipped some items doesn't silently read as
+    # fully healthy (see update_source_status in knowledge/sync/status.py).
+    error_count: Mapped[int] = mapped_column(nullable=False, default=0, server_default="0")
     connector_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("connectors.id", ondelete="SET NULL"), nullable=True
     )

@@ -40,6 +40,7 @@ function makeSource(overrides: Partial<KnowledgeSource> = {}): KnowledgeSource {
     status: "ready",
     last_sync_at: "2026-01-01T00:00:00Z",
     chunk_count: 42,
+    error_count: 0,
     connector_id: "conn-1",
     created_at: "2026-01-01T00:00:00Z",
     ...overrides,
@@ -116,6 +117,27 @@ describe("AdminKnowledgeSourcesPage", () => {
 
     expect(await screen.findByText("Employee Handbook")).toBeInTheDocument();
     expect(screen.getByText("knowledgeSources.connectorLabel")).toBeInTheDocument();
+  });
+
+  it("shows the partial status and failed count when some items failed to sync", async () => {
+    vi.mocked(api.listKnowledgeSources).mockResolvedValue([
+      makeSource({ status: "partial", error_count: 3 }),
+    ]);
+    vi.mocked(api.listConnectors).mockResolvedValue([makeConnector()]);
+    render(<AdminKnowledgeSources />);
+
+    await screen.findByText("Employee Handbook");
+    expect(screen.getByText("knowledgeSources.statusPartial")).toBeInTheDocument();
+    expect(screen.getByText(/knowledgeSources\.failedCount/)).toBeInTheDocument();
+  });
+
+  it("does not show a failed count when nothing failed", async () => {
+    vi.mocked(api.listKnowledgeSources).mockResolvedValue([makeSource({ status: "ready", error_count: 0 })]);
+    vi.mocked(api.listConnectors).mockResolvedValue([makeConnector()]);
+    render(<AdminKnowledgeSources />);
+
+    await screen.findByText("Employee Handbook");
+    expect(screen.queryByText(/knowledgeSources\.failedCount/)).not.toBeInTheDocument();
   });
 
   it("shows the empty state when there are no sources", async () => {

@@ -303,7 +303,9 @@
     "statusReady": "ready",
     "statusSyncing": "syncing",
     "statusPending": "pending",
-    "statusError": "error"
+    "statusError": "error",
+    "statusPartial": "partial",
+    "failedCount": "{{count}} failed"
   },
   "support": {
     "title": "Support",

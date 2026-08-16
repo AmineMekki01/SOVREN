@@ -11,6 +11,7 @@ from app.db.celery_session import run_async
 from app.core.tenant_task import TenantTask
 from app.domains.chat.services.parsers import parse_upload
 from app.domains.knowledge.rag import RAGService, get_rag_service
+from app.domains.knowledge.sync.status import update_source_status
 
 logger = logging.getLogger(__name__)
 
@@ -321,6 +322,7 @@ def sync_notion_database(
 
             total = 0
             skipped = 0
+            failed = 0
             for sid_str, p in source_page_map.items():
                 page_id = p["id"]
                 title = (
@@ -366,21 +368,25 @@ def sync_notion_database(
                     total += chunks
                 except Exception:
                     logger.exception("Failed to ingest Notion page %s", page_id)
+                    failed += 1
                     continue
 
             for sid_str in existing:
                 if sid_str not in source_page_map:
                     await rag.delete_by_source_id(ks_id, sid_str)
 
-            await _update_source_status(slug, total)
-            logger.info("Notion DB sync complete: %d total chunks, %d pages skipped (unchanged)", total, skipped)
+            await update_source_status(slug, total, error_count=failed)
+            logger.info(
+                "Notion DB sync complete: %d total chunks, %d pages skipped (unchanged), %d failed",
+                total, skipped, failed,
+            )
             return total
 
         total_chunks = run_async(_sync_all())
         return {"status": "ok", "pages": len(pages), "chunks": total_chunks}
     except Exception as exc:
         logger.exception("Notion sync failed for DB %s", database_id)
-        run_async(_update_source_status(slug, 0, status="error"))
+        run_async(update_source_status(slug, 0, status="error"))
         raise self.retry(exc=exc, countdown=60)
 
 
@@ -426,27 +432,27 @@ def sync_notion_page(
                 existing_metadata=existing,
                 ks_id=ks_id if existing is not None else None,
             )
-            await _update_source_status(slug, total)
+            await update_source_status(slug, total)
             return total
 
         total_chunks = run_async(_sync())
         return {"status": "ok", "chunks": total_chunks}
     except Exception as exc:
         logger.exception("Notion page sync failed for page %s", page_id)
-        run_async(_update_source_status(slug, 0, status="error"))
+        run_async(update_source_status(slug, 0, status="error"))
         raise self.retry(exc=exc, countdown=60)
 
 
 def _resolve_token(connector_credentials: str | None) -> str:
     """
     Resolve Notion token from connector credentials or global settings.
-    
+
     Args:
         connector_credentials: Encrypted credentials string from a Connector row.
-        
+
     Returns:
         Notion integration token
-        
+
     Raises:
         RuntimeError: If no token is available
     """
@@ -456,33 +462,3 @@ def _resolve_token(connector_credentials: str | None) -> str:
     if not token:
         raise RuntimeError("No Notion token available")
     return token
-
-
-async def _update_source_status(slug: str, chunk_count: int, status: str = "ready") -> None:
-    """
-    Update KnowledgeSource status and chunk_count after sync.
-    
-    Args:
-        slug: Knowledge source slug
-        chunk_count: Number of chunks ingested
-        status: Status to set (default: "ready")
-    
-    Raises:
-        Exception: If database update fails
-    """
-    from app.db.celery_session import tenant_scoped_session
-    from app.models import KnowledgeSource
-    from sqlalchemy import select
-
-    async with tenant_scoped_session() as db:
-        try:
-            result = await db.execute(select(KnowledgeSource).where(KnowledgeSource.slug == slug))
-            source = result.scalar_one_or_none()
-            if source:
-                source.status = status
-                source.chunk_count = chunk_count
-                source.last_sync_at = datetime.now(timezone.utc)
-                await db.commit()
-        except Exception:
-            logger.exception("Failed to update source status for %s", slug)
-            await db.rollback()

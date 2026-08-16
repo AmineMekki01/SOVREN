@@ -21,6 +21,7 @@ const KS_STATUS_VARIANT: Record<string, "success" | "warning" | "neutral" | "dan
   syncing: "warning",
   pending: "neutral",
   error: "danger",
+  partial: "warning",
 };
 
 function StatusBadge({ status, t }: { status: string; t: TFunction }) {
@@ -29,6 +30,7 @@ function StatusBadge({ status, t }: { status: string; t: TFunction }) {
     syncing: t("knowledgeSources.statusSyncing"),
     pending: t("knowledgeSources.statusPending"),
     error: t("knowledgeSources.statusError"),
+    partial: t("knowledgeSources.statusPartial"),
   };
   return <Tag variant={KS_STATUS_VARIANT[status] || "neutral"}>{labels[status] || status}</Tag>;
 }
@@ -713,6 +715,9 @@ export default function AdminKnowledgeSources() {
                     )}
                     <div className="text-xs text-tertiary">
                       {s.slug} · {s.chunk_count} {t("knowledgeSources.chunksWord")}
+                      {s.error_count > 0 && (
+                        <span className="ml-2 text-warning">· {t("knowledgeSources.failedCount", { count: s.error_count })}</span>
+                      )}
                       {s.last_sync_at && (
                         <span className="ml-2">· {t("knowledgeSources.lastSync", { date: new Date(s.last_sync_at).toLocaleString() })}</span>
                       )}

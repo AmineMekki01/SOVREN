@@ -245,7 +245,7 @@ def test_sync_notion_database_no_pages():
              patch("app.domains.knowledge.sync.notion.fetch_database_pages", return_value=[]), \
              patch("app.domains.knowledge.sync.notion.get_rag_service") as mock_get_rag, \
              patch("app.domains.knowledge.sync.notion.run_async", side_effect=lambda coro: _run_coro_sync(coro)), \
-             patch("app.domains.knowledge.sync.notion._update_source_status", new=AsyncMock()):
+             patch("app.domains.knowledge.sync.notion.update_source_status", new=AsyncMock()):
             mock_rag = mock_get_rag.return_value
             mock_rag.get_source_metadata = AsyncMock(return_value={})
             mock_rag.delete_by_source_id = AsyncMock()
@@ -270,7 +270,7 @@ def test_sync_notion_database_with_pages():
              patch("app.domains.knowledge.sync.notion.fetch_page_content", return_value="page content"), \
              patch("app.domains.knowledge.sync.notion.get_rag_service") as mock_get_rag, \
              patch("app.domains.knowledge.sync.notion.run_async", side_effect=lambda coro: _run_coro_sync(coro)), \
-             patch("app.domains.knowledge.sync.notion._update_source_status", new=AsyncMock()):
+             patch("app.domains.knowledge.sync.notion.update_source_status", new=AsyncMock()):
 
             mock_rag = mock_get_rag.return_value
             mock_rag.get_source_metadata = AsyncMock(return_value={})
@@ -298,7 +298,7 @@ def test_sync_notion_database_force_full():
              patch("app.domains.knowledge.sync.notion.fetch_page_content", return_value="content"), \
              patch("app.domains.knowledge.sync.notion.get_rag_service") as mock_get_rag, \
              patch("app.domains.knowledge.sync.notion.run_async", side_effect=lambda coro: _run_coro_sync(coro)), \
-             patch("app.domains.knowledge.sync.notion._update_source_status", new=AsyncMock()):
+             patch("app.domains.knowledge.sync.notion.update_source_status", new=AsyncMock()):
 
             mock_rag = mock_get_rag.return_value
             mock_rag.get_source_metadata = AsyncMock(return_value={})
@@ -320,7 +320,7 @@ def test_sync_notion_database_exception_retries():
     with patch.object(sync_notion_database, "retry", mock_retry):
         with patch("app.domains.knowledge.sync.notion._resolve_token", side_effect=Exception("token error")), \
              patch("app.domains.knowledge.sync.notion.run_async", side_effect=lambda coro: _run_coro_sync(coro)), \
-             patch("app.domains.knowledge.sync.notion._update_source_status", new=AsyncMock()):
+             patch("app.domains.knowledge.sync.notion.update_source_status", new=AsyncMock()):
             with pytest.raises(Exception):
                 sync_notion_database.run(
                     database_id="db1", source_title="Test",
@@ -339,7 +339,7 @@ def test_sync_notion_page_basic():
              patch("app.domains.knowledge.sync.notion._find_child_pages", return_value=[]), \
              patch("app.domains.knowledge.sync.notion.get_rag_service") as mock_get_rag, \
              patch("app.domains.knowledge.sync.notion.run_async", side_effect=lambda coro: _run_coro_sync(coro)), \
-             patch("app.domains.knowledge.sync.notion._update_source_status", new=AsyncMock()):
+             patch("app.domains.knowledge.sync.notion.update_source_status", new=AsyncMock()):
 
             mock_rag = mock_get_rag.return_value
             mock_rag.get_source_metadata = AsyncMock(return_value={})
@@ -367,7 +367,7 @@ def test_sync_notion_page_with_children():
              patch("app.domains.knowledge.sync.notion._find_child_pages", return_value=[{"id": child_id, "title": "Child"}]), \
              patch("app.domains.knowledge.sync.notion.get_rag_service") as mock_get_rag, \
              patch("app.domains.knowledge.sync.notion.run_async", side_effect=lambda coro: _run_coro_sync(coro)), \
-             patch("app.domains.knowledge.sync.notion._update_source_status", new=AsyncMock()):
+             patch("app.domains.knowledge.sync.notion.update_source_status", new=AsyncMock()):
 
             mock_rag = mock_get_rag.return_value
             mock_rag.get_source_metadata = AsyncMock(return_value={})
@@ -389,7 +389,7 @@ def test_sync_notion_page_exception_retries():
     with patch.object(sync_notion_page, "retry", mock_retry):
         with patch("app.domains.knowledge.sync.notion._resolve_token", side_effect=Exception("no token")), \
              patch("app.domains.knowledge.sync.notion.run_async", side_effect=lambda coro: _run_coro_sync(coro)), \
-             patch("app.domains.knowledge.sync.notion._update_source_status", new=AsyncMock()):
+             patch("app.domains.knowledge.sync.notion.update_source_status", new=AsyncMock()):
             with pytest.raises(Exception):
                 sync_notion_page.run(
                     page_id="page1", page_title="Title",

@@ -10,6 +10,7 @@ from app.db.celery_session import run_async
 from app.core.tenant_task import TenantTask
 from app.domains.chat.services.parsers import _detect_file_type, parse_upload, parse_upload_chunks
 from app.domains.knowledge.rag import get_rag_service
+from app.domains.knowledge.sync.status import update_source_status
 from app.domains.connectors.secret_schemas import DEFAULT_S3_REGION
 
 logger = logging.getLogger(__name__)
@@ -161,7 +162,7 @@ def sync_s3_prefix(
         logger.info("Found %d supported objects under s3://%s/%s", len(objects), bucket, prefix)
 
         if not objects:
-            run_async(_update_source_status(slug, 0))
+            run_async(update_source_status(slug, 0))
             return {"status": "ok", "objects": 0, "chunks": 0}
 
         async def _sync_all() -> int:
@@ -182,6 +183,7 @@ def sync_s3_prefix(
 
             total = 0
             skipped = 0
+            failed = 0
             for sid_str, obj in source_obj_map.items():
                 key = obj["Key"]
                 modified = obj.get("LastModified")
@@ -228,42 +230,23 @@ def sync_s3_prefix(
                     total += chunks
                 except Exception:
                     logger.exception("Failed to ingest S3 object %s", key)
+                    failed += 1
                     continue
 
             for sid_str in existing:
                 if sid_str not in source_obj_map:
                     await rag.delete_by_source_id(ks_id, sid_str)
 
-            await _update_source_status(slug, total)
-            logger.info("S3 sync complete: %d total chunks, %d objects skipped (unchanged)", total, skipped)
+            await update_source_status(slug, total, error_count=failed)
+            logger.info(
+                "S3 sync complete: %d total chunks, %d objects skipped (unchanged), %d failed",
+                total, skipped, failed,
+            )
             return total
 
         total_chunks = run_async(_sync_all())
         return {"status": "ok", "objects": len(objects), "chunks": total_chunks}
     except Exception as exc:
         logger.exception("S3 sync failed for s3://%s/%s", bucket, prefix)
-        run_async(_update_source_status(slug, 0, status="error"))
+        run_async(update_source_status(slug, 0, status="error"))
         raise self.retry(exc=exc, countdown=60)
-
-
-async def _update_source_status(slug: str, chunk_count: int, status: str = "ready") -> None:
-    """Update KnowledgeSource status and chunk_count after sync."""
-    from sqlalchemy import select
-
-    from app.db.celery_session import tenant_scoped_session
-    from app.models import KnowledgeSource
-
-    async with tenant_scoped_session() as db:
-        try:
-            result = await db.execute(
-                select(KnowledgeSource).where(KnowledgeSource.slug == slug)
-            )
-            source = result.scalar_one_or_none()
-            if source:
-                source.status = status
-                source.chunk_count = chunk_count
-                source.last_sync_at = datetime.now(timezone.utc)
-                await db.commit()
-        except Exception:
-            logger.exception("Failed to update source status for %s", slug)
-            await db.rollback()
