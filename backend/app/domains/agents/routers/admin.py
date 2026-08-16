@@ -23,7 +23,7 @@ from app.api.deps import AIAdminUser, DbSession
 from app.core.config import settings
 from app.models import AgentSettings, AgentSkill, AgentVersion, AgentWorkflow, Connector, LLMSettings, Skill, UploadSettings
 from app.domains.usage.services.audit import record_audit
-from app.domains.evals.runner import get_latest_eval_status
+from app.domains.evals.runner import get_latest_eval_status, snapshot_agent_config
 from app.domains.agents.schemas.settings import (
     AgentDraftSave,
     AgentPublishRequest,
@@ -44,11 +44,6 @@ MAX_LEGAL_CONFIG_UPLOAD_BYTES = 20 * 1024 * 1024
 MAX_SUGGESTED_PROMPTS = 6
 MAX_SUGGESTED_PROMPT_LENGTH = 300
 
-_VERSION_SNAPSHOT_EXCLUDED_FIELDS = {
-    "id", "tenant_id", "slug", "is_router", "beta_users",
-    "created_at", "updated_at", "draft_config",
-    "is_published", "published_at", "published_version_id",
-}
 _RESEARCH_MODEL_FIELDS = (
     "clarification_model", "research_model", "compression_model", "final_report_model",
 )
@@ -488,15 +483,6 @@ async def _next_version_number(db: DbSession, agent_id: str) -> int:
     return (result.scalar() or 0) + 1
 
 
-def _version_snapshot(row: AgentSettings) -> dict[str, Any]:
-    """Create a snapshot of the agent's current configuration for versioning."""
-    return {
-        c.name: getattr(row, c.name)
-        for c in AgentSettings.__table__.columns
-        if c.name not in _VERSION_SNAPSHOT_EXCLUDED_FIELDS
-    }
-
-
 @router.get("/{slug}/versions", response_model=list[AgentVersionOut])
 async def list_agent_versions(
     slug: str, user: AIAdminUser, db: DbSession
@@ -596,7 +582,8 @@ async def publish_agent(
         raise HTTPException(status_code=404, detail="Agent not found")
 
     eval_config_source = "draft" if row.draft_config else "published"
-    eval_status = await get_latest_eval_status(db, row.id, eval_config_source)
+    current_eval_config = row.draft_config if eval_config_source == "draft" else snapshot_agent_config(row)
+    eval_status = await get_latest_eval_status(db, row.id, eval_config_source, current_eval_config)
     force_override = (
         eval_status.has_run
         and not eval_status.passed
@@ -616,7 +603,7 @@ async def publish_agent(
             },
         )
 
-    live_config = _version_snapshot(row)
+    live_config = snapshot_agent_config(row)
 
     version_num = await _next_version_number(db, str(row.id))
     version = AgentVersion(
@@ -705,7 +692,7 @@ async def restore_agent_version(
     if vdata is None or str(vdata["agent_settings_id"]).replace("-", "") != str(row.id).replace("-", ""):
         raise HTTPException(status_code=404, detail="Version not found")
 
-    current_config = _version_snapshot(row)
+    current_config = snapshot_agent_config(row)
 
     version_num = await _next_version_number(db, str(row.id))
     new_version = AgentVersion(

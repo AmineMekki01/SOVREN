@@ -716,6 +716,7 @@ def upgrade() -> None:
             nullable=False,
             server_default="published",
         ),
+        sa.Column("config_hash", sa.String(length=64), nullable=True),
         sa.Column(
             "agent_version_id",
             sa.Uuid(),

@@ -606,7 +606,7 @@ async def test_publish_agent_is_audited(client, admin_headers, session_factory, 
         assert entry.target_id == "hr"
 
 
-async def _seed_eval_run(session_factory, agent_id, config_source="published", passed=True):
+async def _seed_eval_run(session_factory, agent_id, config_source="published", passed=True, config_hash=None):
     """One completed eval run with a single result, for testing the
     eval-gated publish check."""
     from datetime import datetime, timezone
@@ -624,7 +624,7 @@ async def _seed_eval_run(session_factory, agent_id, config_source="published", p
         run = AgentEvalRun(
             agent_id=agent_id, name="Nightly run", status="completed",
             config_source=config_source, created_by="admin@sovren.fr",
-            completed_at=datetime.now(timezone.utc),
+            completed_at=datetime.now(timezone.utc), config_hash=config_hash,
         )
         session.add(run)
         await session.flush()
@@ -714,6 +714,23 @@ async def test_publish_gates_on_draft_config_source_not_published(
     )
 
     res = await client.post("/api/admin/agents/hr/publish", headers=admin_headers, json={})
+    assert res.status_code == 200
+
+
+async def test_publish_ignores_a_failing_eval_whose_config_hash_no_longer_matches(
+    client, admin_headers, session_factory, monkeypatch,
+):
+    """Regression: config_source alone ("published") used to be enough to
+    match an eval run to a publish -- a run's config_hash must now also
+    match the config actually about to go live, or it's treated as if no
+    eval had ever run at all (the same as a genuinely untested agent)."""
+    await _seed_upload_settings(session_factory, monkeypatch)
+    agent = await _seed_agent(session_factory, slug="hr", name="HR")
+
+    await _seed_eval_run(session_factory, agent.id, config_source="published", passed=False, config_hash="stale-hash")
+
+    res = await client.post("/api/admin/agents/hr/publish", headers=admin_headers, json={})
+
     assert res.status_code == 200
 
 

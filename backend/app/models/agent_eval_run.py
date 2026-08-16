@@ -23,6 +23,7 @@ class AgentEvalRun(Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="pending")
     thresholds: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     config_source: Mapped[str] = mapped_column(String(20), nullable=False, server_default="published")
+    config_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     agent_version_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("agent_versions.id", ondelete="SET NULL"), nullable=True
     )

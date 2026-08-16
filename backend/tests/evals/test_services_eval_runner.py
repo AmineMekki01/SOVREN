@@ -303,7 +303,7 @@ async def _seed_agent(session_factory):
         return agent
 
 
-async def _seed_run(session_factory, agent_id, *, config_source, status, results_passed):
+async def _seed_run(session_factory, agent_id, *, config_source, status, results_passed, config_hash=None):
     """results_passed: list of bools, one AgentEvalResult per entry. Empty
     list means a completed run with zero results (an empty test set)."""
     from datetime import datetime, timezone
@@ -317,7 +317,7 @@ async def _seed_run(session_factory, agent_id, *, config_source, status, results
 
         run = AgentEvalRun(
             agent_id=agent_id, name="run", status=status, config_source=config_source,
-            created_by="a@b.com",
+            created_by="a@b.com", config_hash=config_hash,
             completed_at=datetime.now(timezone.utc) if status == "completed" else None,
         )
         session.add(run)
@@ -426,3 +426,59 @@ async def test_get_latest_eval_status_is_scoped_to_config_source(session_factory
     assert draft_status.has_run is False
     assert published_status.has_run is True
     assert published_status.passed is False
+
+
+async def test_get_latest_eval_status_ignores_a_passing_run_whose_config_hash_no_longer_matches(session_factory):
+    """Regression: config_source ("published"/"draft") is just a label
+    shared by every run against that slot, not a fingerprint of what was
+    actually being tested -- a passing run must not be trusted once the
+    config it graded has since changed."""
+    from app.domains.evals.runner import get_latest_eval_status, hash_agent_config
+
+    agent = await _seed_agent(session_factory)
+    tested_config = {"system_prompt": "old prompt"}
+    await _seed_run(
+        session_factory, agent.id, config_source="published", status="completed",
+        results_passed=[True, True], config_hash=hash_agent_config(tested_config),
+    )
+
+    current_config = {"system_prompt": "new prompt, never evaluated"}
+    async with session_factory() as session:
+        status = await get_latest_eval_status(session, agent.id, "published", current_config)
+
+    assert status.has_run is False
+
+
+async def test_get_latest_eval_status_trusts_a_passing_run_whose_config_hash_still_matches(session_factory):
+    from app.domains.evals.runner import get_latest_eval_status, hash_agent_config
+
+    agent = await _seed_agent(session_factory)
+    tested_config = {"system_prompt": "unchanged prompt"}
+    await _seed_run(
+        session_factory, agent.id, config_source="published", status="completed",
+        results_passed=[True, True], config_hash=hash_agent_config(tested_config),
+    )
+
+    async with session_factory() as session:
+        status = await get_latest_eval_status(session, agent.id, "published", dict(tested_config))
+
+    assert status.has_run is True
+    assert status.passed is True
+
+
+async def test_get_latest_eval_status_trusts_a_run_with_no_stored_hash(session_factory):
+    """Runs created before config_hash existed have nothing to compare
+    against -- treated as trusted (the pre-existing behavior), not stale."""
+    from app.domains.evals.runner import get_latest_eval_status
+
+    agent = await _seed_agent(session_factory)
+    await _seed_run(
+        session_factory, agent.id, config_source="published", status="completed",
+        results_passed=[True], config_hash=None,
+    )
+
+    async with session_factory() as session:
+        status = await get_latest_eval_status(session, agent.id, "published", {"system_prompt": "anything"})
+
+    assert status.has_run is True
+    assert status.passed is True

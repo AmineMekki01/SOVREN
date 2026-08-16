@@ -24,6 +24,42 @@ from app.core.tracing import new_langfuse_handler, trace_config, trace_url_for
 logger = logging.getLogger(__name__)
 
 
+VERSION_SNAPSHOT_EXCLUDED_FIELDS = {
+    "id", "tenant_id", "slug", "is_router", "beta_users",
+    "created_at", "updated_at", "draft_config",
+    "is_published", "published_at", "published_version_id",
+}
+
+
+def snapshot_agent_config(row: Any) -> dict[str, Any]:
+    """Plain-dict snapshot of an AgentSettings row's live (non-draft, non-
+    identity) fields -- shared by the version-history snapshot (admin.py) and
+    the eval config hash (hash_agent_config) so both always agree on what
+    "the live config" means. `row: AgentSettings`, typed Any to avoid a
+    cross-domain import cycle (admin.py already imports from this module).
+    """
+    return {
+        c.name: getattr(row, c.name)
+        for c in row.__table__.columns
+        if c.name not in VERSION_SNAPSHOT_EXCLUDED_FIELDS
+    }
+
+
+def hash_agent_config(config: dict[str, Any] | None) -> str:
+    """Deterministic content hash of an agent config dict.
+
+    Used to detect whether a draft/live config has actually changed since an
+    eval run tested it -- config_source alone ("draft"/"published") is just a
+    label shared by every run against that slot, not a fingerprint of what
+    was in it at the time.
+    """
+    import hashlib
+    import json
+
+    canonical = json.dumps(config or {}, sort_keys=True, default=str)
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
 def _get_ragas_llm(model_id: str):
     from ragas.llms import LangchainLLMWrapper
     return LangchainLLMWrapper(get_chat_model(model_id, temperature=0.0))
@@ -187,14 +223,24 @@ class EvalStatus:
     failing_metrics: dict[str, Any] | None = None
 
 
-async def get_latest_eval_status(db, agent_id: uuid.UUID, config_source: str) -> EvalStatus:
+async def get_latest_eval_status(
+    db, agent_id: uuid.UUID, config_source: str, current_config: dict[str, Any] | None = None,
+) -> EvalStatus:
     """The most recent completed eval run for this agent + config_source, and
     whether it passed.
 
-    has_run=False covers both "no completed run exists" and "a completed run
-    exists but tested zero cases" (an empty test set) -- in both cases there
-    is nothing to actually judge a publish against, so both should behave the
-    same way to a caller deciding whether to gate.
+    has_run=False covers "no completed run exists", "a completed run exists
+    but tested zero cases" (an empty test set), and -- when current_config is
+    given -- "the latest run tested a since-edited version of this config" --
+    in all three cases there is nothing valid to judge a publish against, so
+    all three behave the same way to a caller deciding whether to gate.
+
+    current_config is optional so existing callers/tests that only care about
+    the config_source label keep working; the publish gate is the one caller
+    that must pass it. A run with no stored config_hash (created before that
+    column existed) is treated as unverifiable-but-trusted, not stale --
+    there's no data to compare against, so the pre-existing config_source
+    label is all there ever was for it.
     """
     from sqlalchemy import select
 
@@ -212,6 +258,10 @@ async def get_latest_eval_status(db, agent_id: uuid.UUID, config_source: str) ->
     )
     if run is None:
         return EvalStatus(has_run=False, passed=None, run_id=None, completed_at=None)
+
+    if current_config is not None and run.config_hash is not None:
+        if run.config_hash != hash_agent_config(current_config):
+            return EvalStatus(has_run=False, passed=None, run_id=None, completed_at=None)
 
     results = (
         await db.execute(select(AgentEvalResult).where(AgentEvalResult.run_id == run.id))

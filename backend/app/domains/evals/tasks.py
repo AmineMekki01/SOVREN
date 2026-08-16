@@ -12,7 +12,7 @@ from app.models import (
     AgentSettings,
 )
 from app.domains.agents.llm import resolve_eval_judge_model
-from app.domains.evals.runner import run_single_test
+from app.domains.evals.runner import hash_agent_config, run_single_test, snapshot_agent_config
 from app.core.tenant_task import TenantTask
 
 logger = logging.getLogger(__name__)
@@ -63,6 +63,9 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
             run.status = "running"
             run.started_at = datetime.now(timezone.utc)
             run.config_source = "draft" if use_draft else "published"
+            run.config_hash = hash_agent_config(
+                agent.draft_config if use_draft else snapshot_agent_config(agent)
+            )
             if not use_draft:
                 run.agent_version_id = agent.published_version_id
             await db.commit()
