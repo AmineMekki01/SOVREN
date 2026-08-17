@@ -424,6 +424,86 @@ def test_sync_notion_page_reports_error_count_when_metadata_fetch_fails():
             mock_status.assert_called_once_with("test-src", 4, error_count=1)
 
 
+def test_sync_notion_page_reports_error_count_when_content_fetch_fails():
+    """A 429/network blip fetching one page's content mid-tree-walk used to
+    propagate uncaught and abort the whole recursive walk -- discarding the
+    accounting for every already-ingested sibling/child from that run. Now
+    it's caught and counted, same as the metadata-fetch and database-sync
+    per-item failure paths, and the walk continues into that page's children."""
+    with patch.object(sync_notion_page, "retry", MagicMock()):
+        page_id = "abc123def45678901234567890123456"
+        child_id = "cdef1234567890abcdef1234567890ab"
+
+        with patch("app.domains.knowledge.sync.notion._resolve_token", return_value="tok"), \
+             patch(
+                 "app.domains.knowledge.sync.notion._fetch_page_metadata",
+                 return_value={"last_edited_time": "2024-01-01", "title": "Page"},
+             ), \
+             patch(
+                 "app.domains.knowledge.sync.notion.fetch_page_content",
+                 side_effect=[Exception("429 rate limited"), "child text"],
+             ), \
+             patch(
+                 "app.domains.knowledge.sync.notion._find_child_pages",
+                 side_effect=[[{"id": child_id, "title": "Child"}], []],
+             ), \
+             patch("app.domains.knowledge.sync.notion.get_rag_service") as mock_get_rag, \
+             patch("app.domains.knowledge.sync.notion.run_async", side_effect=lambda coro: _run_coro_sync(coro)), \
+             patch("app.domains.knowledge.sync.notion.update_source_status", new=AsyncMock()) as mock_status:
+
+            mock_rag = mock_get_rag.return_value
+            mock_rag.get_source_metadata = AsyncMock(return_value={})
+            mock_rag.ingest_document = AsyncMock(return_value=2)
+            mock_rag.delete_by_source_id = AsyncMock()
+            mock_rag.delete_by_knowledge_source = AsyncMock()
+
+            result = sync_notion_page.run(
+                page_id=page_id, page_title="Page",
+                source_title="Test", connector_credentials="creds",
+                knowledge_source_id="ks-1", slug="test-src",
+            )
+            assert result["status"] == "ok"
+            mock_rag.ingest_document.assert_called_once()
+            mock_status.assert_called_once_with("test-src", 2, error_count=1)
+
+
+def test_sync_notion_page_reports_error_count_when_child_listing_fails():
+    """Same story for _find_child_pages -- a failure listing a page's
+    children must not propagate and abort the walk, and must still count
+    against the run's error total."""
+    with patch.object(sync_notion_page, "retry", MagicMock()):
+        page_id = "abc123def45678901234567890123456"
+
+        with patch("app.domains.knowledge.sync.notion._resolve_token", return_value="tok"), \
+             patch(
+                 "app.domains.knowledge.sync.notion._fetch_page_metadata",
+                 return_value={"last_edited_time": "2024-01-01", "title": "Page"},
+             ), \
+             patch("app.domains.knowledge.sync.notion.fetch_page_content", return_value="root text"), \
+             patch(
+                 "app.domains.knowledge.sync.notion._find_child_pages",
+                 side_effect=Exception("429 rate limited"),
+             ), \
+             patch("app.domains.knowledge.sync.notion.get_rag_service") as mock_get_rag, \
+             patch("app.domains.knowledge.sync.notion.run_async", side_effect=lambda coro: _run_coro_sync(coro)), \
+             patch("app.domains.knowledge.sync.notion.update_source_status", new=AsyncMock()) as mock_status:
+
+            mock_rag = mock_get_rag.return_value
+            mock_rag.get_source_metadata = AsyncMock(return_value={})
+            mock_rag.ingest_document = AsyncMock(return_value=3)
+            mock_rag.delete_by_source_id = AsyncMock()
+            mock_rag.delete_by_knowledge_source = AsyncMock()
+
+            result = sync_notion_page.run(
+                page_id=page_id, page_title="Page",
+                source_title="Test", connector_credentials="creds",
+                knowledge_source_id="ks-1", slug="test-src",
+            )
+            assert result["status"] == "ok"
+            mock_rag.ingest_document.assert_called_once()
+            mock_status.assert_called_once_with("test-src", 3, error_count=1)
+
+
 def test_sync_notion_page_exception_retries():
     mock_retry = MagicMock(side_effect=Exception("retry failed"))
     with patch.object(sync_notion_page, "retry", mock_retry):

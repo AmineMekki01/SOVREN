@@ -236,7 +236,13 @@ async def _ingest_page_tree_async(
             # unchanged , we count and skip
             return prev["chunk_count"], failed
 
-    text = fetch_page_content(page_id, token)
+    try:
+        text = fetch_page_content(page_id, token)
+    except Exception:
+        logger.exception("Failed to fetch Notion page content for %s", page_id)
+        text = ""
+        failed += 1
+
     total = 0
     if text.strip():
         # delete old chunks if this document existed
@@ -265,7 +271,14 @@ async def _ingest_page_tree_async(
             extra_payload=extra,
         )
 
-    for child in _find_child_pages(page_id, token):
+    try:
+        children = _find_child_pages(page_id, token)
+    except Exception:
+        logger.exception("Failed to list Notion child pages for %s", page_id)
+        children = []
+        failed += 1
+
+    for child in children:
         child_total, child_failed = await _ingest_page_tree_async(
             child["id"],
             child["title"],
