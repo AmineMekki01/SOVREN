@@ -2167,7 +2167,11 @@ def make_tools_node(
     """Build the shared tools executor node.
 
     Executes tool calls from the last AI message and returns tool results.
-    For retrieve, uses per-agent source_ids from agent_settings.
+    For retrieve, uses per-agent source_ids from agent_settings. When the
+    LLM requests multiple tool calls in one turn (e.g. retrieve + web_search
+    together), they run concurrently via asyncio.gather rather than one
+    await at a time -- same pattern _execute_workflow uses for independent
+    step levels.
 
     workflow_tool_lookup maps agent slug -> {tool name -> StructuredTool},
     the same tool objects make_agent_node bound to that agent's LLM via
@@ -2190,180 +2194,205 @@ def make_tools_node(
         top_k = cfg.get("retrieval_top_k", 5)
         trace_id = state.get("trace_id")
 
-        results: list[str] = []
-        new_sources = list(state.get("sources") or [])
-        new_charts = dict(state.get("pending_charts") or {})
-        new_workflow_runs: list[dict] = []
-        new_pending_question: dict | None = None
         execute_calls = (state.get("_execute_code_calls") or 0) + (
             1 if any(tc.get("name") == "execute_code" for tc in tool_calls) else 0
         )
 
-        for tc in tool_calls:
+        async def _dispatch(tc: dict) -> dict:
+            """Run one tool call in isolation and return its contribution
+            rather than mutating shared state, so the calls in a turn can
+            run concurrently via asyncio.gather below (which preserves
+            input order in its result list regardless of completion order,
+            keeping ToolMessage.tool_call_id correctly aligned) instead of
+            one at a time -- and so one tool raising doesn't abort every
+            other call already in flight for the same turn.
+            """
             name = tc.get("name")
             args = tc.get("args", {})
+            outcome: dict = {
+                "result": "", "sources": [], "chart_updates": {},
+                "workflow_run": None, "pending_question": None,
+            }
 
-            if name == "retrieve":
-                query = args.get("query", "")
-                llm_sources = args.get("sources")
-                resolved_sources = llm_sources if llm_sources is not None else source_ids
-                if resolved_sources == []:
-                    results.append("No knowledge sources are configured for this agent.")
-                else:
-                    expanded_query = await _expand_query(query)
-                    logger.info("Expanded query: %r -> %r", query, expanded_query)
-                    tool_fn = _TOOL_REGISTRY.get("retrieve")
-                    result = await tool_fn.ainvoke({"query": expanded_query, "sources": resolved_sources})
-                    parsed = json.loads(str(result))
-
-                    offset = state.get("source_offset") or 0
-                    if offset:
-                        for src in parsed.get("sources", []):
-                            src["rank"] = src.get("rank", 0) + offset
-
-                        text = parsed["text"]
-                        for src in reversed(parsed.get("sources", [])):
-                            old_rank = src["rank"] - offset
-                            text = text.replace(f"[{old_rank}]", f"[{src['rank']}]", 1)
-                        parsed["text"] = text
-                    matched = detect_prompt_injection(parsed["text"])
-                    if matched:
-                        logger.warning("Injection heuristic matched in retrieve output: %r", matched)
-                        score_injection_heuristic(trace_id, tool_name="retrieve", matched_pattern=matched)
-                    results.append(parsed["text"])
-                    new_sources.extend(parsed.get("sources", []))
-                    logger.info("length of retrieved results : %s", len(results))
-
-            elif name == "web_search":
-                tool_fn = _TOOL_REGISTRY.get("web_search")
-                result = await tool_fn.ainvoke({
-                    "query": args.get("query", ""),
-                    "max_results": cfg.get("web_search_max_results", 5),
-                })
-                logger.info("Web search result: %s", result)
-                parsed = json.loads(str(result))
-                text = parsed.get("text", str(result))
-                matched = detect_prompt_injection(text)
-                if matched:
-                    logger.warning("Injection heuristic matched in web_search output: %r", matched)
-                    score_injection_heuristic(trace_id, tool_name="web_search", matched_pattern=matched)
-                if parsed.get("billable"):
-                    _spawn_background(_record_tool_usage(
-                        user_id=state.get("user_id"),
-                        agent_slug=current_agent,
-                        tool_name="web_search",
-                        conversation_id=state.get("conversation_id"),
-                    ))
-                results.append(text)
-
-            elif name == "create_jira_ticket":
-                tool_fn = _TOOL_REGISTRY.get("create_jira_ticket")
-                result = await tool_fn.ainvoke({
-                    "summary": args.get("summary", ""),
-                    "description": args.get("description", ""),
-                    "issue_type": args.get("issue_type", "Task"),
-                    "user_email": state.get("user_email"),
-                })
-                logger.info("Jira ticket result: %s", result)
-                results.append(str(result))
-
-            elif name == "get_my_jira_tickets":
-                tool_fn = _TOOL_REGISTRY.get("get_my_jira_tickets")
-                result = await tool_fn.ainvoke({
-                    "user_email": state.get("user_email"),
-                    "max_results": cfg.get("jira_tickets_limit", 20),
-                })
-                results.append(str(result))
-
-            elif name == "get_jira_ticket":
-                tool_fn = _TOOL_REGISTRY.get("get_jira_ticket")
-                result = await tool_fn.ainvoke({
-                    "ticket_key": args.get("ticket_key", ""),
-                    "user_email": state.get("user_email"),
-                })
-                results.append(str(result))
-
-            elif name == "read_skill":
-                skill_name = args.get("skill_name", "")
-                agent_skills = cfg.get("skills", [])
-                matched = next((s for s in agent_skills if s.get("name") == skill_name), None)
-                if matched:
-                    results.append(matched.get("content", ""))
-                    logger.info(
-                        "SKILL USED | agent=%s skill=%s content_len=%d",
-                        current_agent, skill_name, len(matched.get("content", "")),
-                    )
-                else:
-                    available = ", ".join(s.get("name", "") for s in agent_skills)
-                    results.append(f"Skill '{skill_name}' not found. Available skills: {available}")
-                    logger.warning(
-                        "SKILL MISS | agent=%s requested=%s available=[%s]",
-                        current_agent, skill_name, available,
-                    )
-
-            elif name == "execute_code":
-                calls_so_far = state.get("_execute_code_calls") or 0
-                if calls_so_far >= MAX_EXECUTE_CALLS_PER_TURN:
-                    results.append(
-                        f"Execution limit reached for this turn ({MAX_EXECUTE_CALLS_PER_TURN} calls). "
-                        "Summarize what you have so far."
-                    )
-                else:
-                    pending_attachments = state.get("pending_attachments") or []
-                    try:
-                        dataframe_refs = []
-                        if pending_attachments:
-                            s3_client = await resolve_s3_upload_client()
-                            dataframe_refs = build_dataframe_refs(
-                                pending_attachments,
-                                get_url=lambda b, k: presigned_get_url(s3_client, b, k),
-                                put_url=lambda b, k: presigned_put_url(s3_client, b, k),
-                            )
-                        text_result, charts = await run_execute_code(args.get("code", ""), dataframe_refs)
-                        results.append(text_result)
-                        new_charts.update(charts)
-                    except RuntimeError as exc:
-                        results.append(f"Execution failed: {exc}")
-
-            else:
-                workflow_tool = (workflow_tool_lookup or {}).get(current_agent, {}).get(name)
-                if workflow_tool is not None:
-                    usage_token = set_workflow_usage_context(
-                        user_id=state.get("user_id"),
-                        conversation_id=state.get("conversation_id"),
-                        agent_slug=current_agent,
-                    )
-                    wf_trace_id = state.get("trace_id")
-                    handler_token = set_trace_handler(new_langfuse_handler(trace_id=wf_trace_id)) if wf_trace_id else None
-                    try:
-                        tool_message = await workflow_tool.ainvoke(tc)
-                    finally:
-                        reset_workflow_usage_context(usage_token)
-                        if handler_token is not None:
-                            reset_trace_handler(handler_token)
-                    artifact = tool_message.artifact
-                    if artifact and artifact.get("status") == "paused":
-                        wait_text, new_message_payload = await _create_pending_question_records(
-                            state["conversation_id"], artifact["workflow_slug"], artifact,
-                            owner_agent_slug=current_agent,
-                        )
-                        results.append(wait_text)
-                        if new_message_payload:
-                            new_pending_question = new_message_payload
+            try:
+                if name == "retrieve":
+                    query = args.get("query", "")
+                    llm_sources = args.get("sources")
+                    resolved_sources = llm_sources if llm_sources is not None else source_ids
+                    if resolved_sources == []:
+                        outcome["result"] = "No knowledge sources are configured for this agent."
                     else:
-                        results.append(str(tool_message.content))
-                        if artifact:
-                            new_workflow_runs.append(artifact)
+                        expanded_query = await _expand_query(query)
+                        logger.info("Expanded query: %r -> %r", query, expanded_query)
+                        tool_fn = _TOOL_REGISTRY.get("retrieve")
+                        result = await tool_fn.ainvoke({"query": expanded_query, "sources": resolved_sources})
+                        parsed = json.loads(str(result))
+
+                        offset = state.get("source_offset") or 0
+                        if offset:
+                            for src in parsed.get("sources", []):
+                                src["rank"] = src.get("rank", 0) + offset
+
+                            text = parsed["text"]
+                            for src in reversed(parsed.get("sources", [])):
+                                old_rank = src["rank"] - offset
+                                text = text.replace(f"[{old_rank}]", f"[{src['rank']}]", 1)
+                            parsed["text"] = text
+                        matched = detect_prompt_injection(parsed["text"])
+                        if matched:
+                            logger.warning("Injection heuristic matched in retrieve output: %r", matched)
+                            score_injection_heuristic(trace_id, tool_name="retrieve", matched_pattern=matched)
+                        outcome["result"] = parsed["text"]
+                        outcome["sources"] = parsed.get("sources", [])
+
+                elif name == "web_search":
+                    tool_fn = _TOOL_REGISTRY.get("web_search")
+                    result = await tool_fn.ainvoke({
+                        "query": args.get("query", ""),
+                        "max_results": cfg.get("web_search_max_results", 5),
+                    })
+                    logger.info("Web search result: %s", result)
+                    parsed = json.loads(str(result))
+                    text = parsed.get("text", str(result))
+                    matched = detect_prompt_injection(text)
+                    if matched:
+                        logger.warning("Injection heuristic matched in web_search output: %r", matched)
+                        score_injection_heuristic(trace_id, tool_name="web_search", matched_pattern=matched)
+                    if parsed.get("billable"):
+                        _spawn_background(_record_tool_usage(
+                            user_id=state.get("user_id"),
+                            agent_slug=current_agent,
+                            tool_name="web_search",
+                            conversation_id=state.get("conversation_id"),
+                        ))
+                    outcome["result"] = text
+
+                elif name == "create_jira_ticket":
+                    tool_fn = _TOOL_REGISTRY.get("create_jira_ticket")
+                    result = await tool_fn.ainvoke({
+                        "summary": args.get("summary", ""),
+                        "description": args.get("description", ""),
+                        "issue_type": args.get("issue_type", "Task"),
+                        "user_email": state.get("user_email"),
+                    })
+                    logger.info("Jira ticket result: %s", result)
+                    outcome["result"] = str(result)
+
+                elif name == "get_my_jira_tickets":
+                    tool_fn = _TOOL_REGISTRY.get("get_my_jira_tickets")
+                    result = await tool_fn.ainvoke({
+                        "user_email": state.get("user_email"),
+                        "max_results": cfg.get("jira_tickets_limit", 20),
+                    })
+                    outcome["result"] = str(result)
+
+                elif name == "get_jira_ticket":
+                    tool_fn = _TOOL_REGISTRY.get("get_jira_ticket")
+                    result = await tool_fn.ainvoke({
+                        "ticket_key": args.get("ticket_key", ""),
+                        "user_email": state.get("user_email"),
+                    })
+                    outcome["result"] = str(result)
+
+                elif name == "read_skill":
+                    skill_name = args.get("skill_name", "")
+                    agent_skills = cfg.get("skills", [])
+                    matched = next((s for s in agent_skills if s.get("name") == skill_name), None)
+                    if matched:
+                        outcome["result"] = matched.get("content", "")
+                        logger.info(
+                            "SKILL USED | agent=%s skill=%s content_len=%d",
+                            current_agent, skill_name, len(matched.get("content", "")),
+                        )
+                    else:
+                        available = ", ".join(s.get("name", "") for s in agent_skills)
+                        outcome["result"] = f"Skill '{skill_name}' not found. Available skills: {available}"
+                        logger.warning(
+                            "SKILL MISS | agent=%s requested=%s available=[%s]",
+                            current_agent, skill_name, available,
+                        )
+
+                elif name == "execute_code":
+                    calls_so_far = state.get("_execute_code_calls") or 0
+                    if calls_so_far >= MAX_EXECUTE_CALLS_PER_TURN:
+                        outcome["result"] = (
+                            f"Execution limit reached for this turn ({MAX_EXECUTE_CALLS_PER_TURN} calls). "
+                            "Summarize what you have so far."
+                        )
+                    else:
+                        pending_attachments = state.get("pending_attachments") or []
+                        try:
+                            dataframe_refs = []
+                            if pending_attachments:
+                                s3_client = await resolve_s3_upload_client()
+                                dataframe_refs = build_dataframe_refs(
+                                    pending_attachments,
+                                    get_url=lambda b, k: presigned_get_url(s3_client, b, k),
+                                    put_url=lambda b, k: presigned_put_url(s3_client, b, k),
+                                )
+                            text_result, charts = await run_execute_code(args.get("code", ""), dataframe_refs)
+                            outcome["result"] = text_result
+                            outcome["chart_updates"] = charts
+                        except RuntimeError as exc:
+                            outcome["result"] = f"Execution failed: {exc}"
+
                 else:
-                    results.append(f"Error: unknown tool '{name}'")
+                    workflow_tool = (workflow_tool_lookup or {}).get(current_agent, {}).get(name)
+                    if workflow_tool is not None:
+                        usage_token = set_workflow_usage_context(
+                            user_id=state.get("user_id"),
+                            conversation_id=state.get("conversation_id"),
+                            agent_slug=current_agent,
+                        )
+                        wf_trace_id = state.get("trace_id")
+                        handler_token = set_trace_handler(new_langfuse_handler(trace_id=wf_trace_id)) if wf_trace_id else None
+                        try:
+                            tool_message = await workflow_tool.ainvoke(tc)
+                        finally:
+                            reset_workflow_usage_context(usage_token)
+                            if handler_token is not None:
+                                reset_trace_handler(handler_token)
+                        artifact = tool_message.artifact
+                        if artifact and artifact.get("status") == "paused":
+                            wait_text, new_message_payload = await _create_pending_question_records(
+                                state["conversation_id"], artifact["workflow_slug"], artifact,
+                                owner_agent_slug=current_agent,
+                            )
+                            outcome["result"] = wait_text
+                            if new_message_payload:
+                                outcome["pending_question"] = new_message_payload
+                        else:
+                            outcome["result"] = str(tool_message.content)
+                            if artifact:
+                                outcome["workflow_run"] = artifact
+                    else:
+                        outcome["result"] = f"Error: unknown tool '{name}'"
+            except Exception as exc:
+                logger.exception("Tool call %s (id=%s) failed", name, tc.get("id"))
+                outcome["result"] = f"Error executing tool '{name}': {exc}"
+
+            return outcome
+
+        outcomes = await asyncio.gather(*[_dispatch(tc) for tc in tool_calls])
+
+        new_sources = list(state.get("sources") or [])
+        new_charts = dict(state.get("pending_charts") or {})
+        new_workflow_runs: list[dict] = []
+        new_pending_question: dict | None = None
 
         tool_messages = []
-        for i, tc in enumerate(tool_calls):
+        for tc, outcome in zip(tool_calls, outcomes):
             tool_messages.append(ToolMessage(
-                content=str(results[i]),
+                content=str(outcome["result"]),
                 tool_call_id=tc["id"],
                 name=tc["name"],
             ))
+            new_sources.extend(outcome["sources"])
+            new_charts.update(outcome["chart_updates"])
+            if outcome["workflow_run"]:
+                new_workflow_runs.append(outcome["workflow_run"])
+            if outcome["pending_question"]:
+                new_pending_question = outcome["pending_question"]
 
         seen = set()
         deduped = []

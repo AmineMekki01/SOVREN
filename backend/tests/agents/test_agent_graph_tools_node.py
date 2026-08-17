@@ -3,7 +3,9 @@ prompt-injection heuristic must flag suspicious output without stripping or
 altering it, and web_search's extracted text (not the raw JSON blob) must be
 what actually reaches the model.
 """
+import asyncio
 import json
+import time
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -16,6 +18,114 @@ pytestmark = pytest.mark.asyncio
 
 def _ai_message_calling(tool_name: str, args: dict) -> AIMessage:
     return AIMessage(content="", tool_calls=[{"id": "call_1", "name": tool_name, "args": args}])
+
+
+def _ai_message_calling_two(first: tuple[str, dict], second: tuple[str, dict]) -> AIMessage:
+    return AIMessage(content="", tool_calls=[
+        {"id": "call_1", "name": first[0], "args": first[1]},
+        {"id": "call_2", "name": second[0], "args": second[1]},
+    ])
+
+
+async def test_multiple_tool_calls_in_one_turn_run_concurrently(monkeypatch):
+    """Regression: dispatch used to await each tool call before starting
+    the next, so two independent tool calls (e.g. retrieve + web_search)
+    paid their latencies serially instead of overlapping."""
+    async def slow_retrieve(_args):
+        await asyncio.sleep(0.2)
+        return json.dumps({"text": "retrieved", "sources": []})
+
+    async def slow_web_search(_args):
+        await asyncio.sleep(0.2)
+        return json.dumps({"text": "searched", "sources": []})
+
+    fake_retrieve = MagicMock()
+    fake_retrieve.ainvoke = slow_retrieve
+    fake_web_search = MagicMock()
+    fake_web_search.ainvoke = slow_web_search
+    monkeypatch.setitem(graph_module._TOOL_REGISTRY, "retrieve", fake_retrieve)
+    monkeypatch.setitem(graph_module._TOOL_REGISTRY, "web_search", fake_web_search)
+
+    node = graph_module.make_tools_node(agent_settings={"general": {"connected_sources": ["src1"]}})
+    state = {
+        "messages": [_ai_message_calling_two(("retrieve", {"query": "x"}), ("web_search", {"query": "y"}))],
+        "current_agent": "general",
+        "sources": [],
+    }
+
+    start = time.monotonic()
+    await node(state)
+    elapsed = time.monotonic() - start
+
+    # Sequential would take >=0.4s (two 0.2s calls back to back); concurrent
+    # dispatch should finish close to a single call's duration.
+    assert elapsed < 0.35
+
+
+async def test_result_order_matches_tool_call_order_even_when_calls_complete_out_of_order(monkeypatch):
+    """The first tool call is the slow one here -- if concurrent dispatch
+    ever returned results in completion order instead of the original
+    tool_calls order, this would misattribute web_search's answer to
+    retrieve's tool_call_id (and vice versa)."""
+    async def slow_retrieve(_args):
+        await asyncio.sleep(0.05)
+        return json.dumps({"text": "retrieved-text", "sources": []})
+
+    async def fast_web_search(_args):
+        return json.dumps({"text": "searched-text", "sources": []})
+
+    fake_retrieve = MagicMock()
+    fake_retrieve.ainvoke = slow_retrieve
+    fake_web_search = MagicMock()
+    fake_web_search.ainvoke = fast_web_search
+    monkeypatch.setitem(graph_module._TOOL_REGISTRY, "retrieve", fake_retrieve)
+    monkeypatch.setitem(graph_module._TOOL_REGISTRY, "web_search", fake_web_search)
+
+    node = graph_module.make_tools_node(agent_settings={"general": {"connected_sources": ["src1"]}})
+    state = {
+        "messages": [_ai_message_calling_two(("retrieve", {"query": "x"}), ("web_search", {"query": "y"}))],
+        "current_agent": "general",
+        "sources": [],
+    }
+
+    result = await node(state)
+
+    assert result["messages"][0].tool_call_id == "call_1"
+    assert result["messages"][0].content == "retrieved-text"
+    assert result["messages"][1].tool_call_id == "call_2"
+    assert result["messages"][1].content == "searched-text"
+
+
+async def test_one_failing_tool_call_does_not_prevent_the_others_result(monkeypatch):
+    """Regression: previously an unexpected exception from any branch (only
+    execute_code had its own try/except) propagated out of the whole node,
+    so one flaky tool call aborted every other call already dispatched in
+    the same turn instead of just that one call failing."""
+    async def boom(_args):
+        raise ValueError("upstream timeout")
+
+    async def ok_search(_args):
+        return json.dumps({"text": "searched-ok", "sources": []})
+
+    fake_retrieve = MagicMock()
+    fake_retrieve.ainvoke = boom
+    fake_web_search = MagicMock()
+    fake_web_search.ainvoke = ok_search
+    monkeypatch.setitem(graph_module._TOOL_REGISTRY, "retrieve", fake_retrieve)
+    monkeypatch.setitem(graph_module._TOOL_REGISTRY, "web_search", fake_web_search)
+
+    node = graph_module.make_tools_node(agent_settings={"general": {"connected_sources": ["src1"]}})
+    state = {
+        "messages": [_ai_message_calling_two(("retrieve", {"query": "x"}), ("web_search", {"query": "y"}))],
+        "current_agent": "general",
+        "sources": [],
+    }
+
+    result = await node(state)
+
+    assert "Error executing tool 'retrieve'" in result["messages"][0].content
+    assert "upstream timeout" in result["messages"][0].content
+    assert result["messages"][1].content == "searched-ok"
 
 
 async def test_web_search_branch_extracts_text_not_raw_json(monkeypatch):
