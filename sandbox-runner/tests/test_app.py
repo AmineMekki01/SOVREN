@@ -125,3 +125,56 @@ def test_collect_charts_returns_empty_when_no_output_dir(tmp_path):
     import app
 
     assert app._collect_charts(tmp_path) == {}
+
+
+def test_two_concurrent_execute_calls_run_in_parallel_not_serialized():
+    """uvicorn runs this service with a single worker/event loop -- if
+    /execute's Docker SDK calls run synchronously on that loop instead of
+    being offloaded via asyncio.to_thread, the loop has no chance to
+    interleave (there's no await point inside the blocking stretch), so a
+    second concurrent call -- or /health, or anything else -- can't even
+    start until the first one fully completes. Two calls that each block
+    for BLOCK_SECONDS take ~BLOCK_SECONDS total if truly concurrent, or
+    ~2x that if serialized; the threshold sits well below 2x so this only
+    passes when they actually overlapped.
+    """
+    import asyncio
+    import time
+
+    from httpx import ASGITransport, AsyncClient
+
+    import app as app_module
+
+    BLOCK_SECONDS = 0.3
+
+    async def _run():
+        with patch("app._docker") as mock_docker:
+            def slow_wait(*args, **kwargs):
+                time.sleep(BLOCK_SECONDS)
+                return {"StatusCode": 0}
+
+            def make_container(*args, **kwargs):
+                container = MagicMock()
+                container.wait.side_effect = slow_wait
+                container.logs.return_value = b"ok\n"
+                container.status = "exited"
+                return container
+
+            mock_docker.containers.run.side_effect = make_container
+            app_module._docker = mock_docker
+
+            transport = ASGITransport(app=app_module.app)
+            async with AsyncClient(transport=transport, base_url="http://test") as client:
+                start = time.monotonic()
+                res1, res2 = await asyncio.gather(
+                    client.post("/execute", json={"code": "print(1)"}),
+                    client.post("/execute", json={"code": "print(2)"}),
+                )
+                elapsed = time.monotonic() - start
+
+        assert res1.status_code == 200
+        assert res2.status_code == 200
+        return elapsed
+
+    elapsed = asyncio.run(_run())
+    assert elapsed < BLOCK_SECONDS * 1.6

@@ -25,6 +25,7 @@ outputs back, delete) rather than _run_in_container -- output collection
 (chart JSON files the code wrote) has to happen after the container exits
 but before the workdir is destroyed.
 """
+import asyncio
 import io
 import json
 import logging
@@ -197,16 +198,22 @@ def _run_in_container(host_workdir: str, timeout_seconds: int) -> tuple[str, str
 
 @app.post("/execute", response_model=ExecuteResponse)
 async def execute(body: ExecuteRequest) -> ExecuteResponse:
+    """Every blocking call below (network I/O, pandas parsing, Docker SDK
+    calls) runs in a thread via asyncio.to_thread -- uvicorn runs this
+    service with a single worker/event loop, so a synchronous call here
+    would freeze /health and every other in-flight request (including a
+    second user's concurrent tool call) for the duration of this one."""
     container_workdir, host_workdir = _make_workdir()
     try:
         Path(container_workdir, "script.py").write_text(body.code)
         row_counts, truncated = {}, {}
         if body.dataframe_refs:
-            row_counts, truncated = _resolve_dataframes(
-                [r.model_dump() for r in body.dataframe_refs], container_workdir
+            row_counts, truncated = await asyncio.to_thread(
+                _resolve_dataframes,
+                [r.model_dump() for r in body.dataframe_refs], container_workdir,
             )
-        stdout, error = _run_in_container(host_workdir, body.timeout_seconds)
-        charts = _collect_charts(container_workdir)
+        stdout, error = await asyncio.to_thread(_run_in_container, host_workdir, body.timeout_seconds)
+        charts = await asyncio.to_thread(_collect_charts, container_workdir)
         return ExecuteResponse(stdout=stdout, error=error, row_counts=row_counts, truncated=truncated, charts=charts)
     finally:
         shutil.rmtree(container_workdir, ignore_errors=True)
