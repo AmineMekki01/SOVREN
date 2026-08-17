@@ -15,7 +15,8 @@
     "colNotes": "Notes",
     "colActions": "Actions",
     "view": "View",
-    "restore": "Restore"
+    "restore": "Restore",
+    "live": "Live"
   },
   "feedbackTab": {
     "total": "Total",

@@ -333,7 +333,7 @@ export default function AgentDetailPanel(props: Props) {
               <PromptsTab selected={s} setSelected={props.setSelected} />
             )}
             {props.activeTab === "versions" && (
-              <VersionsTab versions={props.versions} restoring={props.restoring} onViewVersion={props.onViewVersion} onRestoreVersion={props.onRestoreVersion} />
+              <VersionsTab versions={props.versions} publishedVersionId={props.selected.published_version_id} restoring={props.restoring} onViewVersion={props.onViewVersion} onRestoreVersion={props.onRestoreVersion} />
             )}
             {props.activeTab === "feedback" && (
               <FeedbackTab feedbackSummary={props.feedbackSummary} feedbackList={props.feedbackList} feedbackLoading={props.feedbackLoading} onSelectFeedback={props.onSelectFeedback} />

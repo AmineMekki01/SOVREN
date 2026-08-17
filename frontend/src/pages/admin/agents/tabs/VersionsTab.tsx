@@ -3,15 +3,17 @@ import { Loader2, History, Eye, RotateCcw } from "lucide-react";
 import type { AgentVersion } from "@/lib/api";
 import { formatDateTime } from "../agentUtils";
 import { Table, THead, TH, TRow, TCell } from "@/components/ui/Table";
+import Tag from "@/components/ui/Tag";
 
 interface Props {
   versions: AgentVersion[];
+  publishedVersionId: string | null;
   restoring: boolean;
   onViewVersion: (versionId: string) => void;
   onRestoreVersion: (versionId: string) => void;
 }
 
-export default function VersionsTab({ versions, restoring, onViewVersion, onRestoreVersion }: Props) {
+export default function VersionsTab({ versions, publishedVersionId, restoring, onViewVersion, onRestoreVersion }: Props) {
   const { t } = useTranslation("adminAgents");
   return (
     <div className="max-w-[920px] space-y-4">
@@ -40,9 +42,14 @@ export default function VersionsTab({ versions, restoring, onViewVersion, onRest
               {versions.map((v) => (
                 <TRow key={v.id} className="hover:bg-hover">
                   <TCell>
-                    <button onClick={() => onViewVersion(v.id)} className="font-mono text-xs text-secondary transition hover:text-brand">
-                      v{v.version_number}
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button onClick={() => onViewVersion(v.id)} className="font-mono text-xs text-secondary transition hover:text-brand">
+                        v{v.version_number}
+                      </button>
+                      {v.id === publishedVersionId && (
+                        <Tag variant="success">{t("versionsTab.live")}</Tag>
+                      )}
+                    </div>
                   </TCell>
                   <TCell className="text-secondary">{formatDateTime(v.created_at)}</TCell>
                   <TCell className="text-secondary">{v.created_by || "—"}</TCell>
