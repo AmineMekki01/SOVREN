@@ -47,7 +47,6 @@ app = FastAPI(title="sandbox-runner")
 _docker = docker.from_env()
 
 HARNESS_IMAGE = "sovren-analysis-harness:latest"
-HARD_KILL_SECONDS = 45
 CONTAINER_WORKDIR_ROOT = Path("/workdirs")
 HOST_WORKDIR_ROOT = os.environ["HOST_WORKDIR_ROOT"]
 
@@ -165,7 +164,11 @@ def _run_in_container(host_workdir: str, timeout_seconds: int) -> tuple[str, str
         killed = {"value": False}
 
         def _watchdog():
-            time.sleep(HARD_KILL_SECONDS)
+            # Must fire strictly before container.wait()'s own timeout below,
+            # or wait() times out and raises first -- losing the more
+            # informative "execution timed out" message to the generic
+            # exception branch instead.
+            time.sleep(timeout_seconds)
             try:
                 container.reload()
                 if container.status == "running":

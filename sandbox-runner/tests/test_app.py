@@ -24,6 +24,46 @@ def test_execute_returns_stdout_on_success():
         assert list(run_kwargs["volumes"].values())[0]["bind"] == "/workspace"
 
 
+def test_run_in_container_watchdog_uses_the_requested_timeout_not_a_fixed_constant():
+    """The watchdog that force-kills a hung container must scale with the
+    caller's own timeout_seconds -- a fixed constant either kills a request
+    that asked for a longer timeout early (reported as a bogus "timed out"),
+    or, for a request under the constant, never gets a chance to fire
+    before container.wait() times out first and loses the informative
+    error message to the generic exception branch."""
+    import threading
+
+    with patch("app._docker") as mock_docker:
+        import app
+
+        kill_event = threading.Event()
+        captured_sleep_seconds = {}
+
+        def fake_sleep(seconds):
+            captured_sleep_seconds["value"] = seconds
+
+        container = MagicMock()
+        container.status = "running"
+        container.logs.return_value = b""
+        container.kill.side_effect = kill_event.set
+
+        def fake_wait(timeout):
+            # Blocks until the watchdog has actually called kill() --
+            # deterministic synchronization instead of a sleep-based race.
+            kill_event.wait(timeout=2)
+            return {"StatusCode": 137}
+
+        container.wait.side_effect = fake_wait
+        mock_docker.containers.run.return_value = container
+        app._docker = mock_docker
+
+        with patch("app.time.sleep", side_effect=fake_sleep):
+            stdout, error = app._run_in_container("host/workdir", timeout_seconds=90)
+
+    assert captured_sleep_seconds["value"] == 90
+    assert error == "execution timed out"
+
+
 def test_execute_returns_error_on_nonzero_exit():
     with patch("app._docker") as mock_docker:
         container = MagicMock()
