@@ -37,6 +37,36 @@ def test_ssrf_guard_allows_a_public_address():
     _check_ssrf_safe("http://93.184.216.34/")
 
 
+def test_ssrf_guard_pins_a_hostname_url_to_the_resolved_ip():
+    """The real request must connect to the exact address this check
+    resolved, not re-resolve the hostname itself -- otherwise a DNS record
+    that changes between the check and the real connect (DNS rebinding:
+    safe IP for the check, private/metadata IP for the real request) walks
+    straight past this guard."""
+    from unittest.mock import patch
+
+    from app.domains.agents.graph import _check_ssrf_safe
+
+    with patch("app.domains.agents.graph.socket.getaddrinfo") as mock_resolve:
+        mock_resolve.return_value = [(2, 1, 6, "", ("93.184.216.34", 0))]
+        pinned = _check_ssrf_safe("https://api.example.com/orders/42?x=1")
+
+    mock_resolve.assert_called_once_with("api.example.com", None)
+    assert pinned == "https://93.184.216.34/orders/42?x=1"
+
+
+def test_ssrf_guard_pins_and_preserves_an_explicit_port():
+    from unittest.mock import patch
+
+    from app.domains.agents.graph import _check_ssrf_safe
+
+    with patch("app.domains.agents.graph.socket.getaddrinfo") as mock_resolve:
+        mock_resolve.return_value = [(2, 1, 6, "", ("93.184.216.34", 0))]
+        pinned = _check_ssrf_safe("https://api.example.com:8443/orders")
+
+    assert pinned == "https://93.184.216.34:8443/orders"
+
+
 from unittest.mock import AsyncMock, MagicMock, patch
 
 
@@ -158,3 +188,27 @@ async def test_http_step_missing_secret_field_raises_a_clear_error():
     with patch("app.domains.agents.graph._resolve_http_secret", AsyncMock(return_value={})):
         with pytest.raises(ValueError, match="token"):
             await _execute_http_step(node, {"input": {}})
+
+
+@pytest.mark.asyncio
+async def test_http_step_connects_to_the_pinned_ip_not_the_original_hostname():
+    """End-to-end: the actual outgoing request must target the IP the SSRF
+    check resolved, with the original hostname carried over as the Host
+    header and TLS SNI -- not the original hostname URL, which httpx would
+    re-resolve independently at connect time (the DNS-rebinding TOCTOU this
+    guards against)."""
+    from app.domains.agents.graph import _execute_http_step
+
+    node = _http_node(http_config={"url": "https://api.example.com/orders/{{input.order_id}}"})
+    variables = {"input": {"order_id": "42"}}
+    mock_client = _mock_client_streaming(_FakeStreamResponse(200, b'{"ok": true}'))
+
+    with patch("app.domains.agents.graph.socket.getaddrinfo") as mock_resolve, \
+         patch("app.domains.agents.graph.httpx.AsyncClient", return_value=mock_client):
+        mock_resolve.return_value = [(2, 1, 6, "", ("93.184.216.34", 0))]
+        await _execute_http_step(node, variables)
+
+    call_args = mock_client.stream.call_args
+    assert call_args.args[1] == "https://93.184.216.34/orders/42"
+    assert call_args.kwargs["headers"]["Host"] == "api.example.com"
+    assert call_args.kwargs["extensions"] == {"sni_hostname": "api.example.com"}

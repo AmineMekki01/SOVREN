@@ -9,7 +9,7 @@ import uuid
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 from typing import Literal
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 import jmespath
@@ -350,12 +350,25 @@ def _skip_reason(incoming: list[dict], skipped: set[str], nodes: dict, variables
     return "no incoming path was satisfied"
 
 
-def _check_ssrf_safe(url: str) -> None:
+def _check_ssrf_safe(url: str) -> str:
     """Reject a URL that resolves to loopback/link-local/private/metadata
     addresses, or uses a non-http(s) scheme. Always applied to HTTP step
     URLs -- this executor runs server-side against admin-configured,
     template-driven (partly dynamic) URLs, the same risk class as any
-    server-side outbound-request feature."""
+    server-side outbound-request feature.
+
+    Returns `url` rewritten to connect directly to the IP just validated,
+    rather than the original hostname. httpx/httpcore re-resolve the
+    hostname independently at connect time, so validating the hostname
+    here and handing the *original* URL to the HTTP client would leave a
+    DNS-rebinding TOCTOU window: an attacker controlling the DNS record
+    can return a safe IP for this check and a private/metadata IP moments
+    later for the real connection. Connecting to the address this function
+    itself resolved closes that window. The caller must also pass the
+    original hostname back as the Host header and as
+    extensions={"sni_hostname": ...} on the request, or the rewritten
+    IP-literal URL breaks virtual hosting and TLS certificate validation.
+    """
     parsed = urlsplit(url)
     if parsed.scheme not in ("http", "https"):
         raise ValueError(f"HTTP step: unsupported URL scheme '{parsed.scheme}'")
@@ -366,10 +379,19 @@ def _check_ssrf_safe(url: str) -> None:
         infos = socket.getaddrinfo(hostname, None)
     except socket.gaierror as exc:
         raise ValueError(f"HTTP step: could not resolve host '{hostname}': {exc}") from exc
+
+    pinned_ip: str | None = None
     for info in infos:
         addr = ipaddress.ip_address(info[4][0])
         if addr.is_loopback or addr.is_link_local or addr.is_private or addr.is_reserved or addr.is_multicast:
             raise ValueError(f"HTTP step: URL resolves to a disallowed address ({addr})")
+        if pinned_ip is None:
+            pinned_ip = str(addr)
+
+    netloc = f"[{pinned_ip}]" if ":" in pinned_ip else pinned_ip
+    if parsed.port:
+        netloc += f":{parsed.port}"
+    return urlunsplit((parsed.scheme, netloc, parsed.path, parsed.query, parsed.fragment))
 
 
 def _build_step_prompt(node_def: dict, variables: dict, step_id: str) -> str:
@@ -515,9 +537,13 @@ async def _execute_http_step(node_def: dict, variables: dict) -> dict:
     config = node_def.get("http_config") or {}
     method = config.get("method", "GET")
     url = _render_template(config["url"], variables)
-    await asyncio.to_thread(_check_ssrf_safe, url)
+    original_hostname = urlsplit(url).hostname
+    pinned_url = await asyncio.to_thread(_check_ssrf_safe, url)
 
     headers = {kv["name"]: _render_template(kv["value"], variables) for kv in config.get("headers", [])}
+    # pinned_url's host is now the validated IP, not the original hostname --
+    # override Host so virtual-hosted targets still route correctly.
+    headers["Host"] = original_hostname
     params = {kv["name"]: _render_template(kv["value"], variables) for kv in config.get("query_params", [])}
 
     body_type = config.get("body_type", "none")
@@ -531,7 +557,8 @@ async def _execute_http_step(node_def: dict, variables: dict) -> dict:
 
     async with httpx.AsyncClient(timeout=timeout) as client:
         async with client.stream(
-            method, url, headers=headers, params=params, json=json_body, content=content,
+            method, pinned_url, headers=headers, params=params, json=json_body, content=content,
+            extensions={"sni_hostname": original_hostname},
         ) as response:
             chunks: list[bytes] = []
             total = 0
