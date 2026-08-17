@@ -151,6 +151,7 @@
     "noSecretsConfigured": "No secrets configured yet",
     "createFailed": "Failed to create secret",
     "updateFailed": "Failed to update secret",
+    "loadDetailFailed": "Failed to load secret details",
     "deleteConfirm": "Delete this secret?",
     "deleteFailed": "Failed to delete secret",
     "loadFailed": "Failed to load secrets",

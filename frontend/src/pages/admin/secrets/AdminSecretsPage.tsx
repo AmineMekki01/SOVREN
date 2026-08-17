@@ -200,12 +200,16 @@ export default function AdminSecrets() {
 
   const startEdit = async (secret: Secret) => {
     setError(null);
-    const detail = await api.getSecret(secret.slug);
-    setEditingSlug(secret.slug);
-    setEditName(detail.name);
-    setEditSecretType(detail.secret_type as SecretType);
-    setEditValues(detail.non_sensitive_credentials as Record<string, string>);
-    setEditCustomFields([]);
+    try {
+      const detail = await api.getSecret(secret.slug);
+      setEditingSlug(secret.slug);
+      setEditName(detail.name);
+      setEditSecretType(detail.secret_type as SecretType);
+      setEditValues(detail.non_sensitive_credentials as Record<string, string>);
+      setEditCustomFields([]);
+    } catch (e: any) {
+      setError(e.message || t("secrets.loadDetailFailed"));
+    }
   };
 
   const saveEdit = async () => {

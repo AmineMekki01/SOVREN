@@ -213,6 +213,18 @@ describe("AdminSecretsPage", () => {
     expect(screen.getByDisplayValue("https://acme.atlassian.net")).toBeInTheDocument();
   });
 
+  it("shows an error banner and does not open the edit form when fetching secret detail fails", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listSecrets).mockResolvedValue([makeSecret()]);
+    vi.mocked(api.getSecret).mockRejectedValue(new Error("Secret not found"));
+    render(<AdminSecrets />);
+
+    await user.click(await screen.findByTitle("secrets.edit"));
+
+    expect(await screen.findByText("Secret not found")).toBeInTheDocument();
+    expect(screen.queryByDisplayValue("Jira Main")).not.toBeInTheDocument();
+  });
+
   it("saving an edit calls updateSecret with the built credentials", async () => {
     const user = userEvent.setup();
     vi.mocked(api.listSecrets).mockResolvedValue([makeSecret()]);

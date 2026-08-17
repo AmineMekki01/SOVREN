@@ -151,6 +151,7 @@
     "noSecretsConfigured": "Aucun secret configuré pour l'instant",
     "createFailed": "Échec de la création du secret",
     "updateFailed": "Échec de la mise à jour du secret",
+    "loadDetailFailed": "Échec du chargement des détails du secret",
     "deleteConfirm": "Supprimer ce secret ?",
     "deleteFailed": "Échec de la suppression du secret",
     "loadFailed": "Échec du chargement des secrets",
