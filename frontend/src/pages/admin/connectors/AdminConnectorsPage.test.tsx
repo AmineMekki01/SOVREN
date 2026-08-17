@@ -11,6 +11,7 @@ vi.mock("@/lib/api", () => ({
     listSecrets: vi.fn(),
     createConnector: vi.fn(),
     deleteConnector: vi.fn(),
+    testConnector: vi.fn(),
   },
 }));
 
@@ -157,6 +158,49 @@ describe("AdminConnectorsPage", () => {
 
     expect(window.confirm).toHaveBeenCalled();
     await waitFor(() => expect(api.deleteConnector).toHaveBeenCalledWith("notion-main"));
+  });
+
+  it("testing a connector disables the button then shows a success indicator", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listConnectors).mockResolvedValue([makeConnector()]);
+    let resolveTest: (v: { ok: boolean; detail: string | null }) => void;
+    vi.mocked(api.testConnector).mockReturnValue(
+      new Promise((resolve) => {
+        resolveTest = resolve;
+      })
+    );
+    renderPage();
+
+    const button = await screen.findByTitle("connectors.testConnection");
+    await user.click(button);
+
+    expect(api.testConnector).toHaveBeenCalledWith("notion-main");
+    expect(button).toBeDisabled();
+
+    resolveTest!({ ok: true, detail: null });
+    expect(await screen.findByText("connectors.testOk")).toBeInTheDocument();
+  });
+
+  it("testing a connector shows the failure detail when credentials don't authenticate", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listConnectors).mockResolvedValue([makeConnector()]);
+    vi.mocked(api.testConnector).mockResolvedValue({ ok: false, detail: "invalid_auth" });
+    renderPage();
+
+    await user.click(await screen.findByTitle("connectors.testConnection"));
+
+    expect(await screen.findByText("invalid_auth")).toBeInTheDocument();
+  });
+
+  it("testing a connector surfaces a network error as the failure detail", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listConnectors).mockResolvedValue([makeConnector()]);
+    vi.mocked(api.testConnector).mockRejectedValue(new Error("Network error"));
+    renderPage();
+
+    await user.click(await screen.findByTitle("connectors.testConnection"));
+
+    expect(await screen.findByText("Network error")).toBeInTheDocument();
   });
 
   it("shows an error banner instead of the empty state when the initial load fails", async () => {

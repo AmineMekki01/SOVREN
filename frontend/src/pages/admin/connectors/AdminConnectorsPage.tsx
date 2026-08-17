@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { ExternalLink, Loader2, Plus, RefreshCw, Save, Trash2, Plug } from "lucide-react";
+import { CheckCircle2, ExternalLink, Loader2, Plus, PlugZap, RefreshCw, Save, Trash2, Plug, XCircle } from "lucide-react";
 import { api, type Connector, type ConnectorCreate, type Secret } from "@/lib/api";
 import ServiceIcon from "@/pages/admin/shared/ServiceIcon";
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
@@ -39,6 +39,9 @@ export default function AdminConnectors() {
   });
   const [projectKey, setProjectKey] = useState("");
   const [slackTeamId, setSlackTeamId] = useState("");
+  const [testStates, setTestStates] = useState<
+    Record<string, { status: "loading" | "ok" | "error"; detail?: string | null }>
+  >({});
 
   const refresh = async () => {
     setLoading(true);
@@ -82,6 +85,16 @@ export default function AdminConnectors() {
       setError(e.message || t("connectors.createFailed"));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const testConnection = async (slug: string) => {
+    setTestStates((prev) => ({ ...prev, [slug]: { status: "loading" } }));
+    try {
+      const result = await api.testConnector(slug);
+      setTestStates((prev) => ({ ...prev, [slug]: { status: result.ok ? "ok" : "error", detail: result.detail } }));
+    } catch (e: any) {
+      setTestStates((prev) => ({ ...prev, [slug]: { status: "error", detail: e.message || t("connectors.testFailed") } }));
     }
   };
 
@@ -224,13 +237,42 @@ export default function AdminConnectors() {
                 </div>
               </div>
             </div>
-            <button
-              onClick={() => remove(c.slug)}
-              className="p-2 text-tertiary transition hover:bg-danger-soft hover:text-danger"
-              title={t("connectors.delete")}
-            >
-              <Trash2 className="h-4 w-4" />
-            </button>
+            <div className="flex items-center gap-2">
+              {testStates[c.slug]?.status === "ok" && (
+                <span className="flex items-center gap-1 text-xs text-success">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  {t("connectors.testOk")}
+                </span>
+              )}
+              {testStates[c.slug]?.status === "error" && (
+                <span
+                  className="flex max-w-[220px] items-center gap-1 truncate text-xs text-danger"
+                  title={testStates[c.slug]?.detail || t("connectors.testFailed")}
+                >
+                  <XCircle className="h-3.5 w-3.5 shrink-0" />
+                  {testStates[c.slug]?.detail || t("connectors.testFailed")}
+                </span>
+              )}
+              <button
+                onClick={() => testConnection(c.slug)}
+                disabled={testStates[c.slug]?.status === "loading"}
+                className="p-2 text-tertiary transition hover:bg-hover hover:text-primary disabled:opacity-50"
+                title={t("connectors.testConnection")}
+              >
+                {testStates[c.slug]?.status === "loading" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <PlugZap className="h-4 w-4" />
+                )}
+              </button>
+              <button
+                onClick={() => remove(c.slug)}
+                className="p-2 text-tertiary transition hover:bg-danger-soft hover:text-danger"
+                title={t("connectors.delete")}
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </div>
           </div>
         ))}
         {!loading && !error && connectors.length === 0 && (

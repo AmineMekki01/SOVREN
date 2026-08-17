@@ -268,6 +268,217 @@ async def test_create_connector_accepts_a_string_team_id(client, admin_headers, 
     assert res.status_code == 201, res.text
 
 
+async def _create_notion_secret(client, admin_headers, slug="notion-secret") -> str:
+    res = await client.post(
+        "/api/admin/secrets",
+        headers=admin_headers,
+        json={"slug": slug, "name": "Notion Secret", "secret_type": "notion", "credentials": {"token": "secret_abc"}},
+    )
+    assert res.status_code == 201, res.text
+    return res.json()["id"]
+
+
+async def _create_jira_secret(client, admin_headers, slug="jira-secret") -> str:
+    res = await client.post(
+        "/api/admin/secrets",
+        headers=admin_headers,
+        json={
+            "slug": slug, "name": "Jira Secret", "secret_type": "jira",
+            "credentials": {"base_url": "https://x.atlassian.net", "email": "a@b.com", "api_token": "tok"},
+        },
+    )
+    assert res.status_code == 201, res.text
+    return res.json()["id"]
+
+
+async def _create_gdrive_secret(client, admin_headers, slug="gdrive-secret") -> str:
+    res = await client.post(
+        "/api/admin/secrets",
+        headers=admin_headers,
+        json={
+            "slug": slug, "name": "GDrive Secret", "secret_type": "gdrive",
+            "credentials": {"service_account_json": "{}"},
+        },
+    )
+    assert res.status_code == 201, res.text
+    return res.json()["id"]
+
+
+async def _seed_connector_no_secret(session_factory, slug="no-secret", connector_type="s3") -> None:
+    async with session_factory() as session:
+        session.add(Connector(slug=slug, name=slug, connector_type=connector_type))
+        await session.commit()
+
+
+# ---------------------------------------------------------------------------
+# POST /{slug}/test -- live credential test
+# ---------------------------------------------------------------------------
+
+
+async def test_test_connector_not_found(client, admin_headers):
+    res = await client.post("/api/admin/connectors/nope/test", headers=admin_headers)
+    assert res.status_code == 404
+
+
+async def test_test_connector_admin_only(client, auth_headers):
+    res = await client.post("/api/admin/connectors/x/test", headers=auth_headers)
+    assert res.status_code == 403
+
+
+async def test_test_connector_no_secret_configured(client, admin_headers, session_factory):
+    await _seed_connector_no_secret(session_factory, slug="no-secret-s3", connector_type="s3")
+    res = await client.post("/api/admin/connectors/no-secret-s3/test", headers=admin_headers)
+    assert res.status_code == 200
+    body = res.json()
+    assert body["ok"] is False
+    assert "no secret configured" in body["detail"]
+
+
+async def test_test_connector_notion_success(client, admin_headers, monkeypatch):
+    from app.domains.connectors.routers import browse as browse_module
+
+    monkeypatch.setattr(settings, "fernet_key", Fernet.generate_key().decode())
+    secret_id = await _create_notion_secret(client, admin_headers)
+    await client.post(
+        "/api/admin/connectors",
+        headers=admin_headers,
+        json={"slug": "notion1", "name": "Notion", "connector_type": "notion", "secret_id": secret_id},
+    )
+
+    class FakeUsers:
+        def me(self):
+            return {"id": "u1"}
+
+    class FakeClient:
+        users = FakeUsers()
+
+    monkeypatch.setattr(browse_module, "Client", lambda auth: FakeClient())
+
+    res = await client.post("/api/admin/connectors/notion1/test", headers=admin_headers)
+    assert res.status_code == 200
+    assert res.json() == {"ok": True, "detail": None}
+
+
+async def test_test_connector_notion_failure(client, admin_headers, monkeypatch):
+    from app.domains.connectors.routers import browse as browse_module
+
+    monkeypatch.setattr(settings, "fernet_key", Fernet.generate_key().decode())
+    secret_id = await _create_notion_secret(client, admin_headers, slug="notion-bad-secret")
+    await client.post(
+        "/api/admin/connectors",
+        headers=admin_headers,
+        json={"slug": "notion-bad", "name": "Notion", "connector_type": "notion", "secret_id": secret_id},
+    )
+
+    class FakeUsers:
+        def me(self):
+            raise RuntimeError("invalid token")
+
+    class FakeClient:
+        users = FakeUsers()
+
+    monkeypatch.setattr(browse_module, "Client", lambda auth: FakeClient())
+
+    res = await client.post("/api/admin/connectors/notion-bad/test", headers=admin_headers)
+    assert res.status_code == 200
+    body = res.json()
+    assert body["ok"] is False
+    assert "invalid token" in body["detail"]
+
+
+async def test_test_connector_s3_success(client, admin_headers, monkeypatch):
+    import app.domains.knowledge.sync.s3 as s3_module
+
+    monkeypatch.setattr(settings, "fernet_key", Fernet.generate_key().decode())
+    secret_id = await _create_s3_secret(client, admin_headers, slug="test-s3-secret")
+    await client.post(
+        "/api/admin/connectors",
+        headers=admin_headers,
+        json={"slug": "test-s3", "name": "S3", "connector_type": "s3", "secret_id": secret_id},
+    )
+
+    class FakeS3Client:
+        def list_buckets(self):
+            return {"Buckets": []}
+
+    monkeypatch.setattr(s3_module, "_get_s3_client", lambda creds: FakeS3Client())
+
+    res = await client.post("/api/admin/connectors/test-s3/test", headers=admin_headers)
+    assert res.status_code == 200
+    assert res.json() == {"ok": True, "detail": None}
+
+
+async def test_test_connector_jira_success(client, admin_headers, monkeypatch):
+    from app.integrations.jira import JiraService
+
+    monkeypatch.setattr(settings, "fernet_key", Fernet.generate_key().decode())
+    secret_id = await _create_jira_secret(client, admin_headers)
+    await client.post(
+        "/api/admin/connectors",
+        headers=admin_headers,
+        json={"slug": "jira1", "name": "Jira", "connector_type": "jira", "secret_id": secret_id},
+    )
+
+    async def fake_get_current_user(self):
+        return {"accountId": "acc1"}
+
+    monkeypatch.setattr(JiraService, "get_current_user", fake_get_current_user)
+
+    res = await client.post("/api/admin/connectors/jira1/test", headers=admin_headers)
+    assert res.status_code == 200
+    assert res.json() == {"ok": True, "detail": None}
+
+
+async def test_test_connector_slack_success(client, admin_headers, monkeypatch):
+    from app.integrations.slack import SlackService
+
+    monkeypatch.setattr(settings, "fernet_key", Fernet.generate_key().decode())
+    secret_id = await _create_slack_secret(client, admin_headers, slug="test-slack-secret")
+    await client.post(
+        "/api/admin/connectors",
+        headers=admin_headers,
+        json={"slug": "slack1", "name": "Slack", "connector_type": "slack", "secret_id": secret_id},
+    )
+
+    async def fake_test_auth(self):
+        return {"ok": True, "team": "T0123"}
+
+    monkeypatch.setattr(SlackService, "test_auth", fake_test_auth)
+
+    res = await client.post("/api/admin/connectors/slack1/test", headers=admin_headers)
+    assert res.status_code == 200
+    assert res.json() == {"ok": True, "detail": None}
+
+
+async def test_test_connector_gdrive_success(client, admin_headers, monkeypatch):
+    import app.domains.knowledge.sync.gdrive as gdrive_module
+
+    monkeypatch.setattr(settings, "fernet_key", Fernet.generate_key().decode())
+    secret_id = await _create_gdrive_secret(client, admin_headers)
+    await client.post(
+        "/api/admin/connectors",
+        headers=admin_headers,
+        json={"slug": "gdrive1", "name": "GDrive", "connector_type": "gdrive", "secret_id": secret_id},
+    )
+
+    class FakeAbout:
+        def get(self, fields=None):
+            return self
+
+        def execute(self):
+            return {"user": {"emailAddress": "a@b.com"}}
+
+    class FakeService:
+        def about(self):
+            return FakeAbout()
+
+    monkeypatch.setattr(gdrive_module, "_get_drive_service", lambda creds_encrypted: FakeService())
+
+    res = await client.post("/api/admin/connectors/gdrive1/test", headers=admin_headers)
+    assert res.status_code == 200
+    assert res.json() == {"ok": True, "detail": None}
+
+
 async def test_update_connector_rejects_a_non_string_team_id(client, admin_headers, monkeypatch):
     monkeypatch.setattr(settings, "fernet_key", Fernet.generate_key().decode())
     secret_id = await _create_slack_secret(client, admin_headers, slug="upd-slack-secret")

@@ -22,7 +22,10 @@
     "deleteConfirm": "Delete this connector? Any linked knowledge sources will be orphaned.",
     "deleteFailed": "Failed to delete connector",
     "loadFailed": "Failed to load connectors",
-    "retry": "Retry"
+    "retry": "Retry",
+    "testConnection": "Test connection",
+    "testOk": "Connected",
+    "testFailed": "Connection failed"
   },
   "uploadSettings": {
     "loadFailed": "Failed to load settings",

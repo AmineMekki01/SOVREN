@@ -22,7 +22,10 @@
     "deleteConfirm": "Supprimer ce connecteur ? Les sources de connaissances liées seront orphelines.",
     "deleteFailed": "Échec de la suppression du connecteur",
     "loadFailed": "Échec du chargement des connecteurs",
-    "retry": "Réessayer"
+    "retry": "Réessayer",
+    "testConnection": "Tester la connexion",
+    "testOk": "Connecté",
+    "testFailed": "Échec de la connexion"
   },
   "uploadSettings": {
     "loadFailed": "Échec du chargement des paramètres",

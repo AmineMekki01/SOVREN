@@ -102,6 +102,13 @@ class ConnectorOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class ConnectorTestResult(BaseModel):
+    """Result of a live credential test -- `validate_credentials` only
+    checks required fields are present, this actually calls the provider."""
+    ok: bool
+    detail: str | None = None
+
+
 class NotionResource(BaseModel):
     """
     Notion resource schema.

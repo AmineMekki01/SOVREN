@@ -161,6 +161,12 @@ class JiraService:
         data = await self._request("GET", f"/issue/{issue_key}/comment")
         return data.get("comments", [])
 
+    async def get_current_user(self) -> dict[str, Any]:
+        """Fetch the authenticated user's own profile -- the cheapest
+        possible authenticated call, used to verify credentials actually
+        work rather than just that the required fields are present."""
+        return await self._request("GET", "/myself")
+
     async def find_account_id(self, email: str) -> str | None:
         """Resolve a Jira accountId from an email address.
 

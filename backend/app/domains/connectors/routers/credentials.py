@@ -6,7 +6,13 @@ from sqlalchemy import select
 
 from app.api.deps import AIAdminUser, DbSession
 from app.models import Connector, KnowledgeSource, Secret, UploadSettings
-from app.domains.connectors.schemas import ConnectorCreate, ConnectorOut, ConnectorUpdate, _validate_connector_config
+from app.domains.connectors.schemas import (
+    ConnectorCreate,
+    ConnectorOut,
+    ConnectorTestResult,
+    ConnectorUpdate,
+    _validate_connector_config,
+)
 from app.domains.usage.services.audit import record_audit
 
 router = APIRouter(prefix="/admin/connectors", tags=["admin"])
@@ -140,3 +146,59 @@ async def delete_connector(slug: str, user: AIAdminUser, db: DbSession):
     )
     await db.delete(conn)
     await db.commit()
+
+
+async def _run_connector_test(conn: Connector) -> ConnectorTestResult:
+    """Make one cheap, real authenticated call to the provider -- unlike
+    validate_credentials(), which only checks required fields are present,
+    this confirms the credentials actually work."""
+    try:
+        if conn.connector_type == "notion":
+            from app.domains.connectors.routers.browse import _get_notion_client
+
+            client = _get_notion_client(conn)
+            client.users.me()
+        elif conn.connector_type == "s3":
+            from app.domains.connectors.service import get_connector_credentials
+            from app.domains.knowledge.sync.s3 import _get_s3_client
+
+            client = _get_s3_client(get_connector_credentials(conn))
+            client.list_buckets()
+        elif conn.connector_type == "jira":
+            from app.integrations.jira import get_jira_service_from_connector
+
+            service = await get_jira_service_from_connector(conn)
+            await service.get_current_user()
+        elif conn.connector_type == "slack":
+            from app.domains.connectors.service import get_connector_credentials
+            from app.integrations.slack import SlackService
+
+            creds = get_connector_credentials(conn)
+            service = SlackService(bot_token=creds.get("bot_token", ""))
+            await service.test_auth()
+        elif conn.connector_type == "gdrive":
+            from app.domains.connectors.routers.browse import _get_gdrive_service
+
+            service = _get_gdrive_service(conn)
+            service.about().get(fields="user").execute()
+        else:
+            return ConnectorTestResult(ok=False, detail=f"Unsupported connector type '{conn.connector_type}'")
+    except HTTPException as exc:
+        return ConnectorTestResult(ok=False, detail=str(exc.detail))
+    except Exception as exc:
+        return ConnectorTestResult(ok=False, detail=str(exc)[:500])
+    return ConnectorTestResult(ok=True)
+
+
+@router.post("/{slug}/test", response_model=ConnectorTestResult)
+async def test_connector(slug: str, user: AIAdminUser, db: DbSession) -> ConnectorTestResult:
+    """Live-test a connector's credentials with one real authenticated call.
+
+    Always returns 200 with `ok`/`detail` -- never a raw HTTP error status --
+    since a failed provider auth call is an expected, displayable outcome,
+    not a server error.
+    """
+    conn = await db.scalar(select(Connector).where(Connector.slug == slug))
+    if conn is None:
+        raise HTTPException(status_code=404, detail="Connector not found")
+    return await _run_connector_test(conn)

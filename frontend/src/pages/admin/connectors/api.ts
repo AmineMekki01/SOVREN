@@ -25,6 +25,11 @@ export interface ConnectorUpdate {
   config?: Record<string, unknown> | null;
 }
 
+export interface ConnectorTestResult {
+  ok: boolean;
+  detail: string | null;
+}
+
 export const connectorsApi = {
   listConnectors: () => request<Connector[]>("/admin/connectors"),
   createConnector: (body: ConnectorCreate) =>
@@ -33,4 +38,6 @@ export const connectorsApi = {
     request<Connector>(`/admin/connectors/${encodeURIComponent(slug)}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteConnector: (slug: string) =>
     request<void>(`/admin/connectors/${encodeURIComponent(slug)}`, { method: "DELETE" }),
+  testConnector: (slug: string) =>
+    request<ConnectorTestResult>(`/admin/connectors/${encodeURIComponent(slug)}/test`, { method: "POST" }),
 };

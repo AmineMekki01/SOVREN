@@ -58,6 +58,12 @@ class SlackService:
                 raise ValueError(f"Slack API error ({path}): {data.get('error')}")
             return data
 
+    async def test_auth(self) -> dict[str, Any]:
+        """Verify the bot token actually authenticates -- the cheapest
+        possible authenticated call, used to confirm credentials work
+        rather than just that the required fields are present."""
+        return await self._request("POST", "auth.test")
+
     async def post_message(self, channel: str, text: str, thread_ts: str | None = None) -> dict[str, Any]:
         """Post a new message, returning the response (use `ts` to edit it later)."""
         payload: dict[str, Any] = {"channel": channel, "text": text}

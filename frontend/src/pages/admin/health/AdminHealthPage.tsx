@@ -207,7 +207,6 @@ export default function AdminHealth() {
                       {c.connector_type} · {c.slug}
                     </p>
                   </div>
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-success" />
                 </Card>
               ))}
             </div>
