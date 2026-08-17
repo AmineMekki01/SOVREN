@@ -198,4 +198,18 @@ describe("AdminUsagePage", () => {
       overage_enabled: false,
     });
   });
+
+  it("shows an error banner instead of failing silently when saving the credit plan fails", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.updateCreditPlan).mockRejectedValue(new Error("Plan is locked by billing"));
+    render(<AdminUsage />);
+
+    await screen.findByText("250 / 1000");
+    await user.click(screen.getByRole("button", { name: "usage.planSettingsTab" }));
+    await screen.findByDisplayValue("1000");
+
+    await user.click(screen.getByRole("button", { name: "usage.save" }));
+
+    expect(await screen.findByText("Plan is locked by billing")).toBeInTheDocument();
+  });
 });

@@ -209,6 +209,7 @@
     "overageDisabled": "Overage disabled",
     "creditStatusTitle": "Sovren Credits",
     "loadFailed": "Failed to load usage data",
+    "planSaveFailed": "Failed to save credit plan settings",
     "title": "Usage",
     "description": "Track consumption across agents, users, and models",
     "refresh": "Refresh",

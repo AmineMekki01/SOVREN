@@ -209,6 +209,7 @@
     "overageDisabled": "Dépassement désactivé",
     "creditStatusTitle": "Crédits Sovren",
     "loadFailed": "Échec du chargement des données d'utilisation",
+    "planSaveFailed": "Échec de l'enregistrement des paramètres du plan de crédit",
     "title": "Utilisation",
     "description": "Suivez la consommation par agent, utilisateur et modèle",
     "refresh": "Actualiser",

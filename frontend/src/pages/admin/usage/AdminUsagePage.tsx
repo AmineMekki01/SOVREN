@@ -171,7 +171,13 @@ function CreditStatusBanner({ summary, plan }: { summary: UsageSummary; plan: Cr
 
 /** The settings form only -- status display lives in CreditStatusBanner now,
  * always visible above, so this tab is purely for configuring the plan. */
-function CreditPlanSettings({ plan, onSaved }: { plan: CreditPlan | null; onSaved: (p: CreditPlan) => void }) {
+function CreditPlanSettings({
+  plan, onSaved, setError,
+}: {
+  plan: CreditPlan | null;
+  onSaved: (p: CreditPlan) => void;
+  setError: (message: string | null) => void;
+}) {
   const { t } = useTranslation("admin");
   const [draft, setDraft] = useState<CreditPlan>(plan ?? { monthly_credits: 0, alert_threshold_pct: 80, overage_enabled: false });
   const [saving, setSaving] = useState(false);
@@ -182,8 +188,11 @@ function CreditPlanSettings({ plan, onSaved }: { plan: CreditPlan | null; onSave
 
   async function save() {
     setSaving(true);
+    setError(null);
     try {
       onSaved(await api.updateCreditPlan(draft));
+    } catch (e: any) {
+      setError(e.message || t("usage.planSaveFailed"));
     } finally {
       setSaving(false);
     }
@@ -343,7 +352,7 @@ export default function AdminUsage() {
             />
           </div>
           {breakdownTab === "credits" ? (
-            <CreditPlanSettings plan={plan} onSaved={setPlan} />
+            <CreditPlanSettings plan={plan} onSaved={setPlan} setError={setError} />
           ) : (
             <BreakdownTable tab={breakdownTab} summary={summary} />
           )}
