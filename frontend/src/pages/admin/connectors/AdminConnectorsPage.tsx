@@ -1,13 +1,16 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { CheckCircle2, ExternalLink, Loader2, Plus, PlugZap, RefreshCw, Save, Trash2, Plug, XCircle } from "lucide-react";
-import { api, type Connector, type ConnectorCreate, type Secret } from "@/lib/api";
+import {
+  AlertTriangle, CheckCircle2, ExternalLink, Loader2, Plus, PlugZap, RefreshCw, Save, Trash2, Plug, XCircle,
+} from "lucide-react";
+import { api, type Connector, type ConnectorCreate, type KnowledgeSource, type Secret, type UploadSettings } from "@/lib/api";
 import ServiceIcon from "@/pages/admin/shared/ServiceIcon";
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import Input from "@/components/ui/Input";
+import Modal from "@/components/ui/Modal";
 import Select from "@/components/ui/Select";
 import Tag from "@/components/ui/Tag";
 
@@ -27,6 +30,8 @@ export default function AdminConnectors() {
   const { t } = useTranslation("admin");
   const [connectors, setConnectors] = useState<Connector[]>([]);
   const [secrets, setSecrets] = useState<Secret[]>([]);
+  const [knowledgeSources, setKnowledgeSources] = useState<KnowledgeSource[]>([]);
+  const [uploadSettings, setUploadSettings] = useState<UploadSettings | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
@@ -42,14 +47,23 @@ export default function AdminConnectors() {
   const [testStates, setTestStates] = useState<
     Record<string, { status: "loading" | "ok" | "error"; detail?: string | null }>
   >({});
+  const [deleteTarget, setDeleteTarget] = useState<Connector | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const refresh = async () => {
     setLoading(true);
     setError(null);
     try {
-      const [conns, secs] = await Promise.all([api.listConnectors(), api.listSecrets()]);
+      const [conns, secs, sources, upload] = await Promise.all([
+        api.listConnectors(),
+        api.listSecrets(),
+        api.listKnowledgeSources(),
+        api.getUploadSettings(),
+      ]);
       setConnectors(conns);
       setSecrets(secs);
+      setKnowledgeSources(sources);
+      setUploadSettings(upload);
     } catch (e: any) {
       setError(e.message || t("connectors.loadFailed"));
     } finally {
@@ -98,14 +112,24 @@ export default function AdminConnectors() {
     }
   };
 
-  const remove = async (slug: string) => {
-    if (!confirm(t("connectors.deleteConfirm"))) return;
+  const referencedByFor = (connector: Connector): string[] => [
+    ...knowledgeSources.filter((ks) => ks.connector_id === connector.id).map((ks) => ks.name),
+    ...(uploadSettings?.s3_connector_id === connector.id ? [t("connectors.uploadSettingsLabel")] : []),
+  ];
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     setError(null);
     try {
-      await api.deleteConnector(slug);
+      await api.deleteConnector(deleteTarget.slug);
+      setDeleteTarget(null);
       await refresh();
     } catch (e: any) {
       setError(e.message || t("connectors.deleteFailed"));
+      setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -266,7 +290,7 @@ export default function AdminConnectors() {
                 )}
               </button>
               <button
-                onClick={() => remove(c.slug)}
+                onClick={() => setDeleteTarget(c)}
                 className="p-2 text-tertiary transition hover:bg-danger-soft hover:text-danger"
                 title={t("connectors.delete")}
               >
@@ -282,6 +306,38 @@ export default function AdminConnectors() {
           </div>
         )}
       </div>
+
+      {deleteTarget && (
+        <Modal open onClose={() => setDeleteTarget(null)} ariaLabel={t("connectors.deleteConnectorTitle")} className="max-w-sm">
+          <div className="space-y-4 p-6">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-danger-soft">
+                <Trash2 className="h-5 w-5 text-danger" />
+              </div>
+              <h2 className="text-lg font-semibold">{t("connectors.deleteConnectorTitle")}</h2>
+            </div>
+            <p className="text-sm text-secondary">
+              {t("connectors.deleteConnectorConfirmPrefix")} <strong className="text-primary">{deleteTarget.name}</strong>
+              {t("connectors.deleteConnectorConfirmSuffix")}
+            </p>
+            {referencedByFor(deleteTarget).length > 0 && (
+              <p className="flex items-start gap-2 border border-warning/30 bg-warning-soft px-3 py-2 text-xs text-warning">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                {t("connectors.deleteConnectorReferencedBy", { items: referencedByFor(deleteTarget).join(", ") })}
+              </p>
+            )}
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="secondary" onClick={() => setDeleteTarget(null)}>
+                {t("connectors.cancel")}
+              </Button>
+              <Button variant="danger" onClick={confirmDelete} disabled={deleting}>
+                {deleting && <Loader2 className="h-4 w-4 animate-spin" />}
+                {deleting ? t("connectors.deleting") : t("connectors.delete")}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

@@ -1,14 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import AdminConnectors from "./AdminConnectorsPage";
-import type { Connector, Secret } from "@/lib/api";
+import type { Connector, KnowledgeSource, Secret, UploadSettings } from "@/lib/api";
 
 vi.mock("@/lib/api", () => ({
   api: {
     listConnectors: vi.fn(),
     listSecrets: vi.fn(),
+    listKnowledgeSources: vi.fn(),
+    getUploadSettings: vi.fn(),
     createConnector: vi.fn(),
     deleteConnector: vi.fn(),
     testConnector: vi.fn(),
@@ -44,6 +46,37 @@ function makeSecret(overrides: Partial<Secret> = {}): Secret {
   };
 }
 
+function makeKnowledgeSource(overrides: Partial<KnowledgeSource> = {}): KnowledgeSource {
+  return {
+    id: "ks-1",
+    slug: "handbook",
+    name: "Employee Handbook",
+    source_type: "s3",
+    config: null,
+    status: "ready",
+    last_sync_at: null,
+    chunk_count: 0,
+    error_count: 0,
+    connector_id: null,
+    created_at: "2026-01-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+function makeUploadSettings(overrides: Partial<UploadSettings> = {}): UploadSettings {
+  return {
+    id: "upload-1",
+    enabled: false,
+    s3_connector_id: null,
+    s3_bucket: "",
+    s3_base_prefix: "",
+    retention_days: 30,
+    max_file_size_mb: 20,
+    encryption: "none",
+    ...overrides,
+  };
+}
+
 function renderPage() {
   return render(
     <MemoryRouter>
@@ -55,9 +88,10 @@ function renderPage() {
 describe("AdminConnectorsPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     vi.mocked(api.listConnectors).mockResolvedValue([]);
     vi.mocked(api.listSecrets).mockResolvedValue([]);
+    vi.mocked(api.listKnowledgeSources).mockResolvedValue([]);
+    vi.mocked(api.getUploadSettings).mockResolvedValue(makeUploadSettings());
   });
 
   afterEach(() => {
@@ -148,7 +182,7 @@ describe("AdminConnectorsPage", () => {
     expect(screen.getByText("connectors.saveConnector").closest("button")).not.toBeDisabled();
   });
 
-  it("deleting a connector confirms and calls deleteConnector", async () => {
+  it("deleting a connector with no dependents opens a confirm modal with no warning, then calls deleteConnector", async () => {
     const user = userEvent.setup();
     vi.mocked(api.listConnectors).mockResolvedValue([makeConnector()]);
     vi.mocked(api.deleteConnector).mockResolvedValue(undefined);
@@ -156,8 +190,64 @@ describe("AdminConnectorsPage", () => {
 
     await user.click(await screen.findByTitle("connectors.delete"));
 
-    expect(window.confirm).toHaveBeenCalled();
+    expect(await screen.findByText("connectors.deleteConnectorTitle")).toBeInTheDocument();
+    expect(screen.queryByText(/connectors.deleteConnectorReferencedBy/)).not.toBeInTheDocument();
+
+    const modal = screen.getByRole("dialog");
+    await user.click(within(modal).getByRole("button", { name: "connectors.delete" }));
     await waitFor(() => expect(api.deleteConnector).toHaveBeenCalledWith("notion-main"));
+    expect(screen.queryByText("connectors.deleteConnectorTitle")).not.toBeInTheDocument();
+  });
+
+  it("clicking cancel in the delete modal closes it without deleting", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listConnectors).mockResolvedValue([makeConnector()]);
+    renderPage();
+
+    await user.click(await screen.findByTitle("connectors.delete"));
+    await screen.findByText("connectors.deleteConnectorTitle");
+    await user.click(screen.getByRole("button", { name: "connectors.cancel" }));
+
+    expect(screen.queryByText("connectors.deleteConnectorTitle")).not.toBeInTheDocument();
+    expect(api.deleteConnector).not.toHaveBeenCalled();
+  });
+
+  it("shows the referencedBy warning when a knowledge source depends on the connector", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listConnectors).mockResolvedValue([makeConnector({ id: "conn-1" })]);
+    vi.mocked(api.listKnowledgeSources).mockResolvedValue([
+      makeKnowledgeSource({ name: "Employee Handbook", connector_id: "conn-1" }),
+    ]);
+    renderPage();
+
+    await user.click(await screen.findByTitle("connectors.delete"));
+
+    expect(await screen.findByText("connectors.deleteConnectorReferencedBy")).toBeInTheDocument();
+  });
+
+  it("shows the referencedBy warning when chat upload settings depend on the connector", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listConnectors).mockResolvedValue([makeConnector({ id: "conn-1" })]);
+    vi.mocked(api.getUploadSettings).mockResolvedValue(makeUploadSettings({ s3_connector_id: "conn-1" }));
+    renderPage();
+
+    await user.click(await screen.findByTitle("connectors.delete"));
+
+    expect(await screen.findByText("connectors.deleteConnectorReferencedBy")).toBeInTheDocument();
+  });
+
+  it("does not show the referencedBy warning for a knowledge source pointing at a different connector", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listConnectors).mockResolvedValue([makeConnector({ id: "conn-1" })]);
+    vi.mocked(api.listKnowledgeSources).mockResolvedValue([
+      makeKnowledgeSource({ name: "Unrelated Source", connector_id: "conn-other" }),
+    ]);
+    renderPage();
+
+    await user.click(await screen.findByTitle("connectors.delete"));
+    await screen.findByText("connectors.deleteConnectorTitle");
+
+    expect(screen.queryByText("connectors.deleteConnectorReferencedBy")).not.toBeInTheDocument();
   });
 
   it("testing a connector disables the button then shows a success indicator", async () => {
