@@ -166,6 +166,66 @@ async def test_delete_nonexistent_connector(client, admin_headers):
     assert res.status_code == 404
 
 
+async def test_delete_connector_blocked_when_referenced_by_upload_settings(
+    client, admin_headers, monkeypatch, session_factory
+):
+    """upload_settings.s3_connector_id is ondelete=SET NULL -- without this
+    check, deleting the connector would silently succeed, and the next
+    upload would fall back to any other S3 connector instead of failing
+    loudly (see uploads.py)."""
+    from sqlalchemy import select
+    from app.models import UploadSettings
+
+    monkeypatch.setattr(settings, "fernet_key", Fernet.generate_key().decode())
+    secret_id = await _create_s3_secret(client, admin_headers, slug="upload-in-use-secret")
+    await client.post(
+        "/api/admin/connectors",
+        headers=admin_headers,
+        json={"slug": "upload-in-use", "name": "Upload In Use", "connector_type": "s3", "secret_id": secret_id},
+    )
+
+    async with session_factory() as session:
+        conn = await session.scalar(select(Connector).where(Connector.slug == "upload-in-use"))
+        session.add(UploadSettings(s3_connector_id=conn.id))
+        await session.commit()
+
+    res = await client.delete("/api/admin/connectors/upload-in-use", headers=admin_headers)
+    assert res.status_code == 409
+    assert "upload settings" in res.json()["detail"]
+
+    async with session_factory() as session:
+        assert await session.scalar(select(Connector).where(Connector.slug == "upload-in-use")) is not None
+
+
+async def test_delete_connector_blocked_when_referenced_by_knowledge_source(
+    client, admin_headers, monkeypatch, session_factory
+):
+    """knowledge_sources.connector_id is also ondelete=SET NULL -- same
+    silent-orphan risk as upload settings."""
+    from sqlalchemy import select
+    from app.models import KnowledgeSource
+
+    monkeypatch.setattr(settings, "fernet_key", Fernet.generate_key().decode())
+    secret_id = await _create_s3_secret(client, admin_headers, slug="ks-in-use-secret")
+    await client.post(
+        "/api/admin/connectors",
+        headers=admin_headers,
+        json={"slug": "ks-in-use", "name": "KS In Use", "connector_type": "s3", "secret_id": secret_id},
+    )
+
+    async with session_factory() as session:
+        conn = await session.scalar(select(Connector).where(Connector.slug == "ks-in-use"))
+        session.add(KnowledgeSource(slug="docs", name="Employee Handbook", source_type="s3", connector_id=conn.id))
+        await session.commit()
+
+    res = await client.delete("/api/admin/connectors/ks-in-use", headers=admin_headers)
+    assert res.status_code == 409
+    assert "Employee Handbook" in res.json()["detail"]
+
+    async with session_factory() as session:
+        assert await session.scalar(select(Connector).where(Connector.slug == "ks-in-use")) is not None
+
+
 async def _create_slack_secret(client, admin_headers, slug="slack-secret") -> str:
     res = await client.post(
         "/api/admin/secrets",

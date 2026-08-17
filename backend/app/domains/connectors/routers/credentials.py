@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 
 from app.api.deps import AIAdminUser, DbSession
-from app.models import Connector, Secret
+from app.models import Connector, KnowledgeSource, Secret, UploadSettings
 from app.domains.connectors.schemas import ConnectorCreate, ConnectorOut, ConnectorUpdate, _validate_connector_config
 from app.domains.usage.services.audit import record_audit
 
@@ -108,11 +108,32 @@ async def delete_connector(slug: str, user: AIAdminUser, db: DbSession):
     Delete a connector.
 
     Raises:
-        HTTPException: If connector not found
+        HTTPException: If connector not found, or 409 if it's still
+            referenced by upload settings or a knowledge source -- both FKs
+            are ondelete="SET NULL", so without this check the delete
+            succeeds silently and, for uploads, chat uploads keep working by
+            falling back to any other S3 connector instead of failing loudly.
     """
     conn = await db.scalar(select(Connector).where(Connector.slug == slug))
     if conn is None:
         raise HTTPException(status_code=404, detail="Connector not found")
+
+    dependents: list[str] = []
+    upload_settings = await db.scalar(
+        select(UploadSettings).where(UploadSettings.s3_connector_id == conn.id)
+    )
+    if upload_settings is not None:
+        dependents.append("upload settings")
+    sources = (
+        await db.scalars(select(KnowledgeSource).where(KnowledgeSource.connector_id == conn.id))
+    ).all()
+    dependents.extend(f"knowledge source '{s.name}'" for s in sources)
+    if dependents:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Connector is used by: {', '.join(dependents)}",
+        )
+
     await record_audit(
         db, actor_email=user.email, actor_user_id=user.id,
         action="connector.delete", target_type="connector", target_id=slug,
