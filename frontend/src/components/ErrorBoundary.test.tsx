@@ -62,7 +62,7 @@ describe("ErrorBoundary", () => {
     mockAuthState.user = { email: "admin@example.com" };
     mockCreateIssueReport.mockResolvedValueOnce({
       id: "r1", subject: "Unexpected error", description: "boom", status: "open",
-      reported_by_email: "admin@example.com", is_public: false,
+      reported_by_email: "admin@example.com", is_public: false, conversation_id: null,
       created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
     });
     render(

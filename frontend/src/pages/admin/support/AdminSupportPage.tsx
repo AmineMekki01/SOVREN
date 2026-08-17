@@ -4,6 +4,7 @@ import type { TFunction } from "i18next";
 import { Eye, Flag, Loader2, RefreshCw } from "lucide-react";
 import {
   api,
+  type Conversation,
   type IssueReportOut,
   type IssueReportStatus,
   type PublicIssueReportOut,
@@ -77,6 +78,8 @@ export default function AdminSupport() {
   const [myFilter, setMyFilter] = useState<IssueReportStatus | "all">("all");
   const [subject, setSubject] = useState("");
   const [description, setDescription] = useState("");
+  const [conversationId, setConversationId] = useState("");
+  const [conversations, setConversations] = useState<Conversation[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [issueError, setIssueError] = useState("");
 
@@ -121,18 +124,27 @@ export default function AdminSupport() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [knownFilter]);
 
+  useEffect(() => {
+    api.listConversations().then(setConversations).catch(() => setConversations([]));
+  }, []);
+
   async function submitIssue(e: React.FormEvent) {
     e.preventDefault();
     if (!subject.trim() || !description.trim()) return;
     setSubmitting(true);
     setIssueError("");
     try {
-      const created = await api.createIssueReport({ subject: subject.trim(), description: description.trim() });
+      const created = await api.createIssueReport({
+        subject: subject.trim(),
+        description: description.trim(),
+        conversation_id: conversationId || null,
+      });
       if (myFilter === "all" || myFilter === created.status) {
         setIssues((rows) => [created, ...rows]);
       }
       setSubject("");
       setDescription("");
+      setConversationId("");
     } catch (err: unknown) {
       const detail = err instanceof Error ? err.message : t("support.submitIssueFailed");
       setIssueError(detail);
@@ -222,6 +234,20 @@ export default function AdminSupport() {
             maxLength={4000}
             className="w-full resize-none rounded-lg border border-line/60 bg-canvas px-3 py-2 text-sm text-primary placeholder:text-tertiary focus:outline-none focus:ring-2 focus:ring-brand/30"
           />
+          {conversations.length > 0 && (
+            <select
+              value={conversationId}
+              onChange={(e) => setConversationId(e.target.value)}
+              className="w-full rounded-lg border border-line/60 bg-canvas px-3 py-2 text-sm text-primary focus:outline-none focus:ring-2 focus:ring-brand/30"
+            >
+              <option value="">{t("support.relatedConversationNone")}</option>
+              {conversations.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.title || t("support.untitledConversation")}
+                </option>
+              ))}
+            </select>
+          )}
           <button
             type="submit"
             disabled={submitting || !subject.trim() || !description.trim()}

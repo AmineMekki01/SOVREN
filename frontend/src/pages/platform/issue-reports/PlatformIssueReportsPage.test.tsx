@@ -89,4 +89,65 @@ describe("PlatformIssueReportsPage", () => {
     expect(api.updatePlatformIssueReportVisibility).toHaveBeenCalledWith("issue-1", true);
     expect(await screen.findByText("issueReports.knownIssue")).toBeInTheDocument();
   });
+
+  it("filters the visible reports by tenant name", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listPlatformIssueReports).mockResolvedValue([
+      makeIssue({ id: "issue-1", subject: "Chat is slow", tenant_name: "Acme Ltd" }),
+      makeIssue({ id: "issue-2", subject: "Export broken", tenant_name: "Globex Corp" }),
+    ]);
+    render(<PlatformIssueReportsPage />);
+
+    await screen.findByText("Chat is slow");
+    expect(screen.getByText("Export broken")).toBeInTheDocument();
+
+    await user.type(screen.getByPlaceholderText("issueReports.tenantFilterPlaceholder"), "glob");
+
+    expect(screen.queryByText("Chat is slow")).not.toBeInTheDocument();
+    expect(screen.getByText("Export broken")).toBeInTheDocument();
+  });
+
+  it("shows the tenant-filter empty state when the search matches nothing", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listPlatformIssueReports).mockResolvedValue([makeIssue({ tenant_name: "Acme Ltd" })]);
+    render(<PlatformIssueReportsPage />);
+
+    await screen.findByText("Chat is slow");
+    await user.type(screen.getByPlaceholderText("issueReports.tenantFilterPlaceholder"), "nonexistent");
+
+    expect(await screen.findByText("issueReports.noIssuesForTenantFilter")).toBeInTheDocument();
+  });
+
+  it("shows a copyable conversation id chip when the report has one, and none when it doesn't", async () => {
+    vi.mocked(api.listPlatformIssueReports).mockResolvedValue([
+      makeIssue({ conversation_id: "11111111-2222-3333-4444-555555555555" } as Partial<PlatformIssueReportOut>),
+    ]);
+    render(<PlatformIssueReportsPage />);
+
+    await screen.findByText("Chat is slow");
+    expect(screen.getByText(/11111111/)).toBeInTheDocument();
+  });
+
+  it("does not show a conversation id chip when the report has none", async () => {
+    vi.mocked(api.listPlatformIssueReports).mockResolvedValue([makeIssue()]);
+    render(<PlatformIssueReportsPage />);
+
+    await screen.findByText("Chat is slow");
+    expect(screen.queryByTitle("issueReports.copyConversationIdHint")).not.toBeInTheDocument();
+  });
+
+  it("clicking the conversation id chip copies the full id to the clipboard", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    vi.mocked(api.listPlatformIssueReports).mockResolvedValue([
+      makeIssue({ conversation_id: "11111111-2222-3333-4444-555555555555" } as Partial<PlatformIssueReportOut>),
+    ]);
+    render(<PlatformIssueReportsPage />);
+
+    await screen.findByText("Chat is slow");
+    await user.click(screen.getByTitle("issueReports.copyConversationIdHint"));
+
+    expect(writeText).toHaveBeenCalledWith("11111111-2222-3333-4444-555555555555");
+  });
 });

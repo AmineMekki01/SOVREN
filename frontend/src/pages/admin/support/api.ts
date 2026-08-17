@@ -5,6 +5,7 @@ export type IssueReportStatus = "open" | "investigating" | "resolved" | "closed"
 export interface IssueReportCreate {
   subject: string;
   description: string;
+  conversation_id?: string | null;
 }
 
 export interface IssueReportOut {
@@ -14,6 +15,7 @@ export interface IssueReportOut {
   status: IssueReportStatus;
   reported_by_email: string;
   is_public: boolean;
+  conversation_id: string | null;
   created_at: string;
   updated_at: string;
 }

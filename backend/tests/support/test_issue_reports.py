@@ -69,6 +69,62 @@ async def test_tenant_admin_can_create_and_list_own_issue_reports(client, admin_
 
 
 @pytest.mark.asyncio
+async def test_create_issue_report_with_conversation_id(client, admin_headers, session_factory):
+    import uuid as _uuid
+
+    from sqlalchemy import select
+
+    from app.models import Conversation, User
+
+    async with session_factory() as session:
+        reporter = (await session.execute(select(User).where(User.email == "admin@example.com"))).scalar_one()
+        convo = Conversation(id=_uuid.uuid4(), user_id=reporter.id, title="Chat that broke")
+        session.add(convo)
+        await session.commit()
+        convo_id = convo.id
+
+    r = await client.post(
+        "/api/issue-reports",
+        headers=admin_headers,
+        json={"subject": "Chat is broken", "description": "...", "conversation_id": str(convo_id)},
+    )
+    assert r.status_code == 201
+    assert r.json()["conversation_id"] == str(convo_id)
+
+
+@pytest.mark.asyncio
+async def test_create_issue_report_rejects_a_conversation_owned_by_another_user(
+    client, admin_headers, session_factory
+):
+    """conversation_id is attacker-controllable input -- a tenant admin
+    shouldn't be able to attach someone else's conversation to their report
+    just by guessing/enumerating an id."""
+    import uuid as _uuid
+
+    from app.core.security import hash_password
+    from app.models import Conversation, User
+    from app.models.user import UserRole
+
+    async with session_factory() as session:
+        other_user = User(
+            email="colleague@example.com", password_hash=hash_password("password123"), role=UserRole.USER
+        )
+        session.add(other_user)
+        await session.flush()
+        convo = Conversation(id=_uuid.uuid4(), user_id=other_user.id, title="Not yours")
+        session.add(convo)
+        await session.commit()
+        convo_id = convo.id
+
+    r = await client.post(
+        "/api/issue-reports",
+        headers=admin_headers,
+        json={"subject": "x", "description": "y", "conversation_id": str(convo_id)},
+    )
+    assert r.status_code == 400
+
+
+@pytest.mark.asyncio
 async def test_create_issue_report_is_rate_limited(client, admin_headers, monkeypatch):
     from app.core.config import settings as app_settings
 
@@ -202,6 +258,33 @@ async def test_platform_staff_sees_reports_across_tenants_with_context(
     for row in rows:
         assert row["tenant_name"]
         assert row["reported_by_email"]
+
+
+@pytest.mark.asyncio
+async def test_platform_staff_sees_the_conversation_id_on_a_report(
+    client, admin_headers, staff_headers, default_tenant_row, session_factory
+):
+    import uuid as _uuid
+
+    from sqlalchemy import select
+
+    from app.models import Conversation, User
+
+    async with session_factory() as session:
+        reporter = (await session.execute(select(User).where(User.email == "admin@example.com"))).scalar_one()
+        convo = Conversation(id=_uuid.uuid4(), user_id=reporter.id, title="Broken chat")
+        session.add(convo)
+        await session.commit()
+        convo_id = convo.id
+
+    await client.post(
+        "/api/issue-reports", headers=admin_headers,
+        json={"subject": "Chat is broken", "description": "...", "conversation_id": str(convo_id)},
+    )
+
+    r = await client.get("/api/platform/issue-reports", headers=staff_headers)
+    assert r.status_code == 200
+    assert r.json()[0]["conversation_id"] == str(convo_id)
 
 
 @pytest.mark.asyncio

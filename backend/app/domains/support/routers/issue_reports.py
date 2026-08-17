@@ -14,7 +14,7 @@ from app.api.deps import AIAdminUser, DbSession, PlatformDb
 from app.core.config import settings as app_settings
 from app.core.rate_limit import limiter
 from app.core.tenant_context import get_current_tenant
-from app.models import IssueReport, User
+from app.models import Conversation, IssueReport, User
 from app.domains.support.schemas import (
     IssueReportCreate,
     IssueReportOut,
@@ -33,6 +33,7 @@ def _to_out(report: IssueReport, reported_by_email: str) -> IssueReportOut:
         status=report.status,
         reported_by_email=reported_by_email,
         is_public=report.is_public,
+        conversation_id=report.conversation_id,
         created_at=report.created_at,
         updated_at=report.updated_at,
     )
@@ -81,8 +82,17 @@ async def list_known_issues(
 async def create_issue_report(
     request: Request, body: IssueReportCreate, user: AIAdminUser, db: DbSession
 ) -> IssueReportOut:
+    conversation_id = body.conversation_id
+    if conversation_id is not None:
+        owned = await db.scalar(
+            select(Conversation.id).where(Conversation.id == conversation_id, Conversation.user_id == user.id)
+        )
+        if owned is None:
+            raise HTTPException(status_code=400, detail="Conversation not found")
+
     row = IssueReport(
         reported_by_user_id=user.id,
+        conversation_id=conversation_id,
         subject=body.subject.strip(),
         description=body.description.strip(),
     )

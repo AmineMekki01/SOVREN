@@ -9,6 +9,7 @@ vi.mock("@/lib/api", () => ({
     listIssueReports: vi.fn(),
     createIssueReport: vi.fn(),
     listKnownIssues: vi.fn(),
+    listConversations: vi.fn(),
   },
 }));
 
@@ -22,6 +23,7 @@ function makeIssue(overrides: Partial<IssueReportOut> = {}): IssueReportOut {
     status: "open",
     reported_by_email: "jane@example.com",
     is_public: false,
+    conversation_id: null,
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
     ...overrides,
@@ -45,6 +47,7 @@ describe("AdminSupportPage", () => {
     vi.clearAllMocks();
     vi.mocked(api.listIssueReports).mockResolvedValue([makeIssue()]);
     vi.mocked(api.listKnownIssues).mockResolvedValue([makeKnownIssue()]);
+    vi.mocked(api.listConversations).mockResolvedValue([]);
   });
 
   it("loads and renders known issues and the user's own reports", async () => {
@@ -115,9 +118,40 @@ describe("AdminSupportPage", () => {
       expect(api.createIssueReport).toHaveBeenCalledWith({
         subject: "New bug",
         description: "It happens every time",
+        conversation_id: null,
       })
     );
     expect(await screen.findByText("New bug")).toBeInTheDocument();
+  });
+
+  it("does not show the conversation picker when the user has no conversations", async () => {
+    render(<AdminSupport />);
+
+    await screen.findByText("Export button is broken");
+    expect(screen.queryByText("support.relatedConversationNone")).not.toBeInTheDocument();
+  });
+
+  it("shows the conversation picker and submits the selected conversation_id", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listConversations).mockResolvedValue([
+      { id: "conv-1", title: "Debugging export", folder_id: null, entry_agent: null, created_at: "", updated_at: "" },
+    ]);
+    vi.mocked(api.createIssueReport).mockResolvedValue(makeIssue({ id: "issue-2", subject: "New bug" }));
+    render(<AdminSupport />);
+
+    await screen.findByText("Export button is broken");
+    await user.type(screen.getByPlaceholderText("support.subjectPlaceholder"), "New bug");
+    await user.type(screen.getByPlaceholderText("support.descriptionPlaceholder"), "Details");
+    await user.selectOptions(screen.getByText("support.relatedConversationNone").closest("select")!, "conv-1");
+    await user.click(screen.getByText("support.submit"));
+
+    await waitFor(() =>
+      expect(api.createIssueReport).toHaveBeenCalledWith({
+        subject: "New bug",
+        description: "Details",
+        conversation_id: "conv-1",
+      })
+    );
   });
 
   it("shows an error message when submitting an issue fails", async () => {

@@ -334,6 +334,8 @@
     "reportIssueDescription": "Something look broken, on our end or unclear whose end it's on? Tell us directly - this goes straight to Sovren staff.",
     "subjectPlaceholder": "Short summary (e.g. 'Notion source stuck syncing')",
     "descriptionPlaceholder": "What happened, and when did you first notice it?",
+    "relatedConversationNone": "Not related to a specific conversation",
+    "untitledConversation": "Untitled conversation",
     "submit": "Submit",
     "yourReportsTitle": "Your Reports",
     "loadingYourReports": "Loading your reports…",

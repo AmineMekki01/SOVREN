@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import { Eye, EyeOff, Flag, Loader2, RefreshCw } from "lucide-react";
+import { Check, Copy, Eye, EyeOff, Flag, Loader2, RefreshCw } from "lucide-react";
 
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
 import {
@@ -46,6 +46,8 @@ export default function PlatformIssueReports() {
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<IssueReportStatus | "all">("all");
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [tenantQuery, setTenantQuery] = useState("");
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   async function load() {
     setLoading(true);
@@ -92,7 +94,19 @@ export default function PlatformIssueReports() {
     }
   }
 
-  const openCount = rows.filter((r) => r.status === "open").length;
+  const filteredRows = useMemo(() => {
+    const q = tenantQuery.trim().toLowerCase();
+    if (!q) return rows;
+    return rows.filter((r) => r.tenant_name.toLowerCase().includes(q));
+  }, [rows, tenantQuery]);
+
+  const openCount = filteredRows.filter((r) => r.status === "open").length;
+
+  async function copyConversationId(id: string) {
+    await navigator.clipboard.writeText(id);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId((current) => (current === id ? null : current)), 1500);
+  }
 
   return (
     <div className="mx-auto max-w-5xl">
@@ -125,9 +139,15 @@ export default function PlatformIssueReports() {
             {s === "open" && openCount > 0 && filter === "all" ? ` (${openCount})` : ""}
           </button>
         ))}
+        <input
+          value={tenantQuery}
+          onChange={(e) => setTenantQuery(e.target.value)}
+          placeholder={t("issueReports.tenantFilterPlaceholder")}
+          className="ml-auto w-56 rounded-lg border border-line/60 bg-canvas px-3 py-1.5 text-xs text-primary placeholder:text-tertiary focus:outline-none focus:ring-2 focus:ring-brand/30"
+        />
         <button
           onClick={load}
-          className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-line/60 px-3 py-1.5 text-xs text-secondary transition-colors hover:text-primary"
+          className="inline-flex items-center gap-1.5 rounded-full border border-line/60 px-3 py-1.5 text-xs text-secondary transition-colors hover:text-primary"
         >
           <RefreshCw className={`h-3 w-3 ${loading ? "animate-spin" : ""}`} />
           {t("issueReports.refresh")}
@@ -139,21 +159,25 @@ export default function PlatformIssueReports() {
           <Loader2 className="mr-2 h-4 w-4 animate-spin" />
           {t("issueReports.loading")}
         </div>
-      ) : rows.length === 0 ? (
+      ) : filteredRows.length === 0 ? (
         <div className="rounded-2xl border border-line/60 bg-card px-6 py-16 text-center">
           <Flag className="mx-auto h-8 w-8 text-tertiary" />
           <p className="mt-4 text-sm text-secondary">
-            {filter === "all"
+            {tenantQuery.trim()
+              ? t("issueReports.noIssuesForTenantFilter")
+              : filter === "all"
               ? t("issueReports.noIssuesYet")
               : t("issueReports.noIssuesWithStatus", { status: statusLabel(t, filter) })}
           </p>
-          <p className="mt-1 text-xs text-tertiary">
-            {t("issueReports.issuesLandHint")}
-          </p>
+          {!tenantQuery.trim() && (
+            <p className="mt-1 text-xs text-tertiary">
+              {t("issueReports.issuesLandHint")}
+            </p>
+          )}
         </div>
       ) : (
         <div className="space-y-3">
-          {rows.map((r) => (
+          {filteredRows.map((r) => (
             <article
               key={r.id}
               className="rounded-2xl border border-line/60 bg-card p-5 shadow-sm"
@@ -177,6 +201,20 @@ export default function PlatformIssueReports() {
                   <p className="mt-1 text-sm text-secondary">
                     {r.tenant_name} · {r.reported_by_email}
                   </p>
+                  {r.conversation_id && (
+                    <button
+                      onClick={() => copyConversationId(r.conversation_id!)}
+                      title={t("issueReports.copyConversationIdHint")}
+                      className="mt-1.5 inline-flex items-center gap-1.5 rounded-md border border-line/60 bg-canvas px-2 py-0.5 font-mono text-[10px] text-tertiary transition-colors hover:text-secondary"
+                    >
+                      {copiedId === r.conversation_id ? (
+                        <Check className="h-2.5 w-2.5 text-success" />
+                      ) : (
+                        <Copy className="h-2.5 w-2.5" />
+                      )}
+                      {t("issueReports.conversationIdLabel")} {r.conversation_id.slice(0, 8)}
+                    </button>
+                  )}
                 </div>
                 <span className="text-xs text-tertiary">{formatDate(r.created_at)}</span>
               </div>

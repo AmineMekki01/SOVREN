@@ -10,6 +10,7 @@ IssueReportStatus = Literal["open", "investigating", "resolved", "closed"]
 class IssueReportCreate(BaseModel):
     subject: str = Field(min_length=1, max_length=200)
     description: str = Field(min_length=1, max_length=4000)
+    conversation_id: UUID | None = None
 
 
 class IssueReportOut(BaseModel):
@@ -26,6 +27,7 @@ class IssueReportOut(BaseModel):
     status: IssueReportStatus
     reported_by_email: str
     is_public: bool
+    conversation_id: UUID | None
     created_at: datetime
     updated_at: datetime
 

@@ -25,6 +25,7 @@ def _to_out(report: IssueReport, tenant_name: str, reported_by_email: str) -> Pl
         description=report.description,
         status=report.status,
         is_public=report.is_public,
+        conversation_id=report.conversation_id,
         created_at=report.created_at,
         updated_at=report.updated_at,
         tenant_id=report.tenant_id,

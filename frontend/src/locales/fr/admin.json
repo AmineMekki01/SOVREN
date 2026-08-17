@@ -334,6 +334,8 @@
     "reportIssueDescription": "Quelque chose semble cassé, de notre côté ou vous ne savez pas d'où ça vient ? Dites-le-nous directement - cela va droit à l'équipe Sovren.",
     "subjectPlaceholder": "Résumé court (ex. « Source Notion bloquée en synchronisation »)",
     "descriptionPlaceholder": "Que s'est-il passé, et quand l'avez-vous remarqué pour la première fois ?",
+    "relatedConversationNone": "Sans rapport avec une conversation précise",
+    "untitledConversation": "Conversation sans titre",
     "submit": "Envoyer",
     "yourReportsTitle": "Vos signalements",
     "loadingYourReports": "Chargement de vos signalements…",
