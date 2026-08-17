@@ -62,6 +62,35 @@ describe("AdminSecretsPage", () => {
     expect(await screen.findByText("secrets.noSecretsConfigured")).toBeInTheDocument();
   });
 
+  it("shows an error banner instead of the empty state when the initial load fails", async () => {
+    vi.mocked(api.listSecrets).mockRejectedValue(new Error("Network error"));
+    render(<AdminSecrets />);
+
+    expect(await screen.findByText("Network error")).toBeInTheDocument();
+    expect(screen.queryByText("secrets.noSecretsConfigured")).not.toBeInTheDocument();
+  });
+
+  it("falls back to the loadFailed copy when the error has no message", async () => {
+    vi.mocked(api.listSecrets).mockRejectedValue({});
+    render(<AdminSecrets />);
+
+    expect(await screen.findByText("secrets.loadFailed")).toBeInTheDocument();
+  });
+
+  it("clicking retry after a failed load re-fetches and clears the error", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listSecrets)
+      .mockRejectedValueOnce(new Error("Network error"))
+      .mockResolvedValueOnce([makeSecret()]);
+    render(<AdminSecrets />);
+
+    await screen.findByText("Network error");
+    await user.click(screen.getByText("secrets.retry"));
+
+    expect(await screen.findByText("Jira Main")).toBeInTheDocument();
+    expect(screen.queryByText("Network error")).not.toBeInTheDocument();
+  });
+
   it("shows a loading spinner while secrets are loading", () => {
     vi.mocked(api.listSecrets).mockReturnValue(new Promise(() => {}));
     render(<AdminSecrets />);

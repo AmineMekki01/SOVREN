@@ -149,8 +149,11 @@ export default function AdminSecrets() {
 
   const refresh = async () => {
     setLoading(true);
+    setError(null);
     try {
       setSecrets(await api.listSecrets());
+    } catch (e: any) {
+      setError(e.message || t("secrets.loadFailed"));
     } finally {
       setLoading(false);
     }
@@ -263,8 +266,14 @@ export default function AdminSecrets() {
       </AdminPageHeader>
 
       {error && (
-        <div className="rounded-lg border border-danger/30 bg-danger-soft text-danger text-sm px-4 py-2.5 mb-4">
-          {error}
+        <div className="flex items-center gap-3 rounded-lg border border-danger/30 bg-danger-soft text-danger text-sm px-4 py-2.5 mb-4">
+          <span className="flex-1">{error}</span>
+          <button
+            onClick={refresh}
+            className="shrink-0 rounded-md border border-danger/30 px-2.5 py-1 text-xs font-medium transition hover:bg-danger/10"
+          >
+            {t("secrets.retry")}
+          </button>
         </div>
       )}
 
@@ -391,7 +400,7 @@ export default function AdminSecrets() {
             )}
           </div>
         ))}
-        {!loading && secrets.length === 0 && (
+        {!loading && !error && secrets.length === 0 && (
           <div className="flex flex-col items-center justify-center py-12 text-tertiary">
             <KeyRound className="h-10 w-10 text-tertiary mb-3" />
             <p className="text-sm">{t("secrets.noSecretsConfigured")}</p>

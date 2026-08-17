@@ -152,7 +152,9 @@
     "createFailed": "Échec de la création du secret",
     "updateFailed": "Échec de la mise à jour du secret",
     "deleteConfirm": "Supprimer ce secret ?",
-    "deleteFailed": "Échec de la suppression du secret"
+    "deleteFailed": "Échec de la suppression du secret",
+    "loadFailed": "Échec du chargement des secrets",
+    "retry": "Réessayer"
   },
   "agentTemplates": {
     "title": "Galerie de modèles d'agents",
@@ -290,10 +292,13 @@
     "refreshStatus": "Actualiser le statut",
     "failedToLoadSyncStatus": "Échec du chargement du statut de synchronisation.",
     "noSourcesConfigured": "Aucune source de connaissances configurée",
+    "loadFailed": "Échec du chargement des sources de connaissances",
+    "retry": "Réessayer",
     "googleDriveRoot": "Racine Google Drive",
     "selectWord": "Sélectionner",
     "selectedWord": "✓ Sélectionné",
     "deleteConfirm": "Supprimer cette source de connaissances ?",
+    "createFailed": "Échec de la création : {{message}}",
     "deleteFailed": "Échec de la suppression : {{message}}",
     "updateFailed": "Échec de la mise à jour : {{message}}",
     "loadSyncStatusFailed": "Échec du chargement du statut de synchronisation : {{message}}",

@@ -152,7 +152,9 @@
     "createFailed": "Failed to create secret",
     "updateFailed": "Failed to update secret",
     "deleteConfirm": "Delete this secret?",
-    "deleteFailed": "Failed to delete secret"
+    "deleteFailed": "Failed to delete secret",
+    "loadFailed": "Failed to load secrets",
+    "retry": "Retry"
   },
   "agentTemplates": {
     "title": "Agent Template Gallery",
@@ -290,10 +292,13 @@
     "refreshStatus": "Refresh status",
     "failedToLoadSyncStatus": "Failed to load sync status.",
     "noSourcesConfigured": "No knowledge sources configured",
+    "loadFailed": "Failed to load knowledge sources",
+    "retry": "Retry",
     "googleDriveRoot": "Google Drive Root",
     "selectWord": "Select",
     "selectedWord": "✓ Selected",
     "deleteConfirm": "Delete this knowledge source?",
+    "createFailed": "Create failed: {{message}}",
     "deleteFailed": "Delete failed: {{message}}",
     "updateFailed": "Update failed: {{message}}",
     "loadSyncStatusFailed": "Failed to load sync status: {{message}}",

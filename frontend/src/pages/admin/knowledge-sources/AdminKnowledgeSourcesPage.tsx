@@ -44,6 +44,7 @@ export default function AdminKnowledgeSources() {
   const [sources, setSources] = useState<KnowledgeSource[]>([]);
   const [connectors, setConnectors] = useState<Connector[]>([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState<KnowledgeSourceCreate>({
     slug: "",
@@ -73,6 +74,7 @@ export default function AdminKnowledgeSources() {
 
   const refresh = async () => {
     setLoading(true);
+    setError(null);
     try {
       const [sourceData, connData] = await Promise.all([
         api.listKnowledgeSources(),
@@ -80,6 +82,8 @@ export default function AdminKnowledgeSources() {
       ]);
       setSources(sourceData);
       setConnectors(connData);
+    } catch (e: any) {
+      setError(e.message || t("knowledgeSources.loadFailed"));
     } finally {
       setLoading(false);
     }
@@ -91,7 +95,12 @@ export default function AdminKnowledgeSources() {
 
   const create = async () => {
     if (!form.slug.trim() || !form.name.trim()) return;
-    await api.createKnowledgeSource(form);
+    try {
+      await api.createKnowledgeSource(form);
+    } catch (e: any) {
+      alert(t("knowledgeSources.createFailed", { message: e.message }));
+      return;
+    }
     setShowForm(false);
     setForm({ slug: "", name: "", source_type: "notion", config: {}, connector_id: null });
     setBrowseItems([]);
@@ -344,6 +353,18 @@ export default function AdminKnowledgeSources() {
           {t("knowledgeSources.refresh")}
         </button>
       </AdminPageHeader>
+
+      {error && (
+        <div className="flex items-center gap-3 rounded-lg border border-danger/30 bg-danger-soft text-danger text-sm px-4 py-2.5 mb-4">
+          <span className="flex-1">{error}</span>
+          <button
+            onClick={refresh}
+            className="shrink-0 rounded-md border border-danger/30 px-2.5 py-1 text-xs font-medium transition hover:bg-danger/10"
+          >
+            {t("knowledgeSources.retry")}
+          </button>
+        </div>
+      )}
 
       {showForm && (
         <div className="rounded-2xl border border-line bg-card p-5 mb-6 space-y-3 max-w-lg shadow-sm backdrop-blur-sm transition hover:border-line">
@@ -886,7 +907,7 @@ export default function AdminKnowledgeSources() {
             </div>
           );
         })}
-        {!loading && sources.length === 0 && (
+        {!loading && !error && sources.length === 0 && (
           <div className="flex flex-col items-center justify-center py-12 text-tertiary">
             <BookOpen className="h-10 w-10 text-tertiary mb-3" />
             <p className="text-sm">{t("knowledgeSources.noSourcesConfigured")}</p>

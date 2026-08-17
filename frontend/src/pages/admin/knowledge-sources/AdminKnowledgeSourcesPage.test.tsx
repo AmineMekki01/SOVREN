@@ -146,6 +146,35 @@ describe("AdminKnowledgeSourcesPage", () => {
     expect(await screen.findByText("knowledgeSources.noSourcesConfigured")).toBeInTheDocument();
   });
 
+  it("shows an error banner instead of the empty state when the initial load fails", async () => {
+    vi.mocked(api.listKnowledgeSources).mockRejectedValue(new Error("Network error"));
+    render(<AdminKnowledgeSources />);
+
+    expect(await screen.findByText("Network error")).toBeInTheDocument();
+    expect(screen.queryByText("knowledgeSources.noSourcesConfigured")).not.toBeInTheDocument();
+  });
+
+  it("falls back to the loadFailed copy when the error has no message", async () => {
+    vi.mocked(api.listKnowledgeSources).mockRejectedValue({});
+    render(<AdminKnowledgeSources />);
+
+    expect(await screen.findByText("knowledgeSources.loadFailed")).toBeInTheDocument();
+  });
+
+  it("clicking retry after a failed load re-fetches and clears the error", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listKnowledgeSources)
+      .mockRejectedValueOnce(new Error("Network error"))
+      .mockResolvedValueOnce([makeSource()]);
+    render(<AdminKnowledgeSources />);
+
+    await screen.findByText("Network error");
+    await user.click(screen.getByText("knowledgeSources.retry"));
+
+    expect(await screen.findByText("Employee Handbook")).toBeInTheDocument();
+    expect(screen.queryByText("Network error")).not.toBeInTheDocument();
+  });
+
   it("shows a loading spinner while sources are loading", () => {
     vi.mocked(api.listKnowledgeSources).mockReturnValue(new Promise(() => {}));
     render(<AdminKnowledgeSources />);
@@ -194,6 +223,24 @@ describe("AdminKnowledgeSourcesPage", () => {
         expect.objectContaining({ slug: "policies", name: "Policies", source_type: "notion" })
       )
     );
+  });
+
+  it("shows an alert and keeps the form open when creating a source fails", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.createKnowledgeSource).mockRejectedValue(new Error("Slug already exists"));
+    render(<AdminKnowledgeSources />);
+
+    await screen.findByText("knowledgeSources.noSourcesConfigured");
+    await user.click(screen.getByText("knowledgeSources.addSource"));
+    await user.type(screen.getByPlaceholderText("knowledgeSources.slugPlaceholder"), "policies");
+    await user.type(screen.getByPlaceholderText("knowledgeSources.namePlaceholder"), "Policies");
+    await user.click(screen.getByText("knowledgeSources.createSource"));
+
+    await waitFor(() =>
+      expect(window.alert).toHaveBeenCalledWith("knowledgeSources.createFailed")
+    );
+    expect(screen.getByText("knowledgeSources.createSource")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("knowledgeSources.slugPlaceholder")).toHaveValue("policies");
   });
 
   it("browsing Notion databases lists results, and selecting one fills in the database id", async () => {
