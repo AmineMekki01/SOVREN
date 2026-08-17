@@ -454,6 +454,7 @@ export default function AdminAgents() {
   const handleConfirmLaunchRun = async () => {
     if (!selected) return;
     if (!launchRunForm.name.trim() || launchRunForm.selectedTestSetIds.size === 0) return;
+    setError(null);
     try {
       await api.createEvalRun(selected.slug, {
         name: launchRunForm.name,
@@ -471,24 +472,26 @@ export default function AdminAgents() {
           baselineRef.current = updated;
         }
       } catch { /* ignore */ }
-    } catch {
-      alert(t("page.failedToLaunchRun"));
+    } catch (e) {
+      setError((e as Error).message || t("page.failedToLaunchRun"));
     }
   };
 
   const handleViewRun = async (run: AgentEvalRun) => {
     if (!selected) return;
+    setError(null);
     try {
       const detail = await api.getEvalRunDetail(selected.slug, run.id);
       setSelectedEvalRun(detail);
-    } catch {
-      alert(t("page.failedToLoadRunDetails"));
+    } catch (e) {
+      setError((e as Error).message || t("page.failedToLoadRunDetails"));
     }
   };
 
   const handleDeleteRun = async (run: AgentEvalRun) => {
     if (!selected) return;
     if (!confirm(t("page.deleteRunConfirm"))) return;
+    setError(null);
     try {
       await api.deleteEvalRun(selected.slug, run.id);
       loadEvalData(selected.slug);
@@ -500,8 +503,8 @@ export default function AdminAgents() {
           baselineRef.current = updated;
         }
       } catch { /* ignore */ }
-    } catch {
-      alert(t("page.failedToDeleteRun"));
+    } catch (e) {
+      setError((e as Error).message || t("page.failedToDeleteRun"));
     }
   };
 

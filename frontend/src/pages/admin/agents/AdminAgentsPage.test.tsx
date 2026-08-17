@@ -144,6 +144,7 @@ vi.mock("@/pages/admin/agents/AgentDetailPanel", () => ({
       <button onClick={() => props.onRestoreVersion("v1")}>restore-version</button>
       <button onClick={props.onLaunchRun}>launch-run</button>
       <button onClick={props.onConfirmLaunchRun}>confirm-launch-run</button>
+      <button onClick={() => props.onViewRun({ id: "run-1" })}>view-run</button>
       <button onClick={() => props.onDeleteRun({ id: "run-1" })}>delete-run</button>
       <button onClick={() => props.toggleTool(props.selected, "web_search")}>toggle-tool</button>
       <button onClick={() => props.toggleRoute(props.selected, "billing")}>toggle-route</button>
@@ -610,6 +611,48 @@ describe("AdminAgentsPage", () => {
     await user.click(screen.getByText("delete-run"));
 
     await waitFor(() => expect(api.deleteEvalRun).toHaveBeenCalledWith("hr", "run-1"));
+    vi.restoreAllMocks();
+  });
+
+  it("shows an error banner instead of a blocking alert when launching an eval run fails", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listEvalTestSets).mockResolvedValue([
+      { id: "ts-1", agent_id: "agent-1", name: "Core Set", description: null, created_at: "x", created_by: "a", tests: [] },
+    ]);
+    vi.mocked(api.createEvalRun).mockRejectedValue(new Error("Run limit reached"));
+    render(<AdminAgentsPage />);
+
+    await user.click(await screen.findByText("HR"));
+    await user.click(screen.getByText("go-evaluation"));
+    await waitFor(() => expect(api.listEvalTestSets).toHaveBeenCalled());
+
+    await user.click(screen.getByText("launch-run"));
+    await user.click(screen.getByText("confirm-launch-run"));
+
+    expect(await screen.findByText("Run limit reached")).toBeInTheDocument();
+  });
+
+  it("shows an error banner instead of a blocking alert when viewing an eval run fails", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getEvalRunDetail).mockRejectedValue(new Error("Run not found"));
+    render(<AdminAgentsPage />);
+
+    await user.click(await screen.findByText("HR"));
+    await user.click(screen.getByText("view-run"));
+
+    expect(await screen.findByText("Run not found")).toBeInTheDocument();
+  });
+
+  it("shows an error banner instead of a blocking alert when deleting an eval run fails", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.mocked(api.deleteEvalRun).mockRejectedValue(new Error("Run is still active"));
+    render(<AdminAgentsPage />);
+
+    await user.click(await screen.findByText("HR"));
+    await user.click(screen.getByText("delete-run"));
+
+    expect(await screen.findByText("Run is still active")).toBeInTheDocument();
     vi.restoreAllMocks();
   });
 });
