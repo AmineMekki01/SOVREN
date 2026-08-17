@@ -163,10 +163,9 @@ def _extract_and_record_tokens(
         output_tokens = usage.get("output_tokens", 0)
         if input_tokens == 0 and output_tokens == 0:
             return
-        import asyncio
         user_id = state.get("user_id")
         conv_id = state.get("conversation_id")
-        asyncio.create_task(
+        _spawn_background(
             _record_token_usage(
                 user_id=user_id,
                 agent_slug=agent_slug,
@@ -212,7 +211,7 @@ def _record_usage_from_context(response, model_name: str) -> None:
         output_tokens = usage.get("output_tokens", 0)
         if input_tokens == 0 and output_tokens == 0:
             return
-        asyncio.create_task(
+        _spawn_background(
             _record_token_usage(
                 user_id=ctx["user_id"],
                 agent_slug=ctx["agent_slug"],
