@@ -17,6 +17,11 @@ from app.core.security import (
     decode_workflow_test_run_continuation_token,
 )
 from app.core.tenant_context import get_current_tenant
+from app.domains.chat.services.credits import (
+    BLOCKED_MESSAGE as CREDIT_BLOCKED_MESSAGE,
+    check_and_reserve_credit,
+    release_tenant_credit_reservation,
+)
 from app.domains.agents.graph import _execute_workflow, _synthesize_input_output_nodes, resume_workflow_run
 from app.domains.agents.runtime import build_graph_config
 from app.models import AgentSettings, AgentWorkflow, AgentWorkflowVersion
@@ -77,6 +82,26 @@ async def _accessible_agent_slugs(db) -> set[str]:
     tenant_id = get_current_tenant()
     result = await db.scalars(select(AgentSettings.slug).where(AgentSettings.tenant_id == tenant_id))
     return set(result.all())
+
+
+async def _ensure_tenant_has_credit() -> None:
+    """Workflow test-runs make real, billed LLM/tool calls -- same root gap
+    as the deep-research WS path before it was fixed, narrower blast radius
+    (admin-only, rate-limited) but a tenant with credits exhausted could
+    still have an admin burn spend testing workflows indefinitely.
+
+    A workflow can chain many nodes across different models, so unlike a
+    normal chat turn there's no single estimate to reserve -- this only
+    checks whether the tenant is already fully exhausted (estimate_eur=0.0
+    reserves nothing, it's a pure headroom check) rather than capping this
+    call's own cost.
+    """
+    tenant_id = get_current_tenant()
+    check = await check_and_reserve_credit(tenant_id, 0.0)
+    if check.hard_blocked:
+        raise HTTPException(status_code=402, detail=CREDIT_BLOCKED_MESSAGE)
+    if check.reserved_eur is not None:
+        await release_tenant_credit_reservation(tenant_id, check.reserved_eur)
 
 
 def _check_enable_gate(agent: AgentSettings, enabled: bool) -> None:
@@ -286,6 +311,8 @@ async def test_run_agent_workflow(
     if agent is None:
         raise HTTPException(status_code=404, detail="Agent not found")
 
+    await _ensure_tenant_has_credit()
+
     accessible = await _accessible_agent_slugs(db)
     try:
         validate_workflow_definition(body.definition, accessible_agent_slugs=accessible)
@@ -342,6 +369,8 @@ async def continue_test_run_agent_workflow(
     agent = await db.scalar(select(AgentSettings).where(AgentSettings.slug == agent_slug))
     if agent is None:
         raise HTTPException(status_code=404, detail="Agent not found")
+
+    await _ensure_tenant_has_credit()
 
     try:
         state = decode_workflow_test_run_continuation_token(body.continuation_token)

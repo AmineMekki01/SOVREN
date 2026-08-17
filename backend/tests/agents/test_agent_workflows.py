@@ -570,3 +570,57 @@ async def test_test_run_continue_is_rate_limited(client, admin_headers, owner_ag
         json={"continuation_token": "not-a-real-token", "answer": "Paris", "definition": ASK_USER_WORKFLOW_DEFINITION},
     )
     assert r.status_code == 429
+
+
+@pytest.mark.asyncio
+async def test_test_run_blocked_when_tenant_credits_exhausted(
+    client, admin_headers, owner_agent, session_factory,
+):
+    """Workflow test-runs make real, billed LLM calls -- same root gap as
+    the deep-research WS bypass fixed earlier: a tenant with credits
+    exhausted (overage disabled) must not be able to keep running these
+    through the editor, admin-only surface or not."""
+    from unittest.mock import AsyncMock, patch
+
+    from app.models import TenantCreditPlan
+    from tests.conftest import DEFAULT_TEST_TENANT
+
+    async with session_factory() as session:
+        session.add(TenantCreditPlan(tenant_id=DEFAULT_TEST_TENANT, monthly_credits=0, overage_enabled=False))
+        await session.commit()
+
+    with patch("app.domains.agents.routers.workflows._execute_workflow", AsyncMock()) as mock_execute:
+        r = await client.post(
+            f"/api/admin/agents/{owner_agent}/workflows/main/test-run", headers=admin_headers, json=TEST_RUN_WORKFLOW_BODY,
+        )
+
+    assert r.status_code == 402
+    mock_execute.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_test_run_continue_blocked_when_tenant_credits_exhausted(
+    client, admin_headers, owner_agent, session_factory,
+):
+    from unittest.mock import AsyncMock, patch
+
+    from app.core.security import create_workflow_test_run_continuation_token
+    from app.models import TenantCreditPlan
+    from tests.conftest import DEFAULT_TEST_TENANT
+
+    async with session_factory() as session:
+        session.add(TenantCreditPlan(tenant_id=DEFAULT_TEST_TENANT, monthly_credits=0, overage_enabled=False))
+        await session.commit()
+
+    token = create_workflow_test_run_continuation_token(
+        variables={}, skipped_node_ids=[], paused_at_node_id="ask_office",
+    )
+
+    with patch("app.domains.agents.routers.workflows.resume_workflow_run", AsyncMock()) as mock_resume:
+        r = await client.post(
+            f"/api/admin/agents/{owner_agent}/workflows/main/test-run/continue", headers=admin_headers,
+            json={"continuation_token": token, "answer": "Paris", "definition": ASK_USER_WORKFLOW_DEFINITION},
+        )
+
+    assert r.status_code == 402
+    mock_resume.assert_not_called()
