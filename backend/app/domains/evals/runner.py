@@ -16,10 +16,13 @@ if "langchain_community.chat_models.vertexai" not in sys.modules:
     sys.modules["langchain_community.chat_models.vertexai"] = _fake_vertexai
 
 from langchain_core.messages import HumanMessage
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.agents.llm import get_chat_model
 from app.core.config import settings
 from app.core.tracing import new_langfuse_handler, trace_config, trace_url_for
+from app.models import AgentSkill
 
 logger = logging.getLogger(__name__)
 
@@ -31,18 +34,32 @@ VERSION_SNAPSHOT_EXCLUDED_FIELDS = {
 }
 
 
-def snapshot_agent_config(row: Any) -> dict[str, Any]:
+async def snapshot_agent_config(db: AsyncSession, row: Any) -> dict[str, Any]:
     """Plain-dict snapshot of an AgentSettings row's live (non-draft, non-
-    identity) fields -- shared by the version-history snapshot (admin.py) and
-    the eval config hash (hash_agent_config) so both always agree on what
-    "the live config" means. `row: AgentSettings`, typed Any to avoid a
-    cross-domain import cycle (admin.py already imports from this module).
+    identity) fields, plus its currently assigned skill_ids -- shared by the
+    version-history snapshot (admin.py) and the eval config hash
+    (hash_agent_config) so both always agree on what "the live config"
+    means. skill_ids isn't a column on AgentSettings (it lives on the
+    AgentSkill join table) so it can't be picked up by the column loop
+    below and has to be queried separately, same as the special-case
+    handling in publish_agent/restore_agent_version. `row: AgentSettings`,
+    typed Any to avoid a cross-domain import cycle (admin.py already
+    imports from this module).
     """
-    return {
+    config = {
         c.name: getattr(row, c.name)
         for c in row.__table__.columns
         if c.name not in VERSION_SNAPSHOT_EXCLUDED_FIELDS
     }
+    skill_ids = (await db.execute(
+        select(AgentSkill.skill_id).where(AgentSkill.agent_slug == row.slug)
+    )).scalars().all()
+    # Stored as strings, matching the existing convention for skill_ids
+    # elsewhere (draft_config, the /skills/assign request body) -- the raw
+    # UUID objects AgentSkill.skill_id resolves to aren't JSON-serializable,
+    # and this dict gets persisted straight into AgentVersion.config.
+    config["skill_ids"] = sorted(str(sid) for sid in skill_ids)
+    return config
 
 
 def hash_agent_config(config: dict[str, Any] | None) -> str:

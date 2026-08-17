@@ -803,6 +803,74 @@ async def test_restore_agent_version(client, admin_headers, session_factory):
     assert res.json()["system_prompt"] == "old prompt"
 
 
+async def test_publish_agent_version_snapshot_includes_currently_assigned_skills(
+    client, admin_headers, session_factory, monkeypatch
+):
+    """skill_ids isn't a column on AgentSettings -- it lives on the AgentSkill
+    join table -- so the version snapshot has to query it separately or every
+    stored AgentVersion.config silently omits skills (see snapshot_agent_config)."""
+    from sqlalchemy import select
+    from app.models import AgentSkill, Skill
+
+    await _seed_upload_settings(session_factory, monkeypatch)
+    await _seed_agent(session_factory, slug="hr", name="HR")
+
+    async with session_factory() as session:
+        skill = Skill(name="Shared Skill", description="d", content="c", scope="shared", created_by="a@example.com")
+        session.add(skill)
+        await session.commit()
+        await session.refresh(skill)
+        session.add(AgentSkill(agent_slug="hr", skill_id=skill.id))
+        await session.commit()
+        skill_id = str(skill.id)
+
+    res = await client.post("/api/admin/agents/hr/publish", headers=admin_headers, json={"notes": "v1"})
+    assert res.status_code == 200
+
+    async with session_factory() as session:
+        version = await session.scalar(select(AgentVersion).where(AgentVersion.version_number == 1))
+        assert version.config["skill_ids"] == [skill_id]
+
+
+async def test_restore_agent_version_restores_skill_assignments(client, admin_headers, session_factory):
+    """Rolling back to a version must restore that version's skill_ids too --
+    otherwise the currently-assigned set silently survives a rollback,
+    contradicting the endpoint's own "rollback" docstring."""
+    from sqlalchemy import select
+    from app.models import AgentSkill, Skill
+
+    agent = await _seed_agent(session_factory, slug="hr", name="HR", system_prompt="current")
+
+    async with session_factory() as session:
+        skill_a = Skill(name="Skill A", description="d", content="c", scope="shared", created_by="a@example.com")
+        skill_b = Skill(name="Skill B", description="d", content="c", scope="shared", created_by="a@example.com")
+        session.add_all([skill_a, skill_b])
+        await session.commit()
+        await session.refresh(skill_a)
+        await session.refresh(skill_b)
+        skill_a_id = str(skill_a.id)
+
+        v1 = AgentVersion(
+            agent_settings_id=agent.id,
+            version_number=1,
+            config={"name": "HR", "system_prompt": "old prompt", "skill_ids": [skill_a_id]},
+            notes="v1",
+        )
+        session.add(v1)
+        # Live state has since diverged from v1: skill_a unassigned, skill_b assigned.
+        session.add(AgentSkill(agent_slug="hr", skill_id=skill_b.id))
+        await session.commit()
+        await session.refresh(v1)
+
+    res = await client.post(f"/api/admin/agents/hr/restore/{v1.id}", headers=admin_headers)
+    assert res.status_code == 200
+    assert res.json()["system_prompt"] == "old prompt"
+
+    async with session_factory() as session:
+        links = (await session.execute(select(AgentSkill).where(AgentSkill.agent_slug == "hr"))).scalars().all()
+        assert [str(link.skill_id) for link in links] == [skill_a_id]
+
+
 async def test_restore_nonexistent_version(client, admin_headers, session_factory):
     await _seed_agent(session_factory, slug="hr")
     import uuid

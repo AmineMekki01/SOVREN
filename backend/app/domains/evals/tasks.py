@@ -64,7 +64,7 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
             run.started_at = datetime.now(timezone.utc)
             run.config_source = "draft" if use_draft else "published"
             run.config_hash = hash_agent_config(
-                agent.draft_config if use_draft else snapshot_agent_config(agent)
+                agent.draft_config if use_draft else await snapshot_agent_config(db, agent)
             )
             if not use_draft:
                 run.agent_version_id = agent.published_version_id

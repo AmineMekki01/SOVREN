@@ -583,7 +583,7 @@ async def publish_agent(
         raise HTTPException(status_code=404, detail="Agent not found")
 
     eval_config_source = "draft" if row.draft_config else "published"
-    current_eval_config = row.draft_config if eval_config_source == "draft" else snapshot_agent_config(row)
+    current_eval_config = row.draft_config if eval_config_source == "draft" else await snapshot_agent_config(db, row)
     eval_status = await get_latest_eval_status(db, row.id, eval_config_source, current_eval_config)
     force_override = (
         eval_status.has_run
@@ -604,7 +604,7 @@ async def publish_agent(
             },
         )
 
-    live_config = snapshot_agent_config(row)
+    live_config = await snapshot_agent_config(db, row)
 
     version_num = await _next_version_number(db, str(row.id))
     version = AgentVersion(
@@ -727,7 +727,7 @@ async def restore_agent_version(
     if vdata is None or str(vdata["agent_settings_id"]).replace("-", "") != str(row.id).replace("-", ""):
         raise HTTPException(status_code=404, detail="Version not found")
 
-    current_config = snapshot_agent_config(row)
+    current_config = await snapshot_agent_config(db, row)
 
     version_num = await _next_version_number(db, str(row.id))
     new_version = AgentVersion(
@@ -744,7 +744,19 @@ async def restore_agent_version(
     if isinstance(config, str):
         config = json.loads(config)
     await _enforce_sovereignty(db, config.get("llm_model"), config.get("research_config"))
+
+    if "skill_ids" in config:
+        existing_links = (await db.execute(
+            select(AgentSkill).where(AgentSkill.agent_slug == slug)
+        )).scalars().all()
+        for link in existing_links:
+            await db.delete(link)
+        for sid in config["skill_ids"]:
+            db.add(AgentSkill(agent_slug=slug, skill_id=uuid.UUID(sid)))
+
     for key, value in config.items():
+        if key == "skill_ids":
+            continue
         if hasattr(row, key):
             setattr(row, key, value)
 
