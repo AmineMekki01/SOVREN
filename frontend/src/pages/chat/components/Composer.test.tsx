@@ -112,6 +112,42 @@ describe("Composer", () => {
     expect(screen.queryByText("notes.txt")).not.toBeInTheDocument();
   });
 
+  it("selecting multiple files in one dialog attaches all of them and allows sending them together", async () => {
+    const user = userEvent.setup();
+    const onSend = vi.fn();
+    const { container } = render(<Composer {...defaultProps()} onSend={onSend} />);
+
+    const fileA = new File(["a"], "a.txt", { type: "text/plain" });
+    const fileB = new File(["b"], "b.txt", { type: "text/plain" });
+    const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    expect(fileInput).toHaveAttribute("multiple");
+
+    await user.upload(fileInput, [fileA, fileB]);
+
+    expect(screen.getByText("a.txt")).toBeInTheDocument();
+    expect(screen.getByText("b.txt")).toBeInTheDocument();
+
+    await user.type(screen.getByRole("textbox"), "here are both files");
+    await user.click(screen.getByRole("button", { name: "chat.composer.sendMessage" }));
+
+    expect(onSend).toHaveBeenCalledWith("here are both files", null, [fileA, fileB]);
+  });
+
+  it("attaching files in two separate dialogs accumulates rather than replacing", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<Composer {...defaultProps()} />);
+
+    const fileA = new File(["a"], "a.txt", { type: "text/plain" });
+    const fileB = new File(["b"], "b.txt", { type: "text/plain" });
+    const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+
+    await user.upload(fileInput, fileA);
+    await user.upload(fileInput, fileB);
+
+    expect(screen.getByText("a.txt")).toBeInTheDocument();
+    expect(screen.getByText("b.txt")).toBeInTheDocument();
+  });
+
   it("hides the attach button when the active agent does not allow uploads", () => {
     render(
       <Composer

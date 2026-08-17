@@ -103,9 +103,9 @@ export default function Composer({
   }
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setFiles((prev) => [...prev, file]);
+    const picked = e.target.files;
+    if (!picked || picked.length === 0) return;
+    setFiles((prev) => [...prev, ...Array.from(picked)]);
     if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
@@ -235,6 +235,7 @@ export default function Composer({
                 <input
                   ref={fileInputRef}
                   type="file"
+                  multiple
                   accept=".pdf,.docx,.doc,.txt,.md,.csv,.xlsx,.xls,.jpg,.jpeg,.png,.webp"
                   onChange={handleFileChange}
                   className="hidden"
