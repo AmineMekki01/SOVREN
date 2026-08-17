@@ -93,4 +93,56 @@ describe("NotificationsPage", () => {
       expect(api.listNotifications).toHaveBeenLastCalledWith({ limit: 20, offset: 20 })
     );
   });
+
+  it("shows an error banner instead of the empty state when the initial load fails", async () => {
+    vi.mocked(api.listNotifications).mockRejectedValue(new Error("Network down"));
+    render(<NotificationsPage />);
+
+    expect(await screen.findByText("Network down")).toBeInTheDocument();
+    expect(screen.queryByText("notificationsPage.empty")).not.toBeInTheDocument();
+  });
+
+  it("falls back to the loadFailed copy when the error has no message", async () => {
+    vi.mocked(api.listNotifications).mockRejectedValue({});
+    render(<NotificationsPage />);
+
+    expect(await screen.findByText("notificationsPage.loadFailed")).toBeInTheDocument();
+  });
+
+  it("clicking retry after a failed load re-fetches and clears the error", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listNotifications)
+      .mockRejectedValueOnce(new Error("Network down"))
+      .mockResolvedValueOnce([makeNotification()]);
+    render(<NotificationsPage />);
+
+    await screen.findByText("Network down");
+    await user.click(screen.getByText("notificationsPage.retry"));
+
+    expect(await screen.findByText("80% of credits used")).toBeInTheDocument();
+    expect(screen.queryByText("Network down")).not.toBeInTheDocument();
+  });
+
+  it("shows an error banner when marking a notification read fails, instead of failing silently", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listNotifications).mockResolvedValue([makeNotification()]);
+    vi.mocked(api.markNotificationRead).mockRejectedValue(new Error("Notification not found"));
+    render(<NotificationsPage />);
+
+    await user.click(await screen.findByText("80% of credits used"));
+
+    expect(await screen.findByText("Notification not found")).toBeInTheDocument();
+  });
+
+  it("shows an error banner when mark-all-read fails, instead of failing silently", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listNotifications).mockResolvedValue([makeNotification()]);
+    vi.mocked(api.markAllNotificationsRead).mockRejectedValue(new Error("Server error"));
+    render(<NotificationsPage />);
+
+    await screen.findByText("80% of credits used");
+    await user.click(screen.getByRole("button", { name: "notificationsPage.markAllRead" }));
+
+    expect(await screen.findByText("Server error")).toBeInTheDocument();
+  });
 });

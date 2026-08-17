@@ -483,6 +483,10 @@
     "markAllRead": "Mark all read",
     "pageLabel": "Page {{page}}",
     "prevPage": "Previous",
-    "nextPage": "Next"
+    "nextPage": "Next",
+    "loadFailed": "Failed to load notifications",
+    "markReadFailed": "Failed to mark notification as read",
+    "markAllReadFailed": "Failed to mark all notifications as read",
+    "retry": "Retry"
   }
 }

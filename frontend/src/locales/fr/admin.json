@@ -483,6 +483,10 @@
     "markAllRead": "Tout marquer comme lu",
     "pageLabel": "Page {{page}}",
     "prevPage": "Précédent",
-    "nextPage": "Suivant"
+    "nextPage": "Suivant",
+    "loadFailed": "Échec du chargement des notifications",
+    "markReadFailed": "Échec du marquage de la notification comme lue",
+    "markAllReadFailed": "Échec du marquage de toutes les notifications comme lues",
+    "retry": "Réessayer"
   }
 }

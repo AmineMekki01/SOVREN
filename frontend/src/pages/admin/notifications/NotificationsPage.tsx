@@ -18,13 +18,17 @@ export default function NotificationsPage() {
   const { t } = useTranslation("admin");
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(0);
   const [markingAll, setMarkingAll] = useState(false);
 
   const fetchAll = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       setNotifications(await api.listNotifications({ limit: PAGE_SIZE, offset: page * PAGE_SIZE }));
+    } catch (e: any) {
+      setError(e.message || t("notificationsPage.loadFailed"));
     } finally {
       setLoading(false);
     }
@@ -35,15 +39,23 @@ export default function NotificationsPage() {
   }, [fetchAll]);
 
   async function markRead(id: string) {
-    await api.markNotificationRead(id);
-    setNotifications((ns) => ns.map((n) => (n.id === id ? { ...n, read_at: new Date().toISOString() } : n)));
+    setError(null);
+    try {
+      await api.markNotificationRead(id);
+      setNotifications((ns) => ns.map((n) => (n.id === id ? { ...n, read_at: new Date().toISOString() } : n)));
+    } catch (e: any) {
+      setError(e.message || t("notificationsPage.markReadFailed"));
+    }
   }
 
   async function markAllRead() {
     setMarkingAll(true);
+    setError(null);
     try {
       await api.markAllNotificationsRead();
       await fetchAll();
+    } catch (e: any) {
+      setError(e.message || t("notificationsPage.markAllReadFailed"));
     } finally {
       setMarkingAll(false);
     }
@@ -69,8 +81,18 @@ export default function NotificationsPage() {
         </Button>
       </AdminPageHeader>
 
+      {error && (
+        <div className="flex items-center gap-3 border border-danger/30 bg-danger-soft px-4 py-2.5 text-sm text-danger">
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-danger" />
+          <span className="flex-1">{error}</span>
+          <Button variant="secondary" size="sm" onClick={fetchAll}>
+            {t("notificationsPage.retry")}
+          </Button>
+        </div>
+      )}
+
       <Card padding="sm">
-        {notifications.length === 0 ? (
+        {!loading && !error && notifications.length === 0 ? (
           <p className="py-8 text-center text-sm text-tertiary">{t("notificationsPage.empty")}</p>
         ) : (
           <div className="divide-y divide-line">
