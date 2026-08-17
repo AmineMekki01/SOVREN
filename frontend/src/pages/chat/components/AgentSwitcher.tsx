@@ -11,7 +11,9 @@ interface AgentSwitcherProps {
 
 export default function AgentSwitcher({ agents, selected, onSelect }: AgentSwitcherProps) {
   const [open, setOpen] = useState(false);
+  const [highlighted, setHighlighted] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     function onClickOutside(e: MouseEvent) {
@@ -21,12 +23,59 @@ export default function AgentSwitcher({ agents, selected, onSelect }: AgentSwitc
     return () => document.removeEventListener("mousedown", onClickOutside);
   }, []);
 
+  useEffect(() => {
+    if (open) {
+      const idx = agents.findIndex((a) => a.slug === selected);
+      setHighlighted(idx >= 0 ? idx : 0);
+    }
+  }, [open, agents, selected]);
+
+  function closeAndRefocus() {
+    setOpen(false);
+    triggerRef.current?.focus();
+  }
+
+  function pick(slug: string) {
+    onSelect(slug);
+    closeAndRefocus();
+  }
+
+  function handleTriggerKeyDown(e: React.KeyboardEvent<HTMLButtonElement>) {
+    if (agents.length === 0) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (!open) setOpen(true);
+      else setHighlighted((h) => (h + 1) % agents.length);
+      return;
+    }
+    if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!open) setOpen(true);
+      else setHighlighted((h) => (h - 1 + agents.length) % agents.length);
+      return;
+    }
+    if (e.key === "Enter" && open) {
+      e.preventDefault();
+      const picked = agents[highlighted];
+      if (picked) pick(picked.slug);
+      return;
+    }
+    if (e.key === "Escape" && open) {
+      e.preventDefault();
+      closeAndRefocus();
+    }
+  }
+
   const current = agents.find((a) => a.slug === selected);
 
   return (
     <div ref={ref} className="relative">
       <button
+        ref={triggerRef}
         onClick={() => setOpen((o) => !o)}
+        onKeyDown={handleTriggerKeyDown}
+        aria-haspopup="listbox"
+        aria-expanded={open}
         className="flex items-center gap-2 border border-line bg-card px-3 py-1.5 text-sm font-medium transition hover:border-brand/40"
       >
         <span className="h-2 w-2 shrink-0 bg-brand" />
@@ -35,17 +84,20 @@ export default function AgentSwitcher({ agents, selected, onSelect }: AgentSwitc
       </button>
 
       {open && (
-        <div className="animate-scale-in absolute left-0 top-full z-10 mt-2 w-80 overflow-hidden rounded-2xl border border-line/80 bg-popover backdrop-blur-md shadow-2xl shadow-black/40">
+        <div
+          role="listbox"
+          className="animate-scale-in absolute left-0 top-full z-10 mt-2 w-80 overflow-hidden rounded-2xl border border-line/80 bg-popover backdrop-blur-md shadow-2xl shadow-black/40"
+        >
           <div className="max-h-80 overflow-y-auto py-1">
-            {agents.map((a) => (
+            {agents.map((a, i) => (
               <button
                 key={a.slug}
-                onClick={() => {
-                  onSelect(a.slug);
-                  setOpen(false);
-                }}
+                role="option"
+                aria-selected={a.slug === selected}
+                onClick={() => pick(a.slug)}
+                onMouseEnter={() => setHighlighted(i)}
                 className={`flex w-full items-start gap-2.5 px-3 py-2.5 text-left transition ${
-                  a.slug === selected ? "bg-brand/10" : "hover:bg-hover"
+                  a.slug === selected ? "bg-brand/10" : i === highlighted ? "bg-hover" : "hover:bg-hover"
                 }`}
               >
                 <div className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
