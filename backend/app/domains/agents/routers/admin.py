@@ -428,6 +428,21 @@ async def delete_agent_setting(
     if row is None:
         raise HTTPException(status_code=404, detail="Agent not found")
 
+    existing_workflow = await db.scalar(
+        select(AgentWorkflow).where(
+            AgentWorkflow.owner_agent_slug == slug,
+            AgentWorkflow.enabled == True,  # noqa: E712
+        )
+    )
+    if existing_workflow:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Cannot delete agent while an enabled workflow exists -- "
+                "disable or delete the workflow first."
+            ),
+        )
+
     referencing = (
         await db.scalars(
             select(AgentSettings).where(

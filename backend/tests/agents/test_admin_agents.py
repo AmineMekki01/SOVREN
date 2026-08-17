@@ -489,6 +489,42 @@ async def test_delete_agent_strips_it_from_other_agents_routes_to(client, admin_
     assert res_unrelated.json()["routes_to"] is None
 
 
+async def test_delete_agent_blocked_by_enabled_workflow(client, admin_headers, session_factory):
+    """AgentWorkflow.owner_agent_slug cascades on agent delete -- without this
+    guard, deleting the agent silently destroys the workflow definition and
+    its full version history with no warning, unlike update_agent_setting's
+    equivalent agent_type guard."""
+    from sqlalchemy import select
+    from app.models import AgentWorkflow
+
+    await _seed_agent(session_factory, slug="hr", name="HR")
+    async with session_factory() as session:
+        wf = AgentWorkflow(owner_agent_slug="hr", slug="main", name="WF", enabled=True, definition={"nodes": [], "edges": []})
+        session.add(wf)
+        await session.commit()
+
+    res = await client.delete("/api/admin/agents/hr", headers=admin_headers)
+    assert res.status_code == 422
+    assert "workflow" in res.json()["detail"].lower()
+
+    async with session_factory() as session:
+        assert await session.scalar(select(AgentSettings).where(AgentSettings.slug == "hr")) is not None
+        assert await session.scalar(select(AgentWorkflow).where(AgentWorkflow.owner_agent_slug == "hr")) is not None
+
+
+async def test_delete_agent_allowed_when_workflow_disabled(client, admin_headers, session_factory):
+    from app.models import AgentWorkflow
+
+    await _seed_agent(session_factory, slug="hr", name="HR")
+    async with session_factory() as session:
+        wf = AgentWorkflow(owner_agent_slug="hr", slug="main", name="WF", enabled=False, definition={"nodes": [], "edges": []})
+        session.add(wf)
+        await session.commit()
+
+    res = await client.delete("/api/admin/agents/hr", headers=admin_headers)
+    assert res.status_code == 204
+
+
 async def test_list_agent_versions(client, admin_headers, session_factory):
     agent = await _seed_agent(session_factory, slug="hr")
     async with session_factory() as session:
