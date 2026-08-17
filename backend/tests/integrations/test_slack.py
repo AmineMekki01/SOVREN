@@ -5,6 +5,7 @@ import hmac
 import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
 import pytest
 
 from app.integrations.slack import SlackService, verify_slack_signature
@@ -48,6 +49,30 @@ def test_verify_slack_signature_expired_timestamp():
 def test_verify_slack_signature_missing_headers():
     assert verify_slack_signature("shhh", b"{}", None, None) is False
     assert verify_slack_signature("shhh", b"{}", "not-a-number", "v0=abc") is False
+
+
+@pytest.mark.asyncio
+async def test_slack_request_uses_an_explicit_timeout_not_httpxs_5s_default():
+    """Same gap this session already fixed for Jira: httpx's own default
+    (5s connect/read/write/pool) turns a slow-but-successful Slack API
+    response into a spurious failure."""
+    svc = SlackService(bot_token="xoxb-test")
+    mock_resp = MagicMock()
+    mock_resp.raise_for_status = MagicMock()
+    mock_resp.json.return_value = {"ok": True}
+
+    with patch("httpx.AsyncClient") as mock_client_cls:
+        mock_client = mock_client_cls.return_value
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=None)
+        mock_client.request = AsyncMock(return_value=mock_resp)
+
+        await svc._request("GET", "auth.test")
+
+        _, kwargs = mock_client_cls.call_args
+        timeout = kwargs.get("timeout")
+        assert timeout is not None
+        assert timeout != httpx.Timeout(timeout=5.0)
 
 
 @pytest.mark.asyncio

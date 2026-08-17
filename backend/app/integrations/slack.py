@@ -11,6 +11,7 @@ import httpx
 logger = logging.getLogger(__name__)
 
 _SIGNATURE_MAX_AGE_SECONDS = 60 * 5
+_SLACK_REQUEST_TIMEOUT = httpx.Timeout(connect=10.0, read=30.0, write=10.0, pool=10.0)
 
 
 def verify_slack_signature(
@@ -48,7 +49,7 @@ class SlackService:
     async def _request(self, method: str, path: str, **kwargs) -> dict[str, Any]:
         url = f"https://slack.com/api/{path}"
         headers = {"Authorization": f"Bearer {self.bot_token}"}
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=_SLACK_REQUEST_TIMEOUT) as client:
             resp = await client.request(method, url, headers=headers, **kwargs)
             resp.raise_for_status()
             data = resp.json()
