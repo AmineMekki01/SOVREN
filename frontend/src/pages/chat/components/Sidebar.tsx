@@ -30,7 +30,7 @@ interface SidebarProps {
   onCreateFolder: (name: string, color: string | null) => void;
   onDeleteFolder: (id: string) => void;
   onMoveConversation: (conversationId: string, folderId: string | null) => void;
-  onRename: (conversationId: string, title: string) => void;
+  onRename: (conversationId: string, title: string) => Promise<void>;
   onSearch: (query: string) => Promise<Conversation[]>;
 }
 
@@ -89,12 +89,19 @@ export default function Sidebar({
     setMenuOpen(null);
   };
 
-  const submitRename = () => {
-    if (renamingId && renameValue.trim()) {
-      onRename(renamingId, renameValue.trim());
+  const submitRename = async () => {
+    if (!renamingId || !renameValue.trim()) {
+      setRenamingId(null);
+      setRenameValue("");
+      return;
     }
-    setRenamingId(null);
-    setRenameValue("");
+    try {
+      await onRename(renamingId, renameValue.trim());
+      setRenamingId(null);
+      setRenameValue("");
+    } catch {
+      // Keep the input open so the user can retry
+    }
   };
 
   const cancelRename = () => {

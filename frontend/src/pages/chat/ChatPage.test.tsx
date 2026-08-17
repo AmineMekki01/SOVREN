@@ -264,6 +264,27 @@ describe("ChatPage", () => {
     confirmSpy.mockRestore();
   });
 
+  it("shows an alert and keeps the rename input open when renaming a conversation fails", async () => {
+    const user = userEvent.setup();
+    const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
+    vi.mocked(api.listConversations).mockResolvedValue([makeConversation()]);
+    vi.mocked(api.renameConversation).mockRejectedValue(new Error("Conversation not found"));
+    renderAt("/");
+
+    await screen.findByText("Existing conversation");
+    await user.click(screen.getByRole("button", { name: "chat.sidebar.conversationOptions" }));
+    await user.click(screen.getByText("chat.sidebar.rename"));
+
+    const input = screen.getByPlaceholderText("chat.sidebar.conversationTitlePlaceholder");
+    await user.clear(input);
+    await user.type(input, "New title{Enter}");
+
+    await waitFor(() => expect(api.renameConversation).toHaveBeenCalledWith("conv-1", "New title"));
+    expect(alertSpy).toHaveBeenCalledWith("Conversation not found");
+    expect(screen.getByPlaceholderText("chat.sidebar.conversationTitlePlaceholder")).toBeInTheDocument();
+    alertSpy.mockRestore();
+  });
+
   it("sending a message with no active conversation creates one and streams via useChatStream", async () => {
     const user = userEvent.setup();
     const send = vi.fn().mockResolvedValue(undefined);

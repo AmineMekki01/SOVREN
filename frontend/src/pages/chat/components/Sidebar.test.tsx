@@ -208,4 +208,36 @@ describe("Sidebar", () => {
     expect(onDelete).not.toHaveBeenCalled();
     confirmSpy.mockRestore();
   });
+
+  it("renaming a conversation closes the input once onRename resolves", async () => {
+    const user = userEvent.setup();
+    const onRename = vi.fn().mockResolvedValue(undefined);
+    renderSidebar({ conversations: [makeConversation({ title: "Old title" })], onRename });
+
+    await user.click(screen.getByRole("button", { name: "chat.sidebar.conversationOptions" }));
+    await user.click(screen.getByText("chat.sidebar.rename"));
+
+    const input = screen.getByPlaceholderText("chat.sidebar.conversationTitlePlaceholder");
+    await user.clear(input);
+    await user.type(input, "New title{Enter}");
+
+    expect(onRename).toHaveBeenCalledWith("conv-1", "New title");
+    expect(screen.queryByPlaceholderText("chat.sidebar.conversationTitlePlaceholder")).not.toBeInTheDocument();
+  });
+
+  it("keeps the rename input open (doesn't silently revert) when onRename fails", async () => {
+    const user = userEvent.setup();
+    const onRename = vi.fn().mockRejectedValue(new Error("Conversation not found"));
+    renderSidebar({ conversations: [makeConversation({ title: "Old title" })], onRename });
+
+    await user.click(screen.getByRole("button", { name: "chat.sidebar.conversationOptions" }));
+    await user.click(screen.getByText("chat.sidebar.rename"));
+
+    const input = screen.getByPlaceholderText("chat.sidebar.conversationTitlePlaceholder");
+    await user.clear(input);
+    await user.type(input, "New title{Enter}");
+
+    expect(onRename).toHaveBeenCalledWith("conv-1", "New title");
+    expect(screen.getByPlaceholderText("chat.sidebar.conversationTitlePlaceholder")).toBeInTheDocument();
+  });
 });

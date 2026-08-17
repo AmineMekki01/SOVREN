@@ -189,30 +189,50 @@ export default function ChatPage() {
   }
 
   async function handleCreateFolder(name: string, color: string | null) {
-    const folder = await api.createConversationFolder({ name, color });
-    setFolders((fs) => [...fs, folder]);
+    try {
+      const folder = await api.createConversationFolder({ name, color });
+      setFolders((fs) => [...fs, folder]);
+    } catch (e: any) {
+      alert(e.message || t("chat.sidebar.createFolderFailed"));
+      throw e;
+    }
   }
 
   async function handleDeleteFolder(id: string) {
-    await api.deleteConversationFolder(id);
-    setFolders((fs) => fs.filter((f) => f.id !== id));
-    setConversations((cs) =>
-      cs.map((c) => (c.folder_id === id ? { ...c, folder_id: null } : c))
-    );
+    try {
+      await api.deleteConversationFolder(id);
+      setFolders((fs) => fs.filter((f) => f.id !== id));
+      setConversations((cs) =>
+        cs.map((c) => (c.folder_id === id ? { ...c, folder_id: null } : c))
+      );
+    } catch (e: any) {
+      alert(e.message || t("chat.sidebar.deleteFolderFailed"));
+      throw e;
+    }
   }
 
   async function handleMoveConversation(conversationId: string, folderId: string | null) {
-    const updated = await api.moveConversationToFolder(conversationId, folderId);
-    setConversations((cs) =>
-      cs.map((c) => (c.id === conversationId ? updated : c))
-    );
+    try {
+      const updated = await api.moveConversationToFolder(conversationId, folderId);
+      setConversations((cs) =>
+        cs.map((c) => (c.id === conversationId ? updated : c))
+      );
+    } catch (e: any) {
+      alert(e.message || t("chat.sidebar.moveConversationFailed"));
+      throw e;
+    }
   }
 
   async function handleRename(conversationId: string, title: string) {
-    const updated = await api.renameConversation(conversationId, title);
-    setConversations((cs) =>
-      cs.map((c) => (c.id === conversationId ? updated : c))
-    );
+    try {
+      const updated = await api.renameConversation(conversationId, title);
+      setConversations((cs) =>
+        cs.map((c) => (c.id === conversationId ? updated : c))
+      );
+    } catch (e: any) {
+      alert(e.message || t("chat.sidebar.renameFailed"));
+      throw e;
+    }
   }
 
   async function handleSend(content: string, forcedAgent: string | null, files: File[] = []) {
