@@ -18,10 +18,17 @@ from app.models import (
     User,
 )
 from app.core.config import settings
-from app.core.pricing import MIN_CONTRACT_PRICE_EUR, eur_to_credits, usd_cost_to_credits, credits_to_eur
+from app.core.pricing import (
+    MIN_CONTRACT_PRICE_EUR,
+    credits_to_eur,
+    eur_to_credits,
+    usd_cost_to_billed_eur,
+    usd_cost_to_credits,
+)
 from app.domains.platform.schemas import (
     TenantBilling,
     TenantBillingUpdate,
+    TenantCreditPreview,
     TenantMetrics,
     TenantOut,
     TenantPurgeRequest,
@@ -124,6 +131,59 @@ async def list_tenants(user: PlatformStaff, db: DbSession, pdb: PlatformDb) -> l
             )
         )
     return out
+
+
+@router.get("/{tenant_id}/credit-preview", response_model=TenantCreditPreview)
+async def preview_tenant_credit_change(
+    tenant_id: uuid.UUID,
+    contract_price_eur: float,
+    user: PlatformStaff,
+    db: PlatformDb,
+) -> TenantCreditPreview:
+    """What a proposed contract-price change would do to this tenant's
+    credit cap, before actually saving it via update_tenant_billing.
+
+    Usage is computed fresh here rather than via get_tenant_month_spend
+    (used by credit enforcement and the tenant's own usage dashboard):
+    that helper reads through tenant_scoped_session, whose RLS policy scopes
+    to the *calling* session's own tenant -- for platform staff that's their
+    own Sovren tenant, not the arbitrary tenant_id in this URL, so it would
+    silently return 0 for every other tenant. This uses PlatformDb (RLS
+    bypassed) instead, same reasoning as update_tenant_billing below.
+
+    Deliberately calendar-month-to-date, matching what actually gates a
+    cutoff -- the tenant list's credits_used_30d is a rolling 30-day window
+    and would show a different, misleading number here.
+    """
+    tenant = await db.get(Tenant, tenant_id)
+    if tenant is None:
+        raise HTTPException(status_code=404, detail="Tenant not found")
+
+    month_start = datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    used_usd = await db.scalar(
+        select(func.coalesce(func.sum(TokenUsage.estimated_cost_usd), 0.0)).where(
+            TokenUsage.tenant_id == tenant_id,
+            TokenUsage.created_at >= month_start,
+        )
+    )
+    fx = settings.usd_to_eur_rate
+    used_eur = usd_cost_to_billed_eur(float(used_usd or 0.0), fx)
+
+    plan = await db.scalar(select(TenantCreditPlan).where(TenantCreditPlan.tenant_id == tenant_id))
+    current_cap_eur = credits_to_eur(plan.monthly_credits) if plan else 0.0
+    overage_enabled = plan.overage_enabled if plan else False
+
+    new_monthly_credits = eur_to_credits(contract_price_eur)
+    new_cap_eur = credits_to_eur(new_monthly_credits)
+
+    return TenantCreditPreview(
+        used_eur=round(used_eur, 2),
+        current_cap_eur=round(current_cap_eur, 2),
+        new_cap_eur=round(new_cap_eur, 2),
+        new_monthly_credits=new_monthly_credits,
+        overage_enabled=overage_enabled,
+        would_exceed_cap=used_eur > new_cap_eur,
+    )
 
 
 @router.patch("/{tenant_id}/billing", response_model=TenantOut)

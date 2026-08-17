@@ -74,6 +74,19 @@ class TenantBillingUpdate(BaseModel):
     contract_price_eur: float = Field(ge=0)
 
 
+class TenantCreditPreview(BaseModel):
+    """What a proposed contract-price change would do to this tenant's
+    credit cap, computed against usage already accrued this calendar month
+    -- so staff can see a downgrade would cut the tenant off before saving it."""
+
+    used_eur: float
+    current_cap_eur: float
+    new_cap_eur: float
+    new_monthly_credits: int
+    overage_enabled: bool
+    would_exceed_cap: bool
+
+
 class TenantOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

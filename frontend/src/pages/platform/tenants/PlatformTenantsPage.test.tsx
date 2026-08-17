@@ -3,16 +3,29 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import PlatformTenantsPage from "./PlatformTenantsPage";
 import { api } from "@/lib/api";
-import type { TenantOut } from "@/lib/api";
+import type { TenantCreditPreview, TenantOut } from "@/lib/api";
 
 vi.mock("@/lib/api", () => ({
   api: {
     listTenants: vi.fn(),
     updateTenantStatus: vi.fn(),
     updateTenantBilling: vi.fn(),
+    getTenantCreditPreview: vi.fn(),
     purgeTenant: vi.fn(),
   },
 }));
+
+function makePreview(overrides: Partial<TenantCreditPreview> = {}): TenantCreditPreview {
+  return {
+    used_eur: 5,
+    current_cap_eur: 2,
+    new_cap_eur: 3,
+    new_monthly_credits: 300,
+    overage_enabled: false,
+    would_exceed_cap: false,
+    ...overrides,
+  };
+}
 
 function makeTenant(overrides: Partial<TenantOut> = {}): TenantOut {
   return {
@@ -197,21 +210,138 @@ describe("PlatformTenantsPage", () => {
     expect(await screen.findByText("tenants.creditsEquivalent")).toBeInTheDocument();
   });
 
-  it("opening the pricing editor and saving calls updateTenantBilling and reloads", async () => {
+  it("the review-change button stays disabled until the price actually changes", async () => {
     const user = userEvent.setup();
-    const tenant = makeTenant();
-    vi.mocked(api.listTenants).mockResolvedValue([tenant]);
-    vi.mocked(api.updateTenantBilling).mockResolvedValue(tenant);
+    vi.mocked(api.listTenants).mockResolvedValue([makeTenant()]);
     render(<PlatformTenantsPage />);
 
     await screen.findByText("Acme Ltd");
     await user.click(screen.getByRole("button", { name: "tenants.pricing" }));
-    await user.click(screen.getByRole("button", { name: "tenants.save" }));
 
-    expect(api.updateTenantBilling).toHaveBeenCalledWith("tenant-1", {
-      contract_price_eur: 200,
+    expect(screen.getByRole("button", { name: "tenants.reviewChange" })).toBeDisabled();
+  });
+
+  it("changing the price and reviewing shows the credit preview before saving anything", async () => {
+    const user = userEvent.setup();
+    const tenant = makeTenant();
+    vi.mocked(api.listTenants).mockResolvedValue([tenant]);
+    vi.mocked(api.getTenantCreditPreview).mockResolvedValue(
+      makePreview({ used_eur: 40, current_cap_eur: 200, new_cap_eur: 300, new_monthly_credits: 30000 })
+    );
+    render(<PlatformTenantsPage />);
+
+    await screen.findByText("Acme Ltd");
+    await user.click(screen.getByRole("button", { name: "tenants.pricing" }));
+    const priceInput = screen.getByRole("spinbutton");
+    await user.clear(priceInput);
+    await user.type(priceInput, "300");
+    await user.click(screen.getByRole("button", { name: "tenants.reviewChange" }));
+
+    expect(api.getTenantCreditPreview).toHaveBeenCalledWith("tenant-1", 300);
+    expect(await screen.findByText("tenants.creditPreviewModalTitle")).toBeInTheDocument();
+    expect(api.updateTenantBilling).not.toHaveBeenCalled();
+  });
+
+  it("confirming the credit preview calls updateTenantBilling with the new price and reloads", async () => {
+    const user = userEvent.setup();
+    const tenant = makeTenant();
+    vi.mocked(api.listTenants).mockResolvedValue([tenant]);
+    vi.mocked(api.getTenantCreditPreview).mockResolvedValue(makePreview());
+    vi.mocked(api.updateTenantBilling).mockResolvedValue({
+      ...tenant,
+      billing: { ...tenant.billing, contract_price_eur: 300 },
     });
+    render(<PlatformTenantsPage />);
+
+    await screen.findByText("Acme Ltd");
+    await user.click(screen.getByRole("button", { name: "tenants.pricing" }));
+    const priceInput = screen.getByRole("spinbutton");
+    await user.clear(priceInput);
+    await user.type(priceInput, "300");
+    await user.click(screen.getByRole("button", { name: "tenants.reviewChange" }));
+    await user.click(await screen.findByRole("button", { name: "tenants.creditPreviewConfirmButton" }));
+
+    expect(api.updateTenantBilling).toHaveBeenCalledWith("tenant-1", { contract_price_eur: 300 });
     expect(api.listTenants).toHaveBeenCalledTimes(2);
+  });
+
+  it("cancelling the credit preview modal does not save anything", async () => {
+    const user = userEvent.setup();
+    const tenant = makeTenant();
+    vi.mocked(api.listTenants).mockResolvedValue([tenant]);
+    vi.mocked(api.getTenantCreditPreview).mockResolvedValue(makePreview());
+    render(<PlatformTenantsPage />);
+
+    await screen.findByText("Acme Ltd");
+    await user.click(screen.getByRole("button", { name: "tenants.pricing" }));
+    const priceInput = screen.getByRole("spinbutton");
+    await user.clear(priceInput);
+    await user.type(priceInput, "300");
+    await user.click(screen.getByRole("button", { name: "tenants.reviewChange" }));
+    await screen.findByText("tenants.creditPreviewModalTitle");
+    await user.click(screen.getByRole("button", { name: "tenants.creditPreviewCancel" }));
+
+    expect(screen.queryByText("tenants.creditPreviewModalTitle")).not.toBeInTheDocument();
+    expect(api.updateTenantBilling).not.toHaveBeenCalled();
+  });
+
+  it("shows the immediate-cutoff warning when the new cap is below usage already accrued and overage is off", async () => {
+    const user = userEvent.setup();
+    const tenant = makeTenant();
+    vi.mocked(api.listTenants).mockResolvedValue([tenant]);
+    vi.mocked(api.getTenantCreditPreview).mockResolvedValue(
+      makePreview({ would_exceed_cap: true, overage_enabled: false })
+    );
+    render(<PlatformTenantsPage />);
+
+    await screen.findByText("Acme Ltd");
+    await user.click(screen.getByRole("button", { name: "tenants.pricing" }));
+    const priceInput = screen.getByRole("spinbutton");
+    await user.clear(priceInput);
+    await user.type(priceInput, "1");
+    await user.click(screen.getByRole("button", { name: "tenants.reviewChange" }));
+
+    expect(await screen.findByText("tenants.creditPreviewCutoffWarning")).toBeInTheDocument();
+    expect(screen.queryByText("tenants.creditPreviewOverageWarning")).not.toBeInTheDocument();
+  });
+
+  it("shows the overage warning instead of the cutoff warning when overage is enabled", async () => {
+    const user = userEvent.setup();
+    const tenant = makeTenant();
+    vi.mocked(api.listTenants).mockResolvedValue([tenant]);
+    vi.mocked(api.getTenantCreditPreview).mockResolvedValue(
+      makePreview({ would_exceed_cap: true, overage_enabled: true })
+    );
+    render(<PlatformTenantsPage />);
+
+    await screen.findByText("Acme Ltd");
+    await user.click(screen.getByRole("button", { name: "tenants.pricing" }));
+    const priceInput = screen.getByRole("spinbutton");
+    await user.clear(priceInput);
+    await user.type(priceInput, "1");
+    await user.click(screen.getByRole("button", { name: "tenants.reviewChange" }));
+
+    expect(await screen.findByText("tenants.creditPreviewOverageWarning")).toBeInTheDocument();
+    expect(screen.queryByText("tenants.creditPreviewCutoffWarning")).not.toBeInTheDocument();
+  });
+
+  it("does not show a warning when the new cap still covers usage already accrued", async () => {
+    const user = userEvent.setup();
+    const tenant = makeTenant();
+    vi.mocked(api.listTenants).mockResolvedValue([tenant]);
+    vi.mocked(api.getTenantCreditPreview).mockResolvedValue(makePreview({ would_exceed_cap: false }));
+    render(<PlatformTenantsPage />);
+
+    await screen.findByText("Acme Ltd");
+    await user.click(screen.getByRole("button", { name: "tenants.pricing" }));
+    const priceInput = screen.getByRole("spinbutton");
+    await user.clear(priceInput);
+    await user.type(priceInput, "300");
+    await user.click(screen.getByRole("button", { name: "tenants.reviewChange" }));
+
+    await screen.findByText("tenants.creditPreviewModalTitle");
+    expect(screen.queryByText("tenants.creditPreviewCutoffWarning")).not.toBeInTheDocument();
+    expect(screen.queryByText("tenants.creditPreviewOverageWarning")).not.toBeInTheDocument();
   });
 
   it("the purge confirm button stays disabled until the tenant's slug is typed exactly", async () => {

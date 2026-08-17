@@ -324,6 +324,121 @@ async def test_updating_contract_price_again_updates_the_existing_plan_without_r
 
 
 @pytest.mark.asyncio
+async def test_credit_preview_reports_used_and_new_cap(client, staff_headers, a_tenant, session_factory):
+    """The preview must show this calendar month's already-accrued usage
+    against the proposed new cap, not the 30-day rolling figure the tenant
+    list uses elsewhere -- that's a different window from what actually
+    gates a cutoff."""
+    import uuid as uuid_mod
+
+    from app.core.pricing import COST_MARKUP, credits_to_eur, eur_to_credits
+    from app.core.config import settings
+    from app.models import TokenUsage
+
+    spend_usd = credits_to_eur(300) / settings.usd_to_eur_rate / COST_MARKUP
+    async with session_factory() as session:
+        session.add(TokenUsage(
+            tenant_id=a_tenant, user_id=uuid_mod.uuid4(), agent_slug="hr", model="m",
+            input_tokens=1, output_tokens=1, total_tokens=2, estimated_cost_usd=spend_usd,
+        ))
+        await session.commit()
+
+    r = await client.get(
+        f"/api/platform/tenants/{a_tenant}/credit-preview",
+        headers=staff_headers,
+        params={"contract_price_eur": 500},
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["used_eur"] == pytest.approx(credits_to_eur(300), abs=0.01)
+    assert body["new_monthly_credits"] == eur_to_credits(500)
+    assert body["new_cap_eur"] == pytest.approx(credits_to_eur(eur_to_credits(500)), abs=0.01)
+
+
+@pytest.mark.asyncio
+async def test_credit_preview_flags_a_downgrade_that_would_immediately_cut_off_the_tenant(
+    client, staff_headers, a_tenant, session_factory
+):
+    import uuid as uuid_mod
+
+    from app.core.pricing import COST_MARKUP, credits_to_eur
+    from app.core.config import settings
+    from app.models import TokenUsage
+
+    # Already spent the equivalent of 300 credits this month.
+    spend_usd = credits_to_eur(300) / settings.usd_to_eur_rate / COST_MARKUP
+    async with session_factory() as session:
+        session.add(TokenUsage(
+            tenant_id=a_tenant, user_id=uuid_mod.uuid4(), agent_slug="hr", model="m",
+            input_tokens=1, output_tokens=1, total_tokens=2, estimated_cost_usd=spend_usd,
+        ))
+        await session.commit()
+
+    # Proposed new price only buys 100 credits -- below what's already used.
+    r = await client.get(
+        f"/api/platform/tenants/{a_tenant}/credit-preview",
+        headers=staff_headers,
+        params={"contract_price_eur": 1},
+    )
+    assert r.status_code == 200
+    assert r.json()["would_exceed_cap"] is True
+
+
+@pytest.mark.asyncio
+async def test_credit_preview_does_not_flag_a_cap_still_above_usage(client, staff_headers, a_tenant):
+    r = await client.get(
+        f"/api/platform/tenants/{a_tenant}/credit-preview",
+        headers=staff_headers,
+        params={"contract_price_eur": 500},
+    )
+    assert r.status_code == 200
+    assert r.json()["would_exceed_cap"] is False
+
+
+@pytest.mark.asyncio
+async def test_credit_preview_reflects_the_existing_plans_current_cap_and_overage_setting(
+    client, staff_headers, a_tenant, session_factory
+):
+    from app.core.pricing import credits_to_eur
+    from app.models import TenantCreditPlan
+
+    async with session_factory() as session:
+        session.add(TenantCreditPlan(tenant_id=a_tenant, monthly_credits=4000, overage_enabled=True))
+        await session.commit()
+
+    r = await client.get(
+        f"/api/platform/tenants/{a_tenant}/credit-preview",
+        headers=staff_headers,
+        params={"contract_price_eur": 500},
+    )
+    body = r.json()
+    assert body["current_cap_eur"] == pytest.approx(credits_to_eur(4000), abs=0.01)
+    assert body["overage_enabled"] is True
+
+
+@pytest.mark.asyncio
+async def test_credit_preview_unknown_tenant_is_404(client, staff_headers):
+    import uuid as uuid_mod
+
+    r = await client.get(
+        f"/api/platform/tenants/{uuid_mod.uuid4()}/credit-preview",
+        headers=staff_headers,
+        params={"contract_price_eur": 500},
+    )
+    assert r.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_customer_admin_cannot_preview_credit_change(client, admin_headers, a_tenant):
+    r = await client.get(
+        f"/api/platform/tenants/{a_tenant}/credit-preview",
+        headers=admin_headers,
+        params={"contract_price_eur": 500},
+    )
+    assert r.status_code == 403
+
+
+@pytest.mark.asyncio
 async def test_tenant_metrics_include_sovren_credit_figures(client, staff_headers, a_tenant, session_factory):
     import uuid as uuid_mod
 

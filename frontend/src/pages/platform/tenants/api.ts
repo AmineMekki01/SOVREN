@@ -38,6 +38,17 @@ export interface TenantOut {
   billing: TenantBilling;
 }
 
+/** What a proposed contract-price change would do to a tenant's credit cap,
+ *  computed against usage already accrued this calendar month. */
+export interface TenantCreditPreview {
+  used_eur: number;
+  current_cap_eur: number;
+  new_cap_eur: number;
+  new_monthly_credits: number;
+  overage_enabled: boolean;
+  would_exceed_cap: boolean;
+}
+
 export const platformTenantsApi = {
   listTenants: () => request<TenantOut[]>("/platform/tenants"),
   updateTenantStatus: (id: string, status: TenantStatus) =>
@@ -45,6 +56,10 @@ export const platformTenantsApi = {
       method: "PATCH",
       body: JSON.stringify({ status }),
     }),
+  getTenantCreditPreview: (id: string, contractPriceEur: number) =>
+    request<TenantCreditPreview>(
+      `/platform/tenants/${id}/credit-preview?contract_price_eur=${encodeURIComponent(contractPriceEur)}`
+    ),
   updateTenantBilling: (
     id: string,
     body: {

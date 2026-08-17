@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import {
+  AlertTriangle,
   ChevronDown,
   ChevronUp,
   Euro,
@@ -15,7 +16,7 @@ import {
   Users,
 } from "lucide-react";
 
-import { api, type TenantOut, type TenantStatus } from "@/lib/api";
+import { api, type TenantCreditPreview, type TenantOut, type TenantStatus } from "@/lib/api";
 import Button from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
 import Tag from "@/components/ui/Tag";
@@ -88,6 +89,10 @@ export default function PlatformTenants() {
   const [suspendTarget, setSuspendTarget] = useState<TenantOut | null>(null);
   const [suspendError, setSuspendError] = useState("");
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+  const [previewTarget, setPreviewTarget] = useState<TenantOut | null>(null);
+  const [preview, setPreview] = useState<TenantCreditPreview | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState("");
 
   function toggleExpanded(id: string) {
     setExpandedIds((ids) => {
@@ -129,14 +134,30 @@ export default function PlatformTenants() {
     load();
   }, []);
 
-  async function saveBilling(id: string) {
-    setSavingId(id);
+  async function openBillingPreview(tenant: TenantOut) {
+    setPreviewTarget(tenant);
+    setPreview(null);
+    setPreviewError("");
+    setPreviewLoading(true);
     try {
-      await api.updateTenantBilling(id, draft);
+      setPreview(await api.getTenantCreditPreview(tenant.id, draft.contract_price_eur));
+    } catch (err) {
+      setPreviewError((err as Error).message || t("tenants.previewFailed"));
+    } finally {
+      setPreviewLoading(false);
+    }
+  }
+
+  async function confirmBilling() {
+    if (!previewTarget) return;
+    setSavingId(previewTarget.id);
+    try {
+      await api.updateTenantBilling(previewTarget.id, draft);
       setEditing(null);
+      setPreviewTarget(null);
       await load();
     } catch (err) {
-      setError((err as Error).message || t("tenants.updatePricingFailed"));
+      setPreviewError((err as Error).message || t("tenants.updatePricingFailed"));
     } finally {
       setSavingId(null);
     }
@@ -413,8 +434,14 @@ export default function PlatformTenants() {
                                 {t("tenants.creditsEquivalent", { count: previewCredits(draft.contract_price_eur) })}
                               </span>
                             )}
-                            <Button variant="primary" size="sm" onClick={() => saveBilling(tenant.id)} disabled={savingId === tenant.id} className="ml-auto">
-                              {savingId === tenant.id ? t("tenants.saving") : t("tenants.save")}
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              onClick={() => openBillingPreview(tenant)}
+                              disabled={savingId === tenant.id || draft.contract_price_eur === tenant.billing.contract_price_eur}
+                              className="ml-auto"
+                            >
+                              {t("tenants.reviewChange")}
                             </Button>
                           </div>
                         )}
@@ -510,6 +537,75 @@ export default function PlatformTenants() {
               <Button variant="danger" onClick={confirmSuspend} disabled={savingId === suspendTarget.id}>
                 {savingId === suspendTarget.id && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 {savingId === suspendTarget.id ? t("tenants.suspendModalSuspending") : t("tenants.suspendModalConfirmButton")}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={!!previewTarget}
+        onClose={() => {
+          setPreviewTarget(null);
+          setPreviewError("");
+        }}
+        title={previewTarget ? t("tenants.creditPreviewModalTitle", { name: previewTarget.name }) : undefined}
+        className="w-full max-w-sm"
+      >
+        {previewTarget && (
+          <div className="space-y-4 p-5">
+            {previewLoading ? (
+              <div className="flex items-center justify-center py-6 text-secondary">
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                {t("tenants.creditPreviewLoading")}
+              </div>
+            ) : preview ? (
+              <>
+                <div className="space-y-1.5 text-sm">
+                  <div className="flex justify-between text-secondary">
+                    <span>{t("tenants.creditPreviewUsedThisMonth")}</span>
+                    <span className="font-medium tabular-nums text-primary">{eur(preview.used_eur)}</span>
+                  </div>
+                  <div className="flex justify-between text-secondary">
+                    <span>{t("tenants.creditPreviewCurrentCap")}</span>
+                    <span className="tabular-nums">{eur(preview.current_cap_eur)}</span>
+                  </div>
+                  <div className="flex justify-between text-secondary">
+                    <span>{t("tenants.creditPreviewNewCap")}</span>
+                    <span className="font-medium tabular-nums text-primary">
+                      {eur(preview.new_cap_eur)} · {t("tenants.creditsEquivalent", { count: preview.new_monthly_credits })}
+                    </span>
+                  </div>
+                </div>
+
+                {preview.would_exceed_cap && (
+                  <p className="flex items-start gap-2 border border-warning/30 bg-warning-soft px-3 py-2 text-xs text-warning">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    {preview.overage_enabled
+                      ? t("tenants.creditPreviewOverageWarning")
+                      : t("tenants.creditPreviewCutoffWarning")}
+                  </p>
+                )}
+              </>
+            ) : null}
+
+            {previewError && (
+              <div className="border border-danger/30 bg-danger-soft px-3 py-2 text-xs text-danger">{previewError}</div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setPreviewTarget(null);
+                  setPreviewError("");
+                }}
+              >
+                {t("tenants.creditPreviewCancel")}
+              </Button>
+              <Button variant="primary" onClick={confirmBilling} disabled={!preview || savingId === previewTarget.id}>
+                {savingId === previewTarget.id && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {savingId === previewTarget.id ? t("tenants.saving") : t("tenants.creditPreviewConfirmButton")}
               </Button>
             </div>
           </div>
