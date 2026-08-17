@@ -115,6 +115,39 @@ async def test_jira_create_issue_success():
         assert result["id"] == "10001"
 
 
+async def test_jira_create_issue_success_logs_nothing_at_warning(caplog):
+    """The issue-types probe and the create payload (which includes the
+    user/agent-composed description text) used to log at WARNING on every
+    successful call -- a severity typically wired to alerting/log
+    monitoring, risking incidental PII exposure and drowning out genuine
+    warnings from this integration."""
+    svc = JiraService("https://test.atlassian.net", "user@test.com", "token", project_key="PROJ")
+
+    createmeta_resp = MagicMock()
+    createmeta_resp.status_code = 200
+    createmeta_resp.text = '{"projects": [{"issuetypes": [{"name": "Task"}]}]}'
+    createmeta_resp.json.return_value = {
+        "projects": [{"issuetypes": [{"name": "Task"}]}]
+    }
+
+    create_resp = MagicMock()
+    create_resp.status_code = 201
+    create_resp.text = '{"id": "10001", "key": "PROJ-1", "self": "https://test.atlassian.net/rest/api/3/issue/10001"}'
+    create_resp.json.return_value = {"id": "10001", "key": "PROJ-1"}
+
+    with patch("httpx.AsyncClient") as mock_client_cls:
+        mock_client = mock_client_cls.return_value
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=None)
+        mock_client.request = AsyncMock(side_effect=[createmeta_resp, create_resp])
+
+        with caplog.at_level("WARNING", logger="app.integrations.jira"):
+            await svc.create_issue("Test summary", "Sensitive description with user PII")
+
+    warning_records = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert warning_records == []
+
+
 async def test_jira_create_issue_with_reporter():
     svc = JiraService("https://test.atlassian.net", "user@test.com", "token", project_key="PROJ")
 

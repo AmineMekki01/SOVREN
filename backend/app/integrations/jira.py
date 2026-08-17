@@ -101,7 +101,7 @@ class JiraService:
                 raw_name = it.get("name", "")
                 clean = raw_name.lower().replace("[system]", "").strip()
                 available_types[clean] = it
-            logger.warning("Project %s issue types: %s", pk, list(available_types.keys()))
+            logger.debug("Project %s issue types: %s", pk, list(available_types.keys()))
         except ValueError:
             raise
         except Exception as exc:
@@ -134,7 +134,7 @@ class JiraService:
             else:
                 logger.warning("No Jira account found for reporter email %s; issue will be unattributed", reporter_email)
 
-        logger.warning("Jira create payload: %s", json.dumps(payload))
+        logger.debug("Jira create payload: %s", json.dumps(payload))
         data = await self._request("POST", "/issue", json=payload)
         logger.info("Created Jira issue %s in project %s", data.get("key"), pk)
         return data
