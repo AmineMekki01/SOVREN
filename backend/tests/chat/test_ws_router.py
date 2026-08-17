@@ -13,11 +13,17 @@ through a real ASGI websocket connection.
 import json
 import uuid
 
+import pytest
 from starlette.websockets import WebSocketDisconnect
 
 from app.core.security import create_access_token, hash_password
 from app.domains.chat.routers import ws as chat_ws
-from app.models import AgentSettings, Conversation, Message, User
+from app.domains.chat.services import credits as credits_module
+from app.models import AgentSettings, Conversation, Message, Tenant, TenantCreditPlan, TokenUsage, User
+from tests.conftest import DEFAULT_TEST_TENANT
+
+# _credit_check_uses_test_db (tests/conftest.py) autouse-patches credits.py's
+# async_session_factory to the test DB for every test in the suite.
 
 
 class FakeWebSocket:
@@ -569,3 +575,116 @@ async def test_handle_clarification_response_error_event(session_factory, monkey
 
     await chat_ws._handle_clarification_response(ws, {"content": "the answer", "agent": "researcher"}, user, conv.id)
     assert ws.sent == [{"type": "error", "detail": "resume failed"}]
+
+
+# ---------------------------------------------------------------------------
+# Credit-cutoff enforcement (see credits.check_and_reserve_credit)
+# ---------------------------------------------------------------------------
+
+
+async def _seed_credit_plan(session_factory, *, monthly_credits: int, spend_usd: float = 0.0, overage_enabled: bool = False):
+    async with session_factory() as session:
+        session.add(Tenant(id=DEFAULT_TEST_TENANT, slug="default-test", name="Default Test Co"))
+        session.add(TenantCreditPlan(tenant_id=DEFAULT_TEST_TENANT, monthly_credits=monthly_credits, overage_enabled=overage_enabled))
+        session.add(TokenUsage(
+            tenant_id=DEFAULT_TEST_TENANT, user_id=uuid.uuid4(), agent_slug="researcher", model="test-model",
+            input_tokens=1, output_tokens=1, total_tokens=2, estimated_cost_usd=spend_usd,
+        ))
+        await session.commit()
+
+
+async def test_handle_message_blocked_when_credits_exhausted(session_factory, monkeypatch):
+    """The bug this closes: the WS deep-research path had no credit check at
+    all, so a tenant hard-blocked on the SSE path could still run unlimited
+    (and by far the most expensive) deep-research queries through here."""
+    from app.db import session as db_session
+
+    monkeypatch.setattr(db_session, "async_session_factory", session_factory)
+    monkeypatch.setattr(chat_ws, "check_rate_limit", lambda *a, **k: True)
+
+    async def _boom(**_kwargs):
+        raise AssertionError("run_deep_research must not be called when credits are exhausted")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(chat_ws, "run_deep_research", _boom)
+
+    await _seed_credit_plan(session_factory, monthly_credits=0)
+
+    user = await _seed_user(session_factory)
+    conv = await _seed_conversation(session_factory, user)
+    await _seed_agent(session_factory, slug="researcher")
+    ws = FakeWebSocket()
+
+    await chat_ws._handle_message(ws, {"content": "hi", "agent": "researcher"}, user, conv.id)
+
+    assert ws.sent == [{"type": "error", "detail": credits_module.BLOCKED_MESSAGE}]
+
+
+async def test_handle_clarification_response_blocked_when_credits_exhausted(session_factory, monkeypatch):
+    from app.db import session as db_session
+
+    monkeypatch.setattr(db_session, "async_session_factory", session_factory)
+
+    async def _boom(**_kwargs):
+        raise AssertionError("run_deep_research must not be called when credits are exhausted")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(chat_ws, "run_deep_research", _boom)
+
+    await _seed_credit_plan(session_factory, monthly_credits=0)
+
+    user = await _seed_user(session_factory)
+    conv = await _seed_conversation(session_factory, user)
+    await _seed_agent(session_factory, slug="researcher")
+
+    async with session_factory() as s:
+        s.add(Message(conversation_id=conv.id, role="user", content="original question"))
+        await s.commit()
+
+    ws = FakeWebSocket()
+    await chat_ws._handle_clarification_response(ws, {"content": "the answer", "agent": "researcher"}, user, conv.id)
+
+    assert ws.sent == [{"type": "error", "detail": credits_module.BLOCKED_MESSAGE}]
+
+
+async def test_handle_message_proceeds_and_releases_reservation_when_under_cap(session_factory, monkeypatch):
+    """A normal turn well under cap must reserve headroom for the duration
+    of the research run and release it afterward, not leave it claimed."""
+    from app.db import session as db_session
+    from sqlalchemy import select
+
+    monkeypatch.setattr(db_session, "async_session_factory", session_factory)
+    monkeypatch.setattr(chat_ws, "run_deep_research", _fake_run_deep_research([{"type": "report", "content": "Report"}]))
+
+    await _seed_credit_plan(session_factory, monthly_credits=100000, spend_usd=0.0)
+
+    user = await _seed_user(session_factory)
+    conv = await _seed_conversation(session_factory, user)
+    await _seed_agent(session_factory, slug="researcher")
+    ws = FakeWebSocket()
+
+    await chat_ws._handle_message(ws, {"content": "hi", "agent": "researcher"}, user, conv.id)
+
+    assert ws.sent[-1]["type"] == "done"
+
+    async with session_factory() as session:
+        plan = await session.scalar(select(TenantCreditPlan).where(TenantCreditPlan.tenant_id == DEFAULT_TEST_TENANT))
+        assert plan.reserved_eur == pytest.approx(0.0)
+
+
+async def test_handle_message_proceeds_when_overage_enabled_past_cap(session_factory, monkeypatch):
+    from app.db import session as db_session
+
+    monkeypatch.setattr(db_session, "async_session_factory", session_factory)
+    monkeypatch.setattr(chat_ws, "run_deep_research", _fake_run_deep_research([{"type": "report", "content": "Report"}]))
+
+    await _seed_credit_plan(session_factory, monthly_credits=100, spend_usd=1000.0, overage_enabled=True)
+
+    user = await _seed_user(session_factory)
+    conv = await _seed_conversation(session_factory, user)
+    await _seed_agent(session_factory, slug="researcher")
+    ws = FakeWebSocket()
+
+    await chat_ws._handle_message(ws, {"content": "hi", "agent": "researcher"}, user, conv.id)
+
+    assert ws.sent[-1]["type"] == "done"

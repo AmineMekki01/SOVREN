@@ -10,14 +10,14 @@ from sqlalchemy import func, select, update
 from sse_starlette.sse import EventSourceResponse
 
 from app.domains.agents.content import as_text
-from app.core.pricing import credits_to_eur, estimate_message_cost_usd, usd_cost_to_billed_eur
+from app.core.pricing import estimate_message_cost_usd, usd_cost_to_billed_eur
 from app.domains.agents.catalogue import DEFAULT_MODEL
 from app.domains.agents.context import auto_select_mode
-from app.domains.agents.graph import _clean_citations, _spawn_background, build_graph
-from app.domains.usage.services.credit_alerts import notify_tenant_admins
+from app.domains.agents.graph import _clean_citations, build_graph
 from app.domains.agents.runtime import RuntimeDep
 from app.domains.chat.routers.conversations import get_owned_conversation
 from app.domains.chat.routers.uploads import _sanitize_filename
+from app.domains.chat.services.credits import check_and_reserve_credit, release_tenant_credit_reservation
 from app.domains.chat.services.markdown_to_docx import markdown_to_docx
 from app.api.deps import CurrentUser, DbSession
 from app.db.session import async_session_factory
@@ -29,7 +29,6 @@ from app.core.rate_limit import limiter
 from app.core.tracing import new_langfuse_handler, trace_config, trace_url_from_id
 from app.domains.chat.services.titles import generate_title
 from app.core.tenant_context import get_current_tenant
-from app.domains.usage.services.token_tracker import get_tenant_month_spend
 
 logger = logging.getLogger(__name__)
 
@@ -160,123 +159,6 @@ def _describe_tool_call(tool_name: str, args: dict) -> str | None:
     return detail
 
 
-async def get_tenant_credit_plan(tenant_id):
-    from app.models import TenantCreditPlan
-
-    async with async_session_factory() as session:
-        return await session.scalar(
-            select(TenantCreditPlan).where(TenantCreditPlan.tenant_id == tenant_id)
-        )
-
-
-async def reserve_tenant_credit(tenant_id, used_eur: float, estimate_eur: float, cap_eur: float) -> bool:
-    """Atomically claim `estimate_eur` of headroom against the tenant's cap,
-    counting every other request's still-in-flight reservation alongside
-    this month's already-recorded spend.
-
-    Real usage isn't recorded until a request finishes streaming, so two
-    concurrent requests reading the same pre-write `used_eur` would
-    otherwise both pass the same cutoff check. The WHERE clause here runs
-    server-side as part of the UPDATE, so two concurrent calls can't both
-    see the same pre-update reserved_eur -- exactly one of them (at most)
-    gets the row. Caller must release via release_tenant_credit_reservation
-    exactly once per successful (True) reservation, in a finally block.
-    """
-    from app.models import TenantCreditPlan
-
-    async with async_session_factory() as session:
-        result = await session.execute(
-            update(TenantCreditPlan)
-            .where(
-                TenantCreditPlan.tenant_id == tenant_id,
-                used_eur + TenantCreditPlan.reserved_eur + estimate_eur <= cap_eur,
-            )
-            .values(reserved_eur=TenantCreditPlan.reserved_eur + estimate_eur)
-        )
-        await session.commit()
-    return result.rowcount > 0
-
-
-async def release_tenant_credit_reservation(tenant_id, estimate_eur: float) -> None:
-    """Release a reservation made by reserve_tenant_credit.
-
-    Never raises -- called from a finally block during response streaming,
-    and a lost release just makes this tenant's headroom look estimate_eur
-    smaller than reality until the real usage row lands; it must never
-    itself break the response being streamed back.
-    """
-    from app.models import TenantCreditPlan
-
-    try:
-        async with async_session_factory() as session:
-            await session.execute(
-                update(TenantCreditPlan)
-                .where(TenantCreditPlan.tenant_id == tenant_id)
-                .values(reserved_eur=TenantCreditPlan.reserved_eur - estimate_eur)
-            )
-            await session.commit()
-    except Exception:
-        logger.exception("Failed to release credit reservation for tenant %s", tenant_id)
-
-
-async def maybe_alert_threshold(plan, used_pct: float) -> None:
-    from sqlalchemy import or_
-
-    from app.models import TenantCreditPlan
-
-    now = datetime.now(UTC)
-    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-
-    async with async_session_factory() as session:
-        result = await session.execute(
-            update(TenantCreditPlan)
-            .where(
-                TenantCreditPlan.id == plan.id,
-                or_(TenantCreditPlan.threshold_alerted_at.is_(None), TenantCreditPlan.threshold_alerted_at < month_start),
-            )
-            .values(threshold_alerted_at=now)
-        )
-        await session.commit()
-    if result.rowcount == 0:
-        return
-    _spawn_background(notify_tenant_admins(
-        plan.tenant_id, type="credit_threshold",
-        title=f"{round(used_pct)}% of Sovren credits used",
-        body=f"Your organization has used {round(used_pct)}% of its monthly Sovren credits.",
-    ))
-
-
-async def maybe_alert_cutoff(plan) -> None:
-    from sqlalchemy import or_
-
-    from app.models import TenantCreditPlan
-
-    now = datetime.now(UTC)
-    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-
-    async with async_session_factory() as session:
-        result = await session.execute(
-            update(TenantCreditPlan)
-            .where(
-                TenantCreditPlan.id == plan.id,
-                or_(TenantCreditPlan.cutoff_alerted_at.is_(None), TenantCreditPlan.cutoff_alerted_at < month_start),
-            )
-            .values(cutoff_alerted_at=now)
-        )
-        await session.commit()
-    if result.rowcount == 0:
-        return
-    overage_note = (
-        " Overage is enabled, so usage is continuing." if plan.overage_enabled
-        else " Further messages are blocked until next month or overage is enabled."
-    )
-    _spawn_background(notify_tenant_admins(
-        plan.tenant_id, type="credit_exhausted",
-        title="Sovren credits exhausted",
-        body=f"Your organization has used 100% of its monthly Sovren credits.{overage_note}",
-    ))
-
-
 def _make_stream_response(
     *,
     conversation_id: uuid.UUID,
@@ -368,59 +250,35 @@ def _make_stream_response(
             logger.warning("Chat stream start conv=%s agent=%s mode=%s", conversation_id, agent, mode)
 
             tenant_id = get_current_tenant()
-            plan = await get_tenant_credit_plan(tenant_id) if tenant_id else None
-            if plan:
-                used_usd = await get_tenant_month_spend(tenant_id)
-                used_eur = usd_cost_to_billed_eur(used_usd, app_settings.usd_to_eur_rate)
-                cap_eur = credits_to_eur(plan.monthly_credits)
-                used_pct = 100.0 if plan.monthly_credits <= 0 else (used_eur / cap_eur * 100)
+            spec = draft_registry.get(agent) or draft_registry.get(entry_agent)
+            model_for_estimate = spec.default_model if spec else DEFAULT_MODEL
+            # estimate_message_cost_usd only knows quick/mid/deep -- "auto"
+            # (the request default) isn't resolved to one of those until
+            # the agent node runs, so resolve it here the same way the
+            # graph does, rather than guessing or crashing on a KeyError.
+            estimate_mode = auto_select_mode(llm_content) if mode == "auto" else mode
+            estimate_eur = usd_cost_to_billed_eur(
+                estimate_message_cost_usd(model_for_estimate, estimate_mode),
+                app_settings.usd_to_eur_rate,
+            )
+            credit_check = await check_and_reserve_credit(tenant_id, estimate_eur)
+            reserved_credit_eur = credit_check.reserved_eur
 
-                hard_blocked = False
-                if not plan.overage_enabled:
-                    if plan.monthly_credits <= 0:
-                        hard_blocked = True
-                    else:
-                        # Estimate this request's cost and atomically claim it
-                        # against the cap before doing any real work -- a plain
-                        # used_pct >= 100 check here would let two concurrent
-                        # requests both read the same pre-write spend total and
-                        # both pass (see reserve_tenant_credit's docstring).
-                        spec = draft_registry.get(agent) or draft_registry.get(entry_agent)
-                        model_for_estimate = spec.default_model if spec else DEFAULT_MODEL
-                        # estimate_message_cost_usd only knows quick/mid/deep -- "auto"
-                        # (the request default) isn't resolved to one of those until
-                        # the agent node runs, so resolve it here the same way the
-                        # graph does, rather than guessing or crashing on a KeyError.
-                        estimate_mode = auto_select_mode(llm_content) if mode == "auto" else mode
-                        estimate_eur = usd_cost_to_billed_eur(
-                            estimate_message_cost_usd(model_for_estimate, estimate_mode),
-                            app_settings.usd_to_eur_rate,
-                        )
-                        if await reserve_tenant_credit(tenant_id, used_eur, estimate_eur, cap_eur):
-                            reserved_credit_eur = estimate_eur
-                        else:
-                            hard_blocked = True
-
-                if hard_blocked:
-                    await maybe_alert_cutoff(plan)
-                    blocked_text = (
-                        "Your organization has used all of its included Sovren credits for this "
-                        "billing period. An admin has been notified — ask them to enable overage "
-                        "usage or wait for next month's renewal."
-                    )
-                    yield {"event": "token", "data": json.dumps({"delta": blocked_text})}
-                    async with async_session_factory() as session:
-                        session.add(Message(
-                            id=uuid.UUID(message_id), conversation_id=conversation_id,
-                            role="assistant", content=blocked_text, agent_id=agent, status="blocked",
-                        ))
-                        await session.commit()
-                    yield {"event": "done", "data": json.dumps({"message_id": message_id, "title": None})}
-                    return
-                elif used_pct >= 100:
-                    await maybe_alert_cutoff(plan)
-                elif used_pct >= plan.alert_threshold_pct:
-                    await maybe_alert_threshold(plan, used_pct)
+            if credit_check.hard_blocked:
+                blocked_text = (
+                    "Your organization has used all of its included Sovren credits for this "
+                    "billing period. An admin has been notified — ask them to enable overage "
+                    "usage or wait for next month's renewal."
+                )
+                yield {"event": "token", "data": json.dumps({"delta": blocked_text})}
+                async with async_session_factory() as session:
+                    session.add(Message(
+                        id=uuid.UUID(message_id), conversation_id=conversation_id,
+                        role="assistant", content=blocked_text, agent_id=agent, status="blocked",
+                    ))
+                    await session.commit()
+                yield {"event": "done", "data": json.dumps({"message_id": message_id, "title": None})}
+                return
 
             assistant_text = ""
             sources: list[dict] = []

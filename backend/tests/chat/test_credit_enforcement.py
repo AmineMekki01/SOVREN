@@ -10,6 +10,7 @@ from app.domains.agents import llm as llm_module
 from app.domains.agents.registry import AgentSpec
 from app.domains.agents.runtime import AgentRuntime
 from app.domains.chat.routers import chat as chat_module
+from app.domains.chat.services import credits as credits_module
 from app.core.config import settings
 from app.core.pricing import credits_to_eur
 from app.main import app as fastapi_app
@@ -22,6 +23,10 @@ pytestmark = pytest.mark.asyncio
 @pytest.fixture
 async def credit_chat_env(monkeypatch, session_factory):
     monkeypatch.setattr(chat_module, "async_session_factory", session_factory)
+    # get_tenant_credit_plan/reserve_tenant_credit/release_tenant_credit_reservation/
+    # maybe_alert_* now live in credits.py and resolve async_session_factory from
+    # their own module globals, not chat_module's -- patch both.
+    monkeypatch.setattr(credits_module, "async_session_factory", session_factory)
     monkeypatch.setattr("app.db.session.async_session_factory", session_factory)
     # token_tracker.py imports tenant_scoped_session at module level (not
     # locally inside the function), so it has its own already-bound name --
@@ -178,11 +183,9 @@ async def test_concurrent_turns_only_send_one_cutoff_alert(monkeypatch, session_
     must be atomic at the DB level, or both send a duplicate alert."""
     from unittest.mock import AsyncMock
 
-    from app.domains.chat.routers import chat as chat_module
-
-    monkeypatch.setattr(chat_module, "async_session_factory", session_factory)
+    monkeypatch.setattr(credits_module, "async_session_factory", session_factory)
     notify = AsyncMock()
-    monkeypatch.setattr(chat_module, "notify_tenant_admins", notify)
+    monkeypatch.setattr(credits_module, "notify_tenant_admins", notify)
 
     async with session_factory() as session:
         plan = TenantCreditPlan(tenant_id=default_tenant_row, monthly_credits=100, overage_enabled=False)
@@ -192,8 +195,8 @@ async def test_concurrent_turns_only_send_one_cutoff_alert(monkeypatch, session_
 
     import asyncio
     await asyncio.gather(
-        chat_module.maybe_alert_cutoff(plan),
-        chat_module.maybe_alert_cutoff(plan),
+        credits_module.maybe_alert_cutoff(plan),
+        credits_module.maybe_alert_cutoff(plan),
     )
 
     assert notify.call_count == 1
@@ -206,9 +209,7 @@ async def test_reserve_tenant_credit_lets_only_one_of_two_concurrent_reservation
     total must not both be able to reserve headroom that only fits one of
     them -- the UPDATE...WHERE has to serialize concurrent reservations
     against each other, not just guard against a later read."""
-    from app.domains.chat.routers import chat as chat_module
-
-    monkeypatch.setattr(chat_module, "async_session_factory", session_factory)
+    monkeypatch.setattr(credits_module, "async_session_factory", session_factory)
 
     async with session_factory() as session:
         plan = TenantCreditPlan(tenant_id=default_tenant_row, monthly_credits=100, overage_enabled=False)
@@ -221,8 +222,8 @@ async def test_reserve_tenant_credit_lets_only_one_of_two_concurrent_reservation
 
     import asyncio
     results = await asyncio.gather(
-        chat_module.reserve_tenant_credit(default_tenant_row, used_eur, estimate_eur, cap_eur),
-        chat_module.reserve_tenant_credit(default_tenant_row, used_eur, estimate_eur, cap_eur),
+        credits_module.reserve_tenant_credit(default_tenant_row, used_eur, estimate_eur, cap_eur),
+        credits_module.reserve_tenant_credit(default_tenant_row, used_eur, estimate_eur, cap_eur),
     )
 
     assert sorted(results) == [False, True]
@@ -236,9 +237,7 @@ async def test_reserve_tenant_credit_lets_only_one_of_two_concurrent_reservation
 async def test_release_tenant_credit_reservation_frees_the_claimed_headroom(
     monkeypatch, session_factory, default_tenant_row,
 ):
-    from app.domains.chat.routers import chat as chat_module
-
-    monkeypatch.setattr(chat_module, "async_session_factory", session_factory)
+    monkeypatch.setattr(credits_module, "async_session_factory", session_factory)
 
     async with session_factory() as session:
         plan = TenantCreditPlan(tenant_id=default_tenant_row, monthly_credits=100, overage_enabled=False)
@@ -248,10 +247,10 @@ async def test_release_tenant_credit_reservation_frees_the_claimed_headroom(
     cap_eur = credits_to_eur(100)
     estimate_eur = cap_eur * 0.3
 
-    reserved = await chat_module.reserve_tenant_credit(default_tenant_row, 0.0, estimate_eur, cap_eur)
+    reserved = await credits_module.reserve_tenant_credit(default_tenant_row, 0.0, estimate_eur, cap_eur)
     assert reserved is True
 
-    await chat_module.release_tenant_credit_reservation(default_tenant_row, estimate_eur)
+    await credits_module.release_tenant_credit_reservation(default_tenant_row, estimate_eur)
 
     async with session_factory() as session:
         from sqlalchemy import select
@@ -259,5 +258,5 @@ async def test_release_tenant_credit_reservation_frees_the_claimed_headroom(
         assert refreshed.reserved_eur == pytest.approx(0.0)
 
     # And a second request can now claim the freed headroom.
-    reserved_again = await chat_module.reserve_tenant_credit(default_tenant_row, 0.0, estimate_eur, cap_eur)
+    reserved_again = await credits_module.reserve_tenant_credit(default_tenant_row, 0.0, estimate_eur, cap_eur)
     assert reserved_again is True

@@ -15,15 +15,34 @@ from sqlalchemy import func, select, update
 from app.domains.agents.deep_research import DeepResearchConfig, run_deep_research
 from app.domains.agents.runtime import AgentRuntime
 from app.core.config import settings
+from app.core.pricing import estimate_message_cost_usd, usd_cost_to_billed_eur
 from app.core.rate_limit import check_rate_limit
+from app.core.tenant_context import get_current_tenant
 from app.core.tracing import new_langfuse_handler, trace_url_from_id
 from app.db.session import async_session_factory, tenant_scoped_session
+from app.domains.chat.services.credits import (
+    BLOCKED_MESSAGE as CREDIT_BLOCKED_MESSAGE,
+    check_and_reserve_credit,
+    release_tenant_credit_reservation,
+)
 from app.models import AgentSettings, Conversation, Message, UserRole
 from app.models.user import User
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["chat-ws"])
+
+
+def _estimate_deep_research_cost_usd(dr_config: DeepResearchConfig) -> float:
+    """Deep research runs several distinct LLM calls (clarify, research loop,
+    compress, report) across up to four independently configured models, so
+    there's no single "mode" to price the way a normal chat turn is priced.
+    Pricing the research model (which does the bulk of the tool-calling
+    loop) at the "deep" multiplier -- which already accounts for an extra
+    verification-style call -- gives a conservative floor for the credit
+    reservation without building a bespoke research cost model.
+    """
+    return estimate_message_cost_usd(dr_config.research_model, "deep")
 
 
 async def _authenticate_ws(websocket: WebSocket) -> tuple[User, uuid.UUID | None] | None:
@@ -223,129 +242,143 @@ async def _handle_message(
         dr_config.user_id = str(user.id)
         dr_config.conversation_id = str(conversation_id)
 
-        from app.main import app
-        runtime: AgentRuntime | None = getattr(app.state, "runtime", None)
-        checkpointer = runtime.checkpointer if runtime else None
+        tenant_id = get_current_tenant()
+        estimate_eur = usd_cost_to_billed_eur(
+            _estimate_deep_research_cost_usd(dr_config), settings.usd_to_eur_rate,
+        )
+        credit_check = await check_and_reserve_credit(tenant_id, estimate_eur)
+        if credit_check.hard_blocked:
+            await websocket.send_text(json.dumps({"type": "error", "detail": CREDIT_BLOCKED_MESSAGE}))
+            return
+        reserved_credit_eur = credit_check.reserved_eur
 
-        thread_id = f"{conversation_id}:{agent_slug}:research"
+        try:
+            from app.main import app
+            runtime: AgentRuntime | None = getattr(app.state, "runtime", None)
+            checkpointer = runtime.checkpointer if runtime else None
 
-        message_id = str(uuid.uuid4())
-        trace_id = message_id.replace("-", "")
-        langfuse_handler = new_langfuse_handler(trace_id=trace_id)
-        trace_url = trace_url_from_id(trace_id) if langfuse_handler is not None else None
+            thread_id = f"{conversation_id}:{agent_slug}:research"
 
-        report_text = ""
-        collected_sources: list[dict] = []
-        clarification_needed = False
+            message_id = str(uuid.uuid4())
+            trace_id = message_id.replace("-", "")
+            langfuse_handler = new_langfuse_handler(trace_id=trace_id)
+            trace_url = trace_url_from_id(trace_id) if langfuse_handler is not None else None
 
-        async for event in run_deep_research(
-            user_message=content,
-            config=dr_config,
-            thread_id=thread_id,
-            checkpointer=checkpointer,
-            langfuse_handler=langfuse_handler,
-        ):
-            evt_type = event.get("type")
+            report_text = ""
+            collected_sources: list[dict] = []
+            clarification_needed = False
 
-            if evt_type == "clarification":
-                clarification_needed = True
+            async for event in run_deep_research(
+                user_message=content,
+                config=dr_config,
+                thread_id=thread_id,
+                checkpointer=checkpointer,
+                langfuse_handler=langfuse_handler,
+            ):
+                evt_type = event.get("type")
 
-                question = event.get("question", "")
+                if evt_type == "clarification":
+                    clarification_needed = True
+
+                    question = event.get("question", "")
+                    ai_msg = Message(
+                        id=uuid.UUID(message_id),
+                        conversation_id=conversation_id,
+                        role="assistant",
+                        content=question,
+                        agent_id=agent_slug,
+                        agent_type="deep_research",
+                        trace_url=trace_url,
+                    )
+                    db.add(ai_msg)
+                    await db.commit()
+                    await db.refresh(ai_msg)
+
+                    await websocket.send_text(json.dumps({
+                        "type": "clarification",
+                        "question": question,
+                        "message_id": str(ai_msg.id),
+                    }))
+                    break
+
+                elif evt_type == "progress":
+                    await websocket.send_text(json.dumps({
+                        "type": "step",
+                        "step": event.get("step", ""),
+                        "detail": event.get("detail", ""),
+                    }))
+
+                elif evt_type == "sources":
+                    collected_sources = event.get("sources", [])
+                    logger.info(
+                        "Sources event (_handle_message): %d sources, sample=%s",
+                        len(collected_sources),
+                        [(s.get("title", "")[:40], s.get("url")) for s in collected_sources[:8]],
+                    )
+                    await websocket.send_text(json.dumps({
+                        "type": "sources",
+                        "sources": collected_sources,
+                    }))
+
+                elif evt_type == "report_token":
+                    await websocket.send_text(json.dumps({
+                        "type": "token",
+                        "delta": event.get("delta", ""),
+                    }))
+
+                elif evt_type == "report":
+                    report_text = event.get("content", "")
+
+                elif evt_type == "error":
+                    await websocket.send_text(json.dumps({
+                        "type": "error",
+                        "detail": event.get("detail", "Unknown error"),
+                    }))
+                    return
+
+            if clarification_needed:
+                return
+
+            if report_text:
                 ai_msg = Message(
                     id=uuid.UUID(message_id),
                     conversation_id=conversation_id,
                     role="assistant",
-                    content=question,
+                    content=report_text,
                     agent_id=agent_slug,
                     agent_type="deep_research",
                     trace_url=trace_url,
+                    citations=collected_sources if collected_sources else None,
                 )
                 db.add(ai_msg)
                 await db.commit()
                 await db.refresh(ai_msg)
 
-                await websocket.send_text(json.dumps({
-                    "type": "clarification",
-                    "question": question,
-                    "message_id": str(ai_msg.id),
-                }))
-                break
+                title = conv.title
+                if conv.title is None:
+                    try:
+                        from app.domains.chat.services.titles import generate_title
+                        title = await generate_title(content)
+                        if title:
+                            await db.execute(
+                                update(Conversation)
+                                .where(Conversation.id == conversation_id)
+                                .values(title=title)
+                            )
+                            await db.commit()
+                    except Exception:
+                        logger.exception("Title generation failed")
+                        title = None
 
-            elif evt_type == "progress":
-                await websocket.send_text(json.dumps({
-                    "type": "step",
-                    "step": event.get("step", ""),
-                    "detail": event.get("detail", ""),
-                }))
-
-            elif evt_type == "sources":
-                collected_sources = event.get("sources", [])
-                logger.info(
-                    "Sources event (_handle_message): %d sources, sample=%s",
-                    len(collected_sources),
-                    [(s.get("title", "")[:40], s.get("url")) for s in collected_sources[:8]],
-                )
-                await websocket.send_text(json.dumps({
-                    "type": "sources",
-                    "sources": collected_sources,
-                }))
-
-            elif evt_type == "report_token":
-                await websocket.send_text(json.dumps({
-                    "type": "token",
-                    "delta": event.get("delta", ""),
-                }))
-
-            elif evt_type == "report":
-                report_text = event.get("content", "")
-
-            elif evt_type == "error":
-                await websocket.send_text(json.dumps({
-                    "type": "error",
-                    "detail": event.get("detail", "Unknown error"),
-                }))
-                return
-
-        if clarification_needed:
-            return
-
-        if report_text:
-            ai_msg = Message(
-                id=uuid.UUID(message_id),
-                conversation_id=conversation_id,
-                role="assistant",
-                content=report_text,
-                agent_id=agent_slug,
-                agent_type="deep_research",
-                trace_url=trace_url,
-                citations=collected_sources if collected_sources else None,
-            )
-            db.add(ai_msg)
-            await db.commit()
-            await db.refresh(ai_msg)
-
-            title = conv.title
-            if conv.title is None:
-                try:
-                    from app.domains.chat.services.titles import generate_title
-                    title = await generate_title(content)
-                    if title:
-                        await db.execute(
-                            update(Conversation)
-                            .where(Conversation.id == conversation_id)
-                            .values(title=title)
-                        )
-                        await db.commit()
-                except Exception:
-                    logger.exception("Title generation failed")
-                    title = None
-
-        await websocket.send_text(json.dumps({
-            "type": "done",
-            "message_id": str(ai_msg.id) if report_text else str(uuid.uuid4()),
-            "title": title if conv.title is None else None,
-            "has_trace": ai_msg.has_trace if report_text else False,
-        }))
+            await websocket.send_text(json.dumps({
+                "type": "done",
+                "message_id": str(ai_msg.id) if report_text else str(uuid.uuid4()),
+                "title": title if conv.title is None else None,
+                "has_trace": ai_msg.has_trace if report_text else False,
+            }))
+        finally:
+            if reserved_credit_eur is not None:
+                await release_tenant_credit_reservation(tenant_id, reserved_credit_eur)
 
 
 async def _handle_clarification_response(
@@ -411,100 +444,114 @@ async def _handle_clarification_response(
         dr_config.user_id = str(user.id)
         dr_config.conversation_id = str(conversation_id)
 
-        from app.main import app
-        runtime: AgentRuntime | None = getattr(app.state, "runtime", None)
-        checkpointer = runtime.checkpointer if runtime else None
+        tenant_id = get_current_tenant()
+        estimate_eur = usd_cost_to_billed_eur(
+            _estimate_deep_research_cost_usd(dr_config), settings.usd_to_eur_rate,
+        )
+        credit_check = await check_and_reserve_credit(tenant_id, estimate_eur)
+        if credit_check.hard_blocked:
+            await websocket.send_text(json.dumps({"type": "error", "detail": CREDIT_BLOCKED_MESSAGE}))
+            return
+        reserved_credit_eur = credit_check.reserved_eur
 
-        thread_id = f"{conversation_id}:{agent_slug}:research"
+        try:
+            from app.main import app
+            runtime: AgentRuntime | None = getattr(app.state, "runtime", None)
+            checkpointer = runtime.checkpointer if runtime else None
 
-        message_id = str(uuid.uuid4())
-        trace_id = message_id.replace("-", "")
-        langfuse_handler = new_langfuse_handler(trace_id=trace_id)
-        trace_url = trace_url_from_id(trace_id) if langfuse_handler is not None else None
+            thread_id = f"{conversation_id}:{agent_slug}:research"
 
-        report_text = ""
-        collected_sources: list[dict] = []
-        async for event in run_deep_research(
-            user_message=original_user_message,
-            config=dr_config,
-            thread_id=thread_id,
-            checkpointer=checkpointer,
-            resume_answer=answer,
-            langfuse_handler=langfuse_handler,
-        ):
-            evt_type = event.get("type")
+            message_id = str(uuid.uuid4())
+            trace_id = message_id.replace("-", "")
+            langfuse_handler = new_langfuse_handler(trace_id=trace_id)
+            trace_url = trace_url_from_id(trace_id) if langfuse_handler is not None else None
 
-            if evt_type == "progress":
-                await websocket.send_text(json.dumps({
-                    "type": "step",
-                    "step": event.get("step", ""),
-                    "detail": event.get("detail", ""),
-                }))
-            elif evt_type == "sources":
-                collected_sources = event.get("sources", [])
-                logger.info(
-                    "Sources event (_handle_clarification): %d sources, sample=%s",
-                    len(collected_sources),
-                    [(s.get("title", "")[:40], s.get("url")) for s in collected_sources[:8]],
+            report_text = ""
+            collected_sources: list[dict] = []
+            async for event in run_deep_research(
+                user_message=original_user_message,
+                config=dr_config,
+                thread_id=thread_id,
+                checkpointer=checkpointer,
+                resume_answer=answer,
+                langfuse_handler=langfuse_handler,
+            ):
+                evt_type = event.get("type")
+
+                if evt_type == "progress":
+                    await websocket.send_text(json.dumps({
+                        "type": "step",
+                        "step": event.get("step", ""),
+                        "detail": event.get("detail", ""),
+                    }))
+                elif evt_type == "sources":
+                    collected_sources = event.get("sources", [])
+                    logger.info(
+                        "Sources event (_handle_clarification): %d sources, sample=%s",
+                        len(collected_sources),
+                        [(s.get("title", "")[:40], s.get("url")) for s in collected_sources[:8]],
+                    )
+                    await websocket.send_text(json.dumps({
+                        "type": "sources",
+                        "sources": collected_sources,
+                    }))
+                elif evt_type == "report_token":
+                    await websocket.send_text(json.dumps({
+                        "type": "token",
+                        "delta": event.get("delta", ""),
+                    }))
+                elif evt_type == "report":
+                    report_text = event.get("content", "")
+                elif evt_type == "error":
+                    await websocket.send_text(json.dumps({
+                        "type": "error",
+                        "detail": event.get("detail", "Unknown error"),
+                    }))
+                    return
+
+            title: str | None = None
+            if report_text:
+                ai_msg = Message(
+                    id=uuid.UUID(message_id),
+                    conversation_id=conversation_id,
+                    role="assistant",
+                    content=report_text,
+                    agent_id=agent_slug,
+                    agent_type="deep_research",
+                    trace_url=trace_url,
+                    citations=collected_sources if collected_sources else None,
                 )
-                await websocket.send_text(json.dumps({
-                    "type": "sources",
-                    "sources": collected_sources,
-                }))
-            elif evt_type == "report_token":
-                await websocket.send_text(json.dumps({
-                    "type": "token",
-                    "delta": event.get("delta", ""),
-                }))
-            elif evt_type == "report":
-                report_text = event.get("content", "")
-            elif evt_type == "error":
-                await websocket.send_text(json.dumps({
-                    "type": "error",
-                    "detail": event.get("detail", "Unknown error"),
-                }))
-                return
+                db.add(ai_msg)
+                await db.commit()
+                await db.refresh(ai_msg)
 
-        title: str | None = None
-        if report_text:
-            ai_msg = Message(
-                id=uuid.UUID(message_id),
-                conversation_id=conversation_id,
-                role="assistant",
-                content=report_text,
-                agent_id=agent_slug,
-                agent_type="deep_research",
-                trace_url=trace_url,
-                citations=collected_sources if collected_sources else None,
-            )
-            db.add(ai_msg)
-            await db.commit()
-            await db.refresh(ai_msg)
-
-            conv = await db.scalar(
-                select(Conversation).where(
-                    Conversation.id == conversation_id,
-                    Conversation.user_id == user.id,
+                conv = await db.scalar(
+                    select(Conversation).where(
+                        Conversation.id == conversation_id,
+                        Conversation.user_id == user.id,
+                    )
                 )
-            )
-            if conv and conv.title is None:
-                try:
-                    from app.domains.chat.services.titles import generate_title
-                    title = await generate_title(answer)
-                    if title:
-                        await db.execute(
-                            update(Conversation)
-                            .where(Conversation.id == conversation_id)
-                            .values(title=title)
-                        )
-                        await db.commit()
-                except Exception:
-                    logger.exception("Title generation failed")
-                    title = None
+                if conv and conv.title is None:
+                    try:
+                        from app.domains.chat.services.titles import generate_title
+                        title = await generate_title(answer)
+                        if title:
+                            await db.execute(
+                                update(Conversation)
+                                .where(Conversation.id == conversation_id)
+                                .values(title=title)
+                            )
+                            await db.commit()
+                    except Exception:
+                        logger.exception("Title generation failed")
+                        title = None
 
-        await websocket.send_text(json.dumps({
-            "type": "done",
-            "message_id": str(ai_msg.id) if report_text else str(uuid.uuid4()),
-            "title": title,
-            "has_trace": ai_msg.has_trace if report_text else False,
-        }))
+            await websocket.send_text(json.dumps({
+                "type": "done",
+                "message_id": str(ai_msg.id) if report_text else str(uuid.uuid4()),
+                "title": title,
+                "has_trace": ai_msg.has_trace if report_text else False,
+            }))
+        finally:
+            if reserved_credit_eur is not None:
+                await release_tenant_credit_reservation(tenant_id, reserved_credit_eur)
