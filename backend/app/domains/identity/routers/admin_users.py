@@ -6,8 +6,9 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
-from app.api.deps import AdminUser, DbSession
+from app.api.deps import AdminUser, DbSession, PlatformDb
 from app.core.config import settings
 from app.core.rate_limit import limiter
 from app.core.security import create_invite_token, hash_password
@@ -38,12 +39,12 @@ async def list_users(user: AdminUser, db: DbSession) -> list[UserOut]:
 
 @router.post("/users/invite", response_model=UserOut, status_code=201)
 @limiter.limit(lambda: settings.rate_limit_actions)
-async def invite_user(request: Request, user: AdminUser, db: DbSession, body: UserInviteCreate) -> UserOut:
+async def invite_user(request: Request, user: AdminUser, db: DbSession, pdb: PlatformDb, body: UserInviteCreate) -> UserOut:
     """Invite a teammate into this tenant. Creates an inactive user with an
     unusable random password, and emails an invite link that lets them set
     their own password and activate the account (see /auth/accept-invite)."""
     email = str(body.email).lower()
-    existing = await db.scalar(select(User).where(User.email == email))
+    existing = await pdb.scalar(select(User).where(User.email == email))
     if existing:
         raise HTTPException(status_code=409, detail="A user with this email already exists")
 
@@ -55,7 +56,11 @@ async def invite_user(request: Request, user: AdminUser, db: DbSession, body: Us
         invited_at=datetime.now(UTC),
     )
     db.add(new_user)
-    await db.flush()
+    try:
+        await db.flush()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(status_code=409, detail="A user with this email already exists")
 
     invite_token = create_invite_token(new_user.id)
     invite_url = f"{settings.frontend_base_url.rstrip('/')}/accept-invite?token={invite_token}"

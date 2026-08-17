@@ -342,3 +342,67 @@ async def test_cancel_invite_is_audited(client, admin_headers, session_factory, 
         )
         assert entry is not None
         assert entry.target_id == "cancel-audited@example.com"
+
+
+@pytest.mark.pg
+async def test_invite_user_rejects_an_email_that_exists_in_a_different_tenant(pg_session_factory, monkeypatch):
+    """Real bug, only reproducible against real Postgres RLS (SQLite can't
+    enforce it, which is why every other test in this file -- including
+    test_invite_user_rejects_an_already_registered_email, which only covers
+    the same-tenant case -- never caught it).
+
+    The pre-check used to run through the RLS-scoped session, which only
+    sees rows in the inviting admin's own tenant. User.email is unique
+    platform-wide, so an email that exists in a DIFFERENT tenant passed the
+    check invisibly and then hit an uncaught IntegrityError on flush --
+    a raw 500, not a 409, on the very first attempt. Confirms the fix
+    (PlatformDb pre-check + IntegrityError catch) returns a clean 409.
+    """
+    import uuid
+    from fastapi import HTTPException
+    from app.core.security import hash_password
+    from app.core.tenant_context import reset_current_tenant, set_current_tenant
+    from app.db import session as db_session
+    from app.domains.identity.routers import admin_users as admin_users_router
+    from app.domains.identity.schemas import UserInviteCreate
+    from app.models import Tenant, User
+
+    monkeypatch.setattr(db_session, "async_session_factory", pg_session_factory)
+    monkeypatch.setattr(admin_users_router, "send_user_invite", lambda **kw: _true())
+
+    admin_tenant_id = uuid.uuid4()
+    other_tenant_id = uuid.uuid4()
+    async with pg_session_factory() as s:
+        s.add_all([
+            Tenant(id=admin_tenant_id, slug="admin-home-pg", name="Admin Home"),
+            Tenant(id=other_tenant_id, slug="other-tenant-pg", name="Other Tenant"),
+        ])
+        await s.commit()
+
+    async with pg_session_factory() as s:
+        admin_user = User(
+            tenant_id=admin_tenant_id, email="inviter@example.com",
+            password_hash=hash_password("x"), role="admin",
+        )
+        existing_elsewhere = User(
+            tenant_id=other_tenant_id, email="shared@example.com",
+            password_hash=hash_password("x"), role="user",
+        )
+        s.add_all([admin_user, existing_elsewhere])
+        await s.commit()
+        await s.refresh(admin_user)
+
+    token = set_current_tenant(admin_tenant_id)
+    try:
+        async with db_session.tenant_scoped_session() as scoped_db, pg_session_factory() as platform_db:
+            with pytest.raises(HTTPException) as exc_info:
+                await admin_users_router.invite_user.__wrapped__(
+                    request=None,
+                    user=admin_user,
+                    db=scoped_db,
+                    pdb=platform_db,
+                    body=UserInviteCreate(email="shared@example.com", role="user"),
+                )
+            assert exc_info.value.status_code == 409
+    finally:
+        reset_current_tenant(token)
