@@ -185,6 +185,13 @@ async def test_sync_notion_missing_connector(client, admin_headers, session_fact
     assert res.status_code == 400
     assert "connector" in res.json()["detail"].lower()
 
+    # A validation failure must not leave the row stuck at "syncing" with no
+    # task ever dispatched to move it out of that state.
+    from sqlalchemy import select
+    async with session_factory() as session:
+        refreshed = await session.scalar(select(KnowledgeSource).where(KnowledgeSource.slug == "notion-no-conn"))
+        assert refreshed.status != "syncing"
+
 
 async def test_sync_notion_database(client, admin_headers, session_factory, monkeypatch):
     monkeypatch.setattr(settings, "fernet_key", Fernet.generate_key().decode())
@@ -305,6 +312,11 @@ async def test_sync_notion_no_config(client, admin_headers, session_factory, mon
     res = await client.post("/api/admin/knowledge-sources/notion-nocfg/sync", headers=admin_headers)
     assert res.status_code == 400
 
+    from sqlalchemy import select
+    async with session_factory() as session:
+        refreshed = await session.scalar(select(KnowledgeSource).where(KnowledgeSource.slug == "notion-nocfg"))
+        assert refreshed.status != "syncing"
+
 
 async def test_sync_s3_no_bucket(client, admin_headers, session_factory, monkeypatch):
     monkeypatch.setattr(settings, "fernet_key", Fernet.generate_key().decode())
@@ -323,6 +335,11 @@ async def test_sync_s3_no_bucket(client, admin_headers, session_factory, monkeyp
 
     res = await client.post("/api/admin/knowledge-sources/s3-nobucket/sync", headers=admin_headers)
     assert res.status_code == 400
+
+    from sqlalchemy import select
+    async with session_factory() as session:
+        refreshed = await session.scalar(select(KnowledgeSource).where(KnowledgeSource.slug == "s3-nobucket"))
+        assert refreshed.status != "syncing"
 
 
 async def test_sync_gdrive_no_folder(client, admin_headers, session_factory, monkeypatch):
@@ -343,6 +360,11 @@ async def test_sync_gdrive_no_folder(client, admin_headers, session_factory, mon
     res = await client.post("/api/admin/knowledge-sources/gdrive-nofolder/sync", headers=admin_headers)
     assert res.status_code == 400
 
+    from sqlalchemy import select
+    async with session_factory() as session:
+        refreshed = await session.scalar(select(KnowledgeSource).where(KnowledgeSource.slug == "gdrive-nofolder"))
+        assert refreshed.status != "syncing"
+
 
 async def test_sync_s3_missing_connector(client, admin_headers, session_factory):
     async with session_factory() as session:
@@ -358,6 +380,11 @@ async def test_sync_s3_missing_connector(client, admin_headers, session_factory)
     assert res.status_code == 400
     assert "connector" in res.json()["detail"].lower()
 
+    from sqlalchemy import select
+    async with session_factory() as session:
+        refreshed = await session.scalar(select(KnowledgeSource).where(KnowledgeSource.slug == "s3-no-conn"))
+        assert refreshed.status != "syncing"
+
 
 async def test_sync_gdrive_missing_connector(client, admin_headers, session_factory):
     async with session_factory() as session:
@@ -372,6 +399,11 @@ async def test_sync_gdrive_missing_connector(client, admin_headers, session_fact
     res = await client.post("/api/admin/knowledge-sources/gdrive-no-conn/sync", headers=admin_headers)
     assert res.status_code == 400
     assert "connector" in res.json()["detail"].lower()
+
+    from sqlalchemy import select
+    async with session_factory() as session:
+        refreshed = await session.scalar(select(KnowledgeSource).where(KnowledgeSource.slug == "gdrive-no-conn"))
+        assert refreshed.status != "syncing"
 
 
 # Note: trigger_knowledge_source_sync's final `raise HTTPException(400, "Sync

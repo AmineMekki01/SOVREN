@@ -208,9 +208,6 @@ async def trigger_knowledge_source_sync(
     if ks is None:
         raise HTTPException(status_code=404, detail="Knowledge source not found")
 
-    ks.status = "syncing"
-    await db.commit()
-
     if ks.source_type == "notion":
         config = ks.config or {}
         database_id = config.get("database_id")
@@ -222,6 +219,9 @@ async def trigger_knowledge_source_sync(
         connector = ks.connector
         if connector is None:
             raise HTTPException(status_code=400, detail="No connector linked to this Notion source")
+
+        ks.status = "syncing"
+        await db.commit()
 
         if database_id:
             task = sync_notion_database.delay(
@@ -259,6 +259,9 @@ async def trigger_knowledge_source_sync(
         if connector is None:
             raise HTTPException(status_code=400, detail="No connector linked to this S3 source")
 
+        ks.status = "syncing"
+        await db.commit()
+
         task = sync_s3_prefix.delay(
             bucket=str(bucket),
             prefix=str(prefix),
@@ -281,6 +284,9 @@ async def trigger_knowledge_source_sync(
         connector = ks.connector
         if connector is None:
             raise HTTPException(status_code=400, detail="No connector linked to this Google Drive source")
+
+        ks.status = "syncing"
+        await db.commit()
 
         task = sync_gdrive_folder.delay(
             folder_id=str(folder_id),
