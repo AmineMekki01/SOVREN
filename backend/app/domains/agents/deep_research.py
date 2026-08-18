@@ -83,6 +83,7 @@ class DeepResearchConfig:
     connected_sources: list[str] = field(default_factory=list)
     user_id: str | None = None
     conversation_id: str | None = None
+    agent_slug: str | None = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> "DeepResearchConfig":
@@ -287,7 +288,7 @@ async def write_research_brief(state: ResearchState, dr_config: DeepResearchConf
         date=_get_today_str(),
     )
     response = await research_model.ainvoke([HumanMessage(content=prompt_content)])
-    _dr_record_tokens(response, "deep_research", dr_config.research_model, dr_config.user_id, dr_config.conversation_id)
+    _dr_record_tokens(response, dr_config.agent_slug or "deep_research", dr_config.research_model, dr_config.user_id, dr_config.conversation_id)
 
     supervisor_capabilities = []
     if "retrieve" in dr_config.search_tools and dr_config.connected_sources:
@@ -333,7 +334,7 @@ async def supervisor(state: SupervisorState, dr_config: DeepResearchConfig) -> C
 
     supervisor_messages = state.get("supervisor_messages", [])
     response = await research_model.ainvoke(supervisor_messages)
-    _dr_record_tokens(response, "deep_research", dr_config.research_model, dr_config.user_id, dr_config.conversation_id)
+    _dr_record_tokens(response, dr_config.agent_slug or "deep_research", dr_config.research_model, dr_config.user_id, dr_config.conversation_id)
 
     return Command(
         goto="supervisor_tools",
@@ -390,7 +391,7 @@ async def supervisor_tools(state: SupervisorState, dr_config: DeepResearchConfig
             {},
             conversation_id=dr_config.conversation_id,
             user_id=dr_config.user_id,
-            agent_slug="deep_research",
+            agent_slug=dr_config.agent_slug or "deep_research",
             tags=["researcher"],
         )
         research_tasks = [
@@ -486,7 +487,7 @@ async def researcher(state: ResearcherState, dr_config: DeepResearchConfig) -> C
     )
     messages = [SystemMessage(content=system_prompt)] + researcher_messages
     response = await research_model.ainvoke(messages)
-    _dr_record_tokens(response, "deep_research", dr_config.research_model, dr_config.user_id, dr_config.conversation_id)
+    _dr_record_tokens(response, dr_config.agent_slug or "deep_research", dr_config.research_model, dr_config.user_id, dr_config.conversation_id)
 
     return Command(
         goto="researcher_tools",
@@ -578,7 +579,7 @@ async def compress_research(state: ResearcherState, dr_config: DeepResearchConfi
 
     try:
         response = await model.ainvoke(messages)
-        _dr_record_tokens(response, "deep_research", dr_config.compression_model, dr_config.user_id, dr_config.conversation_id)
+        _dr_record_tokens(response, dr_config.agent_slug or "deep_research", dr_config.compression_model, dr_config.user_id, dr_config.conversation_id)
         compressed = as_text(response.content)
     except Exception as e:
         logger.exception("Compression failed")
@@ -639,7 +640,7 @@ async def final_report_generation(state: ResearchState, dr_config: DeepResearchC
 
     try:
         response = await model.ainvoke([HumanMessage(content=prompt)])
-        _dr_record_tokens(response, "deep_research", dr_config.final_report_model, dr_config.user_id, dr_config.conversation_id)
+        _dr_record_tokens(response, dr_config.agent_slug or "deep_research", dr_config.final_report_model, dr_config.user_id, dr_config.conversation_id)
         report = as_text(response.content)
     except Exception as e:
         logger.exception("Final report generation failed")
@@ -714,7 +715,7 @@ async def _stream_final_report(state: dict, config: DeepResearchConfig) -> Async
             if token:
                 full_response = AIMessage(content=(as_text(full_response.content) + token))
                 yield token
-        _dr_record_tokens(full_response, "deep_research", config.final_report_model, config.user_id, config.conversation_id)
+        _dr_record_tokens(full_response, config.agent_slug or "deep_research", config.final_report_model, config.user_id, config.conversation_id)
     except Exception as e:
         logger.exception("Final report streaming failed")
         yield f"Error generating final report: {e}"
@@ -760,7 +761,7 @@ async def run_deep_research(
         graph_config,
         conversation_id=config.conversation_id,
         user_id=config.user_id,
-        agent_slug="deep_research",
+        agent_slug=config.agent_slug or "deep_research",
         handler=langfuse_handler,
     )
 

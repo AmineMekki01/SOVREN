@@ -26,6 +26,7 @@ import AdminLLMModels from "@/pages/admin/llm-models/AdminLLMModelsPage";
 import AdminSecrets from "@/pages/admin/secrets/AdminSecretsPage";
 import AdminUploadSettings from "@/pages/admin/upload-settings/AdminUploadSettingsPage";
 import AdminUsage from "@/pages/admin/usage/AdminUsagePage";
+import AdminAnalytics from "@/pages/admin/analytics/AdminAnalyticsPage";
 import NotificationsPage from "@/pages/admin/notifications/NotificationsPage";
 import AdminTraceView from "@/pages/admin/traces/AdminTraceViewPage";
 import AboutPage from "@/pages/public/AboutPage";
@@ -112,6 +113,7 @@ export default function App() {
         <Route path="audit-log" element={<AdminAuditLog />} />
         <Route path="upload-settings" element={<AdminUploadSettings />} />
         <Route path="usage" element={<AdminUsage />} />
+        <Route path="analytics" element={<AdminAnalytics />} />
         <Route path="notifications" element={<NotificationsPage />} />
         <Route path="traces/:messageId" element={<AdminTraceView />} />
         <Route path="traces/eval/:agentSlug/:runId/:resultId" element={<AdminTraceView />} />

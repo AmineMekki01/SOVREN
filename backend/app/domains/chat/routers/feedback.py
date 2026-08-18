@@ -4,7 +4,7 @@ import logging
 import uuid
 
 from fastapi import APIRouter, HTTPException, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select, text
 from sqlalchemy.orm import selectinload
 
 import re
@@ -27,6 +27,7 @@ from app.models import (
 from app.domains.chat.schemas import (
     AgentFeedbackSummary,
     ChatAttachmentOut,
+    FeedbackTrendPoint,
     MessageFeedbackCreate,
     MessageFeedbackOut,
     MessageFeedbackUserOut,
@@ -184,6 +185,37 @@ async def get_agent_feedback_summary(
         thumbs_down=thumbs_down,
         up_rate_pct=round(up_rate_pct, 1),
     )
+
+
+@router.get("/admin/feedback/trend", response_model=list[FeedbackTrendPoint])
+async def get_feedback_trend(
+    user: AIAdminUser,
+    db: DbSession,
+    days: int = Query(30, ge=1, le=365),
+) -> list[FeedbackTrendPoint]:
+    """Daily thumbs up/down counts per agent, for the analytics dashboard."""
+    start = datetime.now(timezone.utc) - timedelta(days=days)
+
+    rows = await db.execute(
+        select(
+            func.date(MessageFeedback.created_at).label("date"),
+            MessageFeedback.agent_id.label("agent_slug"),
+            func.sum(case((MessageFeedback.thumbs_up.is_(True), 1), else_=0)).label("thumbs_up"),
+            func.sum(case((MessageFeedback.thumbs_up.is_(False), 1), else_=0)).label("thumbs_down"),
+        )
+        .where(MessageFeedback.created_at >= start)
+        .group_by(text("date"), MessageFeedback.agent_id)
+        .order_by(text("date"))
+    )
+    return [
+        FeedbackTrendPoint(
+            date=str(r.date),
+            agent_slug=r.agent_slug,
+            thumbs_up=int(r.thumbs_up),
+            thumbs_down=int(r.thumbs_down),
+        )
+        for r in rows
+    ]
 
 
 @router.get("/admin/agents/{slug}/feedback", response_model=list[MessageFeedbackOut])

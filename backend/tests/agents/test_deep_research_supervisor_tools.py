@@ -112,3 +112,46 @@ async def test_compress_research_falls_back_to_raw_findings_on_empty_output(monk
 
     assert result["compressed_research"].strip()
     assert "continuous batching" in result["compressed_research"]
+
+
+def test_deep_research_config_agent_slug_defaults_to_none():
+    assert DeepResearchConfig().agent_slug is None
+
+
+@pytest.mark.asyncio
+async def test_compress_research_records_tokens_under_the_agents_own_slug(monkeypatch):
+    """Every _dr_record_tokens call site used to hardcode agent_slug=
+    "deep_research" regardless of which agent was actually running --
+    silently breaking any per-agent usage aggregation (the analytics
+    dashboard's adoption/credits columns) for every deep-research agent,
+    since every agent's real slug carries a numeric suffix (e.g.
+    "deep_research-1") that the literal never matched."""
+    from app.domains.agents import deep_research
+
+    class _FakeModel:
+        async def ainvoke(self, _messages):
+            msg = AIMessage(content="synthesized findings")
+            msg.usage_metadata = {"input_tokens": 10, "output_tokens": 5}
+            return msg
+
+    monkeypatch.setattr(deep_research, "get_chat_model", lambda *a, **k: _FakeModel())
+
+    recorded = {}
+
+    def _fake_record_tokens(_response, agent_slug, _model_name, user_id=None, conversation_id=None):
+        recorded["agent_slug"] = agent_slug
+
+    monkeypatch.setattr(deep_research, "_dr_record_tokens", _fake_record_tokens)
+
+    state = {
+        "researcher_messages": [
+            HumanMessage(content="topic"),
+            AIMessage(content="", tool_calls=[{"name": "web_search", "args": {"query": "x"}, "id": "ws1"}]),
+            ToolMessage(content="finding", name="web_search", tool_call_id="ws1"),
+        ],
+        "sources": [],
+    }
+
+    await compress_research(state, DeepResearchConfig(agent_slug="deep_research-1"))
+
+    assert recorded["agent_slug"] == "deep_research-1"

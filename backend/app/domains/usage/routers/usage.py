@@ -1,15 +1,15 @@
 """Admin token usage analytics API."""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import distinct, func, select, text
+from sqlalchemy import case, distinct, func, select, text
 
 from app.api.deps import AIAdminUser, DbSession
-from app.models import TenantCreditPlan, TokenUsage, User
+from app.models import Message, TenantCreditPlan, TokenUsage, User
 
 router = APIRouter(prefix="/admin/usage", tags=["admin"])
 
@@ -199,7 +199,6 @@ async def get_usage_timeseries(
 ) -> list[TimeseriesPoint]:
     """Get daily token usage for charting."""
     start = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-    from datetime import timedelta
     start = start - timedelta(days=days)
 
     filters = [TokenUsage.created_at >= start]
@@ -227,6 +226,267 @@ async def get_usage_timeseries(
             date=str(r.date),
             request_count=int(r.request_count),
             credits=usd_cost_to_credits(float(r.cost_usd), fx),
+        )
+        for r in rows
+    ]
+
+
+class AdoptionPoint(BaseModel):
+    date: str
+    agent_slug: str
+    active_users: int
+    conversations: int
+
+
+@router.get("/adoption", response_model=list[AdoptionPoint])
+async def get_usage_adoption(
+    user: AIAdminUser,
+    db: DbSession,
+    days: int = Query(30, ge=1, le=365),
+) -> list[AdoptionPoint]:
+    """Daily unique active users and conversations touched, per agent --
+    the adoption half of the analytics dashboard's leaderboard and trend
+    chart."""
+    start = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=days)
+
+    rows = await db.execute(
+        select(
+            func.date(TokenUsage.created_at).label("date"),
+            TokenUsage.agent_slug,
+            func.count(distinct(TokenUsage.user_id)).label("active_users"),
+            func.count(distinct(TokenUsage.conversation_id)).label("conversations"),
+        )
+        .where(TokenUsage.created_at >= start)
+        .group_by(text("date"), TokenUsage.agent_slug)
+        .order_by(text("date"))
+    )
+    return [
+        AdoptionPoint(
+            date=str(r.date),
+            agent_slug=r.agent_slug,
+            active_users=int(r.active_users),
+            conversations=int(r.conversations),
+        )
+        for r in rows
+    ]
+
+
+class AdoptionSummaryPoint(BaseModel):
+    agent_slug: str
+    active_users: int
+    conversations: int
+
+
+class AdoptionSummary(BaseModel):
+    """Period-total reach, per agent -- distinct from /adoption, which is
+    grouped by day for the trend chart and would overcount a user active on
+    multiple days if summed. tenant_user_count is the reach denominator
+    (active, non-deactivated accounts) for the leaderboard's adoption
+    score."""
+    tenant_user_count: int
+    by_agent: list[AdoptionSummaryPoint]
+
+
+@router.get("/adoption-summary", response_model=AdoptionSummary)
+async def get_usage_adoption_summary(
+    user: AIAdminUser,
+    db: DbSession,
+    days: int = Query(30, ge=1, le=365),
+) -> AdoptionSummary:
+    """True period-unique active users and conversations per agent (no
+    per-day grouping), plus the tenant's total active headcount -- the
+    reach half of the adoption score."""
+    start = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=days)
+
+    rows = await db.execute(
+        select(
+            TokenUsage.agent_slug,
+            func.count(distinct(TokenUsage.user_id)).label("active_users"),
+            func.count(distinct(TokenUsage.conversation_id)).label("conversations"),
+        )
+        .where(TokenUsage.created_at >= start)
+        .group_by(TokenUsage.agent_slug)
+    )
+    tenant_user_count = await db.scalar(select(func.count(User.id)).where(User.is_active.is_(True)))
+
+    return AdoptionSummary(
+        tenant_user_count=int(tenant_user_count or 0),
+        by_agent=[
+            AdoptionSummaryPoint(
+                agent_slug=r.agent_slug,
+                active_users=int(r.active_users),
+                conversations=int(r.conversations),
+            )
+            for r in rows
+        ],
+    )
+
+
+class AgentModelBreakdown(BaseModel):
+    agent_slug: str
+    model: str
+    requests: int
+    credits: int
+
+
+@router.get("/model-breakdown-by-agent", response_model=list[AgentModelBreakdown])
+async def get_usage_model_breakdown_by_agent(
+    user: AIAdminUser,
+    db: DbSession,
+    start_date: str | None = Query(None, description="ISO date string; defaults to start of current month"),
+    end_date: str | None = Query(None, description="ISO date string; defaults to now"),
+) -> list[AgentModelBreakdown]:
+    """Cross-tab of requests/credits by agent and model -- feeds the
+    leaderboard's Top Model column (highest-requests row per agent)."""
+    start = datetime.fromisoformat(start_date) if start_date else _month_start()
+    end = datetime.fromisoformat(end_date) if end_date else datetime.now(UTC)
+
+    from app.core.config import settings
+    from app.core.pricing import usd_cost_to_credits
+
+    rows = await db.execute(
+        select(
+            TokenUsage.agent_slug,
+            TokenUsage.model,
+            func.count(TokenUsage.id).label("requests"),
+            func.coalesce(func.sum(TokenUsage.estimated_cost_usd), 0.0).label("cost_usd"),
+        )
+        .where(TokenUsage.created_at >= start, TokenUsage.created_at < end)
+        .group_by(TokenUsage.agent_slug, TokenUsage.model)
+        .order_by(text("requests DESC"))
+    )
+    fx = settings.usd_to_eur_rate
+    return [
+        AgentModelBreakdown(
+            agent_slug=r.agent_slug,
+            model=r.model,
+            requests=int(r.requests),
+            credits=usd_cost_to_credits(float(r.cost_usd), fx),
+        )
+        for r in rows
+    ]
+
+
+class ErrorRatePoint(BaseModel):
+    date: str
+    agent_slug: str
+    total: int
+    errors: int
+
+
+@router.get("/error-rate", response_model=list[ErrorRatePoint])
+async def get_usage_error_rate(
+    user: AIAdminUser,
+    db: DbSession,
+    days: int = Query(30, ge=1, le=365),
+) -> list[ErrorRatePoint]:
+    """Daily turn counts and failed-turn counts per agent, from
+    Message.status/error_category (already written on every turn by
+    chat.py's outer exception handler -- see
+    docs/superpowers/specs/2026-08-11-error-trace-persistence-design.md).
+    Pure read-only aggregation; no new instrumentation."""
+    start = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=days)
+
+    rows = await db.execute(
+        select(
+            func.date(Message.created_at).label("date"),
+            Message.agent_id.label("agent_slug"),
+            func.count().label("total"),
+            func.sum(case((Message.status == "error", 1), else_=0)).label("errors"),
+        )
+        .where(
+            Message.created_at >= start,
+            Message.role == "assistant",
+            Message.agent_id.isnot(None),
+        )
+        .group_by(text("date"), Message.agent_id)
+        .order_by(text("date"))
+    )
+    return [
+        ErrorRatePoint(
+            date=str(r.date),
+            agent_slug=r.agent_slug,
+            total=int(r.total),
+            errors=int(r.errors),
+        )
+        for r in rows
+    ]
+
+
+_RETENTION_SQL = """
+WITH user_agent_weeks AS (
+    SELECT DISTINCT
+        user_id,
+        agent_slug,
+        date_trunc('week', created_at) AS active_week
+    FROM token_usage
+    WHERE created_at >= :window_start
+),
+cohorts AS (
+    SELECT user_id, agent_slug, MIN(active_week) AS cohort_week
+    FROM user_agent_weeks
+    GROUP BY user_id, agent_slug
+),
+offsets AS (
+    SELECT
+        c.agent_slug,
+        c.user_id,
+        (EXTRACT(EPOCH FROM (uaw.active_week - c.cohort_week)) / 604800)::int AS weeks_since_first_use
+    FROM cohorts c
+    JOIN user_agent_weeks uaw
+      ON uaw.user_id = c.user_id AND uaw.agent_slug = c.agent_slug
+),
+cohort_sizes AS (
+    SELECT agent_slug, COUNT(DISTINCT user_id) AS cohort_size
+    FROM cohorts
+    GROUP BY agent_slug
+)
+SELECT
+    o.agent_slug,
+    o.weeks_since_first_use,
+    COUNT(DISTINCT o.user_id) AS active_count,
+    cs.cohort_size
+FROM offsets o
+JOIN cohort_sizes cs ON cs.agent_slug = o.agent_slug
+GROUP BY o.agent_slug, o.weeks_since_first_use, cs.cohort_size
+ORDER BY o.agent_slug, o.weeks_since_first_use
+"""
+
+
+class RetentionPoint(BaseModel):
+    agent_slug: str
+    weeks_since_first_use: int
+    retained_pct: float
+    cohort_size: int
+
+
+@router.get("/retention", response_model=list[RetentionPoint])
+async def get_usage_retention(
+    user: AIAdminUser,
+    db: DbSession,
+    weeks: int = Query(8, ge=1, le=52),
+) -> list[RetentionPoint]:
+    """Week-over-week cohort retention per agent: of the users who first
+    used agent X in a given week, what fraction were still active N weeks
+    later. weeks_since_first_use=0 is always 100% by construction (each
+    cohort's own first week) -- kept in the response so the frontend curve
+    starts at a real data point.
+
+    Raw SQL, not the SQLAlchemy Core expression builder: a multi-CTE cohort
+    query reads far more clearly as SQL, and this file already mixes both
+    styles (see the text() group-bys elsewhere in this router). Postgres-only
+    (date_trunc, EXTRACT(EPOCH ...)) -- SQLite can't run this, which is why
+    its test is @pytest.mark.pg and calls this function directly against a
+    real Postgres session rather than through the SQLite-backed HTTP client.
+    """
+    window_start = datetime.now(UTC) - timedelta(weeks=weeks)
+    rows = (await db.execute(text(_RETENTION_SQL), {"window_start": window_start})).all()
+    return [
+        RetentionPoint(
+            agent_slug=r.agent_slug,
+            weeks_since_first_use=r.weeks_since_first_use,
+            cohort_size=r.cohort_size,
+            retained_pct=round(r.active_count / r.cohort_size * 100, 1) if r.cohort_size else 0.0,
         )
         for r in rows
     ]

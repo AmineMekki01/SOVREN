@@ -1832,6 +1832,7 @@ def make_agent_node(
         async def _deep_research_node(state: AgentState) -> dict:
             dr_config.user_id = state.get("user_id")
             dr_config.conversation_id = state.get("conversation_id")
+            dr_config.agent_slug = spec.slug
             last_user_msg = ""
             for m in reversed(state["messages"]):
                 if getattr(m, "type", None) == "human" or getattr(m, "role", None) == "user":

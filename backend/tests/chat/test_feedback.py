@@ -161,6 +161,29 @@ async def test_feedback_summary_stats(client, admin_headers, session_factory):
     assert data["up_rate_pct"] == 50.0
 
 
+async def test_feedback_trend_returns_daily_thumbs_up_and_down_counts_per_agent(
+    client, admin_headers, session_factory,
+):
+    async with session_factory() as session:
+        admin = await session.scalar(select(User).where(User.email == "admin@example.com"))
+    convo_id, msg_id = await _create_convo_with_messages(session_factory, admin.id)
+
+    async with session_factory() as session:
+        session.add_all([
+            MessageFeedback(message_id=msg_id, conversation_id=convo_id, user_id=admin.id, agent_id="hr", thumbs_up=True),
+            MessageFeedback(message_id=msg_id, conversation_id=convo_id, user_id=admin.id, agent_id="hr", thumbs_up=False),
+        ])
+        await session.commit()
+
+    res = await client.get("/api/admin/feedback/trend?days=30", headers=admin_headers)
+    assert res.status_code == 200
+    data = res.json()
+    assert len(data) == 1
+    assert data[0]["agent_slug"] == "hr"
+    assert data[0]["thumbs_up"] == 1
+    assert data[0]["thumbs_down"] == 1
+
+
 async def test_list_agent_feedback_admin_only(client, auth_headers):
     res = await client.get("/api/admin/agents/hr/feedback", headers=auth_headers)
     assert res.status_code == 403

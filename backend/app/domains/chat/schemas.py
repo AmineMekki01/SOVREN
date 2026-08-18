@@ -298,6 +298,15 @@ class AgentFeedbackSummary(BaseModel):
     up_rate_pct: float
 
 
+class FeedbackTrendPoint(BaseModel):
+    """One agent's daily thumbs up/down counts, for the analytics
+    dashboard's feedback trend chart."""
+    date: str
+    agent_slug: str
+    thumbs_up: int
+    thumbs_down: int
+
+
 class EditMessageRequest(BaseModel):
     """Request schema for editing a user message and resubmitting."""
     content: str = Field(min_length=1, max_length=8000)

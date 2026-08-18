@@ -320,6 +320,193 @@ async def test_recent_usage_filters_by_model(client, admin_headers, session_fact
     assert items[0]["model"] == "mistral-large-2512"
 
 
+async def test_adoption_endpoint_returns_daily_active_users_and_conversations_per_agent(
+    client, admin_headers, session_factory,
+):
+    from app.models import Conversation
+
+    async with session_factory() as session:
+        admin = await session.scalar(select(User).where(User.email == "admin@example.com"))
+        convo = Conversation(user_id=admin.id, title="onboarding")
+        session.add(convo)
+        await session.commit()
+        await session.refresh(convo)
+
+        session.add_all([
+            TokenUsage(user_id=admin.id, agent_slug="hr", model="gpt-mini", conversation_id=convo.id),
+            TokenUsage(user_id=admin.id, agent_slug="hr", model="gpt-mini", conversation_id=convo.id),
+        ])
+        await session.commit()
+
+    res = await client.get("/api/admin/usage/adoption?days=30", headers=admin_headers)
+    assert res.status_code == 200
+    data = res.json()
+    assert len(data) == 1
+    assert data[0]["agent_slug"] == "hr"
+    assert data[0]["active_users"] == 1
+    assert data[0]["conversations"] == 1
+
+
+async def test_adoption_summary_returns_period_unique_users_not_summed_daily_counts(
+    client, admin_headers, session_factory,
+):
+    """A user active on two different days must count once toward reach,
+    not twice -- the bug the daily /adoption endpoint would have if summed
+    naively for a leaderboard total."""
+    from datetime import datetime, timedelta, timezone
+    from app.models import Conversation
+
+    async with session_factory() as session:
+        admin = await session.scalar(select(User).where(User.email == "admin@example.com"))
+        convo = Conversation(user_id=admin.id, title="repeat visits")
+        session.add(convo)
+        await session.commit()
+        await session.refresh(convo)
+
+        now = datetime.now(timezone.utc)
+        session.add_all([
+            TokenUsage(user_id=admin.id, agent_slug="hr", model="gpt-mini", conversation_id=convo.id, created_at=now),
+            TokenUsage(user_id=admin.id, agent_slug="hr", model="gpt-mini", conversation_id=convo.id, created_at=now - timedelta(days=1)),
+        ])
+        await session.commit()
+
+    res = await client.get("/api/admin/usage/adoption-summary?days=30", headers=admin_headers)
+    assert res.status_code == 200
+    data = res.json()
+    assert data["tenant_user_count"] >= 1
+    by_agent = {r["agent_slug"]: r for r in data["by_agent"]}
+    assert by_agent["hr"]["active_users"] == 1
+    assert by_agent["hr"]["conversations"] == 1
+
+
+async def test_adoption_summary_tenant_user_count_excludes_deactivated_users(
+    client, admin_headers, session_factory, create_test_user,
+):
+    from app.models.user import UserRole
+
+    await create_test_user("deactivated@example.com", "password123", role=UserRole.USER)
+    async with session_factory() as session:
+        deactivated = await session.scalar(select(User).where(User.email == "deactivated@example.com"))
+        deactivated.is_active = False
+        await session.commit()
+
+    before = await client.get("/api/admin/usage/adoption-summary", headers=admin_headers)
+    count_before = before.json()["tenant_user_count"]
+
+    async with session_factory() as session:
+        active = await session.scalar(select(User).where(User.email == "admin@example.com"))
+        session.add(User(tenant_id=active.tenant_id, email="active2@example.com", password_hash=active.password_hash, role="user"))
+        await session.commit()
+
+    after = await client.get("/api/admin/usage/adoption-summary", headers=admin_headers)
+    count_after = after.json()["tenant_user_count"]
+
+    assert count_after == count_before + 1
+
+
+async def test_model_breakdown_by_agent_cross_tabs_requests_by_agent_and_model(
+    client, admin_headers, session_factory,
+):
+    async with session_factory() as session:
+        admin = await session.scalar(select(User).where(User.email == "admin@example.com"))
+        session.add_all([
+            TokenUsage(user_id=admin.id, agent_slug="hr", model="gpt-mini", estimated_cost_usd=0.001),
+            TokenUsage(user_id=admin.id, agent_slug="hr", model="gpt-mini", estimated_cost_usd=0.001),
+            TokenUsage(user_id=admin.id, agent_slug="hr", model="gpt-large", estimated_cost_usd=0.001),
+            TokenUsage(user_id=admin.id, agent_slug="legal", model="gpt-mini", estimated_cost_usd=0.001),
+        ])
+        await session.commit()
+
+    res = await client.get("/api/admin/usage/model-breakdown-by-agent", headers=admin_headers)
+    assert res.status_code == 200
+    data = res.json()
+    by_pair = {(r["agent_slug"], r["model"]): r["requests"] for r in data}
+    assert by_pair[("hr", "gpt-mini")] == 2
+    assert by_pair[("hr", "gpt-large")] == 1
+    assert by_pair[("legal", "gpt-mini")] == 1
+
+
+async def test_error_rate_counts_failed_turns_per_agent_per_day(
+    client, admin_headers, session_factory,
+):
+    from app.models import Conversation, Message
+
+    async with session_factory() as session:
+        admin = await session.scalar(select(User).where(User.email == "admin@example.com"))
+        convo = Conversation(user_id=admin.id, title="support thread")
+        session.add(convo)
+        await session.commit()
+        await session.refresh(convo)
+
+        session.add_all([
+            Message(conversation_id=convo.id, role="user", content="hi"),
+            Message(conversation_id=convo.id, role="assistant", content="ok", agent_id="hr", status="success"),
+            Message(conversation_id=convo.id, role="assistant", content="failed", agent_id="hr", status="error", error_category="timeout"),
+        ])
+        await session.commit()
+
+    res = await client.get("/api/admin/usage/error-rate?days=30", headers=admin_headers)
+    assert res.status_code == 200
+    data = res.json()
+    assert len(data) == 1
+    assert data[0]["agent_slug"] == "hr"
+    assert data[0]["total"] == 2
+    assert data[0]["errors"] == 1
+
+
+@pytest.mark.pg
+async def test_retention_computes_week_over_week_cohort_retention_per_agent(
+    pg_session_factory, monkeypatch,
+):
+    """Only reproducible against real Postgres (SQLite can't run
+    date_trunc('week', ...)) -- this is the one test that actually
+    executes the raw retention SQL end to end."""
+    import uuid as uuid_mod
+    from datetime import datetime as dt, timedelta as td, timezone as tz
+    from app.core.security import hash_password
+    from app.core.tenant_context import reset_current_tenant, set_current_tenant
+    from app.db import session as db_session
+    from app.domains.usage.routers import usage as usage_router
+    from app.models import Tenant
+
+    monkeypatch.setattr(db_session, "async_session_factory", pg_session_factory)
+
+    tenant_id = uuid_mod.uuid4()
+    async with pg_session_factory() as s:
+        s.add(Tenant(id=tenant_id, slug="retention-pg", name="Retention Co"))
+        user_a = User(tenant_id=tenant_id, email="a@example.com", password_hash=hash_password("x"), role="user")
+        user_b = User(tenant_id=tenant_id, email="b@example.com", password_hash=hash_password("x"), role="user")
+        admin = User(tenant_id=tenant_id, email="ret-admin@example.com", password_hash=hash_password("x"), role="ai_admin")
+        s.add_all([user_a, user_b, admin])
+        await s.commit()
+        await s.refresh(user_a)
+        await s.refresh(user_b)
+        await s.refresh(admin)
+
+        now = dt.now(tz.utc)
+        week0 = now - td(weeks=3)
+        week1 = week0 + td(weeks=1)
+        s.add_all([
+            TokenUsage(tenant_id=tenant_id, user_id=user_a.id, agent_slug="hr", model="gpt-mini", created_at=week0),
+            TokenUsage(tenant_id=tenant_id, user_id=user_a.id, agent_slug="hr", model="gpt-mini", created_at=week1),
+            TokenUsage(tenant_id=tenant_id, user_id=user_b.id, agent_slug="hr", model="gpt-mini", created_at=week0),
+        ])
+        await s.commit()
+
+    token = set_current_tenant(tenant_id)
+    try:
+        async with db_session.tenant_scoped_session() as scoped_db:
+            points = await usage_router.get_usage_retention(user=admin, db=scoped_db, weeks=8)
+    finally:
+        reset_current_tenant(token)
+
+    by_week = {p.weeks_since_first_use: p for p in points if p.agent_slug == "hr"}
+    assert by_week[0].cohort_size == 2
+    assert by_week[0].retained_pct == 100.0
+    assert by_week[1].cohort_size == 2
+    assert by_week[1].retained_pct == 50.0
+
+
 async def test_usage_summary_includes_credit_plan_fields(client, ai_admin_headers, session_factory, default_tenant_row):
     from app.models import TenantCreditPlan
     from app.core.config import settings
