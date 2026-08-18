@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { BarChart3, RefreshCw, AlertTriangle, ChevronLeft, ChevronRight, Wallet } from "lucide-react";
 import { api, type UsageSummary, type UsageTimeseriesPoint, type RecentUsageItem, type CreditPlan } from "@/lib/api";
@@ -248,27 +248,48 @@ export default function AdminUsage() {
   const [breakdownTab, setBreakdownTab] = useState<BreakdownTab>("agent");
   const [chartDays, setChartDays] = useState(30);
   const [recentPage, setRecentPage] = useState(0);
+  const [agentFilter, setAgentFilter] = useState("");
+  const [userFilter, setUserFilter] = useState("");
+  const [modelFilter, setModelFilter] = useState("");
+  const fetchIdRef = useRef(0);
 
   const fetchAll = useCallback(async () => {
+    // Filter/page changes can fire overlapping requests; if an older one
+    // resolves after a newer one, it must not clobber the newer result with
+    // stale data -- only apply the response if this is still the latest call.
+    const requestId = ++fetchIdRef.current;
     setLoading(true);
     setError(null);
     try {
       const [s, ts, r, p] = await Promise.all([
         api.getUsageSummary(),
         api.getUsageTimeseries({ days: chartDays }),
-        api.getRecentUsage({ limit: RECENT_PAGE_SIZE, offset: recentPage * RECENT_PAGE_SIZE }),
+        api.getRecentUsage({
+          limit: RECENT_PAGE_SIZE,
+          offset: recentPage * RECENT_PAGE_SIZE,
+          agent_slug: agentFilter || undefined,
+          user_id: userFilter || undefined,
+          model: modelFilter || undefined,
+        }),
         api.getCreditPlan().catch(() => null),
       ]);
+      if (requestId !== fetchIdRef.current) return;
       setSummary(s);
       setTimeseries(ts);
       setRecent(r);
       setPlan(p);
     } catch (e: any) {
+      if (requestId !== fetchIdRef.current) return;
       setError(e.message || t("usage.loadFailed"));
     } finally {
-      setLoading(false);
+      if (requestId === fetchIdRef.current) setLoading(false);
     }
-  }, [chartDays, recentPage]);
+  }, [chartDays, recentPage, agentFilter, userFilter, modelFilter]);
+
+  function updateFilter(setter: (v: string) => void, value: string) {
+    setter(value);
+    setRecentPage(0);
+  }
 
   useEffect(() => {
     fetchAll();
@@ -363,8 +384,54 @@ export default function AdminUsage() {
       <Card padding="sm">
         <h3 className="mb-1 text-sm font-semibold text-primary">{t("usage.recentRequests")}</h3>
         <p className="mb-4 text-xs text-tertiary">{t("usage.recentRequestsHint")}</p>
+
+        {summary && (summary.by_agent.length > 0 || summary.by_user.length > 0 || summary.by_model.length > 0) && (
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <Select
+              value={agentFilter}
+              onChange={(e) => updateFilter(setAgentFilter, e.target.value)}
+              className="h-8 w-auto text-xs"
+            >
+              <option value="">{t("usage.allAgents")}</option>
+              {summary.by_agent.map((a) => (
+                <option key={a.agent_slug} value={a.agent_slug}>{a.agent_slug}</option>
+              ))}
+            </Select>
+            <Select
+              value={userFilter}
+              onChange={(e) => updateFilter(setUserFilter, e.target.value)}
+              className="h-8 w-auto text-xs"
+            >
+              <option value="">{t("usage.allUsers")}</option>
+              {summary.by_user.map((u) => (
+                <option key={u.user_id} value={u.user_id}>{u.user_email || u.user_id.slice(0, 8)}</option>
+              ))}
+            </Select>
+            <Select
+              value={modelFilter}
+              onChange={(e) => updateFilter(setModelFilter, e.target.value)}
+              className="h-8 w-auto text-xs"
+            >
+              <option value="">{t("usage.allModels")}</option>
+              {summary.by_model.map((m) => (
+                <option key={m.model} value={m.model}>{m.model}</option>
+              ))}
+            </Select>
+            {(agentFilter || userFilter || modelFilter) && (
+              <button
+                onClick={() => { updateFilter(setAgentFilter, ""); setUserFilter(""); setModelFilter(""); }}
+                className="text-xs text-tertiary hover:text-secondary"
+              >
+                {t("usage.clearFilters")}
+              </button>
+            )}
+          </div>
+        )}
+
         {recent.length === 0 ? (
-          <p className="py-4 text-center text-sm text-tertiary">{t("usage.noRecentUsage")}</p>
+          <p className="py-4 text-center text-sm text-tertiary">
+            {agentFilter || userFilter || modelFilter ? t("usage.noRecentUsageForFilters") : t("usage.noRecentUsage")}
+          </p>
         ) : (
           <div className="overflow-x-auto">
             <Table>

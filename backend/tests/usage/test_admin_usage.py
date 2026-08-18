@@ -256,6 +256,70 @@ async def test_recent_usage_calls_without_a_conversation_do_not_collapse_togethe
     assert all(item["call_count"] == 1 for item in items)
 
 
+async def test_recent_usage_filters_by_agent_slug(client, admin_headers, session_factory):
+    async with session_factory() as session:
+        admin = await session.scalar(select(User).where(User.email == "admin@example.com"))
+        session.add(TokenUsage(
+            user_id=admin.id, agent_slug="hr", model="gpt-5.4-nano",
+            input_tokens=100, output_tokens=50, total_tokens=150, estimated_cost_usd=0.001,
+        ))
+        session.add(TokenUsage(
+            user_id=admin.id, agent_slug="finance", model="gpt-5.4-nano",
+            input_tokens=100, output_tokens=50, total_tokens=150, estimated_cost_usd=0.001,
+        ))
+        await session.commit()
+
+    res = await client.get("/api/admin/usage/recent?agent_slug=hr", headers=admin_headers)
+    items = res.json()
+    assert len(items) == 1
+    assert items[0]["agent_slug"] == "hr"
+
+
+async def test_recent_usage_filters_by_user_id(client, admin_headers, session_factory):
+    from app.core.security import hash_password
+    from app.models.user import UserRole
+
+    async with session_factory() as session:
+        admin = await session.scalar(select(User).where(User.email == "admin@example.com"))
+        other = User(email="other@example.com", password_hash=hash_password("password123"), role=UserRole.USER)
+        session.add(other)
+        await session.flush()
+        session.add(TokenUsage(
+            user_id=admin.id, agent_slug="hr", model="gpt-5.4-nano",
+            input_tokens=100, output_tokens=50, total_tokens=150, estimated_cost_usd=0.001,
+        ))
+        session.add(TokenUsage(
+            user_id=other.id, agent_slug="hr", model="gpt-5.4-nano",
+            input_tokens=100, output_tokens=50, total_tokens=150, estimated_cost_usd=0.001,
+        ))
+        await session.commit()
+        other_id = other.id
+
+    res = await client.get(f"/api/admin/usage/recent?user_id={other_id}", headers=admin_headers)
+    items = res.json()
+    assert len(items) == 1
+    assert items[0]["user_email"] == "other@example.com"
+
+
+async def test_recent_usage_filters_by_model(client, admin_headers, session_factory):
+    async with session_factory() as session:
+        admin = await session.scalar(select(User).where(User.email == "admin@example.com"))
+        session.add(TokenUsage(
+            user_id=admin.id, agent_slug="hr", model="gpt-5.4-nano",
+            input_tokens=100, output_tokens=50, total_tokens=150, estimated_cost_usd=0.001,
+        ))
+        session.add(TokenUsage(
+            user_id=admin.id, agent_slug="hr", model="mistral-large-2512",
+            input_tokens=100, output_tokens=50, total_tokens=150, estimated_cost_usd=0.001,
+        ))
+        await session.commit()
+
+    res = await client.get("/api/admin/usage/recent?model=mistral-large-2512", headers=admin_headers)
+    items = res.json()
+    assert len(items) == 1
+    assert items[0]["model"] == "mistral-large-2512"
+
+
 async def test_usage_summary_includes_credit_plan_fields(client, ai_admin_headers, session_factory, default_tenant_row):
     from app.models import TenantCreditPlan
     from app.core.config import settings

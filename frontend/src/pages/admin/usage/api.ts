@@ -43,7 +43,7 @@ export const usageApi = {
     const qs = params ? `?${new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)])).toString()}` : "";
     return request<UsageTimeseriesPoint[]>(`/admin/usage/timeseries${qs}`);
   },
-  getRecentUsage: (params?: { limit?: number; offset?: number; agent_slug?: string }) => {
+  getRecentUsage: (params?: { limit?: number; offset?: number; agent_slug?: string; user_id?: string; model?: string }) => {
     const qs = params ? `?${new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)])).toString()}` : "";
     return request<RecentUsageItem[]>(`/admin/usage/recent${qs}`);
   },

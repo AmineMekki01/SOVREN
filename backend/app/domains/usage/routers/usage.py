@@ -1,5 +1,6 @@
 """Admin token usage analytics API."""
 
+import uuid
 from datetime import UTC, datetime
 from typing import Any
 
@@ -238,6 +239,8 @@ async def get_recent_usage(
     limit: int = Query(50, ge=1, le=500),
     offset: int = Query(0, ge=0),
     agent_slug: str | None = Query(None),
+    user_id: uuid.UUID | None = Query(None),
+    model: str | None = Query(None),
 ) -> list[RecentUsageItem]:
     """Recent activity, grouped by conversation rather than by raw LLM call.
 
@@ -269,6 +272,10 @@ async def get_recent_usage(
     )
     if agent_slug:
         q = q.where(TokenUsage.agent_slug == agent_slug)
+    if user_id:
+        q = q.where(TokenUsage.user_id == user_id)
+    if model:
+        q = q.where(TokenUsage.model == model)
     q = q.order_by(func.max(TokenUsage.created_at).desc()).limit(limit).offset(offset)
 
     rows = await db.execute(q)

@@ -116,7 +116,7 @@ describe("AdminUsagePage", () => {
   it("renders recent request rows, and the empty state when there are none", async () => {
     render(<AdminUsage />);
 
-    expect(await screen.findByText("gpt-mini")).toBeInTheDocument();
+    expect(await screen.findByRole("cell", { name: "gpt-mini" })).toBeInTheDocument();
   });
 
   it("shows the call count and credits for a conversation that triggered several real LLM calls", async () => {
@@ -128,6 +128,101 @@ describe("AdminUsagePage", () => {
     await screen.findByText("gpt-5.6-luna");
     expect(screen.getByText("11")).toBeInTheDocument();
     expect(screen.getByText("6")).toBeInTheDocument();
+  });
+
+  it("selecting an agent filter refetches recent usage scoped to that agent and resets to page 1", async () => {
+    const user = userEvent.setup();
+    render(<AdminUsage />);
+
+    await screen.findByText("250 / 1000");
+    await user.selectOptions(screen.getByDisplayValue("usage.allAgents"), "hr");
+
+    await waitFor(() =>
+      expect(api.getRecentUsage).toHaveBeenLastCalledWith({
+        limit: 15, offset: 0, agent_slug: "hr", user_id: undefined, model: undefined,
+      })
+    );
+  });
+
+  it("selecting a user filter refetches recent usage scoped to that user", async () => {
+    const user = userEvent.setup();
+    render(<AdminUsage />);
+
+    await screen.findByText("250 / 1000");
+    await user.selectOptions(screen.getByDisplayValue("usage.allUsers"), "user-1");
+
+    await waitFor(() =>
+      expect(api.getRecentUsage).toHaveBeenLastCalledWith({
+        limit: 15, offset: 0, agent_slug: undefined, user_id: "user-1", model: undefined,
+      })
+    );
+  });
+
+  it("selecting a model filter refetches recent usage scoped to that model", async () => {
+    const user = userEvent.setup();
+    render(<AdminUsage />);
+
+    await screen.findByText("250 / 1000");
+    await user.selectOptions(screen.getByDisplayValue("usage.allModels"), "gpt-mini");
+
+    await waitFor(() =>
+      expect(api.getRecentUsage).toHaveBeenLastCalledWith({
+        limit: 15, offset: 0, agent_slug: undefined, user_id: undefined, model: "gpt-mini",
+      })
+    );
+  });
+
+  it("clearing filters resets all three and refetches unfiltered", async () => {
+    const user = userEvent.setup();
+    render(<AdminUsage />);
+
+    await screen.findByText("250 / 1000");
+    await user.selectOptions(screen.getByDisplayValue("usage.allAgents"), "hr");
+    await screen.findByText("usage.clearFilters");
+    await user.click(screen.getByText("usage.clearFilters"));
+
+    await waitFor(() =>
+      expect(api.getRecentUsage).toHaveBeenLastCalledWith({
+        limit: 15, offset: 0, agent_slug: undefined, user_id: undefined, model: undefined,
+      })
+    );
+    expect(screen.queryByText("usage.clearFilters")).not.toBeInTheDocument();
+  });
+
+  it("an earlier in-flight fetch resolving after a newer one does not clobber the newer result", async () => {
+    const user = userEvent.setup();
+    let resolveSecond!: (v: RecentUsageItem[]) => void;
+    vi.mocked(api.getRecentUsage)
+      .mockResolvedValueOnce([makeRecentItem()]) // initial mount
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveSecond = resolve; })) // 1st filter change (slow)
+      .mockResolvedValueOnce([makeRecentItem({ id: "req-final", model: "final-model" })]); // 2nd filter change (fast)
+    render(<AdminUsage />);
+
+    await screen.findByText("250 / 1000");
+    await user.selectOptions(screen.getByDisplayValue("usage.allAgents"), "hr");
+    // A second, later filter change fires and resolves before the first one does.
+    await user.selectOptions(screen.getByDisplayValue("usage.allUsers"), "user-1");
+    await screen.findByRole("cell", { name: "final-model" });
+
+    // The earlier (slower) fetch finally resolves -- must not overwrite the
+    // already-displayed, newer result.
+    resolveSecond([makeRecentItem({ id: "req-stale", model: "stale-model" })]);
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(screen.queryByRole("cell", { name: "stale-model" })).not.toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "final-model" })).toBeInTheDocument();
+  });
+
+  it("shows a filter-specific empty state when a filter is active and nothing matches", async () => {
+    const user = userEvent.setup();
+    render(<AdminUsage />);
+
+    await screen.findByText("250 / 1000");
+    vi.mocked(api.getRecentUsage).mockResolvedValue([]);
+    await user.selectOptions(screen.getByDisplayValue("usage.allAgents"), "hr");
+
+    expect(await screen.findByText("usage.noRecentUsageForFilters")).toBeInTheDocument();
+    expect(screen.queryByText("usage.noRecentUsage")).not.toBeInTheDocument();
   });
 
   it("shows the recent-usage empty state when there are none", async () => {
