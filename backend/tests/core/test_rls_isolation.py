@@ -76,6 +76,32 @@ async def test_rls_rejects_cross_tenant_write(pg_engine):
             await conn.commit()
 
 
+async def test_tenant_sso_config_is_rls_protected(pg_engine):
+    """tenant_sso_config stores each tenant's encrypted OAuth client secret.
+    The other tests in this file all use `conversations` as a generic
+    stand-in table -- that alone would never catch a genuinely tenant-owned
+    table being left out of RLS_TABLES, which is exactly what happened here.
+    This test targets the table itself."""
+    tid_a, tid_b, _, _ = await _seed_two_tenants(pg_engine)
+    async with pg_engine.begin() as conn:
+        await conn.execute(text(
+            "INSERT INTO tenant_sso_config(id, tenant_id, provider_name, client_id, issuer_url, enabled) "
+            "VALUES (gen_random_uuid(), :t, 'okta', 'abc', 'https://idp.example.com', true)"
+        ), {"t": tid_a})
+
+    async with pg_engine.connect() as conn:
+        await conn.execute(text("SET ROLE app_rls"))
+        await conn.execute(text("SELECT set_config('app.tenant_id', :t, false)"), {"t": str(tid_b)})
+        count = (await conn.execute(text("SELECT count(*) FROM tenant_sso_config"))).scalar()
+        assert count == 0
+
+    async with pg_engine.connect() as conn:
+        await conn.execute(text("SET ROLE app_rls"))
+        await conn.execute(text("SELECT set_config('app.tenant_id', :t, false)"), {"t": str(tid_a)})
+        count = (await conn.execute(text("SELECT count(*) FROM tenant_sso_config"))).scalar()
+        assert count == 1
+
+
 async def test_unscoped_query_sees_nothing(pg_engine):
     """With no app.tenant_id set, app_rls sees zero rows (fail-closed)."""
     tid_a, _, uid_a, _ = await _seed_two_tenants(pg_engine)

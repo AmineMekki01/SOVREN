@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 
-from app.api.deps import CurrentUser, DbSession
+from app.api.deps import CurrentUser, DbSession, PlatformDb
 from app.core.config import settings as app_settings
 from app.core.rate_limit import limiter
 from app.core.redis_state import pop_sso_state, store_sso_state
@@ -57,13 +57,23 @@ async def _user_out(db, user: User) -> UserOut:
 @router.post("/login/resolve", response_model=LoginResolveResponse)
 @limiter.limit(lambda: app_settings.rate_limit_login)
 async def resolve_login_method(
-    request: Request, body: LoginResolveRequest, db: DbSession,
+    request: Request, body: LoginResolveRequest, db: PlatformDb,
 ) -> LoginResolveResponse:
     """Whether this email should be redirected to SSO or shown a password
     field. Never reveals whether the email is registered at all -- an
     unknown email gets the same "password" response as a real one with SSO
     disabled, matching how /auth/login itself never distinguishes "wrong
-    password" from "no such user"."""
+    password" from "no such user".
+
+    Uses PlatformDb, not DbSession: which tenant this email belongs to is
+    the very thing being resolved, so this must look across all tenants by
+    design -- same as sso_login/sso_callback below. DbSession would
+    currently still work here too (no tenant in context pre-login means
+    get_db never switches to the RLS-scoped role), but only because the
+    app's DB user happens to be a superuser in this environment; that's an
+    accident of local setup; not something a security-relevant query
+    should depend on. PlatformDb makes the cross-tenant read deliberate
+    instead."""
     user = await db.scalar(select(User).where(User.email == body.email.lower()))
     if user is not None and user.tenant_id is not None:
         sso_config = await db.scalar(
@@ -122,7 +132,9 @@ def _sso_callback_url(tenant_slug: str) -> str:
 
 @router.get("/sso/{tenant_slug}/login")
 @limiter.limit(lambda: app_settings.rate_limit_login)
-async def sso_login(request: Request, tenant_slug: str, db: DbSession):
+async def sso_login(request: Request, tenant_slug: str, db: PlatformDb):
+    """Uses PlatformDb -- see resolve_login_method's docstring. Which
+    tenant this is happens by tenant_slug in the URL, before login."""
     tenant = await db.scalar(select(Tenant).where(Tenant.slug == tenant_slug))
     if tenant is None:
         raise HTTPException(status_code=404, detail="Unknown tenant")
@@ -163,7 +175,8 @@ async def sso_login(request: Request, tenant_slug: str, db: DbSession):
 
 @router.get("/sso/{tenant_slug}/callback")
 @limiter.limit(lambda: app_settings.rate_limit_login)
-async def sso_callback(request: Request, tenant_slug: str, state: str, code: str, db: DbSession):
+async def sso_callback(request: Request, tenant_slug: str, state: str, code: str, db: PlatformDb):
+    """Uses PlatformDb -- see resolve_login_method's docstring."""
     login_page = f"{app_settings.frontend_base_url.rstrip('/')}/login"
 
     stored = await pop_sso_state(state)
