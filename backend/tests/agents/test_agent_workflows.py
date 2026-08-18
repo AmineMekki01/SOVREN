@@ -574,7 +574,7 @@ async def test_test_run_continue_is_rate_limited(client, admin_headers, owner_ag
 
 @pytest.mark.asyncio
 async def test_test_run_blocked_when_tenant_credits_exhausted(
-    client, admin_headers, owner_agent, session_factory,
+    client, admin_headers, owner_agent, session_factory, monkeypatch,
 ):
     """Workflow test-runs make real, billed LLM calls -- same root gap as
     the deep-research WS bypass fixed earlier: a tenant with credits
@@ -584,6 +584,8 @@ async def test_test_run_blocked_when_tenant_credits_exhausted(
 
     from app.models import TenantCreditPlan
     from tests.conftest import DEFAULT_TEST_TENANT
+
+    monkeypatch.setattr("app.domains.usage.services.token_tracker.tenant_scoped_session", session_factory)
 
     async with session_factory() as session:
         session.add(TenantCreditPlan(tenant_id=DEFAULT_TEST_TENANT, monthly_credits=0, overage_enabled=False))
@@ -600,13 +602,15 @@ async def test_test_run_blocked_when_tenant_credits_exhausted(
 
 @pytest.mark.asyncio
 async def test_test_run_continue_blocked_when_tenant_credits_exhausted(
-    client, admin_headers, owner_agent, session_factory,
+    client, admin_headers, owner_agent, session_factory, monkeypatch,
 ):
     from unittest.mock import AsyncMock, patch
 
     from app.core.security import create_workflow_test_run_continuation_token
     from app.models import TenantCreditPlan
     from tests.conftest import DEFAULT_TEST_TENANT
+
+    monkeypatch.setattr("app.domains.usage.services.token_tracker.tenant_scoped_session", session_factory)
 
     async with session_factory() as session:
         session.add(TenantCreditPlan(tenant_id=DEFAULT_TEST_TENANT, monthly_credits=0, overage_enabled=False))
