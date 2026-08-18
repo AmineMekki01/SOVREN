@@ -22,6 +22,7 @@ from app.domains.agents.catalogue import (
 )
 from app.api.deps import AIAdminUser, DbSession
 from app.core.config import settings
+from app.domains.agents.singleton_agents import SINGLETON_AGENT_SLUGS
 from app.models import AgentSettings, AgentSkill, AgentVersion, AgentWorkflow, Connector, LLMSettings, Skill, UploadSettings
 from app.domains.usage.services.audit import record_audit
 from app.domains.evals.runner import get_latest_eval_status, snapshot_agent_config
@@ -273,12 +274,23 @@ async def create_agent_setting(
         Created agent setting
 
     Raises:
-        HTTPException: If slug already exists
+        HTTPException: If slug already exists, or a singleton agent_type
+            (deep_research/legal/data_analysis) already has an instance
     """
-    existing = await db.scalar(select(AgentSettings).where(AgentSettings.slug == body.slug))
+    data = body.model_dump(exclude_unset=True)
+    agent_type = data.get("agent_type") or "standard"
+    if agent_type in SINGLETON_AGENT_SLUGS:
+        existing_of_type = await db.scalar(select(AgentSettings).where(AgentSettings.agent_type == agent_type))
+        if existing_of_type:
+            raise HTTPException(
+                status_code=409,
+                detail=f"An agent of type '{agent_type}' already exists ('{existing_of_type.slug}') -- only one is allowed per tenant.",
+            )
+        data["slug"] = SINGLETON_AGENT_SLUGS[agent_type]
+
+    existing = await db.scalar(select(AgentSettings).where(AgentSettings.slug == data["slug"]))
     if existing:
         raise HTTPException(status_code=409, detail="Agent slug already exists")
-    data = body.model_dump(exclude_unset=True)
     if "suggested_prompts" in data:
         data["suggested_prompts"] = _normalize_suggested_prompts(data["suggested_prompts"])
     await _validate_upload_settings(db, data.get("allow_uploads", True))
@@ -302,7 +314,7 @@ async def create_agent_setting(
     if runtime:
         await runtime.refresh_graph()
 
-    created = await _fetch_agent_settings(db, slug=body.slug)
+    created = await _fetch_agent_settings(db, slug=data["slug"])
     if not created:
         raise HTTPException(status_code=500, detail="Failed to load created agent")
     return AgentSettingOut.model_validate(created[0])
@@ -357,6 +369,18 @@ async def update_agent_setting(
                     "disable or delete the workflow first."
                 ),
             )
+        if data["agent_type"] in SINGLETON_AGENT_SLUGS:
+            existing_of_type = await db.scalar(
+                select(AgentSettings).where(
+                    AgentSettings.agent_type == data["agent_type"],
+                    AgentSettings.slug != slug,
+                )
+            )
+            if existing_of_type:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"An agent of type '{data['agent_type']}' already exists ('{existing_of_type.slug}') -- only one is allowed per tenant.",
+                )
 
     if "connected_sources" in data:
         data["retrieval_enabled"] = bool(data["connected_sources"])

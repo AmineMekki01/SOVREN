@@ -175,6 +175,8 @@ async def test_deploy_data_analyst_template(client, admin_headers, mock_runtime)
     assert body["agent_type"] == "data_analysis"
     assert "execute_code" in body["tools"]
     assert body["allow_uploads"] is True
+    # singleton type -> the submitted slug is ignored in favor of the fixed canonical one
+    assert body["slug"] == "data_analyst"
 
 
 async def test_deploy_legal_template(client, admin_headers, mock_runtime):
@@ -187,8 +189,36 @@ async def test_deploy_legal_template(client, admin_headers, mock_runtime):
     body = res.json()
     assert body["agent_type"] == "legal"
     assert body["allow_uploads"] is True
+    assert body["slug"] == "legal_contract"
     from app.domains.agents.catalogue import cheapest_model_id
     assert body["legal_config"] == {
         "guidelines_text": "", "guidelines_filename": "", "template_text": "", "template_filename": "",
         "review_model": cheapest_model_id("eu_sovereign"),
     }
+
+
+async def test_deploy_deep_research_template_uses_the_canonical_slug(client, admin_headers, mock_runtime):
+    res = await client.post(
+        "/api/admin/agent-templates/deep_research/deploy",
+        headers=admin_headers,
+        json={"slug": "deep-research-whatever"},
+    )
+    assert res.status_code == 201
+    assert res.json()["slug"] == "deep_research"
+
+
+async def test_deploy_singleton_template_twice_is_rejected(client, admin_headers, mock_runtime):
+    first = await client.post(
+        "/api/admin/agent-templates/deep_research/deploy",
+        headers=admin_headers,
+        json={"slug": "first-attempt"},
+    )
+    assert first.status_code == 201
+
+    second = await client.post(
+        "/api/admin/agent-templates/deep_research/deploy",
+        headers=admin_headers,
+        json={"slug": "second-attempt"},
+    )
+    assert second.status_code == 409
+    assert "deep_research" in second.json()["detail"]

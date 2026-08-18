@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { RefreshCw, AlertTriangle } from "lucide-react";
+import { RefreshCw, AlertTriangle, Info } from "lucide-react";
 import {
   api,
   type AgentSetting,
@@ -16,10 +16,38 @@ import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import Select from "@/components/ui/Select";
 import Tag from "@/components/ui/Tag";
+import { cn } from "@/components/ui/cn";
 import { Table, THead, TH, TRow, TCell } from "@/components/ui/Table";
 import MultiSeriesChart, { type ChartSeries } from "./MultiSeriesChart";
 
 const DAY_OPTIONS = [7, 14, 30, 90];
+
+/** CSS-hover tooltip, not the native `title` attribute -- browsers gate
+ * `title` behind a ~1s OS hover delay that can't be shortened, which read
+ * as sluggish for a hint people check often. */
+function HoverTip({ text, children, align = "center" }: { text: string; children: React.ReactNode; align?: "center" | "end" }) {
+  return (
+    <span className={cn("group relative inline-flex", align === "end" && "justify-end")}>
+      {children}
+      <span
+        className={cn(
+          "pointer-events-none absolute top-full z-50 mt-1.5 w-56 border border-line bg-card px-2.5 py-1.5 text-left text-xs font-normal normal-case leading-snug tracking-normal text-secondary opacity-0 shadow-lg transition-opacity duration-75 group-hover:opacity-100",
+          align === "end" ? "right-0" : "left-1/2 -translate-x-1/2"
+        )}
+      >
+        {text}
+      </span>
+    </span>
+  );
+}
+
+function InfoHint({ text }: { text: string }) {
+  return (
+    <HoverTip text={text}>
+      <Info className="h-3 w-3 shrink-0 cursor-help text-tertiary hover:text-secondary" />
+    </HoverTip>
+  );
+}
 
 type ScoreTier = "success" | "warning" | "danger";
 
@@ -262,11 +290,36 @@ export default function AdminAnalyticsPage() {
             <Table>
               <THead>
                 <TH>{t("analytics.colAgent")}</TH>
-                <TH align="right">{t("analytics.colAdoptionScore")}</TH>
-                <TH align="right">{t("analytics.colUpRate")}</TH>
-                <TH align="right">{t("analytics.colErrorRate")}</TH>
-                <TH align="right">{t("analytics.colRetention")}</TH>
-                <TH align="right">{t("analytics.colCredits")}</TH>
+                <TH align="right">
+                  <span className="inline-flex items-center justify-end gap-1">
+                    {t("analytics.colAdoptionScore")}
+                    <InfoHint text={t("analytics.colAdoptionScoreInfo")} />
+                  </span>
+                </TH>
+                <TH align="right">
+                  <span className="inline-flex items-center justify-end gap-1">
+                    {t("analytics.colUpRate")}
+                    <InfoHint text={t("analytics.colUpRateInfo")} />
+                  </span>
+                </TH>
+                <TH align="right">
+                  <span className="inline-flex items-center justify-end gap-1">
+                    {t("analytics.colErrorRate")}
+                    <InfoHint text={t("analytics.colErrorRateInfo")} />
+                  </span>
+                </TH>
+                <TH align="right">
+                  <span className="inline-flex items-center justify-end gap-1">
+                    {t("analytics.colRetention")}
+                    <InfoHint text={t("analytics.colRetentionInfo")} />
+                  </span>
+                </TH>
+                <TH align="right">
+                  <span className="inline-flex items-center justify-end gap-1">
+                    {t("analytics.colCredits")}
+                    <InfoHint text={t("analytics.colCreditsInfo")} />
+                  </span>
+                </TH>
                 <TH>{t("analytics.colTopModel")}</TH>
               </THead>
               <tbody>
@@ -275,8 +328,9 @@ export default function AdminAnalyticsPage() {
                     <TCell className="font-medium text-primary">{r.name}</TCell>
                     <TCell align="right">
                       {r.adoptionScore !== null ? (
-                        <span
-                          title={
+                        <HoverTip
+                          align="end"
+                          text={
                             r.adoptionScoreBasis === "reach_only"
                               ? t("analytics.scoreHintReachOnly", {
                                   active: r.activeUsers,
@@ -294,7 +348,7 @@ export default function AdminAnalyticsPage() {
                           <Tag variant={scoreTier(r.adoptionScore)}>
                             <span className="tabular-nums">{r.adoptionScore}</span> · {t(TIER_LABEL_KEY[scoreTier(r.adoptionScore)])}
                           </Tag>
-                        </span>
+                        </HoverTip>
                       ) : (
                         <span className="text-secondary">—</span>
                       )}
@@ -305,13 +359,14 @@ export default function AdminAnalyticsPage() {
                     <TCell align="right" numeric className="text-secondary">
                       {r.errorRatePct !== null ? `${r.errorRatePct}%` : "—"}
                     </TCell>
-                    <TCell
-                      align="right"
-                      numeric
-                      className="text-secondary"
-                      title={r.retentionPct !== null ? t("analytics.cohortSizeHint", { count: r.retentionCohortSize }) : undefined}
-                    >
-                      {r.retentionPct !== null ? `${r.retentionPct}%` : "—"}
+                    <TCell align="right" numeric className="text-secondary">
+                      {r.retentionPct !== null ? (
+                        <HoverTip align="end" text={t("analytics.cohortSizeHint", { count: r.retentionCohortSize })}>
+                          <span className="cursor-help">{r.retentionPct}%</span>
+                        </HoverTip>
+                      ) : (
+                        "—"
+                      )}
                     </TCell>
                     <TCell align="right" numeric className="text-secondary">{r.credits ?? "—"}</TCell>
                     <TCell className="text-secondary">{r.topModel ?? "—"}</TCell>
@@ -324,7 +379,10 @@ export default function AdminAnalyticsPage() {
       </Card>
 
       <Card padding="sm" className={loading ? "opacity-60 transition-opacity" : "transition-opacity"}>
-        <h3 className="mb-4 text-sm font-semibold text-primary">{t("analytics.adoptionChartTitle")}</h3>
+        <h3 className="mb-4 flex items-center gap-1.5 text-sm font-semibold text-primary">
+          {t("analytics.adoptionChartTitle")}
+          <InfoHint text={t("analytics.adoptionChartInfo")} />
+        </h3>
         {adoptionSeries.length > 0 ? (
           <MultiSeriesChart series={adoptionSeries} />
         ) : (
@@ -333,7 +391,10 @@ export default function AdminAnalyticsPage() {
       </Card>
 
       <Card padding="sm" className={loading ? "opacity-60 transition-opacity" : "transition-opacity"}>
-        <h3 className="mb-4 text-sm font-semibold text-primary">{t("analytics.feedbackChartTitle")}</h3>
+        <h3 className="mb-4 flex items-center gap-1.5 text-sm font-semibold text-primary">
+          {t("analytics.feedbackChartTitle")}
+          <InfoHint text={t("analytics.feedbackChartInfo")} />
+        </h3>
         {feedbackSeries.length > 0 ? (
           <MultiSeriesChart series={feedbackSeries} unit="percent" />
         ) : (
@@ -342,7 +403,10 @@ export default function AdminAnalyticsPage() {
       </Card>
 
       <Card padding="sm" className={loading ? "opacity-60 transition-opacity" : "transition-opacity"}>
-        <h3 className="mb-4 text-sm font-semibold text-primary">{t("analytics.errorChartTitle")}</h3>
+        <h3 className="mb-4 flex items-center gap-1.5 text-sm font-semibold text-primary">
+          {t("analytics.errorChartTitle")}
+          <InfoHint text={t("analytics.errorChartInfo")} />
+        </h3>
         {errorSeries.length > 0 ? (
           <MultiSeriesChart series={errorSeries} unit="percent" />
         ) : (
@@ -351,7 +415,10 @@ export default function AdminAnalyticsPage() {
       </Card>
 
       <Card padding="sm" className={loading ? "opacity-60 transition-opacity" : "transition-opacity"}>
-        <h3 className="mb-4 text-sm font-semibold text-primary">{t("analytics.retentionChartTitle")}</h3>
+        <h3 className="mb-4 flex items-center gap-1.5 text-sm font-semibold text-primary">
+          {t("analytics.retentionChartTitle")}
+          <InfoHint text={t("analytics.retentionChartInfo")} />
+        </h3>
         {retentionSeries.length > 0 ? (
           <MultiSeriesChart series={retentionSeries} unit="percent" />
         ) : (

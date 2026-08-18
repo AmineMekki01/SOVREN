@@ -324,6 +324,52 @@ async def test_create_duplicate_slug(client, admin_headers, session_factory):
     assert res.status_code == 409
 
 
+async def test_create_agent_forces_the_canonical_slug_for_a_singleton_agent_type(
+    client, admin_headers, session_factory, monkeypatch,
+):
+    """deep_research/legal/data_analysis agents get a fixed slug regardless
+    of what's submitted -- there can only ever be one, so there's never a
+    reason for its slug to vary (and varying it is exactly what let a
+    deep-research agent's usage recording silently target the wrong slug)."""
+    await _seed_upload_settings(session_factory, monkeypatch)
+    res = await client.post(
+        "/api/admin/agents",
+        headers=admin_headers,
+        json={"slug": "whatever-the-admin-typed", "name": "Research", "agent_type": "deep_research"},
+    )
+    assert res.status_code == 201
+    assert res.json()["slug"] == "deep_research"
+
+
+async def test_create_agent_rejects_a_second_agent_of_a_singleton_type(
+    client, admin_headers, session_factory, monkeypatch,
+):
+    await _seed_upload_settings(session_factory, monkeypatch)
+    await _seed_agent(session_factory, slug="deep_research", agent_type="deep_research")
+
+    res = await client.post(
+        "/api/admin/agents",
+        headers=admin_headers,
+        json={"slug": "another-research-agent", "name": "Another Research", "agent_type": "deep_research"},
+    )
+    assert res.status_code == 409
+    assert "deep_research" in res.json()["detail"]
+
+
+async def test_update_agent_type_rejects_switching_to_a_singleton_type_already_taken(
+    client, admin_headers, session_factory,
+):
+    await _seed_agent(session_factory, slug="deep_research", agent_type="deep_research")
+    await _seed_agent(session_factory, slug="hr", name="HR", agent_type="standard")
+
+    res = await client.put(
+        "/api/admin/agents/hr",
+        headers=admin_headers,
+        json={"agent_type": "deep_research"},
+    )
+    assert res.status_code == 409
+
+
 async def test_create_agent_restricted_visibility(client, admin_headers, session_factory, monkeypatch):
     await _seed_upload_settings(session_factory, monkeypatch)
     res = await client.post(

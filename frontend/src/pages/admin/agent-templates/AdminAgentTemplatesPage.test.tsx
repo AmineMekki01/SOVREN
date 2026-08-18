@@ -178,6 +178,47 @@ describe("AdminAgentTemplatesPage", () => {
     expect(await screen.findByText("Slug taken")).toBeInTheDocument();
   });
 
+  it("locks the slug to the canonical value for a singleton agent type", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getAgentTemplate).mockResolvedValue(
+      makeDetail({
+        id: "deep_research",
+        name: "Deep Research Agent",
+        agent_config: { llm_model: "gpt-mini", tools: [], agent_type: "deep_research" },
+      })
+    );
+    vi.mocked(api.listAgentTemplates).mockResolvedValue([makeTemplate({ id: "deep_research", name: "Deep Research Agent" })]);
+    render(<AdminAgentTemplates />);
+
+    await user.click(await screen.findByText("Deep Research Agent"));
+
+    const slugInput = await screen.findByDisplayValue("deep_research");
+    expect(slugInput).toBeDisabled();
+    expect(screen.getByText("agentTemplates.singletonNotice")).toBeInTheDocument();
+  });
+
+  it("shows an already-deployed notice and disables deploy when a singleton agent already exists", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listAgentSettings).mockResolvedValue([
+      makeAgent({ slug: "deep_research", agent_type: "deep_research" }),
+    ]);
+    vi.mocked(api.getAgentTemplate).mockResolvedValue(
+      makeDetail({
+        id: "deep_research",
+        name: "Deep Research Agent",
+        agent_config: { llm_model: "gpt-mini", tools: [], agent_type: "deep_research" },
+      })
+    );
+    vi.mocked(api.listAgentTemplates).mockResolvedValue([makeTemplate({ id: "deep_research", name: "Deep Research Agent" })]);
+    render(<AdminAgentTemplates />);
+
+    await user.click(await screen.findByText("Deep Research Agent"));
+    await screen.findByDisplayValue("deep_research");
+
+    expect(screen.getByText("agentTemplates.singletonAlreadyDeployed")).toBeInTheDocument();
+    expect(screen.getByText("agentTemplates.addAgent").closest("button")).toBeDisabled();
+  });
+
   it("closing the preview modal removes it from the document", async () => {
     const user = userEvent.setup();
     render(<AdminAgentTemplates />);

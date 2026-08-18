@@ -5,6 +5,7 @@ from sqlalchemy import select
 
 from app.api.deps import AIAdminUser, DbSession
 from app.domains.agents.routers.admin import _default_llm_model, _fill_missing_model_defaults
+from app.domains.agents.singleton_agents import SINGLETON_AGENT_SLUGS
 from app.domains.agents.templates import load_all_templates, load_template
 from app.models import AgentSettings, AgentWorkflow
 from app.domains.agents.schemas.settings import (
@@ -61,12 +62,23 @@ async def deploy_agent_template(
     if template is None:
         raise HTTPException(status_code=404, detail="Template not found")
 
-    existing = await db.scalar(select(AgentSettings).where(AgentSettings.slug == body.slug))
+    agent_config: dict = dict(template.get("agent_config", {}))
+    agent_type = agent_config.get("agent_type") or "standard"
+    effective_slug = body.slug
+    if agent_type in SINGLETON_AGENT_SLUGS:
+        existing_of_type = await db.scalar(select(AgentSettings).where(AgentSettings.agent_type == agent_type))
+        if existing_of_type:
+            raise HTTPException(
+                status_code=409,
+                detail=f"An agent of type '{agent_type}' already exists ('{existing_of_type.slug}') -- only one is allowed per tenant.",
+            )
+        effective_slug = SINGLETON_AGENT_SLUGS[agent_type]
+
+    existing = await db.scalar(select(AgentSettings).where(AgentSettings.slug == effective_slug))
     if existing:
         raise HTTPException(status_code=409, detail="Agent slug already exists")
 
-    agent_config: dict = dict(template.get("agent_config", {}))
-    agent_config["slug"] = body.slug
+    agent_config["slug"] = effective_slug
     if body.name is not None:
         agent_config["name"] = body.name
     if body.description is not None:
@@ -97,7 +109,7 @@ async def deploy_agent_template(
 
     for wf_def in template.get("workflows", []):
         wf_row = AgentWorkflow(
-            owner_agent_slug=body.slug,
+            owner_agent_slug=effective_slug,
             slug=wf_def.get("slug") or "main",
             name=wf_def.get("name", "Untitled Workflow"),
             description=wf_def.get("description"),

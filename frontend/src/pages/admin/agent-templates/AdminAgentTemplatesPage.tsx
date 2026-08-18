@@ -21,6 +21,15 @@ function tagColor(tag: string): string {
   return TAG_COLORS[tag] || "bg-hover text-secondary border-line/60";
 }
 
+/** Agent types capped at one instance per tenant, each with a fixed slug --
+ * mirrors backend/app/domains/agents/singleton_agents.py. Kept in sync by
+ * hand; it's three entries, not worth a round-trip to fetch. */
+const SINGLETON_AGENT_SLUGS: Record<string, string> = {
+  deep_research: "deep_research",
+  legal: "legal_contract",
+  data_analysis: "data_analyst",
+};
+
 export default function AdminAgentTemplates() {
   const { t } = useTranslation("admin");
   const navigate = useNavigate();
@@ -66,7 +75,9 @@ export default function AdminAgentTemplates() {
     try {
       const detail = await api.getAgentTemplate(id);
       setSelectedTemplate(detail);
-      const suggested = `${detail.id}-1`;
+      const agentType = (detail.agent_config?.agent_type as string | undefined) || "standard";
+      const singletonSlug = SINGLETON_AGENT_SLUGS[agentType];
+      const suggested = singletonSlug || `${detail.id}-1`;
       setDeployForm({ slug: suggested, name: detail.name, description: detail.description || "" });
       setDeployError(null);
       setDeployedSlug(null);
@@ -112,6 +123,11 @@ export default function AdminAgentTemplates() {
   const workflows = selectedTemplate?.workflows || [];
   const isOrchestrator = Boolean(agentConfig.is_orchestrator);
   const isRouter = Boolean(agentConfig.is_router);
+  const singletonAgentType = (agentConfig.agent_type as string | undefined) || undefined;
+  const singletonSlug = singletonAgentType ? SINGLETON_AGENT_SLUGS[singletonAgentType] : undefined;
+  const existingSingletonAgent = singletonAgentType
+    ? agents.find((a) => a.agent_type === singletonAgentType)
+    : undefined;
 
   return (
     <div className="space-y-6">
@@ -272,7 +288,21 @@ export default function AdminAgentTemplates() {
                   </span>
                 </div>
               )}
-              {deployForm.slug.trim() && agents.some((a) => a.slug === deployForm.slug.trim()) && (
+              {existingSingletonAgent && (
+                <div className="flex items-start gap-2 text-sm">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
+                  <span className="text-danger">
+                    {t("agentTemplates.singletonAlreadyDeployed", { slug: existingSingletonAgent.slug })}
+                  </span>
+                </div>
+              )}
+              {singletonSlug && !existingSingletonAgent && (
+                <div className="flex items-start gap-2 text-sm text-secondary">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-tertiary" />
+                  <span>{t("agentTemplates.singletonNotice")}</span>
+                </div>
+              )}
+              {deployForm.slug.trim() && agents.some((a) => a.slug === deployForm.slug.trim()) && !existingSingletonAgent && (
                 <div className="flex items-center gap-2 text-sm">
                   <AlertTriangle className="h-4 w-4 text-danger" />
                   <span className="text-danger">
@@ -280,7 +310,7 @@ export default function AdminAgentTemplates() {
                   </span>
                 </div>
               )}
-              {!tools.includes("create_jira_ticket") && !isRouter && !isOrchestrator && !agents.some((a) => a.slug === deployForm.slug.trim()) && (
+              {!tools.includes("create_jira_ticket") && !isRouter && !isOrchestrator && !singletonSlug && !agents.some((a) => a.slug === deployForm.slug.trim()) && (
                 <p className="text-sm text-tertiary">{t("agentTemplates.noDependencies")}</p>
               )}
             </div>
@@ -309,9 +339,13 @@ export default function AdminAgentTemplates() {
                     type="text"
                     value={deployForm.slug}
                     onChange={(e) => setDeployForm((prev) => ({ ...prev, slug: e.target.value }))}
-                    className="w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary outline-none focus:border-brand"
+                    disabled={Boolean(singletonSlug)}
+                    className="w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary outline-none focus:border-brand disabled:cursor-not-allowed disabled:opacity-60"
                     placeholder={t("agentTemplates.slugPlaceholder")}
                   />
+                  {singletonSlug && (
+                    <p className="mt-1 text-xs text-tertiary">{t("agentTemplates.singletonSlugFixed")}</p>
+                  )}
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-secondary">{t("agentTemplates.name")}</label>
@@ -350,7 +384,7 @@ export default function AdminAgentTemplates() {
               {!deployedSlug && (
                 <button
                   onClick={handleDeploy}
-                  disabled={deploying || !deployForm.slug.trim() || agents.some((a) => a.slug === deployForm.slug.trim())}
+                  disabled={deploying || !deployForm.slug.trim() || Boolean(existingSingletonAgent) || agents.some((a) => a.slug === deployForm.slug.trim())}
                   className="flex items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {deploying ? (
