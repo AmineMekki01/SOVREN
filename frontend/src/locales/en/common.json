@@ -9,7 +9,9 @@
   "notifications": {
     "bellLabel": "Notifications",
     "empty": "No notifications yet",
-    "viewAll": "View all"
+    "viewAll": "View all",
+    "backToChat": "Back to chat",
+    "pageDescription": "Updates and announcements relevant to you."
   },
   "errorBoundary": {
     "title": "Something went wrong",

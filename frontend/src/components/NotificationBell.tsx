@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Bell } from "lucide-react";
 
 import { api, type Notification } from "@/lib/api";
@@ -13,15 +13,21 @@ function formatTimestamp(iso: string): string {
   return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
-export default function NotificationBell() {
+interface NotificationBellProps {
+  category: "admin" | "user";
+  viewAllPath: string;
+}
+
+export default function NotificationBell({ category, viewAllPath }: NotificationBellProps) {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
   async function load() {
     try {
-      setNotifications(await api.listNotifications());
+      setNotifications(await api.listNotifications({ category }));
     } catch {
       // best-effort; the bell simply stays at its last known state
     }
@@ -31,7 +37,7 @@ export default function NotificationBell() {
     load();
     const interval = setInterval(load, POLL_INTERVAL_MS);
     return () => clearInterval(interval);
-  }, []);
+  }, [category]);
 
   useEffect(() => {
     function handleClick(e: MouseEvent) {
@@ -75,7 +81,10 @@ export default function NotificationBell() {
             notifications.map((n) => (
               <button
                 key={n.id}
-                onClick={() => markRead(n.id)}
+                onClick={() => {
+                  markRead(n.id);
+                  if (n.agent_slug) navigate("/", { state: { presetAgentSlug: n.agent_slug } });
+                }}
                 className="flex w-full items-start gap-2 border-b border-line px-3 py-2.5 text-left transition hover:bg-hover"
               >
                 {n.read_at === null && <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />}
@@ -87,7 +96,7 @@ export default function NotificationBell() {
             ))
           )}
           <Link
-            to="/admin/notifications"
+            to={viewAllPath}
             onClick={() => setOpen(false)}
             className="block px-3 py-2 text-center text-xs font-medium text-brand transition hover:bg-hover"
           >

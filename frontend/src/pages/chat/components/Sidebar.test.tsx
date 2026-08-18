@@ -5,11 +5,18 @@ import { MemoryRouter } from "react-router-dom";
 import Sidebar from "./Sidebar";
 import { useAuth } from "@/stores/auth";
 import { useLang } from "@/lib/i18n";
+import { api } from "@/lib/api";
 import type { Conversation, ConversationFolder } from "@/lib/api";
 import type { User } from "@/lib/api";
 
 vi.mock("@/lib/i18n", () => ({
   useLang: vi.fn(),
+}));
+
+vi.mock("@/lib/api", () => ({
+  api: {
+    listNotifications: vi.fn().mockResolvedValue([]),
+  },
 }));
 
 function makeUser(overrides: Partial<User> = {}): User {
@@ -239,5 +246,12 @@ describe("Sidebar", () => {
 
     expect(onRename).toHaveBeenCalledWith("conv-1", "New title");
     expect(screen.getByPlaceholderText("chat.sidebar.conversationTitlePlaceholder")).toBeInTheDocument();
+  });
+
+  it("renders the user-category notification bell above the account menu", async () => {
+    renderSidebar();
+
+    await screen.findByRole("button", { name: /notifications/i });
+    expect(api.listNotifications).toHaveBeenCalledWith({ category: "user" });
   });
 });

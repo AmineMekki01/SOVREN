@@ -46,13 +46,28 @@
     "betaTestersHint": "When beta testers are selected, only these users (and admins) can see the agent. Clear the list to release to all permitted users.",
     "currentAccessTitle": "Current access",
     "noRestrictedUsers": "No users have been individually granted access yet.",
-    "betaOverrideNote": "Beta testers are set, which overrides the visibility mode above — only they (and admins) can currently see this agent."
+    "betaOverrideNote": "Beta testers are set, which overrides the visibility mode above — only they (and admins) can currently see this agent.",
+    "announcements": "Announcements",
+    "sendAnnouncement": "Send announcement",
+    "noAnnouncementYet": "No announcement sent for this agent yet.",
+    "lastAnnouncedAt": "Last sent {{date}}"
   },
   "deployModal": {
     "title": "Deploy Agent",
     "hint": "Choose who can access this agent. This takes effect immediately and does not change what version they see — use Publish for that.",
     "deploy": "Deploy",
     "deploying": "Deploying…"
+  },
+  "announceModal": {
+    "title": "Send announcement",
+    "hint": "Reaches every active user in this tenant's chat notifications.",
+    "titleLabel": "Title",
+    "bodyLabel": "Message",
+    "confirm": "Send this announcement to every user in the tenant?",
+    "send": "Send announcement",
+    "cancel": "Cancel",
+    "failed": "Failed to send announcement",
+    "discardConfirm": "Discard this announcement? What you've written will be lost."
   },
   "tabs": {
     "overview": "Overview",
@@ -91,6 +106,10 @@
   },
   "detailPanel": {
     "backToList": "Back to list",
+    "announcePromptTitle": "{{name}} deployed.",
+    "announcePromptBody": "Tell your users about it?",
+    "announcePromptSkip": "Skip",
+    "announcePromptAction": "Send announcement",
     "modified": "Modified",
     "published": "Published",
     "draft": "Draft",

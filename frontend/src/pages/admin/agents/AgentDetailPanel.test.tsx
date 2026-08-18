@@ -117,6 +117,12 @@ function baseProps(overrides: Partial<ComponentProps<typeof AgentDetailPanel>> =
     onCloseDeployModal: vi.fn(),
     onDeploy: vi.fn(),
 
+    showAnnounceModal: false,
+    onOpenAnnounceModal: vi.fn(),
+    onCloseAnnounceModal: vi.fn(),
+    showAnnouncePrompt: false,
+    onDismissAnnouncePrompt: vi.fn(),
+
     onTestDraft: vi.fn(),
 
     evalTestSets: [],
@@ -368,5 +374,26 @@ describe("AgentDetailPanel", () => {
     expect(screen.getByTestId("launch-run-modal")).toBeInTheDocument();
     expect(screen.getByTestId("run-detail-modal")).toBeInTheDocument();
     expect(screen.getByTestId("context-modal")).toBeInTheDocument();
+  });
+
+  it("shows the post-publish announce banner only when showAnnouncePrompt is true, and wires its buttons", async () => {
+    const user = userEvent.setup();
+    const onOpenAnnounceModal = vi.fn();
+    const onDismissAnnouncePrompt = vi.fn();
+    const { rerender } = render(<AgentDetailPanel {...baseProps()} />);
+    expect(screen.queryByText("detailPanel.announcePromptAction")).not.toBeInTheDocument();
+
+    rerender(
+      <AgentDetailPanel
+        {...baseProps({ showAnnouncePrompt: true, onOpenAnnounceModal, onDismissAnnouncePrompt })}
+      />
+    );
+    expect(screen.getByText("detailPanel.announcePromptAction")).toBeInTheDocument();
+
+    await user.click(screen.getByText("detailPanel.announcePromptAction"));
+    expect(onOpenAnnounceModal).toHaveBeenCalled();
+
+    await user.click(screen.getByText("detailPanel.announcePromptSkip"));
+    expect(onDismissAnnouncePrompt).toHaveBeenCalled();
   });
 });

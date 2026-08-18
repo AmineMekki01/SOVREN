@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import { Loader2, Save, ChevronLeft, Eye, RotateCcw, Rocket, Users } from "lucide-react";
+import { Loader2, Save, ChevronLeft, Eye, RotateCcw, Rocket, Users, Megaphone } from "lucide-react";
 import type {
   AgentSetting, AgentSettingCreate, AgentVersion, AgentVersionDetail,
   AgentFeedbackSummary, MessageFeedback, AgentEvalTestSetDetail, AgentEvalRun,
@@ -75,6 +75,12 @@ interface Props {
   onOpenDeployModal: () => void;
   onCloseDeployModal: () => void;
   onDeploy: (payload: { visibility: string; allowed_users: string[]; beta_users: string[] }) => void;
+
+  showAnnounceModal: boolean;
+  onOpenAnnounceModal: () => void;
+  onCloseAnnounceModal: () => void;
+  showAnnouncePrompt: boolean;
+  onDismissAnnouncePrompt: () => void;
 
   onTestDraft: () => void;
 
@@ -257,6 +263,24 @@ export default function AgentDetailPanel(props: Props) {
           </div>
         </div>
 
+        {props.showAnnouncePrompt && (
+          <div className="flex items-center justify-between gap-4 border-b border-line bg-brand/5 px-5 py-3">
+            <div className="flex items-center gap-2 text-sm">
+              <Megaphone className="h-4 w-4 shrink-0 text-brand" />
+              <span className="font-medium text-primary">{t("detailPanel.announcePromptTitle", { name: s.name || s.slug })}</span>
+              <span className="text-tertiary">{t("detailPanel.announcePromptBody")}</span>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <Button variant="secondary" size="sm" onClick={props.onDismissAnnouncePrompt}>
+                {t("detailPanel.announcePromptSkip")}
+              </Button>
+              <Button size="sm" onClick={props.onOpenAnnounceModal}>
+                {t("detailPanel.announcePromptAction")}
+              </Button>
+            </div>
+          </div>
+        )}
+
         <div className="flex flex-1 min-h-0">
           <nav className="w-64 shrink-0 overflow-y-auto border-r border-line bg-canvas py-3">
             {GROUPS.map((group) => {
@@ -321,7 +345,13 @@ export default function AgentDetailPanel(props: Props) {
               <KnowledgeTab selected={s} setSelected={props.setSelected} sources={props.sources} uploadSettings={props.uploadSettings} />
             )}
             {props.activeTab === "deploy" && (
-              <DeployTab selected={s} users={props.users} />
+              <DeployTab
+                selected={s}
+                users={props.users}
+                showAnnounceModal={props.showAnnounceModal}
+                onOpenAnnounceModal={props.onOpenAnnounceModal}
+                onCloseAnnounceModal={props.onCloseAnnounceModal}
+              />
             )}
             {props.activeTab === "routing" && (
               <RoutingTab selected={s} setSelected={props.setSelected} agents={props.agents} toggleRoute={props.toggleRoute} />

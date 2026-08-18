@@ -1,148 +1,81 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import NotificationsPage from "./NotificationsPage";
 import { api } from "@/lib/api";
-import type { Notification } from "@/lib/api";
 
 vi.mock("@/lib/api", () => ({
   api: {
-    listNotifications: vi.fn(),
+    listNotifications: vi.fn().mockResolvedValue([]),
     markNotificationRead: vi.fn(),
     markAllNotificationsRead: vi.fn(),
+    broadcastNotification: vi.fn(),
   },
 }));
 
-function makeNotification(overrides: Partial<Notification> = {}): Notification {
-  return {
-    id: "notif-1",
-    type: "credit_threshold",
-    title: "80% of credits used",
-    body: "Your organization has used 80% of its monthly Sovren credits.",
-    read_at: null,
-    created_at: "2026-08-12T10:00:00Z",
-    ...overrides,
-  };
+function renderPage() {
+  return render(
+    <MemoryRouter>
+      <NotificationsPage />
+    </MemoryRouter>
+  );
 }
 
 describe("NotificationsPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-  });
-
-  it("shows the empty state when there are no notifications", async () => {
     vi.mocked(api.listNotifications).mockResolvedValue([]);
-    render(<NotificationsPage />);
-
-    expect(await screen.findByText("notificationsPage.empty")).toBeInTheDocument();
   });
 
-  it("renders notification rows with title, body, and unread indicator", async () => {
-    vi.mocked(api.listNotifications).mockResolvedValue([makeNotification()]);
-    render(<NotificationsPage />);
+  it("renders the page header and the admin-category list", async () => {
+    renderPage();
 
-    expect(await screen.findByText("80% of credits used")).toBeInTheDocument();
-    expect(screen.getByText("Your organization has used 80% of its monthly Sovren credits.")).toBeInTheDocument();
+    expect(await screen.findByText("notificationsPage.title")).toBeInTheDocument();
+    expect(api.listNotifications).toHaveBeenCalledWith({ limit: 20, offset: 0, category: "admin" });
   });
 
-  it("clicking a row marks it read", async () => {
+  it("sending an announcement confirms, calls the API, and clears the form", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.listNotifications).mockResolvedValue([makeNotification()]);
-    vi.mocked(api.markNotificationRead).mockResolvedValue({ status: "ok" });
-    render(<NotificationsPage />);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.mocked(api.broadcastNotification).mockResolvedValue({ status: "ok", recipients: 12 });
+    renderPage();
 
-    await user.click(await screen.findByText("80% of credits used"));
+    await user.type(screen.getByLabelText("notificationsPage.announceTitleLabel"), "New agent live");
+    await user.type(screen.getByLabelText("notificationsPage.announceBodyLabel"), "Check out the new Legal Agent.");
+    await user.click(screen.getByRole("button", { name: "notificationsPage.announceSend" }));
 
-    expect(api.markNotificationRead).toHaveBeenCalledWith("notif-1");
-  });
-
-  it("clicking refresh re-fetches the notifications", async () => {
-    const user = userEvent.setup();
-    vi.mocked(api.listNotifications).mockResolvedValue([makeNotification()]);
-    render(<NotificationsPage />);
-
-    await screen.findByText("80% of credits used");
-    await user.click(screen.getByRole("button", { name: "notificationsPage.refresh" }));
-
-    await waitFor(() => expect(api.listNotifications).toHaveBeenCalledTimes(2));
-  });
-
-  it("mark all read calls the API and reloads", async () => {
-    const user = userEvent.setup();
-    vi.mocked(api.listNotifications).mockResolvedValue([makeNotification()]);
-    vi.mocked(api.markAllNotificationsRead).mockResolvedValue({ status: "ok" });
-    render(<NotificationsPage />);
-
-    await screen.findByText("80% of credits used");
-    await user.click(screen.getByRole("button", { name: "notificationsPage.markAllRead" }));
-
-    expect(api.markAllNotificationsRead).toHaveBeenCalled();
-    await waitFor(() => expect(api.listNotifications).toHaveBeenCalledTimes(2));
-  });
-
-  it("clicking next page fetches with an incremented offset", async () => {
-    const user = userEvent.setup();
-    const fullPage = Array.from({ length: 20 }, (_, i) => makeNotification({ id: `n-${i}`, title: `n-${i}` }));
-    vi.mocked(api.listNotifications).mockResolvedValue(fullPage);
-    render(<NotificationsPage />);
-
-    await screen.findByText("n-0");
-    await user.click(screen.getByText("notificationsPage.nextPage"));
-
+    expect(window.confirm).toHaveBeenCalledWith("notificationsPage.announceConfirm");
     await waitFor(() =>
-      expect(api.listNotifications).toHaveBeenLastCalledWith({ limit: 20, offset: 20 })
+      expect(api.broadcastNotification).toHaveBeenCalledWith({ title: "New agent live", body: "<p>Check out the new Legal Agent.</p>" })
     );
+    expect(await screen.findByText("notificationsPage.announceSuccess")).toBeInTheDocument();
+    expect(screen.getByLabelText("notificationsPage.announceTitleLabel")).toHaveValue("");
   });
 
-  it("shows an error banner instead of the empty state when the initial load fails", async () => {
-    vi.mocked(api.listNotifications).mockRejectedValue(new Error("Network down"));
-    render(<NotificationsPage />);
-
-    expect(await screen.findByText("Network down")).toBeInTheDocument();
-    expect(screen.queryByText("notificationsPage.empty")).not.toBeInTheDocument();
-  });
-
-  it("falls back to the loadFailed copy when the error has no message", async () => {
-    vi.mocked(api.listNotifications).mockRejectedValue({});
-    render(<NotificationsPage />);
-
-    expect(await screen.findByText("notificationsPage.loadFailed")).toBeInTheDocument();
-  });
-
-  it("clicking retry after a failed load re-fetches and clears the error", async () => {
+  it("declining the confirm dialog does not send", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.listNotifications)
-      .mockRejectedValueOnce(new Error("Network down"))
-      .mockResolvedValueOnce([makeNotification()]);
-    render(<NotificationsPage />);
+    vi.spyOn(window, "confirm").mockReturnValue(false);
+    renderPage();
 
-    await screen.findByText("Network down");
-    await user.click(screen.getByText("notificationsPage.retry"));
+    await user.type(screen.getByLabelText("notificationsPage.announceTitleLabel"), "New agent live");
+    await user.type(screen.getByLabelText("notificationsPage.announceBodyLabel"), "Body");
+    await user.click(screen.getByRole("button", { name: "notificationsPage.announceSend" }));
 
-    expect(await screen.findByText("80% of credits used")).toBeInTheDocument();
-    expect(screen.queryByText("Network down")).not.toBeInTheDocument();
+    expect(api.broadcastNotification).not.toHaveBeenCalled();
   });
 
-  it("shows an error banner when marking a notification read fails, instead of failing silently", async () => {
+  it("shows an error and keeps the form filled in when sending fails", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.listNotifications).mockResolvedValue([makeNotification()]);
-    vi.mocked(api.markNotificationRead).mockRejectedValue(new Error("Notification not found"));
-    render(<NotificationsPage />);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.mocked(api.broadcastNotification).mockRejectedValue(new Error("Server error"));
+    renderPage();
 
-    await user.click(await screen.findByText("80% of credits used"));
-
-    expect(await screen.findByText("Notification not found")).toBeInTheDocument();
-  });
-
-  it("shows an error banner when mark-all-read fails, instead of failing silently", async () => {
-    const user = userEvent.setup();
-    vi.mocked(api.listNotifications).mockResolvedValue([makeNotification()]);
-    vi.mocked(api.markAllNotificationsRead).mockRejectedValue(new Error("Server error"));
-    render(<NotificationsPage />);
-
-    await screen.findByText("80% of credits used");
-    await user.click(screen.getByRole("button", { name: "notificationsPage.markAllRead" }));
+    await user.type(screen.getByLabelText("notificationsPage.announceTitleLabel"), "New agent live");
+    await user.type(screen.getByLabelText("notificationsPage.announceBodyLabel"), "Body");
+    await user.click(screen.getByRole("button", { name: "notificationsPage.announceSend" }));
 
     expect(await screen.findByText("Server error")).toBeInTheDocument();
+    expect(screen.getByLabelText("notificationsPage.announceTitleLabel")).toHaveValue("New agent live");
   });
 });

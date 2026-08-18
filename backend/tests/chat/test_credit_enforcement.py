@@ -185,7 +185,7 @@ async def test_concurrent_turns_only_send_one_cutoff_alert(monkeypatch, session_
 
     monkeypatch.setattr(credits_module, "async_session_factory", session_factory)
     notify = AsyncMock()
-    monkeypatch.setattr(credits_module, "notify_tenant_admins", notify)
+    monkeypatch.setattr(credits_module, "send_credit_alert", notify)
 
     async with session_factory() as session:
         plan = TenantCreditPlan(tenant_id=default_tenant_row, monthly_credits=100, overage_enabled=False)

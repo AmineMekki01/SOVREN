@@ -149,6 +149,11 @@ vi.mock("@/pages/admin/agents/AgentDetailPanel", () => ({
       <button onClick={() => props.toggleTool(props.selected, "web_search")}>toggle-tool</button>
       <button onClick={() => props.toggleRoute(props.selected, "billing")}>toggle-route</button>
       <button onClick={() => props.onDeleteAgentSkill("s1").catch(() => {})}>delete-agent-skill</button>
+      <div data-testid="detail-show-announce-modal">{String(props.showAnnounceModal)}</div>
+      <div data-testid="detail-show-announce-prompt">{String(props.showAnnouncePrompt)}</div>
+      <button onClick={props.onOpenAnnounceModal}>open-announce-modal</button>
+      <button onClick={props.onCloseAnnounceModal}>close-announce-modal</button>
+      <button onClick={props.onDismissAnnouncePrompt}>dismiss-announce-prompt</button>
     </div>
   ),
 }));
@@ -429,6 +434,36 @@ describe("AdminAgentsPage", () => {
         force_publish_despite_failing_eval: undefined,
       })
     );
+    expect(screen.getByTestId("detail-show-announce-prompt")).toHaveTextContent("false");
+  });
+
+  it("deploying shows the announce prompt, and opening the announce modal switches to the deploy tab and dismisses the prompt", async () => {
+    const user = userEvent.setup();
+    render(<AdminAgentsPage />);
+
+    await user.click(await screen.findByText("HR"));
+    await user.click(screen.getByText("deploy-detail"));
+
+    await waitFor(() => expect(screen.getByTestId("detail-show-announce-prompt")).toHaveTextContent("true"));
+
+    await user.click(screen.getByText("open-announce-modal"));
+
+    expect(screen.getByTestId("detail-show-announce-prompt")).toHaveTextContent("false");
+    expect(screen.getByTestId("detail-show-announce-modal")).toHaveTextContent("true");
+    expect(screen.getByTestId("detail-active-tab")).toHaveTextContent("deploy");
+  });
+
+  it("closing the announce modal clears its open state", async () => {
+    const user = userEvent.setup();
+    render(<AdminAgentsPage />);
+
+    await user.click(await screen.findByText("HR"));
+    await user.click(screen.getByText("open-announce-modal"));
+    expect(screen.getByTestId("detail-show-announce-modal")).toHaveTextContent("true");
+
+    await user.click(screen.getByText("close-announce-modal"));
+
+    expect(screen.getByTestId("detail-show-announce-modal")).toHaveTextContent("false");
   });
 
   it("surfaces a 409 eval-gate failure from publish without setting a generic error", async () => {

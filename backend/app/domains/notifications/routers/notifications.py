@@ -2,10 +2,12 @@ import uuid
 from datetime import datetime, UTC
 
 from fastapi import APIRouter, HTTPException, Query, status
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, update
 
-from app.api.deps import CurrentUser, DbSession
+from app.api.deps import AIAdminUser, CurrentUser, DbSession
+from app.core.tenant_context import get_current_tenant
+from app.domains.notifications.services.dispatch import notify_tenant_users
 from app.models import Notification, TenantCreditPlan
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
@@ -78,9 +80,11 @@ class NotificationOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
+    category: str
     type: str
     title: str
     body: str
+    agent_slug: str | None
     read_at: datetime | None
     created_at: datetime
 
@@ -89,16 +93,17 @@ class NotificationOut(BaseModel):
 async def list_notifications(
     user: CurrentUser,
     db: DbSession,
+    category: str | None = Query(None),
+    agent_slug: str | None = Query(None),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
 ) -> list[Notification]:
-    result = await db.scalars(
-        select(Notification)
-        .where(Notification.user_id == user.id)
-        .order_by(Notification.created_at.desc())
-        .limit(limit)
-        .offset(offset)
-    )
+    stmt = select(Notification).where(Notification.user_id == user.id)
+    if category is not None:
+        stmt = stmt.where(Notification.category == category)
+    if agent_slug is not None:
+        stmt = stmt.where(Notification.agent_slug == agent_slug)
+    result = await db.scalars(stmt.order_by(Notification.created_at.desc()).limit(limit).offset(offset))
     items = list(result.all())
     await _resolve_stale_credit_alerts(db, items)
     return items
@@ -117,11 +122,27 @@ async def mark_notification_read(notification_id: uuid.UUID, user: CurrentUser, 
 
 
 @router.post("/mark-all-read")
-async def mark_all_notifications_read(user: CurrentUser, db: DbSession) -> dict:
-    await db.execute(
-        update(Notification)
-        .where(Notification.user_id == user.id, Notification.read_at.is_(None))
-        .values(read_at=datetime.now(UTC))
-    )
+async def mark_all_notifications_read(
+    user: CurrentUser, db: DbSession, category: str | None = Query(None),
+) -> dict:
+    stmt = update(Notification).where(Notification.user_id == user.id, Notification.read_at.is_(None))
+    if category is not None:
+        stmt = stmt.where(Notification.category == category)
+    await db.execute(stmt.values(read_at=datetime.now(UTC)))
     await db.commit()
     return {"status": "ok"}
+
+
+class BroadcastRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    body: str = Field(min_length=1, max_length=10000)
+    agent_slug: str | None = None
+
+
+@router.post("/broadcast", status_code=status.HTTP_202_ACCEPTED)
+async def broadcast_notification(body: BroadcastRequest, user: AIAdminUser) -> dict:
+    tenant_id = get_current_tenant()
+    recipients = await notify_tenant_users(
+        tenant_id, type="announcement", title=body.title, body=body.body, agent_slug=body.agent_slug,
+    )
+    return {"status": "ok", "recipients": len(recipients)}

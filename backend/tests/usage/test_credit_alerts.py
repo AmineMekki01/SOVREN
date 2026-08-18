@@ -3,16 +3,17 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from app.domains.notifications.services import dispatch
 from app.domains.usage.services import credit_alerts
 from app.models import Tenant, User, UserRole
 
 pytestmark = pytest.mark.asyncio
 
 
-async def test_notify_tenant_admins_creates_a_notification_for_every_admin_and_emails_them(
+async def test_send_credit_alert_creates_an_admin_category_notification_and_emails_each_admin(
     session_factory, monkeypatch,
 ):
-    monkeypatch.setattr(credit_alerts, "tenant_scoped_session", session_factory)
+    monkeypatch.setattr(dispatch, "tenant_scoped_session", session_factory)
     send_email = AsyncMock(return_value=True)
     monkeypatch.setattr(credit_alerts, "send_credit_alert_email", send_email)
 
@@ -32,7 +33,7 @@ async def test_notify_tenant_admins_creates_a_notification_for_every_admin_and_e
         await session.commit()
         tenant_id = tenant.id
 
-    await credit_alerts.notify_tenant_admins(
+    await credit_alerts.send_credit_alert(
         tenant_id, type="credit_threshold", title="80% used", body="Your organization has used 80%.",
     )
 
@@ -45,5 +46,6 @@ async def test_notify_tenant_admins_creates_a_notification_for_every_admin_and_e
 
     assert len(rows) == 1
     assert rows[0].user_id == admin.id
+    assert rows[0].category == "admin"
     assert rows[0].type == "credit_threshold"
     send_email.assert_called_once_with(to_email="admin@acme.example", to_name=None, title="80% used", body="Your organization has used 80%.")
