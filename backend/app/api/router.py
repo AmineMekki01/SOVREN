@@ -22,7 +22,7 @@ from app.domains.agents.routers.admin import router as admin_agents_router
 from app.domains.agents.routers.skills import router as admin_skills_router
 from app.domains.agents.routers.templates import router as admin_agent_templates_router
 from app.domains.usage.routers.usage import router as admin_usage_router
-from app.domains.usage.routers.notifications import router as notifications_router
+from app.domains.notifications.routers.notifications import router as notifications_router
 from app.domains.evals.router import router as agent_eval_router
 from app.domains.agents.routers.workflows import router as agent_workflows_router
 from app.domains.identity.routers.admin_users import router as admin_users_router

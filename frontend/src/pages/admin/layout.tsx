@@ -162,7 +162,7 @@ export default function AdminLayout() {
           </Link>
         </div>
 
-        <NotificationBell />
+        <NotificationBell category="admin" viewAllPath="/admin/notifications" />
         <AccountMenu />
       </aside>
 

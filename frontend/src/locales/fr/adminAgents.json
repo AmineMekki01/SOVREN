@@ -46,13 +46,28 @@
     "betaTestersHint": "Lorsque des testeurs bêta sont sélectionnés, seuls ces utilisateurs (et les administrateurs) peuvent voir l'agent. Videz la liste pour le déployer à tous les utilisateurs autorisés.",
     "currentAccessTitle": "Accès actuel",
     "noRestrictedUsers": "Aucun utilisateur n'a encore reçu d'accès individuel.",
-    "betaOverrideNote": "Des testeurs bêta sont définis, ce qui remplace le mode de visibilité ci-dessus — seuls eux (et les administrateurs) peuvent actuellement voir cet agent."
+    "betaOverrideNote": "Des testeurs bêta sont définis, ce qui remplace le mode de visibilité ci-dessus — seuls eux (et les administrateurs) peuvent actuellement voir cet agent.",
+    "announcements": "Annonces",
+    "sendAnnouncement": "Envoyer une annonce",
+    "noAnnouncementYet": "Aucune annonce envoyée pour cet agent pour le moment.",
+    "lastAnnouncedAt": "Dernier envoi le {{date}}"
   },
   "deployModal": {
     "title": "Déployer l'agent",
     "hint": "Choisissez qui peut accéder à cet agent. Ceci prend effet immédiatement et ne change pas la version qu'ils voient — utilisez Publier pour cela.",
     "deploy": "Déployer",
     "deploying": "Déploiement…"
+  },
+  "announceModal": {
+    "title": "Envoyer une annonce",
+    "hint": "Atteint tous les utilisateurs actifs de ce tenant dans leurs notifications.",
+    "titleLabel": "Titre",
+    "bodyLabel": "Message",
+    "confirm": "Envoyer cette annonce à tous les utilisateurs du tenant ?",
+    "send": "Envoyer l'annonce",
+    "cancel": "Annuler",
+    "failed": "Échec de l'envoi de l'annonce",
+    "discardConfirm": "Abandonner cette annonce ? Ce que vous avez écrit sera perdu."
   },
   "tabs": {
     "overview": "Aperçu",
@@ -91,6 +106,10 @@
   },
   "detailPanel": {
     "backToList": "Retour à la liste",
+    "announcePromptTitle": "{{name}} déployé.",
+    "announcePromptBody": "Le faire savoir à vos utilisateurs ?",
+    "announcePromptSkip": "Ignorer",
+    "announcePromptAction": "Envoyer une annonce",
     "modified": "Modifié",
     "published": "Publié",
     "draft": "Brouillon",

@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight, Folder, FolderPlus, MessageSquare, MoreHoriz
 import { Link } from "react-router-dom";
 
 import AccountMenu from "@/components/AccountMenu";
+import NotificationBell from "@/components/NotificationBell";
 import type { Conversation, ConversationFolder } from "@/lib/api";
 import SovrenMark from "@/components/SovrenMark";
 import { useAuth } from "@/stores/auth";
@@ -527,6 +528,7 @@ export default function Sidebar({
           </Link>
         </div>
       )}
+      <NotificationBell category="user" viewAllPath="/notifications" />
       <AccountMenu />
     </aside>
   );

@@ -32,6 +32,7 @@ import AdminTraceView from "@/pages/admin/traces/AdminTraceViewPage";
 import AboutPage from "@/pages/public/AboutPage";
 import PricingPage from "@/pages/public/PricingPage";
 import ChatPage from "@/pages/chat/ChatPage";
+import UserNotificationsPage from "@/pages/chat/notifications/UserNotificationsPage";
 import HomePage from "@/pages/public/HomePage";
 import LoginPage from "@/pages/public/LoginPage";
 import AcceptInvitePage from "@/pages/public/AcceptInvitePage";
@@ -84,6 +85,10 @@ export default function App() {
       <Route
         path="/:conversationId"
         element={user ? <ErrorBoundary resetKey={location.pathname}><ChatPage /></ErrorBoundary> : <Navigate to="/login" replace />}
+      />
+      <Route
+        path="/notifications"
+        element={user ? <ErrorBoundary resetKey={location.pathname}><UserNotificationsPage /></ErrorBoundary> : <Navigate to="/login" replace />}
       />
       {/* Platform plane — Sovren staff only. */}
       <Route path="/platform" element={<PlatformLayout />}>

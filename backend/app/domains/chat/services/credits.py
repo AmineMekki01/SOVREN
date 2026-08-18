@@ -16,7 +16,7 @@ from sqlalchemy import or_, select, update
 from app.core.config import settings as app_settings
 from app.core.pricing import credits_to_eur, usd_cost_to_billed_eur
 from app.db.session import async_session_factory
-from app.domains.usage.services.credit_alerts import notify_tenant_admins
+from app.domains.usage.services.credit_alerts import send_credit_alert
 from app.domains.usage.services.token_tracker import get_tenant_month_spend
 
 logger = logging.getLogger(__name__)
@@ -100,7 +100,7 @@ async def maybe_alert_threshold(plan, used_pct: float) -> None:
     if result.rowcount == 0:
         return
     from app.domains.agents.graph import _spawn_background
-    _spawn_background(notify_tenant_admins(
+    _spawn_background(send_credit_alert(
         plan.tenant_id, type="credit_threshold",
         title=f"{round(used_pct)}% of Sovren credits used",
         body=f"Your organization has used {round(used_pct)}% of its monthly Sovren credits.",
@@ -130,7 +130,7 @@ async def maybe_alert_cutoff(plan) -> None:
         else " Further messages are blocked until next month or overage is enabled."
     )
     from app.domains.agents.graph import _spawn_background
-    _spawn_background(notify_tenant_admins(
+    _spawn_background(send_credit_alert(
         plan.tenant_id, type="credit_exhausted",
         title="Sovren credits exhausted",
         body=f"Your organization has used 100% of its monthly Sovren credits.{overage_note}",

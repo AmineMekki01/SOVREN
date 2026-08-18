@@ -42,6 +42,8 @@ export default function AdminAgents() {
   const [publishNotes, setPublishNotes] = useState("");
   const [showDeployModal, setShowDeployModal] = useState(false);
   const [deploying, setDeploying] = useState(false);
+  const [showAnnounceModal, setShowAnnounceModal] = useState(false);
+  const [showAnnouncePrompt, setShowAnnouncePrompt] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [evalGateFailure, setEvalGateFailure] = useState<EvalGateFailureDetail | null>(null);
   const [restoring, setRestoring] = useState(false);
@@ -311,6 +313,14 @@ export default function AdminAgents() {
   const handlePublish = () => publishAgent(false);
   const handlePublishAnyway = () => publishAgent(true);
 
+  const onOpenAnnounceModal = () => {
+    setActiveTab("deploy");
+    setShowAnnounceModal(true);
+    setShowAnnouncePrompt(false);
+  };
+  const onCloseAnnounceModal = () => setShowAnnounceModal(false);
+  const onDismissAnnouncePrompt = () => setShowAnnouncePrompt(false);
+
   const handleDiscardDraft = async () => {
     if (!selected) return;
     setError(null);
@@ -376,6 +386,7 @@ export default function AdminAgents() {
     try {
       await api.updateAgentSetting(selected.slug, payload as any);
       setShowDeployModal(false);
+      setShowAnnouncePrompt(true);
       await refresh();
     } catch (e: any) {
       setError(e.message || t("page.saveFailed"));
@@ -617,6 +628,11 @@ export default function AdminAgents() {
               onOpenDeployModal={() => setShowDeployModal(true)}
               onCloseDeployModal={() => setShowDeployModal(false)}
               onDeploy={deployAgent}
+              showAnnounceModal={showAnnounceModal}
+              onOpenAnnounceModal={onOpenAnnounceModal}
+              onCloseAnnounceModal={onCloseAnnounceModal}
+              showAnnouncePrompt={showAnnouncePrompt}
+              onDismissAnnouncePrompt={onDismissAnnouncePrompt}
               onTestDraft={handleTestDraft}
               evalTestSets={evalTestSets}
               evalRuns={evalRuns}

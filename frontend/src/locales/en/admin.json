@@ -546,6 +546,15 @@
     "loadFailed": "Failed to load notifications",
     "markReadFailed": "Failed to mark notification as read",
     "markAllReadFailed": "Failed to mark all notifications as read",
-    "retry": "Retry"
+    "retry": "Retry",
+    "announceHeading": "Send an announcement",
+    "announceHint": "Reaches every active user in this tenant's chat notifications.",
+    "announceTitleLabel": "Title",
+    "announceBodyLabel": "Message",
+    "announceConfirm": "Send this announcement to every user in the tenant?",
+    "announceSend": "Send announcement",
+    "announceSuccess": "Sent to {{count}} user",
+    "announceSuccess_other": "Sent to {{count}} users",
+    "announceFailed": "Failed to send announcement"
   }
 }
