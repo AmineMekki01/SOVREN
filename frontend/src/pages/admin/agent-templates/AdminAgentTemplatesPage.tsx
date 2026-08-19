@@ -154,7 +154,7 @@ export default function AdminAgentTemplates() {
             <button
               key={tmpl.id}
               onClick={() => openPreview(tmpl.id)}
-              className="group relative flex flex-col gap-3 rounded-2xl border border-line/60 bg-card p-5 text-left shadow-sm backdrop-blur-sm transition-all duration-200 hover:border-line/60 hover:bg-hover hover:shadow-md"
+              className="group relative flex flex-col gap-3 rounded-[14px] border border-line bg-card p-5 text-left shadow-sm transition-all duration-200 hover:border-secondary/40 hover:bg-hover hover:shadow-md"
             >
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-3">

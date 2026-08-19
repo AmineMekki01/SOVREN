@@ -255,6 +255,10 @@
   "analytics": {
     "title": "Analytique",
     "description": "Adoption et efficacité de vos agents.",
+    "statMessages": "Messages ce mois-ci",
+    "statAgents": "Agents actifs",
+    "statCredits": "Crédits utilisés",
+    "statUsers": "Utilisateurs actifs",
     "refresh": "Actualiser",
     "days7": "7 derniers jours",
     "days14": "14 derniers jours",

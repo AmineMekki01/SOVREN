@@ -303,11 +303,11 @@ export default function PlatformTenants() {
                     </TCell>
                     <TCell>
                       {queued ? (
-                        <Tag variant="danger">{t("tenants.deleteQueued")}</Tag>
+                        <Tag variant="danger" dot>{t("tenants.deleteQueued")}</Tag>
                       ) : suspended ? (
                         <Tag variant="neutral">{t("tenants.suspended")}</Tag>
                       ) : (
-                        <Tag variant="success">{t("tenants.active")}</Tag>
+                        <Tag variant="success" dot>{t("tenants.active")}</Tag>
                       )}
                     </TCell>
                     <TCell align="right">

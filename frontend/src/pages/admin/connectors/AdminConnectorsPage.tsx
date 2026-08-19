@@ -240,14 +240,14 @@ export default function AdminConnectors() {
           {t("connectors.loadingConnectors")}
         </div>
       )}
-      <div className="space-y-2">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         {connectors.map((c) => (
           <div
             key={c.id}
-            className="flex items-center justify-between border border-line bg-card px-4 py-3 transition hover:border-secondary/40"
+            className="flex items-center justify-between rounded-[14px] border border-line bg-card p-4 shadow-sm transition hover:border-secondary/40"
           >
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center border border-line bg-canvas">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-line bg-soft">
                 <ServiceIcon type={c.connector_type} size={22} />
               </div>
               <div>

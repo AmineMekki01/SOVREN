@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import AdminAnalytics, { buildLeaderboard, computeAdoptionScore, scoreTier } from "./AdminAnalyticsPage";
 import type { AgentLabel } from "@/pages/admin/agents/api";
 import type {
+  AdoptionPoint,
   AdoptionSummaryPoint,
   AgentModelBreakdown,
   ErrorRatePoint,
@@ -147,6 +148,83 @@ function makeAgentList(): AgentLabel[] {
   return [makeAgent({ slug: "hr", name: "HR Assistant" })];
 }
 
+function makeDesignAnalyticsFixture() {
+  const dates = Array.from({ length: 13 }, (_, i) => new Date(Date.UTC(2026, 6, 20 + i)).toISOString().slice(0, 10));
+  const lineSeries = [
+    { slug: "finance", name: "Finance Agent", values: [12, 14, 15, 18, 20, 19, 22, 24, 23, 26, 28, 27, 30] },
+    { slug: "it", name: "IT Support", values: [8, 9, 11, 10, 13, 14, 13, 15, 16, 15, 17, 18, 19] },
+    { slug: "router", name: "General Router", values: [5, 6, 6, 7, 8, 7, 9, 10, 9, 11, 12, 11, 13] },
+  ];
+  const agents = [
+    ...lineSeries.map(({ slug, name }) => makeAgent({ slug, name })),
+    makeAgent({ slug: "hr", name: "HR Assistant" }),
+    makeAgent({ slug: "research", name: "Deep Research" }),
+  ];
+  const adoption: AdoptionPoint[] = lineSeries.flatMap((series) =>
+    series.values.map((active_users, i) => ({
+      date: dates[i],
+      agent_slug: series.slug,
+      active_users,
+      conversations: active_users * 3,
+    }))
+  );
+  const adoptionSummary: AdoptionSummaryPoint[] = [
+    { agent_slug: "finance", active_users: 144, conversations: 6200 },
+    { agent_slug: "it", active_users: 120, conversations: 5000 },
+    { agent_slug: "router", active_users: 140, conversations: 3000 },
+    { agent_slug: "hr", active_users: 80, conversations: 2000 },
+    { agent_slug: "research", active_users: 116, conversations: 2212 },
+  ];
+  const feedback: FeedbackTrendPoint[] = lineSeries.flatMap((series) =>
+    series.values.map((value, i) => ({
+      date: dates[i],
+      agent_slug: series.slug,
+      thumbs_up: value,
+      thumbs_down: 100 - value,
+    }))
+  );
+  const errors: ErrorRatePoint[] = lineSeries.flatMap((series) =>
+    series.values.map((value, i) => ({
+      date: dates[i],
+      agent_slug: series.slug,
+      total: 1000,
+      errors: Math.round((100 - value) * 4),
+    }))
+  );
+  const retention: RetentionPoint[] = [
+    ["finance", 64],
+    ["it", 51],
+    ["router", 58],
+    ["hr", 22],
+  ].flatMap(([agent_slug, retained_pct]) => [
+    { agent_slug: String(agent_slug), weeks_since_first_use: 0, retained_pct: 100, cohort_size: 50 },
+    { agent_slug: String(agent_slug), weeks_since_first_use: 1, retained_pct: Number(retained_pct), cohort_size: 50 },
+  ]);
+  const modelBreakdown: AgentModelBreakdown[] = [
+    ["finance", "GPT-4o", 12480],
+    ["it", "GPT-4o", 8120],
+    ["router", "GPT-4o mini", 5310],
+    ["hr", "GPT-4o mini", 1240],
+    ["research", "o3", 3960],
+  ].map(([agent_slug, model, credits]) => ({
+    agent_slug: String(agent_slug),
+    model: String(model),
+    requests: 100,
+    credits: Number(credits),
+  }));
+
+  return {
+    agents,
+    adoption,
+    adoptionSummary,
+    feedback,
+    errors,
+    retention,
+    modelBreakdown,
+    tenantUserCount: 212,
+  };
+}
+
 describe("AdminAnalyticsPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -176,6 +254,30 @@ describe("AdminAnalyticsPage", () => {
     vi.mocked(api.getAgentLabels).mockReturnValue(new Promise(() => {}));
     const { container } = render(<AdminAnalytics />);
     expect(container.querySelector(".animate-spin")).toBeInTheDocument();
+  });
+
+  it("renders the reference-shaped analytics fixture with populated cards and charts", async () => {
+    const fixture = makeDesignAnalyticsFixture();
+    vi.mocked(api.getAgentLabels).mockResolvedValue(fixture.agents);
+    vi.mocked(api.getAdoption).mockResolvedValue(fixture.adoption);
+    vi.mocked(api.getAdoptionSummary).mockResolvedValue({
+      tenant_user_count: fixture.tenantUserCount,
+      by_agent: fixture.adoptionSummary,
+    });
+    vi.mocked(api.getModelBreakdownByAgent).mockResolvedValue(fixture.modelBreakdown);
+    vi.mocked(api.getFeedbackTrend).mockResolvedValue(fixture.feedback);
+    vi.mocked(api.getErrorRate).mockResolvedValue(fixture.errors);
+    vi.mocked(api.getRetention).mockResolvedValue(fixture.retention);
+
+    const { container } = render(<AdminAnalytics />);
+
+    expect((await screen.findAllByText("Finance Agent")).length).toBeGreaterThan(0);
+    expect(screen.getByText("18,412")).toBeInTheDocument();
+    expect(screen.getByText("212")).toBeInTheDocument();
+    expect(container.querySelectorAll("polyline").length).toBeGreaterThanOrEqual(12);
+    expect(container.querySelector("polyline")?.getAttribute("points")).toContain("600,");
+    expect(screen.getAllByText("IT Support").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("General Router").length).toBeGreaterThan(0);
   });
 
   it("renders the leaderboard with the adoption score and credits once data resolves", async () => {

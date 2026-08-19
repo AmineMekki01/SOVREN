@@ -11,13 +11,14 @@ interface SegmentedProps {
   onChange: (value: string) => void;
   className?: string;
   "aria-label"?: string;
+  activeStyle?: "ink" | "soft";
 }
 
 /** Segmented control on wide viewports, collapses to a <select> below md. */
-export default function Segmented({ options, value, onChange, className, ...rest }: SegmentedProps) {
+export default function Segmented({ options, value, onChange, className, activeStyle = "ink", ...rest }: SegmentedProps) {
   return (
     <>
-      <div className={cn("hidden items-center border border-line bg-card md:flex", className)} role="group" {...rest}>
+      <div className={cn("hidden items-center rounded-lg border border-line bg-card p-0.5 md:flex", className)} role="group" {...rest}>
         {options.map((opt) => (
           <button
             key={opt.value}
@@ -25,8 +26,10 @@ export default function Segmented({ options, value, onChange, className, ...rest
             onClick={() => onChange(opt.value)}
             aria-pressed={opt.value === value}
             className={cn(
-              "border-r border-line px-3 py-1.5 text-xs font-medium transition last:border-r-0",
-              opt.value === value ? "bg-brand text-white" : "text-secondary hover:bg-hover hover:text-primary"
+              "rounded-md px-3 py-1.5 text-xs font-medium transition",
+              opt.value === value
+                ? activeStyle === "soft" ? "bg-soft text-primary" : "bg-ink text-white"
+                : "text-secondary hover:bg-hover hover:text-primary"
             )}
           >
             {opt.label}

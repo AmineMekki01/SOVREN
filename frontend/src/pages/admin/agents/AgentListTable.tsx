@@ -63,23 +63,23 @@ export default function AgentListTable({
   }, [agents, query, status, owner]);
 
   return (
-    <div className="border border-line bg-card">
+    <div className="overflow-hidden rounded-xl border border-line bg-card shadow-sm">
       {/* add media query for small screens */}
-      <div className="flex items-center gap-2 border-b border-line px-4 py-3 md:flex-row flex-col">
+      <div className="flex flex-col items-center gap-2 border-b border-line bg-soft px-3 py-2.5 md:flex-row">
         <Input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={t("listTable.filterPlaceholder")}
-          className="w-64"
+          className="h-7 w-64"
         />
-        <Select value={status} onChange={(e) => setStatus(e.target.value as StatusFilter)} className="w-auto">
+        <Select value={status} onChange={(e) => setStatus(e.target.value as StatusFilter)} className="h-7 w-auto text-xs">
           <option value="all">{t("listTable.filterAllStatuses")}</option>
           <option value="published">{t("listTable.filterPublished")}</option>
           <option value="draft">{t("listTable.filterDraft")}</option>
           <option value="unpublished">{t("listTable.filterUnpublished")}</option>
         </Select>
         {owners.length > 0 && (
-          <Select value={owner} onChange={(e) => setOwner(e.target.value)} className="w-auto">
+          <Select value={owner} onChange={(e) => setOwner(e.target.value)} className="h-7 w-auto text-xs">
             <option value="all">{t("listTable.filterAllOwners")}</option>
             {owners.map((email) => (
               <option key={email} value={email}>
@@ -114,7 +114,7 @@ export default function AgentListTable({
                   className={`group cursor-pointer transition ${active ? "bg-brand-soft" : "hover:bg-hover"}`}
                 >
                   <TCell>
-                    <span className="font-medium text-brand">{a.name || a.slug}</span>{" "}
+                    <span className="font-medium text-primary">{a.name || a.slug}</span>{" "}
                     <span className="font-mono text-[11px] text-tertiary">@{a.slug}</span>
                   </TCell>
                   <TCell className="text-secondary">{formatOwnerLabel(a.created_by)}</TCell>
@@ -126,9 +126,9 @@ export default function AgentListTable({
                   <TCell>
                     {a.is_published ? (
                       draft ? (
-                        <Tag variant="accent">{t("listTable.draftAheadOfPublished")}</Tag>
+                        <Tag variant="warning" dot>{t("listTable.draftAheadOfPublished")}</Tag>
                       ) : (
-                        <Tag variant="success">{t("listTable.published")}</Tag>
+                        <Tag variant="success" dot>{t("listTable.published")}</Tag>
                       )
                     ) : (
                       <Tag variant="neutral">{t("listTable.notPublished")}</Tag>

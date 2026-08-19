@@ -107,11 +107,11 @@ export default function AdminSkills() {
           <p className="text-sm text-tertiary">{t("skills.noSkillsYet")}</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
           {skills.map((skill) => (
             <div
               key={skill.id}
-              className="group relative p-4 border border-line rounded-xl bg-card hover:border-brand/30 transition cursor-pointer"
+              className="group relative cursor-pointer rounded-xl border border-line bg-card p-4 shadow-sm transition hover:border-brand/30 hover:shadow-md"
               onClick={() => setViewing(skill)}
             >
               <div className="flex items-start justify-between gap-2 mb-2">
@@ -140,7 +140,7 @@ export default function AdminSkills() {
       {viewing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => setViewing(null)}>
           <div
-            className="bg-card border border-line rounded-xl shadow-xl w-full max-w-lg max-h-[80vh] flex flex-col"
+            className="flex max-h-[80vh] w-full max-w-lg flex-col rounded-2xl border border-line bg-card shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-5 py-4 border-b border-line">
@@ -196,7 +196,7 @@ export default function AdminSkills() {
       {showEditor && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => setShowEditor(false)}>
           <div
-            className="bg-card border border-line rounded-xl shadow-xl w-full max-w-2xl max-h-[80vh] flex flex-col"
+            className="flex max-h-[80vh] w-full max-w-2xl flex-col rounded-2xl border border-line bg-card shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-5 py-4 border-b border-line">

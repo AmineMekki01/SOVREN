@@ -32,7 +32,7 @@ function StatusBadge({ status, t }: { status: string; t: TFunction }) {
     error: t("knowledgeSources.statusError"),
     partial: t("knowledgeSources.statusPartial"),
   };
-  return <Tag variant={KS_STATUS_VARIANT[status] || "neutral"}>{labels[status] || status}</Tag>;
+  return <Tag variant={KS_STATUS_VARIANT[status] || "neutral"} dot>{labels[status] || status}</Tag>;
 }
 
 function SourceBadge({ type }: { type: string }) {
@@ -692,17 +692,17 @@ export default function AdminKnowledgeSources() {
           {t("knowledgeSources.loadingSources")}
         </div>
       )}
-      <div className="space-y-2">
+      <div className="overflow-hidden rounded-[14px] border border-line bg-card shadow-sm">
         {sources.map((s) => {
           const conn = connectors.find((c) => c.id === s.connector_id);
           return (
             <div
               key={s.id}
-              className="bg-card border border-line rounded-xl transition hover:border-line overflow-hidden"
+              className="group overflow-hidden border-b border-line last:border-b-0 transition hover:bg-hover"
             >
               <div className="flex items-center justify-between px-4 py-3">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-canvas border border-line">
+                  <div className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-line bg-soft">
                     <ServiceIcon type={s.source_type} size={22} />
                   </div>
                   <div className="flex-1">
@@ -777,7 +777,7 @@ export default function AdminKnowledgeSources() {
                     )}
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
                   {editingSlug !== s.slug && (
                     <button
                       onClick={() => startEdit(s)}

@@ -16,7 +16,7 @@ export function Wordmark({ compact = false }: { compact?: boolean }) {
     >
       <SovrenMark className="h-8 w-8 shrink-0" />
       <span className="flex flex-col leading-none">
-        <span className="font-display text-2xl tracking-tight text-primary transition-colors group-hover:text-brand">
+        <span className="font-display text-xl font-semibold tracking-tight text-primary transition-colors group-hover:text-brand">
           Sovren
         </span>
         {!compact && (
@@ -41,8 +41,8 @@ export function MarketingNav() {
 
   return (
     <header
-      className="sticky top-0 z-40 border-b sov-border"
-      style={{ background: "color-mix(in srgb, var(--sov-paper) 85%, transparent)", backdropFilter: "blur(12px)" }}
+      className="sticky top-0 z-40 border-b bg-card/90 sov-border"
+      style={{ backdropFilter: "blur(12px)" }}
     >
       <nav className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-4">
         <Wordmark compact />
@@ -68,7 +68,7 @@ export function MarketingNav() {
             className={({ isActive }) =>
               `rounded-full px-4 py-1.5 text-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
                 isActive
-                  ? "bg-brand text-white"
+                  ? "bg-ink text-white"
                   : "sov-card text-primary hover:border-brand-border hover:bg-brand-soft"
               }`
             }

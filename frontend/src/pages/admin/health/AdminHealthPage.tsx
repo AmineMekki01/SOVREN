@@ -167,7 +167,7 @@ export default function AdminHealth() {
                       </TCell>
                       <TCell className="capitalize text-secondary">{ks.source_type}</TCell>
                       <TCell>
-                        <Tag variant={KS_STATUS_VARIANT[ks.status] || "neutral"}>{statusLabel(t, ks.status)}</Tag>
+                        <Tag variant={KS_STATUS_VARIANT[ks.status] || "neutral"} dot>{statusLabel(t, ks.status)}</Tag>
                       </TCell>
                       <TCell align="right" numeric className="text-secondary">
                         {ks.chunk_count.toLocaleString()}

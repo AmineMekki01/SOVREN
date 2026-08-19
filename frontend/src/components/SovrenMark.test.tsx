@@ -22,6 +22,13 @@ describe("SovrenMark", () => {
     expect(screen.getByAltText("Sovren")).toHaveAttribute("src", "/Sovren_icon_light.svg");
   });
 
+  it("allows a dark logo variant on a dark surface", () => {
+    useTheme.setState({ theme: "light" });
+    render(<SovrenMark variant="dark" />);
+
+    expect(screen.getByAltText("Sovren")).toHaveAttribute("src", "/Sovren_icon_dark.svg");
+  });
+
   it("applies a custom className and defaults draggable to false", () => {
     useTheme.setState({ theme: "dark" });
     render(<SovrenMark className="h-4 w-4" />);

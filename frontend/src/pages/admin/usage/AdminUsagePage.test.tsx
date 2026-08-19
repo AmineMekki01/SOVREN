@@ -84,6 +84,14 @@ describe("AdminUsagePage", () => {
     expect(container.querySelector(".animate-spin")).toBeInTheDocument();
   });
 
+  it("renders the daily usage bars when fake timeseries data is available", async () => {
+    render(<AdminUsage />);
+
+    await screen.findByText("250 / 1000");
+    expect(screen.getByTestId("daily-usage-chart")).toBeInTheDocument();
+    expect(screen.getByTestId("daily-usage-chart").querySelectorAll(".bg-ink").length).toBe(2);
+  });
+
   it("shows the credit status banner always, without needing a tab click", async () => {
     render(<AdminUsage />);
 

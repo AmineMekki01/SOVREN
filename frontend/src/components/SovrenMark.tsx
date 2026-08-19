@@ -17,9 +17,21 @@ import { useTheme } from "@/stores/theme";
  * share previews), not this component, which composites the icon with
  * whatever text/background the call site already provides.
  */
-export default function SovrenMark({ className = "h-8 w-8" }: { className?: string }) {
+export default function SovrenMark({
+  className = "h-8 w-8",
+  variant = "auto",
+}: {
+  className?: string;
+  variant?: "auto" | "light" | "dark";
+}) {
   const theme = useTheme((s) => s.theme);
-  const src = theme === "dark" ? "/Sovren_icon_dark.svg" : "/Sovren_icon_light.svg";
+  const src = variant === "dark"
+    ? "/Sovren_icon_dark.svg"
+    : variant === "light"
+      ? "/Sovren_icon_light.svg"
+      : theme === "dark"
+        ? "/Sovren_icon_dark.svg"
+        : "/Sovren_icon_light.svg";
 
   return (
     <img src={src} alt="Sovren" className={`${className} object-contain`} draggable={false} />

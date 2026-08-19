@@ -770,7 +770,7 @@ export default function ChatPage() {
         onSearch={(q) => api.searchConversations(q)}
       />
 
-      <main className="flex min-w-0 flex-1 flex-col bg-card">
+      <main className="flex min-w-0 flex-1 flex-col bg-app-surface">
         {noAgents ? (
           <div className="flex flex-1 items-center justify-center px-4 text-center">
             <div>
@@ -783,10 +783,10 @@ export default function ChatPage() {
         ) : (
           <>
             <header
-              className={`flex items-center justify-between px-4 py-2.5 z-10 transition-colors ${
+              className={`flex items-center justify-between px-5 py-3 z-10 transition-colors ${
                 testDraft
                   ? "border-b-2 border-accent-gold/30 bg-accent-gold-soft"
-                  : "border-b-2 border-line bg-canvas"
+                  : "border-b border-line bg-card"
               }`}
             >
               {/* Left: Agent + Mode */}
@@ -808,7 +808,7 @@ export default function ChatPage() {
                   <button
                     onClick={() => setShowMemoryPanel(true)}
                     title={t("chat.page.memoryTooltip")}
-                    className="flex items-center gap-1.5 border border-line bg-card px-2.5 py-1.5 text-xs text-secondary transition hover:border-brand/40 hover:text-primary shrink-0"
+                    className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-secondary transition hover:border-brand/40 hover:bg-hover hover:text-primary shrink-0"
                   >
                     <Brain className="h-3.5 w-3.5 text-brand" />
                     <span className="hidden sm:inline">{t("chat.page.memory")}</span>
@@ -904,7 +904,7 @@ export default function ChatPage() {
                 return (
                   <div className="animate-fade-in-up">
                     <p className="eyebrow mb-2">{t("chat.page.eyebrowAgent")}</p>
-                    <h2 className="text-3xl font-extrabold tracking-tight text-primary">
+                    <h2 className="text-3xl font-semibold tracking-tight text-primary">
                       {activeAgent?.name ?? t("chat.page.emptyStateTitle")}
                     </h2>
                     <p className="mt-2 max-w-lg text-sm leading-relaxed text-tertiary">
@@ -939,7 +939,7 @@ export default function ChatPage() {
                             <button
                               key={s}
                               onClick={() => handleSend(s, null)}
-                              className="flex items-center gap-3 border border-line bg-soft px-3 py-3 text-left text-sm text-secondary transition hover:border-brand/50 hover:text-primary"
+                              className="flex items-center gap-3 rounded-lg border border-line bg-card px-3 py-3 text-left text-sm text-secondary transition hover:border-brand/50 hover:bg-hover hover:text-primary"
                             >
                               <span className="w-5 shrink-0 text-[10px] tracking-widest text-brand">
                                 {String(i + 1).padStart(2, "0")}

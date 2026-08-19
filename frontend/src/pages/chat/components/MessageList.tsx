@@ -470,7 +470,7 @@ export default function MessageList({
   if (messages.length === 0) {
     return (
       <div className="flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-[940px] px-8 py-8">{emptyState}</div>
+        <div className="mx-auto max-w-[940px] px-5 py-8 sm:px-8">{emptyState}</div>
       </div>
     );
   }
@@ -513,7 +513,7 @@ export default function MessageList({
 
   return (
     <div className="flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-[940px] space-y-7 px-8 py-8">
+      <div className="mx-auto max-w-[940px] space-y-7 px-5 py-8 sm:px-8">
         {messages.map((m, idx) => {
           const prevAgent = prevAssistantAgents[idx];
           const isHandoff = m.role === "assistant" && !!m.agent_id && prevAgent !== null && prevAgent !== m.agent_id;
@@ -589,13 +589,13 @@ export default function MessageList({
                       </div>
                     </div>
                   ) : (
-                    <div className="max-w-[80%] border-r-2 border-brand py-0.5 pr-3 text-right">
+                    <div className="max-w-[80%] rounded-xl bg-ink px-4 py-2.5 text-right text-white shadow-sm">
                       {m.attachments && m.attachments.length > 0 && (
                         <div className="mb-2 flex flex-wrap justify-end gap-2">
                           {m.attachments.map((att, i) => (
                             <span
                               key={i}
-                              className="inline-flex items-center gap-1.5 border border-line bg-soft px-2 py-1 text-xs text-secondary"
+                              className="inline-flex items-center gap-1.5 rounded-md border border-white/20 bg-white/10 px-2 py-1 text-xs text-white/80"
                             >
                               <Paperclip className="h-3 w-3 text-tertiary" />
                               {att.filename}
@@ -603,7 +603,7 @@ export default function MessageList({
                           ))}
                         </div>
                       )}
-                      <p className="whitespace-pre-wrap text-sm leading-relaxed text-primary">
+                      <p className="whitespace-pre-wrap text-sm leading-relaxed text-white">
                         {m.content}
                       </p>
                     </div>

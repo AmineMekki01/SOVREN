@@ -87,7 +87,7 @@ export default function DeployTab({ selected, users, showAnnounceModal, onOpenAn
           <div className="mt-3 border-t border-line pt-3">
             <div className="mb-1 flex items-center gap-2">
               <p className="eyebrow">{t("deployTab.betaTesters")}</p>
-              <Tag variant="warning">{t("deployTab.staged")}</Tag>
+              <Tag variant="warning" dot>{t("deployTab.staged")}</Tag>
             </div>
             <p className="mb-1 text-[11px] text-tertiary">{t("deployTab.betaOverrideNote")}</p>
             <ul className="mt-1 space-y-0.5">

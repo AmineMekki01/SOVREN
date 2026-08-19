@@ -5,8 +5,8 @@ import { Link } from "react-router-dom";
 
 import AccountMenu from "@/components/AccountMenu";
 import NotificationBell from "@/components/NotificationBell";
-import type { Conversation, ConversationFolder } from "@/lib/api";
 import SovrenMark from "@/components/SovrenMark";
+import type { Conversation, ConversationFolder } from "@/lib/api";
 import { useAuth } from "@/stores/auth";
 
 const FOLDER_COLORS = [
@@ -205,9 +205,9 @@ export default function Sidebar({
     return (
     <div
       key={c.id}
-      className={`group flex cursor-pointer items-center gap-2 border-l-2 py-2 pl-2.5 pr-2 text-sm transition ${
+      className={`group flex cursor-pointer items-center gap-2 py-2 pl-2.5 pr-2 text-[12.5px] transition ${
         c.id === activeId
-          ? "border-brand bg-hover text-primary"
+          ? "border-brand border-l-0 bg-brand-soft text-primary"
           : "border-transparent text-secondary hover:bg-hover hover:text-primary"
       }`}
       onClick={() => onSelect(c.id)}
@@ -314,21 +314,23 @@ export default function Sidebar({
   };
 
   return (
-    <aside className="flex h-full w-64 shrink-0 flex-col border-r-2 border-line bg-canvas">
-      <div className="flex items-center gap-3 px-4 py-4 border-b border-line">
-        <SovrenMark className="h-8 w-8 shrink-0" />
-        <div>
-          <span className="text-sm font-semibold tracking-tight text-primary block leading-tight">
-            {user?.tenant_name ?? t("chat.sidebar.workspaceFallback")}
-          </span>
-          <span className="eyebrow leading-none">Sovren</span>
+    <aside className="flex h-full w-[260px] shrink-0 flex-col border-r border-line bg-card">
+      <div className="border-b border-line p-2">
+        <div className="flex items-center gap-2.5 rounded-lg border border-line px-3 py-3">
+          <SovrenMark className="h-6 w-6 shrink-0" />
+          <div className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-semibold tracking-tight text-primary">
+              {user?.tenant_name ?? t("chat.sidebar.workspaceFallback")}
+            </span>
+            <span className="hidden text-[10px] text-tertiary">Sovren workspace</span>
+          </div>
         </div>
       </div>
 
-      <div className="px-3">
+      <div className="px-3 pt-3">
         <button
           onClick={onNew}
-          className="flex w-full items-center justify-center gap-2 border border-brand bg-brand px-3 py-2.5 text-sm font-medium text-white transition hover:bg-brand-hover"
+          className="flex w-full items-center justify-center gap-2 rounded-lg border border-ink bg-ink px-3 py-2.5 text-[13px] font-medium text-white transition hover:bg-ink/90"
         >
           <Plus className="h-4 w-4" />
           {t("chat.sidebar.newChat")}
@@ -343,7 +345,7 @@ export default function Sidebar({
             value={searchQuery}
             onChange={(e) => handleSearchChange(e.target.value)}
             placeholder={t("chat.sidebar.searchPlaceholder")}
-            className="w-full rounded-lg bg-hover py-1.5 pl-8 pr-7 text-xs text-primary placeholder-tertiary outline-none ring-1 ring-line focus:ring-brand"
+            className="w-full rounded-lg border border-transparent bg-soft py-2 pl-8 pr-7 text-xs text-primary placeholder-tertiary outline-none transition focus:border-brand/30 focus:bg-card focus:ring-2 focus:ring-brand/10"
           />
           {searchQuery && (
             <button
@@ -521,15 +523,17 @@ export default function Sidebar({
         <div className="flex items-center gap-2 px-3 py-2 border-t border-line">
           <Link
             to="/admin"
-            className="flex flex-1 items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-secondary hover:bg-hover hover:text-primary transition-all"
+            className="flex flex-1 items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-secondary transition hover:bg-hover hover:text-primary"
           >
             <Settings className="h-4 w-4 text-tertiary" />
             {t("chat.sidebar.adminPanel")}
           </Link>
         </div>
       )}
-      <NotificationBell category="user" viewAllPath="/notifications" />
-      <AccountMenu />
+      <div className="relative">
+        <NotificationBell category="user" viewAllPath="/notifications" compact />
+        <AccountMenu />
+      </div>
     </aside>
   );
 }

@@ -76,7 +76,7 @@ export default function AgentSwitcher({ agents, selected, onSelect }: AgentSwitc
         onKeyDown={handleTriggerKeyDown}
         aria-haspopup="listbox"
         aria-expanded={open}
-        className="flex items-center gap-2 border border-line bg-card px-3 py-1.5 text-sm font-medium transition hover:border-brand/40"
+        className="flex items-center gap-2 rounded-lg border border-transparent bg-soft px-3 py-1.5 text-[12.5px] font-medium transition hover:border-brand/30 hover:bg-hover"
       >
         <span className="h-2 w-2 shrink-0 bg-brand" />
         <span className="truncate max-w-[200px]">{current?.name ?? selected}</span>

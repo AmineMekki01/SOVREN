@@ -23,6 +23,8 @@ export default function ModeSelector({ selected, onSelect }: ModeSelectorProps) 
       options={options}
       value={selected}
       onChange={(v) => onSelect(v as Mode)}
+      className="shrink-0"
+      activeStyle="soft"
       aria-label={t("chat.modes.ariaLabel")}
     />
   );

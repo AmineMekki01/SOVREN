@@ -85,8 +85,8 @@
     "consoleTitle": "Sovren Console",
     "consoleSubtitle": "Platform operations",
     "staffBadge": "Staff",
-    "myWorkspaceAdmin": "My workspace admin",
-    "chat": "Chat",
+    "myWorkspaceAdmin": "Admin Panel",
+    "chat": "Back to Chat",
     "soon": "soon",
     "notBuiltYet": "Not built yet"
   },

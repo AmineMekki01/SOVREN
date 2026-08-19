@@ -16,7 +16,7 @@ function applyTheme(t: Theme) {
 }
 
 const stored = (typeof localStorage !== "undefined" && localStorage.getItem("theme")) as Theme | null;
-const initial: Theme = stored ?? "dark";
+const initial: Theme = stored ?? "light";
 if (typeof document !== "undefined") applyTheme(initial);
 
 export const useTheme = create<ThemeState>((set) => ({

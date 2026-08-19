@@ -160,7 +160,7 @@ export default function Composer({
   }
 
   return (
-    <div className="border-t-2 border-line bg-canvas px-8 py-4">
+    <div className="border-t border-line bg-app-surface px-5 py-4 sm:px-8">
       <div className="relative mx-auto max-w-[940px]">
         {mentionQuery !== null && suggestions.length > 0 && (
           <div className="absolute bottom-full left-0 mb-2 w-72 overflow-hidden rounded-xl border border-line bg-popover shadow-2xl">
@@ -191,7 +191,7 @@ export default function Composer({
           </div>
         )}
 
-        <div className="border-2 border-line bg-card transition focus-within:border-brand/60">
+        <div className="rounded-xl border border-line bg-card shadow-sm transition focus-within:border-brand/60 focus-within:ring-2 focus-within:ring-brand/10">
           {forcedAgent && (
             <div className="flex items-center gap-1 px-3 pt-2.5">
               <span className="flex items-center gap-1 rounded-md bg-brand/20 px-2 py-0.5 text-xs font-medium text-brand">
@@ -290,7 +290,7 @@ export default function Composer({
             {streaming ? (
               <button
                 onClick={onStop}
-                className="flex h-8 w-8 shrink-0 items-center justify-center bg-hover text-primary transition hover:bg-tertiary/40"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-hover text-primary transition hover:bg-tertiary/40"
                 aria-label={t("chat.composer.stopStreaming")}
               >
                 <Square className="h-3.5 w-3.5" />
@@ -299,8 +299,8 @@ export default function Composer({
               <button
                 onClick={submit}
                 disabled={disabled || awaitingPendingQuestion || (!value.trim() && !awaitingClarification)}
-                className={`flex h-8 w-8 shrink-0 items-center justify-center text-white transition disabled:opacity-40 ${
-                  awaitingClarification ? "bg-success hover:bg-success-hover" : "bg-brand hover:bg-brand-hover"
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white transition disabled:opacity-40 ${
+                  awaitingClarification ? "bg-success hover:bg-success-hover" : "bg-ink hover:bg-ink/90"
                 }`}
                 aria-label={awaitingClarification ? t("chat.composer.sendClarification") : t("chat.composer.sendMessage")}
               >

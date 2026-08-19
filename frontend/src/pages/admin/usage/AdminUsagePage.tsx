@@ -34,9 +34,9 @@ function MiniBarChart({ data }: { data: UsageTimeseriesPoint[] }) {
   }
 
   return (
-    <div className="flex h-52 w-full">
+    <div data-testid="daily-usage-chart" className="flex h-36 w-full">
       {/* Y-axis labels */}
-      <div className="flex w-16 shrink-0 flex-col justify-between pr-3 text-right">
+      <div className="hidden w-16 shrink-0 flex-col justify-between pr-3 text-right">
         {Array.from({ length: gridCount + 1 }).map((_, i) => {
           const val = maxVal * (1 - i / gridCount);
           return (
@@ -55,7 +55,7 @@ function MiniBarChart({ data }: { data: UsageTimeseriesPoint[] }) {
           {Array.from({ length: gridCount + 1 }).map((_, i) => (
             <div
               key={i}
-              className="absolute left-0 right-0 border-t border-line"
+              className="hidden absolute left-0 right-0 border-t border-line"
               style={{ top: `${(i / gridCount) * 100}%` }}
             />
           ))}
@@ -69,7 +69,7 @@ function MiniBarChart({ data }: { data: UsageTimeseriesPoint[] }) {
               return (
                 <div key={i} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end">
                   <div
-                    className="group relative w-full max-w-[24px] bg-brand transition-all hover:bg-brand-hover"
+                    className="group relative w-full max-w-[64px] bg-ink transition-all hover:bg-ink/90"
                     style={{ height: `${Math.max(pct, 3)}%` }}
                   >
                     <div className="absolute -top-8 left-1/2 z-10 hidden -translate-x-1/2 whitespace-nowrap border border-line bg-popover px-2 py-1 text-xs text-primary group-hover:block">
@@ -83,7 +83,7 @@ function MiniBarChart({ data }: { data: UsageTimeseriesPoint[] }) {
         </div>
 
         {/* X-axis labels */}
-        <div className="mt-1 flex justify-around gap-1 border-t border-line px-2 pt-2">
+        <div className="hidden mt-1 flex justify-around gap-1 border-t border-line px-2 pt-2">
           {data.map((d, i) => (
             <div key={i} className="min-w-0 flex-1 text-center">
               <span className="block truncate text-[10px] text-tertiary">{fmtDate(d.date)}</span>
@@ -146,7 +146,7 @@ function CreditStatusBanner({ summary, plan }: { summary: UsageSummary; plan: Cr
   }[urgency];
 
   return (
-    <div className={`border p-4 ${tone.border} ${tone.bg}`}>
+    <div className={`rounded-xl border p-4 ${tone.border} ${tone.bg}`}>
       <div className="flex items-center gap-2 text-tertiary">
         <Wallet className="h-4 w-4" />
         <span className="eyebrow">{t("usage.creditStatusTitle")}</span>

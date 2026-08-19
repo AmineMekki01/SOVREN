@@ -30,7 +30,7 @@ export default function Modal({ open, onClose, title, ariaLabel, children, class
       onClick={onClose}
     >
       <div
-        className={cn("w-full max-w-lg border border-line bg-card shadow-lg", className)}
+        className={cn("w-full max-w-lg rounded-2xl border border-line bg-card shadow-2xl", className)}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"

@@ -21,56 +21,62 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
   const providers = [...new Set(models.map((m) => m.provider))];
 
   return (
-    <div className="max-w-[920px] space-y-6">
+    <div className="max-w-[720px] space-y-4">
       <div className="grid grid-cols-2 gap-4">
-        <Field label={t("overviewTab.name")}>
-          <Input
-            value={selected.name || ""}
-            onChange={(e) => setSelected({ ...selected, name: e.target.value })}
-          />
-        </Field>
-        <Field label={t("overviewTab.llmModel")}>
-          <Select
-            value={selected.llm_model || ""}
-            onChange={(e) => setSelected({ ...selected, llm_model: e.target.value || null })}
-          >
-            <option value="">{t("overviewTab.llmModelNotSet")}</option>
-            {providers.map((prov) => (
-              <optgroup key={prov} label={prov.charAt(0).toUpperCase() + prov.slice(1)}>
-                {models.filter((m) => m.provider === prov).map((m) => (
-                  <option key={m.name} value={m.name}>{m.label}</option>
-                ))}
-              </optgroup>
-            ))}
-          </Select>
-          {(() => {
-            if (!selected.llm_model) {
-              return (
+        <div className="rounded-[14px] border border-line bg-card p-4">
+          <Field label={t("overviewTab.name")}>
+            <Input
+              value={selected.name || ""}
+              onChange={(e) => setSelected({ ...selected, name: e.target.value })}
+            />
+          </Field>
+        </div>
+        <div className="rounded-[14px] border border-line bg-card p-4">
+          <Field label={t("overviewTab.llmModel")}>
+            <Select
+              value={selected.llm_model || ""}
+              onChange={(e) => setSelected({ ...selected, llm_model: e.target.value || null })}
+            >
+              <option value="">{t("overviewTab.llmModelNotSet")}</option>
+              {providers.map((prov) => (
+                <optgroup key={prov} label={prov.charAt(0).toUpperCase() + prov.slice(1)}>
+                  {models.filter((m) => m.provider === prov).map((m) => (
+                    <option key={m.name} value={m.name}>{m.label}</option>
+                  ))}
+                </optgroup>
+              ))}
+            </Select>
+            {(() => {
+              if (!selected.llm_model) {
+                return (
+                  <span className="mt-1 block text-[11px] text-tertiary">
+                    {t("overviewTab.llmModelNotSetHint")}
+                  </span>
+                );
+              }
+              const current = models.find((m) => m.name === selected.llm_model);
+              return current?.jurisdiction ? (
                 <span className="mt-1 block text-[11px] text-tertiary">
-                  {t("overviewTab.llmModelNotSetHint")}
+                  {current.jurisdiction}
                 </span>
-              );
-            }
-            const current = models.find((m) => m.name === selected.llm_model);
-            return current?.jurisdiction ? (
-              <span className="mt-1 block text-[11px] text-tertiary">
-                {current.jurisdiction}
-              </span>
-            ) : null;
-          })()}
+              ) : null;
+            })()}
+          </Field>
+        </div>
+      </div>
+
+      <div className="rounded-[14px] border border-line bg-card p-4">
+        <Field label={t("overviewTab.description")}>
+          <Textarea
+            value={selected.description || ""}
+            onChange={(e) => setSelected({ ...selected, description: e.target.value })}
+            rows={2}
+          />
         </Field>
       </div>
 
-      <Field label={t("overviewTab.description")}>
-        <Textarea
-          value={selected.description || ""}
-          onChange={(e) => setSelected({ ...selected, description: e.target.value })}
-          rows={2}
-        />
-      </Field>
-
-      <div className="grid grid-cols-2 gap-4 border-t border-line pt-4">
-        <div>
+      <div className="grid grid-cols-2 gap-4">
+        <div className="rounded-[14px] border border-line bg-card p-4">
           <p className="eyebrow">{t("overviewTab.owner")}</p>
           <p className="mt-1 text-sm text-primary">
             {(() => {
@@ -81,7 +87,7 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
           </p>
           <p className="mt-0.5 text-[11px] text-tertiary">{t("overviewTab.ownerLocked")}</p>
         </div>
-        <div>
+        <div className="rounded-[14px] border border-line bg-card p-4">
           <p className="eyebrow">{t("overviewTab.agentType")}</p>
           <p className="mt-1 text-sm text-primary">
             {selected.agent_type === "deep_research"
@@ -96,7 +102,7 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
         </div>
       </div>
 
-      <label className="flex cursor-pointer items-start gap-3 border border-line bg-card px-3 py-3">
+      <label className="flex cursor-pointer items-start gap-3 rounded-[14px] border border-line bg-card px-4 py-3.5">
         <input
           type="checkbox"
           checked={selected.memory_enabled || false}
@@ -112,7 +118,7 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
       </label>
 
       {selected.agent_type === "deep_research" && selected.research_config && (
-        <div className="space-y-4 border border-brand-border bg-brand-soft p-4">
+        <div className="space-y-4 rounded-[14px] border border-brand-border bg-brand-soft p-4">
           <div className="flex items-center gap-2 text-sm font-semibold text-brand">
             <Workflow className="h-4 w-4" />
             {t("overviewTab.deepResearchConfiguration")}
@@ -279,8 +285,9 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
       )}
 
       {selected.agent_type !== "deep_research" && (
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-baseline justify-between">
+        <div className="rounded-[14px] border border-line bg-card p-4">
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-baseline justify-between">
             <span className="eyebrow">{t("overviewTab.instructionsSystemPrompt")}</span>
             <span className="text-xs text-tertiary tabular-nums">
               {(() => {
@@ -300,6 +307,7 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
             className="font-mono text-[13px] leading-relaxed"
             placeholder={t("overviewTab.systemPromptPlaceholder")}
           />
+          </div>
         </div>
       )}
     </div>
@@ -380,7 +388,7 @@ function LegalConfigSection({ selected, setSelected }: LegalConfigSectionProps) 
   };
 
   return (
-    <div className="space-y-4 border border-brand-border bg-brand-soft p-4">
+    <div className="space-y-4 rounded-[14px] border border-brand-border bg-brand-soft p-4">
       <div className="flex items-center gap-2 text-sm font-semibold text-brand">
         <Scale className="h-4 w-4" />
         {t("overviewTab.legalConfiguration")}

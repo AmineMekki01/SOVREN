@@ -20,7 +20,7 @@ interface THProps extends ThHTMLAttributes<HTMLTableCellElement> {
 export function TH({ children, align = "left", className, ...props }: THProps) {
   return (
     <th
-      className={cn("eyebrow px-2 py-2 font-medium", align === "right" ? "text-right" : "text-left", className)}
+      className={cn("eyebrow px-3 py-2.5 font-medium", align === "right" ? "text-right" : "text-left", className)}
       {...props}
     >
       {children}
@@ -45,7 +45,7 @@ export function TCell({ children, align = "left", numeric = false, className, ..
   return (
     <td
       className={cn(
-        "px-2 py-2.5 text-sm",
+        "px-3 py-2.5 text-sm",
         numeric && "tabular-nums",
         align === "right" ? "text-right" : "text-left",
         className

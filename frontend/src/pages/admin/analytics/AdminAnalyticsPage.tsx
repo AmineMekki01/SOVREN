@@ -171,7 +171,7 @@ function buildSeries<T extends { agent_slug: string; date: string }>(
   return agents
     .map((a) => ({
       key: a.slug,
-      label: a.slug,
+      label: a.name || a.slug,
       points: points.filter((p) => p.agent_slug === a.slug).map((p) => ({ x: p.date, y: toY(p) })),
     }))
     .filter((s) => s.points.length > 0);
@@ -239,6 +239,14 @@ export default function AdminAnalyticsPage() {
   }
 
   const rows = buildLeaderboard({ agents, adoptionSummary, tenantUserCount, feedback, errors, retention, modelBreakdown });
+  const totalMessages = adoptionSummary.reduce((sum, row) => sum + row.conversations, 0);
+  const totalCredits = modelBreakdown.reduce((sum, row) => sum + row.credits, 0);
+  const statCards = [
+    { label: t("analytics.statMessages"), value: totalMessages },
+    { label: t("analytics.statAgents"), value: agents.length },
+    { label: t("analytics.statCredits"), value: totalCredits },
+    { label: t("analytics.statUsers"), value: tenantUserCount },
+  ];
   const adoptionSeries = buildSeries(agents, adoption, (p) => p.active_users);
   const feedbackSeries = buildSeries(agents, feedback, (p) =>
     p.thumbs_up + p.thumbs_down > 0 ? pct(p.thumbs_up, p.thumbs_up + p.thumbs_down) : 0
@@ -247,7 +255,7 @@ export default function AdminAnalyticsPage() {
   const retentionSeries: ChartSeries[] = agents
     .map((a) => ({
       key: a.slug,
-      label: a.slug,
+      label: a.name || a.slug,
       points: retention
         .filter((p) => p.agent_slug === a.slug)
         .sort((x, y) => x.weeks_since_first_use - y.weeks_since_first_use)
@@ -256,7 +264,7 @@ export default function AdminAnalyticsPage() {
     .filter((s) => s.points.length > 0);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <AdminPageHeader title={t("analytics.title")} description={t("analytics.description")}>
         <div className="flex items-center gap-2">
           <Select value={days} onChange={(e) => setDays(Number(e.target.value))} className="h-8 w-auto text-xs">
@@ -279,6 +287,17 @@ export default function AdminAnalyticsPage() {
           {error}
         </div>
       )}
+
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        {statCards.map((stat) => (
+          <div key={stat.label} className="rounded-[14px] border border-line bg-card p-4 shadow-sm">
+            <p className="text-[11.5px] text-tertiary">{stat.label}</p>
+            <p className="mt-2 text-2xl font-semibold tracking-tight text-primary tabular-nums">
+              {stat.value.toLocaleString()}
+            </p>
+          </div>
+        ))}
+      </div>
 
       <Card padding="sm" className={loading ? "opacity-60 transition-opacity" : "transition-opacity"}>
         <h3 className="mb-1 text-sm font-semibold text-primary">{t("analytics.leaderboardTitle")}</h3>
@@ -345,7 +364,7 @@ export default function AdminAnalyticsPage() {
                                 })
                           }
                         >
-                          <Tag variant={scoreTier(r.adoptionScore)}>
+                          <Tag variant={scoreTier(r.adoptionScore)} dot>
                             <span className="tabular-nums">{r.adoptionScore}</span> · {t(TIER_LABEL_KEY[scoreTier(r.adoptionScore)])}
                           </Tag>
                         </HoverTip>

@@ -47,7 +47,7 @@ export default function VersionsTab({ versions, publishedVersionId, restoring, o
                         v{v.version_number}
                       </button>
                       {v.id === publishedVersionId && (
-                        <Tag variant="success">{t("versionsTab.live")}</Tag>
+                        <Tag variant="success" dot>{t("versionsTab.live")}</Tag>
                       )}
                     </div>
                   </TCell>

@@ -13,6 +13,7 @@ describe("MultiSeriesChart", () => {
       />
     );
     expect(container.querySelectorAll("polyline").length).toBe(2);
+    expect(container.querySelector("polyline")?.getAttribute("points")).toContain("600,");
     expect(screen.getByText("hr")).toBeInTheDocument();
     expect(screen.getByText("legal")).toBeInTheDocument();
   });

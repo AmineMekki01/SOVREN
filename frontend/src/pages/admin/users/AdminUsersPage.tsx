@@ -183,7 +183,7 @@ export default function AdminUsers() {
           {t("users.loading")}
         </div>
       ) : (
-        <div className="overflow-x-auto border border-line bg-card">
+        <div className="overflow-hidden overflow-x-auto rounded-[14px] border border-line bg-card shadow-sm">
           <Table>
             <THead>
               <TH>{t("users.columnEmail")}</TH>
@@ -212,7 +212,12 @@ export default function AdminUsers() {
                   : "success";
                 return (
                   <TRow key={u.id}>
-                    <TCell className="text-secondary">{u.email}</TCell>
+                    <TCell className="flex items-center gap-2.5 text-secondary">
+                        <span className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full bg-avatar-soft text-[9px] font-semibold text-brand">
+                          {u.email.slice(0, 2).toUpperCase()}
+                        </span>
+                        <span>{u.email}</span>
+                      </TCell>
                     <TCell>
                       <Select
                         value={u.role}
@@ -227,7 +232,7 @@ export default function AdminUsers() {
                       </Select>
                     </TCell>
                     <TCell>
-                      <Tag variant={statusVariant}>{statusLabel}</Tag>
+                      <Tag variant={statusVariant} dot>{statusLabel}</Tag>
                     </TCell>
                     <TCell align="right">
                       {isPendingInvite ? (

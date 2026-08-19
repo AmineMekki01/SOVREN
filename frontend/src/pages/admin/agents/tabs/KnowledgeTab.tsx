@@ -34,7 +34,7 @@ export default function KnowledgeTab({ selected, setSelected, sources, uploadSet
           </p>
         </div>
         <p className="mb-3 text-xs text-tertiary">{t("knowledgeTab.connectedSourcesHint")}</p>
-        <div className="border border-line">
+        <div className="overflow-hidden rounded-[14px] border border-line bg-card">
           {sources.length === 0 && (
             <p className="p-3 text-xs text-tertiary">{t("knowledgeTab.noSourcesConfigured")}</p>
           )}
@@ -94,7 +94,7 @@ export default function KnowledgeTab({ selected, setSelected, sources, uploadSet
         </Field>
 
         <label
-          className={`border border-line bg-card px-3 py-3 ${uploadsAvailable ? "cursor-pointer" : "cursor-not-allowed opacity-60"}`}
+          className={`rounded-[14px] border border-line bg-card px-4 py-3.5 ${uploadsAvailable ? "cursor-pointer" : "cursor-not-allowed opacity-60"}`}
           title={uploadsAvailable ? "" : t("knowledgeTab.enableUploadsFirst")}
         >
           <div className="flex items-start gap-2">

@@ -138,7 +138,7 @@ export default function AdminAuditLog() {
           {t("auditLog.loading")}
         </div>
       ) : entries.length > 0 ? (
-        <div className="overflow-x-auto rounded-2xl border border-line/60 bg-card shadow-sm">
+        <div className="overflow-hidden overflow-x-auto rounded-xl border border-line bg-card shadow-sm">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-line/60 text-left text-[10px] font-semibold uppercase tracking-wide text-tertiary">

@@ -43,7 +43,7 @@ function niceTicks(maxValue: number, maxTickCount = 5): number[] {
 
 export default function MultiSeriesChart({
   series,
-  height = 208,
+  height = 180,
   unit = "count",
 }: {
   series: ChartSeries[];
@@ -73,6 +73,9 @@ export default function MultiSeriesChart({
   function xPct(i: number): number {
     return allDates.length > 1 ? (i / (allDates.length - 1)) * 100 : 50;
   }
+  function xCoord(i: number): number {
+    return (xPct(i) / 100) * width;
+  }
   function yPct(value: number): number {
     return 100 - (value / chartTop) * 100;
   }
@@ -85,7 +88,7 @@ export default function MultiSeriesChart({
     allDates.forEach((d, i) => {
       if (!byDate.has(d)) return;
       const val = Number(byDate.get(d));
-      parts.push(`${xPct(i)},${yPct(val)}`);
+      parts.push(`${xCoord(i)},${yPct(val)}`);
       lastIdx = i;
       lastVal = val;
     });
@@ -102,13 +105,13 @@ export default function MultiSeriesChart({
   }
 
   const showLegend = series.length >= 2;
-  const showEndLabels = series.length <= 3;
+  const showEndLabels = false;
   const showArea = series.length === 1;
 
   return (
     <div>
       <div className="flex w-full" style={{ height }}>
-        <div data-testid="y-axis" className="flex w-16 shrink-0 flex-col justify-between pr-3 text-right">
+        <div data-testid="y-axis" className="flex w-9 shrink-0 flex-col justify-between pr-2 text-right">
           {[...ticks].reverse().map((t) => (
             <span key={t} className="text-[10px] leading-none tabular-nums text-tertiary">
               {formatValue(t, unit)}
@@ -124,7 +127,7 @@ export default function MultiSeriesChart({
           {ticks.map((t) => (
             <div
               key={t}
-              className="absolute left-0 right-0 border-t border-line"
+              className="absolute left-0 right-0 border-t border-chart-line"
               style={{ top: `${yPct(t)}%` }}
             />
           ))}
@@ -138,7 +141,7 @@ export default function MultiSeriesChart({
                 return (
                   <polygon
                     key={`area-${s.key}`}
-                    points={`${xPct(firstIdx)},100 ${c.path} ${xPct(c.lastIdx)},100`}
+                    points={`${xCoord(firstIdx)},100 ${c.path} ${xCoord(c.lastIdx)},100`}
                     fill={SERIES_COLORS[i % SERIES_COLORS.length]}
                     fillOpacity={0.1}
                     stroke="none"
@@ -170,7 +173,7 @@ export default function MultiSeriesChart({
             return (
               <div
                 key={`end-${s.key}`}
-                className="pointer-events-none absolute flex -translate-y-1/2 items-center gap-1.5"
+                className="pointer-events-none absolute hidden -translate-y-1/2 items-center gap-1.5"
                 style={{ left: `${xPct(c.lastIdx)}%`, top: `${yPct(c.lastVal)}%` }}
               >
                 <span
@@ -224,16 +227,16 @@ export default function MultiSeriesChart({
           )}
         </div>
       </div>
-      <div className="mt-1 flex justify-between border-t border-line px-2 pl-16 pt-2">
+      <div className="mt-1 flex justify-between border-t border-chart-line px-2 pl-9 pt-2">
         <span className="text-[10px] text-tertiary">{fmtX(allDates[0])}</span>
         {allDates.length > 1 && (
           <span className="text-[10px] text-tertiary">{fmtX(allDates[allDates.length - 1])}</span>
         )}
       </div>
       {showLegend && (
-        <div className="mt-3 flex flex-wrap gap-3 pl-16">
+        <div className="mt-3 flex flex-wrap gap-3 pl-9">
           {series.map((s, i) => (
-            <div key={s.key} className="flex items-center gap-1.5 text-xs text-secondary">
+            <div key={s.key} className="flex items-center gap-1.5 text-[11.5px] text-secondary">
               <span className="h-2 w-2 rounded-full" style={{ backgroundColor: SERIES_COLORS[i % SERIES_COLORS.length] }} />
               {s.label}
             </div>

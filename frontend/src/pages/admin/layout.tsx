@@ -4,8 +4,8 @@ import { Bell, Bot, BookOpen, ChevronRight, Cpu, Flag, HardDrive, History, KeyRo
 import AccountMenu from "@/components/AccountMenu";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import NotificationBell from "@/components/NotificationBell";
-import { useAuth } from "@/stores/auth";
 import SovrenMark from "@/components/SovrenMark";
+import { useAuth } from "@/stores/auth";
 
 const navGroups = [
   {
@@ -99,23 +99,27 @@ export default function AdminLayout() {
       : navGroups.filter((g) => g.labelKey !== "adminNav.groupTeam");
 
   return (
-    <div className="flex h-screen bg-canvas text-primary">
+    <div className="flex h-screen overflow-hidden bg-canvas text-primary">
       {/* Sidebar */}
-      <aside className="w-64 border-r-2 border-line bg-canvas flex flex-col">
+      <aside className="flex w-60 shrink-0 flex-col border-r border-line bg-card">
         {/* Brand header */}
-        <div className="flex items-center gap-3 px-5 py-5 border-b-2 border-line">
-          <SovrenMark className="h-8 w-8 shrink-0" />
-          <div>
-            <span className="font-semibold text-sm text-primary tracking-tight">{t("adminNav.panelTitle")}</span>
-            <p className="eyebrow mt-0.5">{t("adminNav.panelSubtitle")}</p>
+        <div className="border-b border-line p-2">
+          <div className="flex items-center gap-2.5 rounded-lg border border-line px-3 py-3">
+            <SovrenMark className="h-6 w-6 shrink-0" />
+            <div className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-semibold tracking-tight text-primary">
+                {auth.user?.tenant_name ?? t("adminNav.panelTitle")}
+              </span>
+              <span className="hidden text-[10px] text-tertiary">{t("adminNav.panelSubtitle")}</span>
+            </div>
           </div>
         </div>
 
         {/* Navigation */}
-        <nav className="flex-1 px-3 py-4 overflow-y-auto">
+        <nav className="flex-1 overflow-y-auto px-3 py-4">
           {visibleNavGroups.map((group) => (
             <div key={group.labelKey} className="mb-5">
-              <p className="eyebrow px-3 mb-1.5">
+              <p className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-tertiary">
                 {t(group.labelKey)}
               </p>
               <div className="space-y-0.5">
@@ -128,13 +132,13 @@ export default function AdminLayout() {
                       key={l.to}
                       to={l.to}
                       className={
-                        "group flex items-center gap-3 border-l-2 py-2.5 pl-2.5 pr-3 text-sm transition " +
+                        "group flex items-center gap-2.5 rounded-lg py-2 pl-2.5 pr-2 text-[12.5px] transition " +
                         (active
-                          ? "border-brand bg-hover font-medium text-primary"
+                          ? "border-brand border-l-0 bg-brand-soft font-medium text-brand"
                           : "border-transparent text-secondary hover:bg-hover hover:text-primary")
                       }
                     >
-                      <Icon className={`h-[18px] w-[18px] transition-colors ${active ? "text-brand" : "text-tertiary group-hover:text-secondary"}`} />
+                      <Icon className={`h-4 w-4 transition-colors ${active ? "text-brand" : "text-tertiary group-hover:text-secondary"}`} />
                       <span className="leading-tight">{t(l.labelKey)}</span>
                     </Link>
                   );
@@ -147,39 +151,43 @@ export default function AdminLayout() {
         {/* Sovren staff only: cross over to the platform plane. Customers never
             see this, and PlatformLayout + the API both re-check. */}
         {auth.user?.is_platform_staff && (
-          <div className="px-3 pt-3 border-t border-line">
+          <div className="border-t border-line px-3 pt-2">
             <Link
               to="/platform"
-              className="group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-secondary transition-all duration-200 hover:bg-amber-500/10 hover:text-primary"
+              className="group flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-secondary transition hover:bg-warning-soft hover:text-primary"
             >
-              <ShieldCheck className="h-[18px] w-[18px] text-amber-500" />
+              <ShieldCheck className="h-4 w-4 text-warning" />
               <span className="leading-tight">{t("adminNav.sovrenConsole")}</span>
             </Link>
           </div>
         )}
 
         {/* Back to chat */}
-        <div className="flex items-center gap-2 px-3 pb-2 border-t border-line pt-3">
+        <div className="border-t border-line px-3 py-2">
           <Link
             to="/"
-            className="group flex flex-1 items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-secondary hover:bg-hover hover:text-primary transition-all duration-200"
+            className="group flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-secondary transition hover:bg-hover hover:text-primary"
           >
-            <MessageSquare className="h-[18px] w-[18px] text-tertiary group-hover:text-secondary transition-colors" />
+            <MessageSquare className="h-4 w-4 text-tertiary group-hover:text-secondary" />
             <span className="leading-tight">{t("adminNav.backToChat")}</span>
           </Link>
         </div>
 
-        <NotificationBell category="admin" viewAllPath="/admin/notifications" />
-        <AccountMenu />
+        <div className="relative">
+          <NotificationBell category="admin" viewAllPath="/admin/notifications" compact />
+          <AccountMenu />
+        </div>
       </aside>
 
       {/* Main content */}
-      <main className="flex-1 overflow-auto bg-card">
-        <div className="mx-auto w-full p-8">
-          <Breadcrumbs />
-          <ErrorBoundary resetKey={location.pathname}>
-            <Outlet />
-          </ErrorBoundary>
+      <main className="min-w-0 flex-1 overflow-auto bg-canvas p-3 sm:p-4">
+        <div className="min-h-full w-full bg-app-surface">
+          <div className="p-5 sm:p-7">
+            <Breadcrumbs />
+            <ErrorBoundary resetKey={location.pathname}>
+              <Outlet />
+            </ErrorBoundary>
+          </div>
         </div>
       </main>
     </div>

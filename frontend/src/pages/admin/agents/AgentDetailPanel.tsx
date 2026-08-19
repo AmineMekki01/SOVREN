@@ -212,7 +212,7 @@ export default function AgentDetailPanel(props: Props) {
 
   return (
     <div className="flex-1 min-w-0 h-full">
-      <div className="flex h-full flex-col border border-line bg-card">
+      <div className="flex h-full flex-col rounded-2xl border border-line bg-card shadow-sm">
         <div className="flex items-center justify-between gap-4 border-b border-line px-5 py-4">
           <div className="flex min-w-0 items-center gap-3">
             <button
@@ -223,7 +223,7 @@ export default function AgentDetailPanel(props: Props) {
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center bg-brand text-xs font-extrabold text-white">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-ink text-[10px] font-bold text-white">
               {(s.name || s.slug).slice(0, 2).toUpperCase()}
             </div>
             <div className="min-w-0">
@@ -231,9 +231,9 @@ export default function AgentDetailPanel(props: Props) {
                 <h2 className="truncate text-lg font-extrabold tracking-tight text-primary">{s.name || s.slug}</h2>
                 {s.is_published ? (
                   hasDraftChanges(s) ? (
-                    <Tag variant="accent">{t("detailPanel.modified")}</Tag>
+                    <Tag variant="warning" dot>{t("detailPanel.modified")}</Tag>
                   ) : (
-                    <Tag variant="success">{t("detailPanel.published")}</Tag>
+                    <Tag variant="success" dot>{t("detailPanel.published")}</Tag>
                   )
                 ) : (
                   <Tag variant="neutral">{t("detailPanel.draft")}</Tag>
@@ -282,7 +282,7 @@ export default function AgentDetailPanel(props: Props) {
         )}
 
         <div className="flex flex-1 min-h-0">
-          <nav className="w-64 shrink-0 overflow-y-auto border-r border-line bg-canvas py-3">
+          <nav className="w-[230px] shrink-0 overflow-y-auto border-r border-line bg-card py-3">
             {GROUPS.map((group) => {
               const keysInGroup = group.tabs.filter((k) => visibleTabs.some((vt) => vt.key === k));
               if (keysInGroup.length === 0) return null;
@@ -299,13 +299,13 @@ export default function AgentDetailPanel(props: Props) {
                         key={key}
                         onClick={() => props.setActiveTab(key)}
                         className={cn(
-                          "flex w-full items-center gap-2 border-l-2 py-2 pl-3.5 pr-4 text-left text-sm transition",
+                          "flex w-full items-center gap-2 rounded-lg py-2 pl-3.5 pr-3 text-left text-[12.5px] transition",
                           active
-                            ? "border-brand bg-hover font-medium text-primary"
+                            ? "border-brand border-l-0 bg-hover font-medium text-primary"
                             : "border-transparent text-secondary hover:bg-hover hover:text-primary"
                         )}
                       >
-                        <Icon className={cn("h-4 w-4 shrink-0", active ? "text-brand" : "text-tertiary")} />
+                        <Icon className="hidden" />
                         <span className="min-w-0 flex-1 truncate">{tab.label}</span>
                         {meta && (
                           <span className={cn("shrink-0 text-[10.5px] tabular-nums", meta.empty ? "text-brand" : "text-tertiary")}>
@@ -320,7 +320,7 @@ export default function AgentDetailPanel(props: Props) {
             })}
           </nav>
 
-          <div className="flex-1 overflow-y-auto p-5 space-y-4">
+          <div className="flex-1 overflow-y-auto bg-app-surface p-5 space-y-4">
             {props.activeTab === "overview" && (
               <OverviewTab selected={s} setSelected={props.setSelected} users={props.users} models={props.models} />
             )}
@@ -387,7 +387,7 @@ export default function AgentDetailPanel(props: Props) {
           </div>
         </div>
 
-        <div className="flex items-center gap-3 border-t border-line bg-soft px-5 py-3">
+        <div className="flex items-center gap-3 border-t border-line bg-card px-5 py-3">
           <span className={cn("h-2 w-2 shrink-0", props.isDirty ? "bg-brand" : "bg-line")} />
           <p className="text-sm text-secondary">
             {props.isDirty ? t("detailPanel.unsavedChanges") : t("detailPanel.noUnsavedChanges")}

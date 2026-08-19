@@ -10,7 +10,7 @@ import { useTheme } from "@/stores/theme";
 
 const VARIANTS = {
   brand: {
-    avatar: "bg-gradient-to-br from-indigo-500/20 to-violet-500/20 text-brand ring-1 ring-line/60",
+    avatar: "bg-avatar-soft text-brand ring-1 ring-brand/10",
   },
   platform: {
     avatar: "bg-gradient-to-br from-amber-500/20 to-orange-500/20 text-amber-500 ring-1 ring-white/5",
@@ -57,7 +57,7 @@ export default function AccountMenu({ variant = "brand", compact = false }: Acco
             : "flex w-full items-center gap-2.5 px-4 py-3 text-left transition hover:bg-hover"
         }
       >
-        <div className={`flex h-8 w-8 shrink-0 items-center justify-center text-xs font-semibold uppercase ${colors.avatar}`}>
+        <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold uppercase ${colors.avatar}`}>
           {auth.user?.email[0] ?? "?"}
         </div>
         {!compact && (
@@ -70,7 +70,7 @@ export default function AccountMenu({ variant = "brand", compact = false }: Acco
       {menuOpen && (
         <div
           className={
-            "animate-scale-in absolute z-50 overflow-hidden border border-line bg-popover py-1 shadow-lg " +
+            "animate-scale-in absolute z-50 overflow-hidden rounded-xl border border-line bg-popover py-1 shadow-lg " +
             (compact ? "right-0 top-full mt-1 w-48" : "bottom-full left-2 right-2 mb-1")
           }
         >

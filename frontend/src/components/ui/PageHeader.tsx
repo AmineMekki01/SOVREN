@@ -23,17 +23,17 @@ export default function PageHeader({
   children,
 }: PageHeaderProps) {
   return (
-    <div className="mb-8 flex items-start justify-between gap-4">
+    <div className="mb-6 flex items-start justify-between gap-4">
       <div className="flex items-start gap-3.5">
         {Icon && (
-          <div className={cn("flex h-11 w-11 shrink-0 items-center justify-center ring-1 ring-line", iconBg)}>
+          <div className={cn("hidden h-10 w-10 shrink-0 items-center justify-center rounded-lg ring-1 ring-line", iconBg)}>
             <Icon className={cn("h-5 w-5", iconColor)} />
           </div>
         )}
         <div className="min-w-0 pt-0.5">
           {eyebrow && <p className="eyebrow mb-1">{eyebrow}</p>}
-          <h1 className="text-xl font-extrabold tracking-tight text-primary">{title}</h1>
-          {description && <p className="mt-1 text-sm text-tertiary">{description}</p>}
+          <h1 className="text-[19px] font-semibold tracking-tight text-primary">{title}</h1>
+          {description && <p className="mt-1 text-[12.5px] text-tertiary">{description}</p>}
         </div>
       </div>
       {children && <div className="flex shrink-0 items-center gap-2 pt-1">{children}</div>}

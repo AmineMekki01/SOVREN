@@ -85,7 +85,7 @@ export default function MemoryPanel({ agentSlug, agentName, onClose }: MemoryPan
   };
 
   return (
-    <aside className="flex h-full w-80 shrink-0 flex-col border-l-2 border-line bg-canvas">
+    <aside className="flex h-full w-[300px] shrink-0 flex-col border-l border-line bg-card">
       <div className="flex items-start justify-between gap-2 border-b border-line px-4 py-3">
         <div>
           <p className="eyebrow text-brand">{t("chat.memoryPanel.eyebrow")}</p>
@@ -128,9 +128,9 @@ export default function MemoryPanel({ agentSlug, agentName, onClose }: MemoryPan
             {current.length > 0 && (
               <>
                 <p className="eyebrow mb-2 mt-3">{t("chat.memoryPanel.currentSection")}</p>
-                <ul>
+                <ul className="space-y-2">
                   {current.map((m) => (
-                    <li key={m.id} className="border-t border-line py-3 first:border-t-0">
+                    <li key={m.id} className="rounded-lg border border-line bg-app-surface p-3">
                       <p className="text-sm leading-relaxed text-primary">{m.content}</p>
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                         <span className="text-[11px] text-tertiary">{m.category}</span>
@@ -161,9 +161,9 @@ export default function MemoryPanel({ agentSlug, agentName, onClose }: MemoryPan
             {superseded.length > 0 && (
               <>
                 <p className="eyebrow mb-2 mt-4">{t("chat.memoryPanel.supersededSection")}</p>
-                <ul>
+                <ul className="space-y-2">
                   {superseded.map((m) => (
-                    <li key={m.id} className="border-t border-line py-3 opacity-60 first:border-t-0">
+                    <li key={m.id} className="rounded-lg border border-line bg-app-surface p-3 opacity-60">
                       <p className="text-sm leading-relaxed text-primary line-through">{m.content}</p>
                       <p className="mt-1 text-[11px] text-tertiary">
                         {t("chat.memoryPanel.replaced", { date: formatLearned(m.updated_at) })}
