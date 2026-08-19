@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import AccountMenu from "./AccountMenu";
 import { useAuth } from "@/stores/auth";
 import { useTheme } from "@/stores/theme";
@@ -30,6 +31,14 @@ function makeUser(overrides: Partial<User> = {}): User {
   };
 }
 
+function renderMenu() {
+  return render(
+    <MemoryRouter>
+      <AccountMenu />
+    </MemoryRouter>
+  );
+}
+
 describe("AccountMenu", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -44,7 +53,7 @@ describe("AccountMenu", () => {
   });
 
   it("renders the user's email, role, and avatar initial on the closed trigger", () => {
-    render(<AccountMenu />);
+    renderMenu();
 
     expect(screen.getByText("amine@example.com")).toBeInTheDocument();
     expect(screen.getByText("admin")).toBeInTheDocument();
@@ -53,14 +62,14 @@ describe("AccountMenu", () => {
 
   it("falls back to '?' for the avatar when there is no user", () => {
     useAuth.setState({ user: null });
-    render(<AccountMenu />);
+    renderMenu();
 
     expect(screen.getByText("?")).toBeInTheDocument();
   });
 
   it("clicking the trigger opens the menu, revealing theme, language, settings, and logout controls", async () => {
     const user = userEvent.setup();
-    render(<AccountMenu />);
+    renderMenu();
 
     await user.click(screen.getByText("amine@example.com"));
 
@@ -70,9 +79,21 @@ describe("AccountMenu", () => {
     expect(screen.getByText("actions.logout")).toBeInTheDocument();
   });
 
+  it("the About Sovren link points at the public /home page and closes the menu when clicked", async () => {
+    const user = userEvent.setup();
+    renderMenu();
+
+    await user.click(screen.getByText("amine@example.com"));
+    const aboutLink = screen.getByRole("link", { name: "actions.aboutSovren" });
+    expect(aboutLink).toHaveAttribute("href", "/home");
+
+    await user.click(aboutLink);
+    expect(screen.queryByText("actions.logout")).not.toBeInTheDocument();
+  });
+
   it("clicking the theme control toggles the real theme store and closes the menu", async () => {
     const user = userEvent.setup();
-    render(<AccountMenu />);
+    renderMenu();
 
     await user.click(screen.getByText("amine@example.com"));
     await user.click(screen.getByText("theme.lightMode"));
@@ -84,7 +105,7 @@ describe("AccountMenu", () => {
   it("selecting a language via LangSwitch calls updatePreferredLanguage", async () => {
     const user = userEvent.setup();
     vi.mocked(api.updatePreferredLanguage).mockResolvedValue(makeUser({ preferred_language: "fr" }));
-    render(<AccountMenu />);
+    renderMenu();
 
     await user.click(screen.getByText("amine@example.com"));
     await user.click(screen.getByRole("button", { name: "fr" }));
@@ -94,7 +115,7 @@ describe("AccountMenu", () => {
 
   it("clicking settings opens the account settings modal and closes the dropdown", async () => {
     const user = userEvent.setup();
-    render(<AccountMenu />);
+    renderMenu();
 
     await user.click(screen.getByText("amine@example.com"));
     await user.click(screen.getByText("accountSettings.title"));
@@ -105,7 +126,7 @@ describe("AccountMenu", () => {
 
   it("clicking logout calls the real auth store's logout", async () => {
     const user = userEvent.setup();
-    render(<AccountMenu />);
+    renderMenu();
 
     await user.click(screen.getByText("amine@example.com"));
     await user.click(screen.getByText("actions.logout"));
@@ -116,7 +137,7 @@ describe("AccountMenu", () => {
 
   it("clicking outside the menu closes it", async () => {
     const user = userEvent.setup();
-    render(<AccountMenu />);
+    renderMenu();
 
     await user.click(screen.getByText("amine@example.com"));
     expect(screen.getByText("actions.logout")).toBeInTheDocument();

@@ -74,6 +74,7 @@ export default function App() {
         element={user ? <Navigate to="/" replace /> : <LoginPage />}
       />
       <Route path="/" element={user ? <ErrorBoundary resetKey={location.pathname}><ChatPage /></ErrorBoundary> : <HomePage />} />
+      <Route path="/home" element={<HomePage />} />
       <Route path="/about" element={<AboutPage />} />
       <Route path="/pricing" element={<PricingPage />} />
       <Route path="/request-access" element={<RequestAccessPage />} />

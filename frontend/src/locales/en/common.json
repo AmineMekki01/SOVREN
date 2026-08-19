@@ -4,7 +4,8 @@
     "refresh": "Refresh",
     "save": "Save",
     "cancel": "Cancel",
-    "loading": "Loading…"
+    "loading": "Loading…",
+    "aboutSovren": "About Sovren"
   },
   "notifications": {
     "bellLabel": "Notifications",

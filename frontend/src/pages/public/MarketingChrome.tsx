@@ -4,13 +4,14 @@ import LangSwitch from "@/components/LangSwitch";
 import SovrenMark from "@/components/SovrenMark";
 import ThemeToggle from "@/pages/public/ThemeToggle";
 import { useLang } from "@/lib/i18n";
+import { useAuth } from "@/stores/auth";
 
 /** The wordmark. */
 export function Wordmark({ compact = false }: { compact?: boolean }) {
   const { t } = useLang();
   return (
     <Link
-      to="/"
+      to="/home"
       className="group inline-flex items-center gap-2.5 rounded leading-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand"
     >
       <SovrenMark className="h-8 w-8 shrink-0" />
@@ -31,6 +32,7 @@ export function Wordmark({ compact = false }: { compact?: boolean }) {
  */
 export function MarketingNav() {
   const { t } = useLang();
+  const user = useAuth((s) => s.user);
 
   const linkClass = ({ isActive }: { isActive: boolean }) =>
     `text-sm transition-colors rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand ${
@@ -46,7 +48,7 @@ export function MarketingNav() {
         <Wordmark compact />
 
         <div className="flex items-center gap-4 sm:gap-6">
-          <NavLink to="/" end className={linkClass}>
+          <NavLink to="/home" end className={linkClass}>
             {t({ fr: "Accueil", en: "Home" })}
           </NavLink>
           <NavLink to="/about" className={linkClass}>
@@ -62,7 +64,7 @@ export function MarketingNav() {
           <ThemeToggle />
 
           <NavLink
-            to="/login"
+            to={user ? "/" : "/login"}
             className={({ isActive }) =>
               `rounded-full px-4 py-1.5 text-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
                 isActive
@@ -71,7 +73,7 @@ export function MarketingNav() {
               }`
             }
           >
-            {t({ fr: "Se connecter", en: "Sign in" })}
+            {user ? t({ fr: "Ouvrir l'application", en: "Open app" }) : t({ fr: "Se connecter", en: "Sign in" })}
           </NavLink>
         </div>
       </nav>
@@ -81,6 +83,7 @@ export function MarketingNav() {
 
 export function MarketingFooter() {
   const { t } = useLang();
+  const user = useAuth((s) => s.user);
   return (
     <footer className="sov-rule mt-4">
       <div className="mx-auto flex max-w-6xl flex-col gap-8 px-6 py-12 sm:flex-row sm:items-end sm:justify-between">
@@ -101,8 +104,8 @@ export function MarketingFooter() {
             <Link to="/pricing" className="sov-muted text-sm transition-colors hover:text-primary">
               {t({ fr: "Tarifs", en: "Pricing" })}
             </Link>
-            <Link to="/login" className="sov-muted text-sm transition-colors hover:text-primary">
-              {t({ fr: "Se connecter", en: "Sign in" })}
+            <Link to={user ? "/" : "/login"} className="sov-muted text-sm transition-colors hover:text-primary">
+              {user ? t({ fr: "Ouvrir l'application", en: "Open app" }) : t({ fr: "Se connecter", en: "Sign in" })}
             </Link>
           </div>
           <span className="sov-mark">{t({ fr: "France · Union européenne", en: "France · European Union" })}</span>

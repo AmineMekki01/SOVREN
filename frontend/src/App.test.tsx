@@ -121,6 +121,20 @@ describe("App", () => {
     expect(screen.getByText("STUB:HomePage")).toBeInTheDocument();
   });
 
+  it("shows HomePage at /home when authenticated", () => {
+    useAuth.setState({ user: makeUser() });
+    renderAt("/home");
+
+    expect(screen.getByText("STUB:HomePage")).toBeInTheDocument();
+  });
+
+  it("shows HomePage at /home when not authenticated", () => {
+    useAuth.setState({ user: null });
+    renderAt("/home");
+
+    expect(screen.getByText("STUB:HomePage")).toBeInTheDocument();
+  });
+
   it("redirects /accept-invite to / when authenticated", () => {
     useAuth.setState({ user: makeUser() });
     renderAt("/accept-invite");

@@ -82,7 +82,7 @@ describe("RequestAccessPage", () => {
     await user.click(screen.getByRole("button", { name: "Send request" }));
 
     expect(await screen.findByText("Request received.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Back to home" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "Back to home" })).toHaveAttribute("href", "/home");
   });
 
   it("shows an error message when the submission fails", async () => {

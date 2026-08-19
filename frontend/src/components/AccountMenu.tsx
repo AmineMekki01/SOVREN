@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { LogOut, Moon, Settings, Sun } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Info, LogOut, Moon, Settings, Sun } from "lucide-react";
 
 import AccountSettingsModal from "@/components/AccountSettingsModal";
 import LangSwitch from "@/components/LangSwitch";
@@ -101,6 +102,14 @@ export default function AccountMenu({ variant = "brand", compact = false }: Acco
             <Settings className="h-3.5 w-3.5 text-tertiary" />
             {t("accountSettings.title")}
           </button>
+          <Link
+            to="/home"
+            onClick={() => setMenuOpen(false)}
+            className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs text-secondary hover:bg-hover"
+          >
+            <Info className="h-3.5 w-3.5 text-tertiary" />
+            {t("actions.aboutSovren")}
+          </Link>
           <div className="my-1 h-px bg-line" />
           <button
             onClick={auth.logout}
