@@ -569,6 +569,7 @@ export default function AdminAgents() {
                 setSelected(a);
                 baselineRef.current = a;
                 setActiveTab("overview");
+                setShowAnnouncePrompt(false);
                 navigate(`/admin/agents/${slug}/overview`);
               }
             }}

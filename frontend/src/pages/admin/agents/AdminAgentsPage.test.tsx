@@ -506,6 +506,27 @@ describe("AdminAgentsPage", () => {
     );
   });
 
+  it("switching to a different agent dismisses the deploy announce prompt", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listAgentSettings).mockResolvedValue([
+      makeAgent({ id: "agent-1", slug: "hr", name: "HR" }),
+      makeAgent({ id: "agent-2", slug: "sales", name: "Sales" }),
+    ]);
+    render(<AdminAgentsPage />);
+
+    await user.click(await screen.findByText("HR"));
+    await user.click(screen.getByText("deploy-detail"));
+    await waitFor(() =>
+      expect(screen.getByTestId("detail-show-announce-prompt")).toHaveTextContent("true")
+    );
+
+    await user.click(screen.getByText("close-detail"));
+    await user.click(await screen.findByText("Sales"));
+
+    expect(screen.getByTestId("detail-slug")).toHaveTextContent("sales");
+    expect(screen.getByTestId("detail-show-announce-prompt")).toHaveTextContent("false");
+  });
+
   it("viewing and restoring a version call the corresponding api functions", async () => {
     const user = userEvent.setup();
     render(<AdminAgentsPage />);
