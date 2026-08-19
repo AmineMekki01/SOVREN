@@ -26,6 +26,12 @@ export interface LegalConfig {
   template_filename: string;
 }
 
+export interface AgentLabel {
+  id: string;
+  slug: string;
+  name: string | null;
+}
+
 export interface AgentSetting {
   id: string;
   slug: string;
@@ -485,6 +491,7 @@ export interface AgentFeedbackSummary {
 export const agentsApi = {
   // Admin agent settings
   listAgentSettings: () => request<AgentSetting[]>("/admin/agents"),
+  getAgentLabels: () => request<AgentLabel[]>("/admin/agents/labels"),
   createAgentSetting: (body: AgentSettingCreate) =>
     request<AgentSetting>("/admin/agents", { method: "POST", body: JSON.stringify(body) }),
   updateAgentSetting: (slug: string, body: AgentSettingUpdate) =>

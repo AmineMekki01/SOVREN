@@ -592,3 +592,94 @@ async def test_update_credit_plan_rejects_alert_threshold_out_of_range(client, a
         json={"monthly_credits": 1000, "alert_threshold_pct": 0},
     )
     assert zero.status_code == 422
+
+
+async def test_analyst_can_read_usage_summary(client, analyst_headers):
+    res = await client.get("/api/admin/usage/summary", headers=analyst_headers)
+    assert res.status_code == 200
+
+
+async def test_analyst_can_read_credit_plan(client, analyst_headers, session_factory, default_tenant_row):
+    from app.models import TenantCreditPlan
+
+    async with session_factory() as session:
+        session.add(TenantCreditPlan(tenant_id=default_tenant_row, monthly_credits=1000))
+        await session.commit()
+
+    res = await client.get("/api/admin/usage/credit-plan", headers=analyst_headers)
+    assert res.status_code == 200
+
+
+async def test_analyst_cannot_update_credit_plan(client, analyst_headers):
+    res = await client.put(
+        "/api/admin/usage/credit-plan", headers=analyst_headers,
+        json={"monthly_credits": 5000, "alert_threshold_pct": 80, "overage_enabled": False},
+    )
+    assert res.status_code == 403
+
+
+async def test_analyst_can_read_usage_timeseries(client, analyst_headers):
+    res = await client.get("/api/admin/usage/timeseries?days=7", headers=analyst_headers)
+    assert res.status_code == 200
+
+
+async def test_analyst_can_read_adoption(client, analyst_headers):
+    res = await client.get("/api/admin/usage/adoption?days=30", headers=analyst_headers)
+    assert res.status_code == 200
+
+
+async def test_analyst_can_read_adoption_summary(client, analyst_headers):
+    res = await client.get("/api/admin/usage/adoption-summary?days=30", headers=analyst_headers)
+    assert res.status_code == 200
+
+
+async def test_analyst_can_read_model_breakdown_by_agent(client, analyst_headers):
+    res = await client.get("/api/admin/usage/model-breakdown-by-agent", headers=analyst_headers)
+    assert res.status_code == 200
+
+
+async def test_analyst_can_read_error_rate(client, analyst_headers):
+    res = await client.get("/api/admin/usage/error-rate?days=30", headers=analyst_headers)
+    assert res.status_code == 200
+
+
+@pytest.mark.pg
+async def test_analyst_can_read_retention(pg_session_factory, monkeypatch):
+    """Same SQLite limitation as test_retention_computes_week_over_week_cohort_retention_per_agent
+    above (date_trunc isn't available outside Postgres) -- calls the router
+    function directly against a real Postgres session rather than over HTTP,
+    with an analyst-role user, to prove the AnalystUser dependency swap on
+    this endpoint doesn't reject analysts."""
+    import uuid as uuid_mod
+    from app.core.security import hash_password
+    from app.core.tenant_context import reset_current_tenant, set_current_tenant
+    from app.db import session as db_session
+    from app.domains.usage.routers import usage as usage_router
+    from app.models import Tenant
+
+    monkeypatch.setattr(db_session, "async_session_factory", pg_session_factory)
+
+    tenant_id = uuid_mod.uuid4()
+    async with pg_session_factory() as s:
+        s.add(Tenant(id=tenant_id, slug="retention-analyst-pg", name="Retention Analyst Co"))
+        analyst = User(
+            tenant_id=tenant_id, email="ret-analyst@example.com",
+            password_hash=hash_password("x"), role="analyst",
+        )
+        s.add(analyst)
+        await s.commit()
+        await s.refresh(analyst)
+
+    token = set_current_tenant(tenant_id)
+    try:
+        async with db_session.tenant_scoped_session() as scoped_db:
+            points = await usage_router.get_usage_retention(user=analyst, db=scoped_db, weeks=4)
+    finally:
+        reset_current_tenant(token)
+
+    assert points == []
+
+
+async def test_analyst_can_read_recent_usage(client, analyst_headers):
+    res = await client.get("/api/admin/usage/recent", headers=analyst_headers)
+    assert res.status_code == 200

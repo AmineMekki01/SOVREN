@@ -14,9 +14,9 @@ export interface DbUser {
 
 export const usersApi = {
   listUsers: () => request<DbUser[]>("/admin/users"),
-  inviteUser: (body: { email: string; role: "user" | "admin" | "ai_admin" }) =>
+  inviteUser: (body: { email: string; role: "user" | "admin" | "ai_admin" | "analyst" }) =>
     request<DbUser>("/admin/users/invite", { method: "POST", body: JSON.stringify(body) }),
-  updateUser: (id: string, body: { role?: "user" | "admin" | "ai_admin"; is_active?: boolean }) =>
+  updateUser: (id: string, body: { role?: "user" | "admin" | "ai_admin" | "analyst"; is_active?: boolean }) =>
     request<DbUser>(`/admin/users/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }),
   resendInvite: (id: string) =>
     request<DbUser>(`/admin/users/${encodeURIComponent(id)}/resend-invite`, { method: "POST" }),

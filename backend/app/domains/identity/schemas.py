@@ -72,12 +72,12 @@ class UserPreferencesUpdate(BaseModel):
 class UserInviteCreate(BaseModel):
     """Body for inviting a new teammate into the current tenant."""
     email: EmailStr
-    role: Literal["user", "admin", "ai_admin"] = "user"
+    role: Literal["user", "admin", "ai_admin", "analyst"] = "user"
 
 
 class UserRoleUpdate(BaseModel):
     """Body for changing an existing teammate's role or active state."""
-    role: Literal["user", "admin", "ai_admin"] | None = None
+    role: Literal["user", "admin", "ai_admin", "analyst"] | None = None
     is_active: bool | None = None
 
 

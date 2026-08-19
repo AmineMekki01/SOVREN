@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import AdminAnalytics, { buildLeaderboard, computeAdoptionScore, scoreTier } from "./AdminAnalyticsPage";
-import type { AgentSetting } from "@/pages/admin/agents/api";
+import type { AgentLabel } from "@/pages/admin/agents/api";
 import type {
   AdoptionSummaryPoint,
   AgentModelBreakdown,
@@ -13,7 +13,7 @@ import type {
 
 vi.mock("@/lib/api", () => ({
   api: {
-    listAgentSettings: vi.fn(),
+    getAgentLabels: vi.fn(),
     getAdoption: vi.fn(),
     getAdoptionSummary: vi.fn(),
     getModelBreakdownByAgent: vi.fn(),
@@ -25,8 +25,8 @@ vi.mock("@/lib/api", () => ({
 
 import { api } from "@/lib/api";
 
-function makeAgent(overrides: Partial<AgentSetting> = {}): AgentSetting {
-  return { slug: "hr", name: "HR Assistant", ...overrides } as AgentSetting;
+function makeAgent(overrides: Partial<AgentLabel> = {}): AgentLabel {
+  return { slug: "hr", name: "HR Assistant", ...overrides } as AgentLabel;
 }
 
 describe("computeAdoptionScore", () => {
@@ -143,14 +143,14 @@ describe("buildLeaderboard", () => {
   });
 });
 
-function makeAgentList(): AgentSetting[] {
+function makeAgentList(): AgentLabel[] {
   return [makeAgent({ slug: "hr", name: "HR Assistant" })];
 }
 
 describe("AdminAnalyticsPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(api.listAgentSettings).mockResolvedValue(makeAgentList());
+    vi.mocked(api.getAgentLabels).mockResolvedValue(makeAgentList());
     vi.mocked(api.getAdoption).mockResolvedValue([
       { date: "2026-01-01", agent_slug: "hr", active_users: 4, conversations: 6 },
     ]);
@@ -173,7 +173,7 @@ describe("AdminAnalyticsPage", () => {
   });
 
   it("shows a loading state before data resolves", () => {
-    vi.mocked(api.listAgentSettings).mockReturnValue(new Promise(() => {}));
+    vi.mocked(api.getAgentLabels).mockReturnValue(new Promise(() => {}));
     const { container } = render(<AdminAnalytics />);
     expect(container.querySelector(".animate-spin")).toBeInTheDocument();
   });
@@ -188,7 +188,7 @@ describe("AdminAnalyticsPage", () => {
   });
 
   it("shows an em dash for an agent absent from every dataset", async () => {
-    vi.mocked(api.listAgentSettings).mockResolvedValue([
+    vi.mocked(api.getAgentLabels).mockResolvedValue([
       ...makeAgentList(),
       makeAgent({ slug: "quiet", name: "Quiet Agent" }),
     ]);
@@ -215,8 +215,8 @@ describe("AdminAnalyticsPage", () => {
 
   it("an earlier in-flight fetch resolving after a newer one does not clobber the newer result", async () => {
     const user = userEvent.setup();
-    let resolveSecond!: (v: AgentSetting[]) => void;
-    vi.mocked(api.listAgentSettings)
+    let resolveSecond!: (v: AgentLabel[]) => void;
+    vi.mocked(api.getAgentLabels)
       .mockResolvedValueOnce(makeAgentList())
       .mockImplementationOnce(() => new Promise((resolve) => { resolveSecond = resolve; }))
       .mockResolvedValueOnce([makeAgent({ slug: "final", name: "Final Agent" })]);
@@ -235,7 +235,7 @@ describe("AdminAnalyticsPage", () => {
   });
 
   it("shows an error banner when loading fails", async () => {
-    vi.mocked(api.listAgentSettings).mockRejectedValue(new Error("Analytics unavailable"));
+    vi.mocked(api.getAgentLabels).mockRejectedValue(new Error("Analytics unavailable"));
     render(<AdminAnalytics />);
     expect(await screen.findByText("Analytics unavailable")).toBeInTheDocument();
   });

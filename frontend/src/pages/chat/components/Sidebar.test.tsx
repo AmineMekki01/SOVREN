@@ -189,6 +189,15 @@ describe("Sidebar", () => {
     expect(screen.getByText("chat.sidebar.adminPanel")).toBeInTheDocument();
   });
 
+  it("shows the admin panel link for an analyst too, so they have a way to reach it", () => {
+    act(() => {
+      useAuth.setState({ user: makeUser({ role: "analyst" }) });
+    });
+    renderSidebar();
+
+    expect(screen.getByText("chat.sidebar.adminPanel")).toBeInTheDocument();
+  });
+
   it("deleting a conversation via its options menu confirms first, then calls onDelete", async () => {
     const user = userEvent.setup();
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);

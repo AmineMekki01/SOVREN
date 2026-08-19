@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import AdminUsage from "./AdminUsagePage";
+import { useAuth } from "@/stores/auth";
 import type { CreditPlan, RecentUsageItem, UsageSummary, UsageTimeseriesPoint } from "@/lib/api";
 
 vi.mock("@/lib/api", () => ({
@@ -57,10 +58,23 @@ function makeRecentItem(overrides: Partial<RecentUsageItem> = {}): RecentUsageIt
 describe("AdminUsagePage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useAuth.setState({ user: { id: "u1", email: "admin@example.com", role: "admin", is_active: true, created_at: "2026-01-01T00:00:00Z" } });
     vi.mocked(api.getUsageSummary).mockResolvedValue(makeSummary());
     vi.mocked(api.getUsageTimeseries).mockResolvedValue(makeTimeseries());
     vi.mocked(api.getRecentUsage).mockResolvedValue([makeRecentItem()]);
     vi.mocked(api.getCreditPlan).mockResolvedValue(makeCreditPlan());
+  });
+
+  afterEach(() => {
+    useAuth.setState({ user: null });
+  });
+
+  it("hides the plan settings tab for an analyst", async () => {
+    useAuth.setState({ user: { id: "u2", email: "analyst@example.com", role: "analyst", is_active: true, created_at: "2026-01-01T00:00:00Z" } });
+    render(<AdminUsage />);
+
+    await screen.findByText("250 / 1000");
+    expect(screen.queryByRole("button", { name: "usage.planSettingsTab" })).not.toBeInTheDocument();
   });
 
   it("shows a loading state before data resolves", () => {

@@ -83,13 +83,20 @@ export default function AdminLayout() {
   const location = useLocation();
   const { t } = useTranslation();
 
-  if (!auth.isAdmin() && !auth.isAIAdmin()) {
+  if (!auth.isAdmin() && !auth.isAIAdmin() && !auth.isAnalyst()) {
     return <Navigate to="/" replace />;
   }
 
   const visibleNavGroups = auth.isAdmin()
     ? navGroups
-    : navGroups.filter((g) => g.labelKey !== "adminNav.groupTeam");
+    : auth.isAnalyst()
+      ? navGroups
+          .filter((g) => g.labelKey === "adminNav.groupMonitoring")
+          .map((g) => ({
+            ...g,
+            items: g.items.filter((i) => i.to === "/admin/usage" || i.to === "/admin/analytics"),
+          }))
+      : navGroups.filter((g) => g.labelKey !== "adminNav.groupTeam");
 
   return (
     <div className="flex h-screen bg-canvas text-primary">

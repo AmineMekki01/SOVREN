@@ -41,6 +41,13 @@ import RequestAccessPage from "@/pages/public/RequestAccessPage";
 import { useAuth } from "@/stores/auth";
 import ErrorBoundary from "@/components/ErrorBoundary";
 
+function AdminIndexRedirect() {
+  // Analysts can't see /admin/agents (403) -- send them to the one section
+  // they actually have access to instead of the default admin landing page.
+  const { isAnalyst } = useAuth();
+  return <Navigate to={isAnalyst() ? "/admin/usage" : "/admin/agents"} replace />;
+}
+
 function FullScreenSpinner() {
   const { t } = useTranslation();
   return (
@@ -102,7 +109,7 @@ export default function App() {
         <Route path="llm-settings" element={<PlatformLlmSettings />} />
       </Route>
       <Route path="/admin" element={<AdminLayout />}>
-        <Route index element={<Navigate to="/admin/agents" replace />} />
+        <Route index element={<AdminIndexRedirect />} />
         <Route path="agents" element={<AdminAgents />} />
         <Route path="agents/:agentSlug" element={<AdminAgents />} />
         <Route path="agents/:agentSlug/:tab" element={<AdminAgents />} />

@@ -13,6 +13,7 @@ class UserRole(StrEnum):
     USER = "user"
     ADMIN = "admin"
     AI_ADMIN = "ai_admin"
+    ANALYST = "analyst"
 
 
 class User(Base):
