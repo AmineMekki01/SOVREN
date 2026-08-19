@@ -356,6 +356,33 @@ async def test_create_agent_rejects_a_second_agent_of_a_singleton_type(
     assert "deep_research" in res.json()["detail"]
 
 
+async def test_create_agent_returns_a_clean_409_when_a_concurrent_create_wins_the_race(
+    client, admin_headers, session_factory, monkeypatch,
+):
+    """Two requests deploying the same singleton agent at once can both pass
+    the pre-check above before either commits. The slug's unique constraint
+    is the real backstop -- this forces the commit to fail the way the
+    second, losing request's would, and confirms it surfaces as the same
+    friendly 409 rather than an uncaught IntegrityError (raw 500)."""
+    from sqlalchemy.exc import IntegrityError
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    await _seed_upload_settings(session_factory, monkeypatch)
+
+    async def _commit_loses_the_race(self, *args, **kwargs):
+        raise IntegrityError("INSERT", {}, Exception("duplicate key value violates unique constraint"))
+
+    monkeypatch.setattr(AsyncSession, "commit", _commit_loses_the_race)
+
+    res = await client.post(
+        "/api/admin/agents",
+        headers=admin_headers,
+        json={"slug": "whatever-the-admin-typed", "name": "Research", "agent_type": "deep_research"},
+    )
+    assert res.status_code == 409
+    assert "deep_research" in res.json()["detail"]
+
+
 async def test_update_agent_type_rejects_switching_to_a_singleton_type_already_taken(
     client, admin_headers, session_factory,
 ):

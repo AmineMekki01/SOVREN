@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request, UploadFile, status
 from pydantic import BaseModel
 from sqlalchemy import func, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import noload
 
 from app.domains.agents.catalogue import (
@@ -307,7 +308,16 @@ async def create_agent_setting(
         data["allowed_users"] = allowed_users
     row = AgentSettings(**data)
     db.add(row)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        if agent_type in SINGLETON_AGENT_SLUGS:
+            raise HTTPException(
+                status_code=409,
+                detail=f"An agent of type '{agent_type}' already exists -- only one is allowed per tenant.",
+            )
+        raise HTTPException(status_code=409, detail="Agent slug already exists")
     await db.refresh(row)
 
     runtime = getattr(request.app.state, "runtime", None)
