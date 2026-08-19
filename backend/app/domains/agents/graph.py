@@ -243,7 +243,7 @@ def get_builtin_chat_spec() -> AgentSpec:
     )
 
 
-def _clean_citations(text: str) -> str:
+def clean_citations(text: str) -> str:
     """Deduplicate adjacent duplicate citations like [1][1] → [1] and [1], [1] → [1]."""
     while True:
         new_text = re.sub(r"(\[\d+\])(?:\s*,\s*|\s*)\1", r"\1", text)
@@ -1765,7 +1765,7 @@ def _build_standard_agent_node(
         _extract_and_record_tokens(response, spec.slug, effective_model_name, state)
 
         raw_text = as_text(getattr(response, "content", response))
-        cleaned_text = _clean_citations(raw_text)
+        cleaned_text = clean_citations(raw_text)
         if cleaned_text != raw_text and hasattr(response, "content"):
             msg_cls = response.__class__
             kwargs: dict = {"content": cleaned_text}
@@ -1777,7 +1777,7 @@ def _build_standard_agent_node(
 
         result = {
             "messages": [response],
-            "response_text": _clean_citations(raw_text),
+            "response_text": clean_citations(raw_text),
             "sources": state.get("sources"),
             "step_count": (state.get("step_count") or 0) + 1,
             "mode": mode,
@@ -1938,7 +1938,7 @@ def _has_tool_calls(state: AgentState) -> bool:
     return bool(tc)
 
 
-def _extract_mention(text: str, registry: dict[str, AgentSpec]) -> str | None:
+def extract_mention(text: str, registry: dict[str, AgentSpec]) -> str | None:
     """Look for @slug in user text and return the matched agent slug if valid"""
     idx = text.find("@")
     if idx == -1:
@@ -2098,7 +2098,7 @@ def make_router_node(
                 logger.info("Router: orchestrator synthesizing via %s", orchestrator)
                 return {"current_agent": orchestrator}
 
-        mention = _extract_mention(last_user_msg, allowed_registry)
+        mention = extract_mention(last_user_msg, allowed_registry)
         if mention:
             logger.info("Router: @mention detected -> %s", mention)
             return {"current_agent": mention}

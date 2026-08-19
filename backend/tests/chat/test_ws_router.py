@@ -1,8 +1,10 @@
 """Tests for the deep-research WebSocket chat endpoint (app/domains/chat/routers/ws.py).
 
 _authenticate_ws and the tenant-scoping regression already have dedicated
-coverage in test_chat_ws_tenant_scoping.py. This file covers the rest:
-_agent_visible, the chat_ws connection loop, and the two message handlers.
+coverage in test_chat_ws_tenant_scoping.py. agent_visible (shared with chat.py
+and the Slack integration) has its own coverage in
+tests/agents/test_visibility.py. This file covers the rest: the chat_ws
+connection loop and the two message handlers.
 
 The endpoint bypasses FastAPI dependency injection entirely (it opens its own
 sessions via async_session_factory()/tenant_scoped_session()), so these tests
@@ -85,63 +87,6 @@ async def _seed_agent(session_factory, slug="researcher", **kwargs):
 
 def _make_user_obj(role="user", email="x@example.com"):
     return User(id=uuid.uuid4(), email=email, role=role, password_hash="x")
-
-
-# ---------------------------------------------------------------------------
-# _agent_visible
-# ---------------------------------------------------------------------------
-
-
-def test_agent_visible_admin_bypasses_everything():
-    agent = AgentSettings(slug="a", name="A", is_published=False, visibility="admin_only")
-    admin = _make_user_obj(role="admin")
-    assert chat_ws._agent_visible(agent, admin) is True
-
-
-def test_agent_visible_ai_admin_bypasses_everything():
-    agent = AgentSettings(slug="a", name="A", is_published=False)
-    ai_admin = _make_user_obj(role="ai_admin")
-    assert chat_ws._agent_visible(agent, ai_admin) is True
-
-
-def test_agent_visible_unpublished_hidden_from_regular_user():
-    agent = AgentSettings(slug="a", name="A", is_published=False, visibility="all")
-    user = _make_user_obj()
-    assert chat_ws._agent_visible(agent, user) is False
-
-
-def test_agent_visible_beta_users_allow_list():
-    agent = AgentSettings(slug="a", name="A", is_published=True, beta_users=["beta@example.com"])
-    allowed = _make_user_obj(email="beta@example.com")
-    denied = _make_user_obj(email="other@example.com")
-    assert chat_ws._agent_visible(agent, allowed) is True
-    assert chat_ws._agent_visible(agent, denied) is False
-
-
-def test_agent_visible_visibility_all():
-    agent = AgentSettings(slug="a", name="A", is_published=True, visibility="all")
-    user = _make_user_obj()
-    assert chat_ws._agent_visible(agent, user) is True
-
-
-def test_agent_visible_visibility_admin_only():
-    agent = AgentSettings(slug="a", name="A", is_published=True, visibility="admin_only")
-    user = _make_user_obj()
-    assert chat_ws._agent_visible(agent, user) is False
-
-
-def test_agent_visible_visibility_restricted():
-    agent = AgentSettings(slug="a", name="A", is_published=True, visibility="restricted", allowed_users=["ok@example.com"])
-    allowed = _make_user_obj(email="ok@example.com")
-    denied = _make_user_obj(email="nope@example.com")
-    assert chat_ws._agent_visible(agent, allowed) is True
-    assert chat_ws._agent_visible(agent, denied) is False
-
-
-def test_agent_visible_unknown_visibility_denied():
-    agent = AgentSettings(slug="a", name="A", is_published=True, visibility="bogus")
-    user = _make_user_obj()
-    assert chat_ws._agent_visible(agent, user) is False
 
 
 # ---------------------------------------------------------------------------

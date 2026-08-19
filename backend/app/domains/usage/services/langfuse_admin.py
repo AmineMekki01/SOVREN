@@ -129,6 +129,13 @@ def _to_trace_detail_out(trace) -> TraceDetailOut:
     )
 
 
+def extract_trace_id(trace_url: str) -> str | None:
+    """Message.trace_url stores the full Langfuse browser URL; Langfuse's API
+    takes the bare trace id, which is the trailing /trace/<id> path segment."""
+    parts = trace_url.rstrip("/").split("/trace/")
+    return parts[1] if len(parts) == 2 and parts[1] else None
+
+
 def get_trace_detail(trace_id: str, tenant_id: uuid.UUID | str) -> TraceDetailOut | None:
     """Fetch one trace from Langfuse, scoped to `tenant_id`.
 

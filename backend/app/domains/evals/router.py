@@ -6,7 +6,6 @@ from fastapi import APIRouter, HTTPException, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
-from app.domains.usage.routers.traces import _extract_trace_id
 from app.api.deps import AIAdminUser, DbSession
 from app.core.config import settings as app_settings
 from app.core.rate_limit import limiter
@@ -19,7 +18,7 @@ from app.models import (
     AgentSettings,
 )
 from app.domains.usage.schemas import TraceDetailOut
-from app.domains.usage.services.langfuse_admin import get_trace_detail
+from app.domains.usage.services.langfuse_admin import extract_trace_id, get_trace_detail
 from app.domains.evals.schemas import (
     AgentEvalResultOut,
     AgentEvalRunCreate,
@@ -416,7 +415,7 @@ async def get_eval_result_trace(
     if result is None or result.run_id != run.id or not result.trace_url:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No trace available for this result")
 
-    trace_id = _extract_trace_id(result.trace_url)
+    trace_id = extract_trace_id(result.trace_url)
     if trace_id is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No trace available for this result")
 

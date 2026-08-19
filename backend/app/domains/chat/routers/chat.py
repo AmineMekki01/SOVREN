@@ -13,8 +13,9 @@ from app.domains.agents.content import as_text
 from app.core.pricing import estimate_message_cost_usd, usd_cost_to_billed_eur
 from app.domains.agents.catalogue import DEFAULT_MODEL
 from app.domains.agents.context import auto_select_mode
-from app.domains.agents.graph import _clean_citations, build_graph
+from app.domains.agents.graph import build_graph, clean_citations
 from app.domains.agents.runtime import RuntimeDep
+from app.domains.agents.services.visibility import agent_visible
 from app.domains.chat.routers.conversations import get_owned_conversation
 from app.domains.chat.routers.uploads import _sanitize_filename
 from app.domains.chat.services.credits import check_and_reserve_credit, release_tenant_credit_reservation
@@ -43,25 +44,6 @@ _TOOL_DETAIL_ARG = {
 }
 
 _MAX_STEP_DETAIL_LEN = 100
-
-def _agent_visible(row: AgentSettings, user) -> bool:
-    """Return True if the agent is visible to the given user."""
-    if user.role in (UserRole.ADMIN, UserRole.AI_ADMIN):
-        return True
-    if not row.is_published:
-        return False
-
-    beta = row.beta_users or []
-    if beta:
-        return user.email in beta
-    if row.visibility == "all":
-        return True
-    if row.visibility == "admin_only":
-        return False
-    if row.visibility == "restricted":
-        allowed = row.allowed_users or []
-        return user.email in allowed
-    return False
 
 
 @router.get("/agents", response_model=list[AgentOut])
@@ -93,7 +75,7 @@ async def list_agents(user: CurrentUser, db: DbSession) -> list[AgentOut]:
             memory_enabled=bool(r.memory_enabled),
         )
         for r in rows
-        if _agent_visible(r, user)
+        if agent_visible(r, user)
     ]
 
 
@@ -399,7 +381,7 @@ def _make_stream_response(
                                                 break
 
                         if output.get("response_text"):
-                            assistant_text = _clean_citations(as_text(output["response_text"]))
+                            assistant_text = clean_citations(as_text(output["response_text"]))
                         if not assistant_text:
                             node_messages = output.get("messages", [])
                             for msg in reversed(node_messages):
@@ -407,7 +389,7 @@ def _make_stream_response(
                                 if msg_type in ("ai", "assistant"):
                                     text = _chunk_text(msg)
                                     if text:
-                                        assistant_text = _clean_citations(text)
+                                        assistant_text = clean_citations(text)
                                         break
 
             yield {"event": "agent", "data": json.dumps({"agent": routed_agent})}
@@ -421,7 +403,7 @@ def _make_stream_response(
                 if isinstance(final_values, dict):
                     state_text = final_values.get("response_text")
                     if state_text:
-                        assistant_text = _clean_citations(as_text(state_text))
+                        assistant_text = clean_citations(as_text(state_text))
                         logger.warning(
                             "Captured assistant text from final state conv=%s len=%d preview=%s",
                             conversation_id,
@@ -435,7 +417,7 @@ def _make_stream_response(
                         if msg_type in ("ai", "assistant"):
                             text = _chunk_text(m)
                             if text:
-                                assistant_text = _clean_citations(text)
+                                assistant_text = clean_citations(text)
                                 break
 
             if assistant_text:
@@ -630,7 +612,7 @@ async def chat_stream(
         logger.info("Direct mode: entry=%s for conv=%s", entry_agent, conversation_id)
 
     agent_row = await db.scalar(select(AgentSettings).where(AgentSettings.slug == agent))
-    if user.role != UserRole.ADMIN and agent_row and not _agent_visible(agent_row, user):
+    if user.role != UserRole.ADMIN and agent_row and not agent_visible(agent_row, user):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"You do not have access to agent '{agent}'",
@@ -655,7 +637,7 @@ async def chat_stream(
 
     result = await db.execute(select(AgentSettings))
     user_allowed_slugs = [
-        row.slug for row in result.scalars().all() if _agent_visible(row, user)
+        row.slug for row in result.scalars().all() if agent_visible(row, user)
     ]
 
     msg = Message(
@@ -875,7 +857,7 @@ async def answer_pending_question(
     agent = owner_agent_slug or default_agent
 
     result_db = await db.execute(select(AgentSettings))
-    user_allowed_slugs = [row.slug for row in result_db.scalars().all() if _agent_visible(row, user)]
+    user_allowed_slugs = [row.slug for row in result_db.scalars().all() if agent_visible(row, user)]
 
     qa_lines = []
     for node in workflow_definition.get("nodes", []):
@@ -997,7 +979,7 @@ async def regenerate_response(
 
     entry_agent = agent
     agent_row = await db.scalar(select(AgentSettings).where(AgentSettings.slug == agent))
-    if user.role != UserRole.ADMIN and agent_row and not _agent_visible(agent_row, user):
+    if user.role != UserRole.ADMIN and agent_row and not agent_visible(agent_row, user):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"You do not have access to agent '{agent}'",
@@ -1005,7 +987,7 @@ async def regenerate_response(
 
     result = await db.execute(select(AgentSettings))
     user_allowed_slugs = [
-        row.slug for row in result.scalars().all() if _agent_visible(row, user)
+        row.slug for row in result.scalars().all() if agent_visible(row, user)
     ]
 
     needs_title = conversation.title is None
@@ -1130,7 +1112,7 @@ async def edit_message(
 
     entry_agent = agent
     agent_row = await db.scalar(select(AgentSettings).where(AgentSettings.slug == agent))
-    if user.role != UserRole.ADMIN and agent_row and not _agent_visible(agent_row, user):
+    if user.role != UserRole.ADMIN and agent_row and not agent_visible(agent_row, user):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"You do not have access to agent '{agent}'",
@@ -1138,7 +1120,7 @@ async def edit_message(
 
     result = await db.execute(select(AgentSettings))
     user_allowed_slugs = [
-        row.slug for row in result.scalars().all() if _agent_visible(row, user)
+        row.slug for row in result.scalars().all() if agent_visible(row, user)
     ]
 
     needs_title = conversation.title is None

@@ -18,9 +18,9 @@ from app.core.tenant_task import TenantTask
 from app.core.tracing import new_langfuse_handler, trace_config, trace_url_from_id
 from app.db.celery_session import run_async, tenant_scoped_session
 from app.domains.agents.content import as_text
-from app.domains.agents.graph import CHAT_AGENT_SLUG, _clean_citations, _extract_mention, build_graph, get_builtin_chat_spec
+from app.domains.agents.graph import CHAT_AGENT_SLUG, build_graph, clean_citations, extract_mention, get_builtin_chat_spec
 from app.domains.agents.runtime import build_graph_config
-from app.domains.chat.routers.chat import _agent_visible
+from app.domains.agents.services.visibility import agent_visible
 from app.domains.chat.services.titles import generate_title
 from app.domains.connectors.service import decrypt_credentials
 from app.integrations.slack import SlackService
@@ -61,7 +61,7 @@ def _parse_mention(text: str, registry: dict) -> tuple[str | None, str]:
     """Strip the bot's own <@ID> mention and an optional @agent_slug token,
     returning (agent_slug_or_None, remaining_question_text)."""
     stripped = _BOT_MENTION_RE.sub("", text or "", count=1)
-    agent_slug = _extract_mention(stripped, registry)
+    agent_slug = extract_mention(stripped, registry)
     question = stripped
     if agent_slug:
         match = re.search(r"@" + re.escape(agent_slug), stripped, re.IGNORECASE)
@@ -233,7 +233,7 @@ async def _handle(connector_id: str, event: dict) -> None:
             question = "Hello"
 
         agent_row = await db.scalar(select(AgentSettings).where(AgentSettings.slug == agent_slug))
-        if agent_row is not None and not _agent_visible(agent_row, user):
+        if agent_row is not None and not agent_visible(agent_row, user):
             await slack.post_message(channel, f"You don't have access to agent `{agent_slug}`.", thread_ts=thread_ts)
             return
 
@@ -281,7 +281,7 @@ async def _handle(connector_id: str, event: dict) -> None:
         history_messages.append(HumanMessage(content=llm_content))
 
         user_allowed_slugs = [
-            row.slug for row in (await db.scalars(select(AgentSettings))).all() if _agent_visible(row, user)
+            row.slug for row in (await db.scalars(select(AgentSettings))).all() if agent_visible(row, user)
         ]
 
         graph = build_graph(checkpointer=None, agent_registry=registry, agent_settings=agent_settings_map, workflows=workflows)
@@ -359,7 +359,7 @@ async def _handle(connector_id: str, event: dict) -> None:
                             if output.get("pending_charts"):
                                 charts = output["pending_charts"]
                             if output.get("response_text"):
-                                assistant_text = _clean_citations(as_text(output["response_text"]))
+                                assistant_text = clean_citations(as_text(output["response_text"]))
                             if not assistant_text:
                                 for msg in reversed(output.get("messages", [])):
                                     msg_type = getattr(msg, "type", None) if not isinstance(msg, dict) else msg.get("type")
@@ -367,7 +367,7 @@ async def _handle(connector_id: str, event: dict) -> None:
                                         content = getattr(msg, "content", None) if not isinstance(msg, dict) else msg.get("content")
                                         text = as_text(content) if content else ""
                                         if text:
-                                            assistant_text = _clean_citations(text)
+                                            assistant_text = clean_citations(text)
                                             break
                 break
             except Exception as exc:

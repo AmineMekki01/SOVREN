@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import select
 
 from app.api.deps import PlatformDb
-from app.domains.chat.routers.chat import _agent_visible
+from app.domains.agents.services.visibility import agent_visible
 from app.domains.connectors.service import decrypt_credentials
 from app.integrations.slack import SlackService, verify_slack_signature
 from app.models import AgentSettings, Connector, User
@@ -135,7 +135,7 @@ async def slack_commands(request: Request, db: PlatformDb) -> Response:
     rows = (
         await db.scalars(select(AgentSettings).where(AgentSettings.tenant_id == connector.tenant_id))
     ).all()
-    agent_options = [(row.slug, row.name or row.slug) for row in rows if _agent_visible(row, user)]
+    agent_options = [(row.slug, row.name or row.slug) for row in rows if agent_visible(row, user)]
 
     if not agent_options:
         return _ephemeral("You don't have access to any agents yet.")

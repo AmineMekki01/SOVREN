@@ -14,6 +14,7 @@ from sqlalchemy import func, select, update
 
 from app.domains.agents.deep_research import DeepResearchConfig, run_deep_research
 from app.domains.agents.runtime import AgentRuntime
+from app.domains.agents.services.visibility import agent_visible
 from app.core.config import settings
 from app.core.pricing import estimate_message_cost_usd, usd_cost_to_billed_eur
 from app.core.rate_limit import check_rate_limit
@@ -25,7 +26,7 @@ from app.domains.chat.services.credits import (
     check_and_reserve_credit,
     release_tenant_credit_reservation,
 )
-from app.models import AgentSettings, Conversation, Message, UserRole
+from app.models import AgentSettings, Conversation, Message
 from app.models.user import User
 
 logger = logging.getLogger(__name__)
@@ -70,25 +71,6 @@ async def _authenticate_ws(websocket: WebSocket) -> tuple[User, uuid.UUID | None
         if user is None:
             return None
         return user, tenant_id
-
-
-def _agent_visible(row: AgentSettings, user: User) -> bool:
-    """Check if agent is visible to user (same logic as chat.py)."""
-    if user.role in (UserRole.ADMIN, UserRole.AI_ADMIN):
-        return True
-    if not row.is_published:
-        return False
-    beta = row.beta_users or []
-    if beta:
-        return user.email in beta
-    if row.visibility == "all":
-        return True
-    if row.visibility == "admin_only":
-        return False
-    if row.visibility == "restricted":
-        allowed = row.allowed_users or []
-        return user.email in allowed
-    return False
 
 
 @router.websocket("/ws/chat/{conversation_id}")
@@ -205,7 +187,7 @@ async def _handle_message(
             }))
             return
 
-        if not _agent_visible(agent_row, user):
+        if not agent_visible(agent_row, user):
             await websocket.send_text(json.dumps({
                 "type": "error",
                 "detail": f"You do not have access to agent '{agent_slug}'",

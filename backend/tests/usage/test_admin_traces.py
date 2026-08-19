@@ -15,31 +15,30 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from app.domains.usage.routers.traces import _extract_trace_id
 from app.core.security import create_access_token
 from app.models.conversation import Conversation
 from app.models.message import Message
 from app.models.user import UserRole
 from app.domains.usage.schemas import TraceDetailOut
-from app.domains.usage.services.langfuse_admin import get_trace_detail, tenant_tag
+from app.domains.usage.services.langfuse_admin import extract_trace_id, get_trace_detail, tenant_tag
 
 
 
 # ---------------------------------------------------------------------------
-# _extract_trace_id
+# extract_trace_id
 # ---------------------------------------------------------------------------
 
 
 def test_extract_trace_id_from_url():
-    assert _extract_trace_id("http://localhost:3000/trace/abc123") == "abc123"
+    assert extract_trace_id("http://localhost:3000/trace/abc123") == "abc123"
 
 
 def test_extract_trace_id_trailing_slash():
-    assert _extract_trace_id("http://localhost:3000/trace/abc123/") == "abc123"
+    assert extract_trace_id("http://localhost:3000/trace/abc123/") == "abc123"
 
 
 def test_extract_trace_id_malformed_url():
-    assert _extract_trace_id("http://localhost:3000/not-a-trace-url") is None
+    assert extract_trace_id("http://localhost:3000/not-a-trace-url") is None
 
 
 # ---------------------------------------------------------------------------
