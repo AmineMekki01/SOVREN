@@ -244,7 +244,8 @@ async def sso_callback(request: Request, tenant_slug: str, state: str, code: str
 
 
 @router.post("/accept-invite", response_model=TokenResponse)
-async def accept_invite(body: AcceptInviteRequest, db: DbSession) -> TokenResponse:
+@limiter.limit(lambda: app_settings.rate_limit_login)
+async def accept_invite(request: Request, body: AcceptInviteRequest, db: DbSession) -> TokenResponse:
     """Complete a user invite: verify the invite token, set the real
     password, activate the account, and log the user straight in."""
     try:

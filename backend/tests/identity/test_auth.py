@@ -119,6 +119,23 @@ async def test_login_is_rate_limited(client, create_test_user, monkeypatch):
     assert res.status_code == 429
 
 
+async def test_accept_invite_is_rate_limited(client, monkeypatch):
+    """Unlike login/SSO, /auth/accept-invite had no rate limit at all --
+    an unthrottled guessing surface against the invite token if it were
+    ever short or predictable, same class of gap as test_login_is_rate_limited."""
+    from app.core.config import settings as app_settings
+
+    monkeypatch.setattr(app_settings, "rate_limit_login", "3/minute")
+
+    bad_body = {"token": "not-a-real-token", "password": "new-password-123"}
+    for _ in range(3):
+        res = await client.post("/api/auth/accept-invite", json=bad_body)
+        assert res.status_code == 401
+
+    res = await client.post("/api/auth/accept-invite", json=bad_body)
+    assert res.status_code == 429
+
+
 async def test_me_requires_auth(client):
     res = await client.get("/api/auth/me")
     assert res.status_code == 401
