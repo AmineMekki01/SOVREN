@@ -184,6 +184,11 @@ async def test_feedback_trend_returns_daily_thumbs_up_and_down_counts_per_agent(
     assert data[0]["thumbs_down"] == 1
 
 
+async def test_analyst_can_read_feedback_trend(client, analyst_headers):
+    res = await client.get("/api/admin/feedback/trend?days=30", headers=analyst_headers)
+    assert res.status_code == 200
+
+
 async def test_list_agent_feedback_admin_only(client, auth_headers):
     res = await client.get("/api/admin/agents/hr/feedback", headers=auth_headers)
     assert res.status_code == 403

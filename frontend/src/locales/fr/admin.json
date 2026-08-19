@@ -420,6 +420,7 @@
     "roleUser": "Utilisateur",
     "roleAdmin": "Admin",
     "roleAiAdmin": "Admin IA",
+    "roleAnalyst": "Analyste",
     "invite": "Envoyer l'invitation",
     "inviteSent": "Invitation envoyée à {{email}}",
     "inviteFailed": "Échec de l'envoi de l'invitation",

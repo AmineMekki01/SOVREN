@@ -406,3 +406,30 @@ async def test_invite_user_rejects_an_email_that_exists_in_a_different_tenant(pg
             assert exc_info.value.status_code == 409
     finally:
         reset_current_tenant(token)
+
+
+async def test_admin_can_invite_a_user_as_analyst(client, admin_headers, monkeypatch):
+    monkeypatch.setattr("app.domains.identity.routers.admin_users.send_user_invite", lambda **kw: _true())
+
+    res = await client.post(
+        "/api/admin/users/invite", headers=admin_headers,
+        json={"email": "newanalyst@example.com", "role": "analyst"},
+    )
+    assert res.status_code == 201
+    assert res.json()["role"] == "analyst"
+
+
+async def test_admin_can_change_a_users_role_to_analyst(client, admin_headers, session_factory):
+    from app.models.user import User, UserRole as UR
+    async with session_factory() as session:
+        u = User(email="tochange@example.com", password_hash="x", role=UR.USER)
+        session.add(u)
+        await session.commit()
+        await session.refresh(u)
+        user_id = u.id
+
+    res = await client.patch(
+        f"/api/admin/users/{user_id}", headers=admin_headers, json={"role": "analyst"},
+    )
+    assert res.status_code == 200
+    assert res.json()["role"] == "analyst"

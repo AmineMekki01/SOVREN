@@ -119,14 +119,21 @@ describe("useAuth", () => {
     expect(localStorage.getItem("token")).toBeNull();
   });
 
-  it("isAdmin and isAIAdmin reflect the current user's role", () => {
+  it("isAdmin, isAIAdmin, and isAnalyst reflect the current user's role", () => {
     useAuth.setState({ user: makeUser({ role: "admin" }) });
     expect(useAuth.getState().isAdmin()).toBe(true);
     expect(useAuth.getState().isAIAdmin()).toBe(false);
+    expect(useAuth.getState().isAnalyst()).toBe(false);
 
     useAuth.setState({ user: makeUser({ role: "ai_admin" }) });
     expect(useAuth.getState().isAdmin()).toBe(false);
     expect(useAuth.getState().isAIAdmin()).toBe(true);
+    expect(useAuth.getState().isAnalyst()).toBe(false);
+
+    useAuth.setState({ user: makeUser({ role: "analyst" }) });
+    expect(useAuth.getState().isAdmin()).toBe(false);
+    expect(useAuth.getState().isAIAdmin()).toBe(false);
+    expect(useAuth.getState().isAnalyst()).toBe(true);
 
     useAuth.setState({ user: null });
     expect(useAuth.getState().isAdmin()).toBe(false);

@@ -23,7 +23,7 @@ export default function AdminUsers() {
   const [error, setError] = useState("");
 
   const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteRole, setInviteRole] = useState<"user" | "admin" | "ai_admin">("user");
+  const [inviteRole, setInviteRole] = useState<"user" | "admin" | "ai_admin" | "analyst">("user");
   const [inviting, setInviting] = useState(false);
   const [inviteError, setInviteError] = useState("");
   const [inviteSuccess, setInviteSuccess] = useState("");
@@ -64,7 +64,7 @@ export default function AdminUsers() {
     }
   }
 
-  async function handleRoleChange(u: DbUser, role: "user" | "admin" | "ai_admin") {
+  async function handleRoleChange(u: DbUser, role: "user" | "admin" | "ai_admin" | "analyst") {
     setSavingUserId(u.id);
     try {
       const updated = await api.updateUser(u.id, { role });
@@ -156,11 +156,12 @@ export default function AdminUsers() {
           <Field label={t("users.roleLabel")}>
             <Select
               value={inviteRole}
-              onChange={(e) => setInviteRole(e.target.value as "user" | "admin" | "ai_admin")}
+              onChange={(e) => setInviteRole(e.target.value as "user" | "admin" | "ai_admin" | "analyst")}
             >
               <option value="user">{t("users.roleUser")}</option>
               <option value="admin">{t("users.roleAdmin")}</option>
               <option value="ai_admin">{t("users.roleAiAdmin")}</option>
+              <option value="analyst">{t("users.roleAnalyst")}</option>
             </Select>
           </Field>
           <Button type="submit" variant="primary" disabled={inviting || !inviteEmail.trim()}>
@@ -216,12 +217,13 @@ export default function AdminUsers() {
                       <Select
                         value={u.role}
                         disabled={isSelf || isSaving}
-                        onChange={(e) => handleRoleChange(u, e.target.value as "user" | "admin" | "ai_admin")}
+                        onChange={(e) => handleRoleChange(u, e.target.value as "user" | "admin" | "ai_admin" | "analyst")}
                         className="h-8 w-auto text-xs"
                       >
                         <option value="user">{t("users.roleUser")}</option>
                         <option value="admin">{t("users.roleAdmin")}</option>
                         <option value="ai_admin">{t("users.roleAiAdmin")}</option>
+                        <option value="analyst">{t("users.roleAnalyst")}</option>
                       </Select>
                     </TCell>
                     <TCell>

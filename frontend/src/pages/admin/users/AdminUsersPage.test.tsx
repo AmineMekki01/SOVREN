@@ -74,6 +74,14 @@ describe("AdminUsersPage", () => {
     expect(await screen.findByText("Admin Root")).toBeInTheDocument();
   });
 
+  it("offers Analyst as a role option in the invite form and the per-user role select", async () => {
+    renderPage();
+    await screen.findByText("jane@example.com");
+
+    const analystOptions = screen.getAllByRole("option", { name: "users.roleAnalyst" });
+    expect(analystOptions.length).toBeGreaterThan(0);
+  });
+
   it("loads and renders the users table", async () => {
     renderPage();
 

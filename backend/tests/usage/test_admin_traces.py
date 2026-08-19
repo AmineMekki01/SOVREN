@@ -259,3 +259,20 @@ async def test_get_message_trace_happy_path(client, session_factory):
     assert body["conversation_id"] == str(msg.conversation_id)
     assert body["agent_id"] == "hr"
     mock_get.assert_called_once_with("abc123", admin.tenant_id)
+
+
+@pytest.mark.asyncio
+async def test_analyst_can_read_a_trace(client, analyst_headers, session_factory):
+    admin = await _make_admin(session_factory)
+    msg = await _seed_message(
+        session_factory, admin, trace_url="http://localhost:3000/trace/abc123", agent_id="hr"
+    )
+    with patch(
+        "app.domains.usage.routers.traces.get_trace_detail",
+        return_value=TraceDetailOut(
+            id="abc123", name="chat", timestamp=datetime(2026, 1, 1, tzinfo=UTC),
+            latency=1.0, total_cost=0.01, input=None, output=None, observations=[],
+        ),
+    ):
+        res = await client.get(f"/api/admin/messages/{msg.id}/trace", headers=analyst_headers)
+    assert res.status_code == 200

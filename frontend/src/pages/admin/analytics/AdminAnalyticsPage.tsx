@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { RefreshCw, AlertTriangle, Info } from "lucide-react";
 import {
   api,
-  type AgentSetting,
+  type AgentLabel,
   type AdoptionPoint,
   type AdoptionSummaryPoint,
   type AgentModelBreakdown,
@@ -105,7 +105,7 @@ const TIER_LABEL_KEY: Record<ScoreTier, string> = {
 };
 
 export function buildLeaderboard(inputs: {
-  agents: AgentSetting[];
+  agents: AgentLabel[];
   adoptionSummary: AdoptionSummaryPoint[];
   tenantUserCount: number;
   feedback: FeedbackTrendPoint[];
@@ -164,7 +164,7 @@ export function buildLeaderboard(inputs: {
 }
 
 function buildSeries<T extends { agent_slug: string; date: string }>(
-  agents: AgentSetting[],
+  agents: AgentLabel[],
   points: T[],
   toY: (p: T) => number,
 ): ChartSeries[] {
@@ -180,7 +180,7 @@ function buildSeries<T extends { agent_slug: string; date: string }>(
 export default function AdminAnalyticsPage() {
   const { t } = useTranslation("admin");
   const [days, setDays] = useState(30);
-  const [agents, setAgents] = useState<AgentSetting[]>([]);
+  const [agents, setAgents] = useState<AgentLabel[]>([]);
   const [adoption, setAdoption] = useState<AdoptionPoint[]>([]);
   const [adoptionSummary, setAdoptionSummary] = useState<AdoptionSummaryPoint[]>([]);
   const [tenantUserCount, setTenantUserCount] = useState(0);
@@ -200,7 +200,7 @@ export default function AdminAnalyticsPage() {
     try {
       const weeks = Math.max(4, Math.floor(days / 7));
       const [ag, ad, asum, mb, fb, er, rt] = await Promise.all([
-        api.listAgentSettings(),
+        api.getAgentLabels(),
         api.getAdoption({ days }),
         api.getAdoptionSummary({ days }),
         api.getModelBreakdownByAgent(),

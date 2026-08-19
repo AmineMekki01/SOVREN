@@ -1261,3 +1261,30 @@ async def test_get_agent_version_wrong_agent(client, admin_headers, session_fact
 async def test_discard_draft_nonexistent_agent(client, admin_headers):
     res = await client.post("/api/admin/agents/nonexistent/discard-draft", headers=admin_headers)
     assert res.status_code == 404
+
+
+async def test_agent_labels_returns_slug_and_name_only(
+    client, admin_headers, session_factory, monkeypatch,
+):
+    await _seed_upload_settings(session_factory, monkeypatch)
+    await _seed_agent(session_factory, slug="hr", name="HR Agent")
+
+    res = await client.get("/api/admin/agents/labels", headers=admin_headers)
+    assert res.status_code == 200
+    body = res.json()
+    assert body == [{"id": body[0]["id"], "slug": "hr", "name": "HR Agent"}]
+    assert "system_prompt" not in body[0]
+
+
+async def test_agent_labels_accessible_to_analyst(client, analyst_headers, session_factory):
+    await _seed_agent(session_factory, slug="hr", name="HR Agent")
+
+    res = await client.get("/api/admin/agents/labels", headers=analyst_headers)
+    assert res.status_code == 200
+
+
+async def test_analyst_cannot_read_full_agent_settings(client, analyst_headers, session_factory):
+    await _seed_agent(session_factory, slug="hr", name="HR Agent")
+
+    res = await client.get("/api/admin/agents", headers=analyst_headers)
+    assert res.status_code == 403

@@ -21,7 +21,7 @@ from app.domains.agents.catalogue import (
     models_for_profile,
     validate_model_allowed,
 )
-from app.api.deps import AIAdminUser, DbSession
+from app.api.deps import AIAdminUser, AnalystUser, DbSession
 from app.core.config import settings
 from app.domains.agents.singleton_agents import SINGLETON_AGENT_SLUGS
 from app.models import AgentSettings, AgentSkill, AgentVersion, AgentWorkflow, Connector, LLMSettings, Skill, UploadSettings
@@ -218,6 +218,22 @@ async def parse_legal_config_upload(user: AIAdminUser, file: UploadFile) -> dict
     filename = file.filename or "upload"
     text = await parse_upload(content, file.content_type, filename)
     return {"text": text, "filename": filename}
+
+
+class AgentLabelOut(BaseModel):
+    id: uuid.UUID
+    slug: str
+    name: str | None
+
+
+@router.get("/labels", response_model=list[AgentLabelOut])
+async def list_agent_labels(user: AnalystUser, db: DbSession) -> list[AgentLabelOut]:
+    """Slug/name only, for anything that just needs to label a chart or
+    dropdown by agent -- not the full config. Deliberately lighter-weight
+    than list_agent_settings so it's safe to expose to the read-only
+    analyst role without leaking system prompts / research config / etc."""
+    rows = await _fetch_agent_settings(db)
+    return [AgentLabelOut(id=r.id, slug=r.slug, name=r.name) for r in rows]
 
 
 @router.get("", response_model=list[AgentSettingOut])

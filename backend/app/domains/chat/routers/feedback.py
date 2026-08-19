@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import UploadFile
 
 from app.domains.chat.routers.conversations import get_owned_conversation
-from app.api.deps import AIAdminUser, CurrentUser, DbSession
+from app.api.deps import AIAdminUser, AnalystUser, CurrentUser, DbSession
 from app.domains.connectors.secret_schemas import DEFAULT_S3_REGION
 from app.domains.connectors.service import get_connector_credentials
 from app.models import (
@@ -189,7 +189,7 @@ async def get_agent_feedback_summary(
 
 @router.get("/admin/feedback/trend", response_model=list[FeedbackTrendPoint])
 async def get_feedback_trend(
-    user: AIAdminUser,
+    user: AnalystUser,
     db: DbSession,
     days: int = Query(30, ge=1, le=365),
 ) -> list[FeedbackTrendPoint]:

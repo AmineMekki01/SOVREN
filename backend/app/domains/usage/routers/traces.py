@@ -4,7 +4,7 @@ import uuid
 
 from fastapi import APIRouter, HTTPException, status
 
-from app.api.deps import AIAdminUser, DbSession
+from app.api.deps import AnalystUser, DbSession
 from app.models.message import Message
 from app.domains.usage.schemas import TraceDetailOut
 from app.domains.usage.services.langfuse_admin import extract_trace_id, get_trace_detail
@@ -13,7 +13,7 @@ router = APIRouter(prefix="/admin/messages", tags=["admin"])
 
 
 @router.get("/{message_id}/trace", response_model=TraceDetailOut)
-async def get_message_trace(message_id: uuid.UUID, user: AIAdminUser, db: DbSession) -> TraceDetailOut:
+async def get_message_trace(message_id: uuid.UUID, user: AnalystUser, db: DbSession) -> TraceDetailOut:
     message = await db.get(Message, message_id)
     if message is None or not message.trace_url:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No trace available for this message")

@@ -227,4 +227,11 @@ describe("App", () => {
 
     expect(screen.getByText("STUB:AdminAgents")).toBeInTheDocument();
   });
+
+  it("redirects the admin index route to /admin/usage for an analyst, who can't see /admin/agents", () => {
+    useAuth.setState({ user: makeUser({ role: "analyst" }) });
+    renderAt("/admin");
+
+    expect(screen.getByText("STUB:AdminUsage")).toBeInTheDocument();
+  });
 });

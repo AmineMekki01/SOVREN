@@ -193,6 +193,14 @@ async def ai_admin_headers(client, create_test_user) -> dict[str, str]:
 
 
 @pytest.fixture
+async def analyst_headers(client, create_test_user) -> dict[str, str]:
+    user = await create_test_user("analyst@example.com", "password123", role=UserRole.ANALYST)
+    from app.core.security import create_access_token
+    token = create_access_token(user.id, user.role, user.tenant_id)
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
 async def other_headers(client, create_test_user) -> dict[str, str]:
     user = await create_test_user("other@example.com", "password123")
     from app.core.security import create_access_token

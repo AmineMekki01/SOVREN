@@ -118,6 +118,19 @@ async def require_admin_or_ai_admin(user: CurrentUser) -> User:
 AIAdminUser = Annotated[User, Depends(require_admin_or_ai_admin)]
 
 
+async def require_admin_ai_admin_or_analyst(user: CurrentUser) -> User:
+    """Admin, ai_admin, or analyst: the read-only tier for usage/analytics/
+    trace endpoints. Analyst never appears in AIAdminUser -- that gate is for
+    admin capability, this one is for the subset of that data which is safe
+    to expose read-only."""
+    if user.role not in (UserRole.ADMIN, UserRole.AI_ADMIN, UserRole.ANALYST):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required")
+    return user
+
+
+AnalystUser = Annotated[User, Depends(require_admin_ai_admin_or_analyst)]
+
+
 async def require_platform_staff(user: CurrentUser) -> User:
     """Ensure the caller works for Sovren, not for a customer.
 

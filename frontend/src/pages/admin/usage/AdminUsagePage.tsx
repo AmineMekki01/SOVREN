@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { BarChart3, RefreshCw, AlertTriangle, ChevronLeft, ChevronRight, Wallet } from "lucide-react";
 import { api, type UsageSummary, type UsageTimeseriesPoint, type RecentUsageItem, type CreditPlan } from "@/lib/api";
+import { useAuth } from "@/stores/auth";
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
@@ -239,6 +240,7 @@ function CreditPlanSettings({
 
 export default function AdminUsage() {
   const { t } = useTranslation("admin");
+  const auth = useAuth();
   const [summary, setSummary] = useState<UsageSummary | null>(null);
   const [timeseries, setTimeseries] = useState<UsageTimeseriesPoint[]>([]);
   const [recent, setRecent] = useState<RecentUsageItem[]>([]);
@@ -366,7 +368,9 @@ export default function AdminUsage() {
                 { value: "agent", label: t("usage.byAgent") },
                 { value: "user", label: t("usage.byUser") },
                 { value: "model", label: t("usage.byModel") },
-                { value: "credits", label: t("usage.planSettingsTab") },
+                ...(auth.isAdmin() || auth.isAIAdmin()
+                  ? [{ value: "credits", label: t("usage.planSettingsTab") }]
+                  : []),
               ]}
               value={breakdownTab}
               onChange={(v) => setBreakdownTab(v as BreakdownTab)}

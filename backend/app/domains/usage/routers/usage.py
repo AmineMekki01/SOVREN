@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import case, distinct, func, select, text
 
-from app.api.deps import AIAdminUser, DbSession
+from app.api.deps import AIAdminUser, AnalystUser, DbSession
 from app.models import Message, TenantCreditPlan, TokenUsage, User
 
 router = APIRouter(prefix="/admin/usage", tags=["admin"])
@@ -67,7 +67,7 @@ def _month_start() -> datetime:
 
 @router.get("/summary", response_model=UsageSummary)
 async def get_usage_summary(
-    user: AIAdminUser,
+    user: AnalystUser,
     db: DbSession,
     start_date: str | None = Query(None, description="ISO date string; defaults to start of current month"),
     end_date: str | None = Query(None, description="ISO date string; defaults to now"),
@@ -163,7 +163,7 @@ async def get_usage_summary(
 
 
 @router.get("/credit-plan", response_model=CreditPlanOut)
-async def get_credit_plan(user: AIAdminUser, db: DbSession) -> TenantCreditPlan:
+async def get_credit_plan(user: AnalystUser, db: DbSession) -> TenantCreditPlan:
     from app.core.tenant_context import get_current_tenant
 
     tenant_id = get_current_tenant()
@@ -192,7 +192,7 @@ async def update_credit_plan(body: CreditPlanUpdate, user: AIAdminUser, db: DbSe
 
 @router.get("/timeseries", response_model=list[TimeseriesPoint])
 async def get_usage_timeseries(
-    user: AIAdminUser,
+    user: AnalystUser,
     db: DbSession,
     days: int = Query(30, ge=1, le=365),
     agent_slug: str | None = Query(None),
@@ -240,7 +240,7 @@ class AdoptionPoint(BaseModel):
 
 @router.get("/adoption", response_model=list[AdoptionPoint])
 async def get_usage_adoption(
-    user: AIAdminUser,
+    user: AnalystUser,
     db: DbSession,
     days: int = Query(30, ge=1, le=365),
 ) -> list[AdoptionPoint]:
@@ -289,7 +289,7 @@ class AdoptionSummary(BaseModel):
 
 @router.get("/adoption-summary", response_model=AdoptionSummary)
 async def get_usage_adoption_summary(
-    user: AIAdminUser,
+    user: AnalystUser,
     db: DbSession,
     days: int = Query(30, ge=1, le=365),
 ) -> AdoptionSummary:
@@ -331,7 +331,7 @@ class AgentModelBreakdown(BaseModel):
 
 @router.get("/model-breakdown-by-agent", response_model=list[AgentModelBreakdown])
 async def get_usage_model_breakdown_by_agent(
-    user: AIAdminUser,
+    user: AnalystUser,
     db: DbSession,
     start_date: str | None = Query(None, description="ISO date string; defaults to start of current month"),
     end_date: str | None = Query(None, description="ISO date string; defaults to now"),
@@ -376,7 +376,7 @@ class ErrorRatePoint(BaseModel):
 
 @router.get("/error-rate", response_model=list[ErrorRatePoint])
 async def get_usage_error_rate(
-    user: AIAdminUser,
+    user: AnalystUser,
     db: DbSession,
     days: int = Query(30, ge=1, le=365),
 ) -> list[ErrorRatePoint]:
@@ -462,7 +462,7 @@ class RetentionPoint(BaseModel):
 
 @router.get("/retention", response_model=list[RetentionPoint])
 async def get_usage_retention(
-    user: AIAdminUser,
+    user: AnalystUser,
     db: DbSession,
     weeks: int = Query(8, ge=1, le=52),
 ) -> list[RetentionPoint]:
@@ -494,7 +494,7 @@ async def get_usage_retention(
 
 @router.get("/recent", response_model=list[RecentUsageItem])
 async def get_recent_usage(
-    user: AIAdminUser,
+    user: AnalystUser,
     db: DbSession,
     limit: int = Query(50, ge=1, le=500),
     offset: int = Query(0, ge=0),

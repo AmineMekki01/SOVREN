@@ -65,6 +65,29 @@ describe("AdminLayout", () => {
     expect(screen.getByText("adminNav.groupAgentStudio")).toBeInTheDocument();
   });
 
+  it("does not redirect an analyst away from /admin", () => {
+    useAuth.setState({ user: makeUser({ role: "analyst" }) });
+    renderLayout("/admin");
+
+    expect(screen.getByTestId("account-menu")).toBeInTheDocument();
+  });
+
+  it("shows only Usage and Analytics for an analyst, hiding every other nav group", () => {
+    useAuth.setState({ user: makeUser({ role: "analyst" }) });
+    renderLayout("/admin");
+
+    expect(screen.queryByText("adminNav.groupTeam")).not.toBeInTheDocument();
+    expect(screen.queryByText("adminNav.groupAgentStudio")).not.toBeInTheDocument();
+    expect(screen.queryByText("adminNav.groupIntegrations")).not.toBeInTheDocument();
+    expect(screen.getByText("adminNav.groupMonitoring")).toBeInTheDocument();
+    expect(screen.getByText("adminNav.usage")).toBeInTheDocument();
+    expect(screen.getByText("adminNav.analytics")).toBeInTheDocument();
+    expect(screen.queryByText("adminNav.notifications")).not.toBeInTheDocument();
+    expect(screen.queryByText("adminNav.systemStatus")).not.toBeInTheDocument();
+    expect(screen.queryByText("adminNav.support")).not.toBeInTheDocument();
+    expect(screen.queryByText("adminNav.auditLog")).not.toBeInTheDocument();
+  });
+
   it("highlights the agents nav link for any /admin/agents/* sub-route", () => {
     renderLayout("/admin/agents/hr/overview");
 
