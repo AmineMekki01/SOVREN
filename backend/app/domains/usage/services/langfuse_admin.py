@@ -184,6 +184,7 @@ def sync_model_pricing() -> int:
         import re
 
         from langfuse.api import ModelUsageUnit
+        from langfuse.api.commons.errors.error import Error as LangfuseApiError
 
         from app.domains.agents.catalogue import CATALOGUE
 
@@ -196,13 +197,18 @@ def sync_model_pricing() -> int:
                 continue
             if entry.cost_per_1k_in is None or entry.cost_per_1k_out is None:
                 continue
-            client.api.models.create(
-                model_name=entry.litellm_model,
-                match_pattern=f"(?i)^{re.escape(entry.litellm_model)}$",
-                unit=ModelUsageUnit.TOKENS,
-                input_price=entry.cost_per_1k_in / 1000,
-                output_price=entry.cost_per_1k_out / 1000,
-            )
+            try:
+                client.api.models.create(
+                    model_name=entry.litellm_model,
+                    match_pattern=f"(?i)^{re.escape(entry.litellm_model)}$",
+                    unit=ModelUsageUnit.TOKENS,
+                    input_price=entry.cost_per_1k_in / 1000,
+                    output_price=entry.cost_per_1k_out / 1000,
+                )
+            except LangfuseApiError as exc:
+                if "already exists" not in str(getattr(exc, "body", {}).get("message", "")):
+                    raise
+                continue
             created += 1
         if created:
             logger.info("Registered %d model price definitions in Langfuse", created)

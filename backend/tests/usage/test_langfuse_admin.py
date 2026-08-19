@@ -155,3 +155,40 @@ def test_sync_model_pricing_survives_api_failure():
     client.api.models.list.side_effect = RuntimeError("langfuse down")
     with patch("app.domains.usage.services.langfuse_admin._client", return_value=client):
         assert sync_model_pricing() == 0
+
+
+def test_sync_model_pricing_skips_a_model_that_lost_the_startup_race():
+    """Every uvicorn worker runs this at startup and each lists existing
+    models before creating -- two workers can both see the same model as
+    missing and race to create it. The loser gets Langfuse's "already
+    exists" 400 for a model a sibling worker just registered; that must be
+    treated as done, not as a failure that aborts the rest of the batch."""
+    from langfuse.api.commons.errors.error import Error as LangfuseApiError
+
+    def create(*, model_name, **kwargs):
+        if model_name == "scaleway/glm-5.2":
+            raise LangfuseApiError({
+                "message": "Model name 'scaleway/glm-5.2' already exists in project",
+                "error": "InvalidRequestError",
+            })
+
+    client = _models_client()
+    client.api.models.create.side_effect = create
+    with patch("app.domains.usage.services.langfuse_admin._client", return_value=client):
+        created = sync_model_pricing()
+
+    assert created == 5
+
+
+def test_sync_model_pricing_still_aborts_on_a_real_langfuse_error():
+    """A 400 for a genuinely different reason (bad match_pattern, auth
+    trouble, etc.) must not be silently swallowed the same way a benign
+    race loss is."""
+    from langfuse.api.commons.errors.error import Error as LangfuseApiError
+
+    client = _models_client()
+    client.api.models.create.side_effect = LangfuseApiError({
+        "message": "match_pattern is not a valid regex", "error": "InvalidRequestError",
+    })
+    with patch("app.domains.usage.services.langfuse_admin._client", return_value=client):
+        assert sync_model_pricing() == 0
