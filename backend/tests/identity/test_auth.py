@@ -203,6 +203,35 @@ async def test_me_invalid_token(client):
     assert res.status_code == 401
 
 
+async def test_me_expired_token(client, create_test_user):
+    """A garbled/fake token (test_me_invalid_token) exercises a different
+    failure path than a properly-signed token whose exp has simply passed --
+    PyJWT's own expiry check, not signature verification. Nothing else in
+    this file builds one, so a regression there (a library upgrade dropping
+    exp verification, a refactor skipping it) would go uncaught."""
+    import jwt
+    from datetime import UTC, datetime, timedelta
+    from app.core.config import settings
+    from app.core.security import ALGORITHM
+
+    user = await create_test_user(CREDS["email"], CREDS["password"])
+    expired_token = jwt.encode(
+        {
+            "sub": str(user.id),
+            "role": user.role,
+            "tenant_id": str(user.tenant_id),
+            "exp": datetime.now(UTC) - timedelta(minutes=1),
+            "iat": datetime.now(UTC) - timedelta(minutes=2),
+        },
+        settings.jwt_secret,
+        algorithm=ALGORITHM,
+    )
+    res = await client.get(
+        "/api/auth/me", headers={"Authorization": f"Bearer {expired_token}"}
+    )
+    assert res.status_code == 401
+
+
 async def test_me_user_not_found(client, create_test_user, session_factory):
     user = await create_test_user("temp@example.com", "password123")
     token = create_access_token(user.id, user.role, user.tenant_id)
