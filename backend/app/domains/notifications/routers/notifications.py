@@ -1,6 +1,7 @@
 import uuid
 from datetime import datetime, UTC
 
+import nh3
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, update
@@ -13,6 +14,13 @@ from app.models import Notification, TenantCreditPlan
 router = APIRouter(prefix="/notifications", tags=["notifications"])
 
 _CREDIT_ALERT_TYPES = ("credit_exhausted", "credit_threshold")
+
+# Mirrors the frontend's DOMPurify allow-list in RichTextBody.tsx. Sanitizing
+# here too means the stored body is safe for any future reader (email
+# digest, another admin screen, a direct API call), not just the one
+# component that currently happens to sanitize on render.
+_ANNOUNCEMENT_ALLOWED_TAGS = {"p", "strong", "em", "ul", "ol", "li", "br"}
+_ANNOUNCEMENT_ALLOWED_ATTRS = {"*": {"style"}}
 
 
 async def _current_used_pct_and_threshold(db: DbSession, tenant_id: uuid.UUID) -> tuple[float, int] | None:
@@ -142,7 +150,10 @@ class BroadcastRequest(BaseModel):
 @router.post("/broadcast", status_code=status.HTTP_202_ACCEPTED)
 async def broadcast_notification(body: BroadcastRequest, user: AIAdminUser) -> dict:
     tenant_id = get_current_tenant()
+    clean_body = nh3.clean(
+        body.body, tags=_ANNOUNCEMENT_ALLOWED_TAGS, attributes=_ANNOUNCEMENT_ALLOWED_ATTRS,
+    )
     recipients = await notify_tenant_users(
-        tenant_id, type="announcement", title=body.title, body=body.body, agent_slug=body.agent_slug,
+        tenant_id, type="announcement", title=body.title, body=clean_body, agent_slug=body.agent_slug,
     )
     return {"status": "ok", "recipients": len(recipients)}

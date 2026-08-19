@@ -47,6 +47,7 @@ dependencies = [
     "langfuse>=2.53.0",
     "prometheus-fastapi-instrumentator>=7.0.0",
     "langchain-litellm>=0.6.6",
+    "nh3>=0.3.6",
 ]
 
 [dependency-groups]

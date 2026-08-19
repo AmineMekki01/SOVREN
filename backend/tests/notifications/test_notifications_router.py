@@ -335,6 +335,29 @@ async def test_broadcast_without_agent_slug_leaves_it_null(
     assert rows[0]["agent_slug"] is None
 
 
+async def test_broadcast_strips_disallowed_html_from_body(
+    client, create_test_user, session_factory, monkeypatch,
+):
+    monkeypatch.setattr(
+        "app.domains.notifications.services.dispatch.tenant_scoped_session", session_factory,
+    )
+    admin = await create_test_user("notif-bcast6@example.com", "password123", role=UserRole.ADMIN)
+    headers = {"Authorization": f"Bearer {create_access_token(admin.id, admin.role, admin.tenant_id)}"}
+
+    res = await client.post(
+        "/api/notifications/broadcast", headers=headers,
+        json={
+            "title": "New agent",
+            "body": '<p onclick="evil()">It\'s <strong>live</strong>.</p>'
+                    '<script>alert(1)</script><img src=x onerror=alert(1)>',
+        },
+    )
+    assert res.status_code == 202
+
+    rows = (await client.get("/api/notifications?category=user", headers=headers)).json()
+    assert rows[0]["body"] == "<p>It's <strong>live</strong>.</p>"
+
+
 async def test_list_notifications_filters_by_agent_slug(client, create_test_user, session_factory):
     user = await create_test_user("notif-agentfilter1@example.com", "password123")
     headers = {"Authorization": f"Bearer {create_access_token(user.id, user.role, user.tenant_id)}"}
