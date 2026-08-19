@@ -226,6 +226,47 @@ def test_build_graph_wires_memory_nodes(monkeypatch):
     assert "memory_pre_it" not in node_names
 
 
+@pytest.mark.asyncio
+async def test_forced_agent_dispatch_from_start_reaches_a_memory_enabled_agent(monkeypatch):
+    """Test that forced_agent dispatch works with memory-enabled agents."""
+    from langchain_core.language_models.base import BaseLanguageModel
+    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+    from langchain_core.messages import HumanMessage
+    from langgraph.checkpoint.memory import MemorySaver
+
+    from app.domains.agents import graph as graph_module
+
+    def fake_chat_model(model, temperature=0.3, **kwargs):
+        return GenericFakeChatModel(messages=iter([AIMessage(content="hi there")]))
+
+    monkeypatch.setattr(graph_module, "get_chat_model", fake_chat_model)
+    monkeypatch.setattr(BaseLanguageModel, "get_num_tokens", lambda self, text: len(text.split()))
+    monkeypatch.setattr(GenericFakeChatModel, "bind_tools", lambda self, tools, **kw: self)
+
+    registry = {CHAT_AGENT_SLUG: get_builtin_chat_spec()}
+    settings_map = {
+        CHAT_AGENT_SLUG: {
+            "model": None, "system_prompt": None, "connected_sources": [],
+            "memory_enabled": True,
+        },
+    }
+    g = graph_module.build_graph(
+        MemorySaver(), agent_registry=registry, agent_settings=settings_map, workflows={}
+    )
+
+    result = await g.ainvoke(
+        {
+            "messages": [HumanMessage(content="hi")],
+            "current_agent": CHAT_AGENT_SLUG,
+            "orchestrator_agent": CHAT_AGENT_SLUG,
+            "forced_agent": CHAT_AGENT_SLUG,
+            "mode": "auto",
+        },
+        {"configurable": {"thread_id": "forced-dispatch-test"}},
+    )
+    assert result["messages"][-1].content == "hi there"
+
+
 def test_build_graph_no_memory_nodes_when_disabled(monkeypatch):
     from langchain_core.language_models.base import BaseLanguageModel
     from langchain_core.language_models.fake_chat_models import GenericFakeChatModel

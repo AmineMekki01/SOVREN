@@ -2617,7 +2617,7 @@ def build_graph(
         forced = state.get("forced_agent")
         if forced and forced in registry and state.get("current_agent") == forced:
             logger.info("Dispatch: forced_agent=%s, skipping router", forced)
-            return router_targets.get(forced, "router")
+            return forced
         return "router"
 
     builder.add_conditional_edges(START, _dispatch_from_start, {**router_targets, "router": "router"})
