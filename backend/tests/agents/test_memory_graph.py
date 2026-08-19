@@ -172,10 +172,7 @@ async def test_check_response_consistency_skips_without_known_context():
 
 @pytest.mark.asyncio
 async def test_check_response_consistency_handles_markdown_fenced_response(monkeypatch):
-    """Regression: same bug as extract_memories -- mistral-large-2512 fences
-    "Return ONLY JSON" responses, json.loads() on the raw text raised, the
-    bare except swallowed it, and this always silently returned (False, "")
-    -- the consistency check could never actually flag a contradiction."""
+    """Test that the consistency check can handle markdown fenced JSON responses."""
     from unittest.mock import AsyncMock, MagicMock
 
     from app.domains.agents.graph import _check_response_consistency
@@ -185,6 +182,7 @@ async def test_check_response_consistency_handles_markdown_fenced_response(monke
     mock_llm = AsyncMock()
     mock_llm.ainvoke = AsyncMock(return_value=mock_response)
     monkeypatch.setattr("app.domains.agents.graph.get_chat_model", lambda *a, **kw: mock_llm)
+    monkeypatch.setattr("app.domains.agents.graph.resolve_internal_model", AsyncMock(return_value="test-model"))
 
     conflict, reason = await _check_response_consistency(
         "what's my name?", "Hi Bob!", "User's name is Amine.", "",
