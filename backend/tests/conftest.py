@@ -107,17 +107,17 @@ def _no_real_qdrant(monkeypatch):
 @pytest.fixture(autouse=True)
 def _credit_check_uses_test_db(monkeypatch, session_factory):
     """check_and_reserve_credit (app/domains/chat/services/credits.py) opens
-    its own DB session via async_session_factory() outside FastAPI's
-    dependency injection, same as ws.py/Celery tasks needing
-    tenant_scoped_session (see TenantMiddleware's docstring). Without this,
-    every SSE/WS chat test that reaches it hits the real production-configured
-    engine directly; its connections are bound to whichever event loop first
-    opened them, and pytest-asyncio's fresh event loop per test occasionally
-    recycles one from an already-closed loop, surfacing as a spurious
-    RuntimeError deep inside an otherwise-unrelated test."""
+    its own DB session via tenant_scoped_session() outside FastAPI's
+    dependency injection, same as ws.py/Celery tasks (see
+    TenantMiddleware's docstring). Without this, every SSE/WS chat test
+    that reaches it hits the real production-configured engine directly;
+    its connections are bound to whichever event loop first opened them,
+    and pytest-asyncio's fresh event loop per test occasionally recycles
+    one from an already-closed loop, surfacing as a spurious RuntimeError
+    deep inside an otherwise-unrelated test."""
     from app.domains.chat.services import credits as credits_module
 
-    monkeypatch.setattr(credits_module, "async_session_factory", session_factory)
+    monkeypatch.setattr(credits_module, "tenant_scoped_session", session_factory)
 
 
 @pytest.fixture

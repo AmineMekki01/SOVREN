@@ -18,7 +18,7 @@ FAKE_REPLY = "Hello from the fake agent"
 
 @pytest.fixture
 async def chat_env(monkeypatch, session_factory):
-    monkeypatch.setattr(chat_module, "async_session_factory", session_factory)
+    monkeypatch.setattr(chat_module, "tenant_scoped_session", session_factory)
 
     def fake_chat_model(model: str, temperature: float = 0.3):
         return GenericFakeChatModel(messages=iter([AIMessage(content=FAKE_REPLY)]))
@@ -75,7 +75,7 @@ async def memory_chat_env(monkeypatch, session_factory):
     just where chat.py itself resolves them, so background persistence hits the
     in-memory test DB instead of the real one.
     """
-    monkeypatch.setattr(chat_module, "async_session_factory", session_factory)
+    monkeypatch.setattr(chat_module, "tenant_scoped_session", session_factory)
     monkeypatch.setattr("app.db.session.async_session_factory", session_factory)
 
     def fake_chat_model(model: str, temperature: float = 0.3):

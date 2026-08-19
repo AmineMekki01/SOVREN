@@ -45,7 +45,7 @@ def _fake_review() -> ContractReview:
 
 @pytest.fixture
 async def legal_chat_env(monkeypatch, session_factory):
-    monkeypatch.setattr(chat_module, "async_session_factory", session_factory)
+    monkeypatch.setattr(chat_module, "tenant_scoped_session", session_factory)
     monkeypatch.setattr("app.db.session.async_session_factory", session_factory)
     monkeypatch.setattr("app.domains.usage.services.token_tracker.tenant_scoped_session", session_factory)
 

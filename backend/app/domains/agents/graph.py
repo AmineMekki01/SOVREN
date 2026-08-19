@@ -480,12 +480,12 @@ async def _resolve_http_secret(secret_slug: str) -> dict:
     from sqlalchemy import select
 
     from app.core.tenant_context import get_current_tenant
-    from app.db.session import async_session_factory
+    from app.db.session import tenant_scoped_session
     from app.domains.connectors.service import decrypt_credentials
     from app.models import Secret
 
     tenant_id = get_current_tenant()
-    async with async_session_factory() as session:
+    async with tenant_scoped_session() as session:
         secret = await session.scalar(
             select(Secret).where(Secret.slug == secret_slug, Secret.tenant_id == tenant_id)
         )
@@ -1054,7 +1054,7 @@ async def _create_pending_question_records(
     tools-node call site.
     """
     from app.core.tenant_context import get_current_tenant
-    from app.db.session import async_session_factory
+    from app.db.session import tenant_scoped_session
     from app.models import AgentWorkflow, Message, WorkflowPausedRun
 
     from sqlalchemy import select
@@ -1062,7 +1062,7 @@ async def _create_pending_question_records(
     conversation_uuid = uuid.UUID(conversation_id)
     tenant_id = get_current_tenant()
 
-    async with async_session_factory() as session:
+    async with tenant_scoped_session() as session:
         existing = await session.scalar(
             select(WorkflowPausedRun).where(WorkflowPausedRun.conversation_id == conversation_uuid)
         )
@@ -1129,7 +1129,7 @@ async def _persist_workflow_run_result(owner_agent_slug: str, workflow_slug: str
     from sqlalchemy import select
 
     from app.core.tenant_context import get_current_tenant
-    from app.db.session import async_session_factory
+    from app.db.session import tenant_scoped_session
     from app.models import AgentWorkflow
 
     tenant_id = get_current_tenant()
@@ -1137,7 +1137,7 @@ async def _persist_workflow_run_result(owner_agent_slug: str, workflow_slug: str
         return
 
     try:
-        async with async_session_factory() as session:
+        async with tenant_scoped_session() as session:
             row = await session.scalar(
                 select(AgentWorkflow).where(
                     AgentWorkflow.tenant_id == tenant_id,
@@ -1182,11 +1182,11 @@ async def _reinforce_memory_access(agent_slug: str, memory_ids: list[str]) -> No
     """
     if not memory_ids:
         return
-    from app.db.session import async_session_factory
+    from app.db.session import tenant_scoped_session
     from app.domains.agents.services.memory import update_memory_access
 
     try:
-        async with async_session_factory() as session:
+        async with tenant_scoped_session() as session:
             for memory_id in memory_ids:
                 await update_memory_access(session, memory_id)
             await session.commit()
@@ -1213,7 +1213,7 @@ def make_memory_pre_node(agent_slug: str, memory_enabled: bool = True):
 
         _started_at = time.perf_counter()
 
-        from app.db.session import async_session_factory
+        from app.db.session import tenant_scoped_session
         from app.domains.agents.services.memory import (
             format_commitments_context,
             format_memory_context,
@@ -1235,7 +1235,7 @@ def make_memory_pre_node(agent_slug: str, memory_enabled: bool = True):
         async def _fetch_db_context() -> None:
             nonlocal memory_context, commitment_context, retrieved_memories
             memories = []
-            async with async_session_factory() as session:
+            async with tenant_scoped_session() as session:
                 if memory_enabled:
                     memories = await retrieve_memories(
                         session, user_id, agent_slug, last_user_msg, limit=5
@@ -1265,7 +1265,7 @@ def make_memory_pre_node(agent_slug: str, memory_enabled: bool = True):
             if memory_enabled and recall_flag:
                 hydratable = [m for m in retrieved_memories if m.source_message_id][:2]
                 if hydratable:
-                    async with async_session_factory() as session:
+                    async with tenant_scoped_session() as session:
                         exchanges = []
                         for memory in hydratable:
                             exchange = await hydrate_source_exchange(session, memory)
@@ -1324,7 +1324,7 @@ async def _run_memory_post_processing(
     import uuid
 
     from app.core.tracing import new_langfuse_handler, reset_trace_handler, set_trace_handler
-    from app.db.session import async_session_factory
+    from app.db.session import tenant_scoped_session
     from app.models.agent_memory import AgentMemory
     from app.domains.agents.services.memory import (
         consolidate_and_store_memory,
@@ -1339,7 +1339,7 @@ async def _run_memory_post_processing(
     if trace_id:
         handler_token = set_trace_handler(new_langfuse_handler(trace_id=trace_id))
     try:
-        async with async_session_factory() as session:
+        async with tenant_scoped_session() as session:
             if memory_enabled:
                 existing = await get_memories(session, user_id, agent_slug, limit=20)
                 open_commitments = await get_recent_commitments(session, user_id, agent_slug, limit=10)

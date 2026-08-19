@@ -20,7 +20,7 @@ from app.domains.chat.routers.uploads import _sanitize_filename
 from app.domains.chat.services.credits import check_and_reserve_credit, release_tenant_credit_reservation
 from app.domains.chat.services.markdown_to_docx import markdown_to_docx
 from app.api.deps import CurrentUser, DbSession
-from app.db.session import async_session_factory
+from app.db.session import tenant_scoped_session
 from app.models import AgentSettings, ChatAttachment, Conversation, Message, UserRole
 from app.domains.chat.schemas import AgentOut, ChatRequest, EditMessageRequest, JiraTicketDraft, JiraTicketCreateRequest, JiraTicketOut, PendingQuestionAnswerRequest, RegenerateRequest, ReportExportRequest
 from app.integrations.jira import get_first_jira_connector, get_jira_service_from_connector
@@ -271,7 +271,7 @@ def _make_stream_response(
                     "usage or wait for next month's renewal."
                 )
                 yield {"event": "token", "data": json.dumps({"delta": blocked_text})}
-                async with async_session_factory() as session:
+                async with tenant_scoped_session() as session:
                     session.add(Message(
                         id=uuid.UUID(message_id), conversation_id=conversation_id,
                         role="assistant", content=blocked_text, agent_id=agent, status="blocked",
@@ -471,7 +471,7 @@ def _make_stream_response(
             }
 
             try:
-                async with async_session_factory() as session:
+                async with tenant_scoped_session() as session:
                     is_redundant_pause_turn = (
                         bool(new_pending_question)
                         and not assistant_text.strip()
@@ -542,7 +542,7 @@ def _make_stream_response(
 
             try:
                 trace_url = trace_url_from_id(trace_id) if langfuse_handler is not None else None
-                async with async_session_factory() as session:
+                async with tenant_scoped_session() as session:
                     session.add(
                         Message(
                             id=uuid.UUID(message_id),

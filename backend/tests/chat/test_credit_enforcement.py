@@ -22,11 +22,11 @@ pytestmark = pytest.mark.asyncio
 
 @pytest.fixture
 async def credit_chat_env(monkeypatch, session_factory):
-    monkeypatch.setattr(chat_module, "async_session_factory", session_factory)
+    monkeypatch.setattr(chat_module, "tenant_scoped_session", session_factory)
     # get_tenant_credit_plan/reserve_tenant_credit/release_tenant_credit_reservation/
     # maybe_alert_* now live in credits.py and resolve async_session_factory from
     # their own module globals, not chat_module's -- patch both.
-    monkeypatch.setattr(credits_module, "async_session_factory", session_factory)
+    monkeypatch.setattr(credits_module, "tenant_scoped_session", session_factory)
     monkeypatch.setattr("app.db.session.async_session_factory", session_factory)
     # token_tracker.py imports tenant_scoped_session at module level (not
     # locally inside the function), so it has its own already-bound name --
@@ -183,7 +183,7 @@ async def test_concurrent_turns_only_send_one_cutoff_alert(monkeypatch, session_
     must be atomic at the DB level, or both send a duplicate alert."""
     from unittest.mock import AsyncMock
 
-    monkeypatch.setattr(credits_module, "async_session_factory", session_factory)
+    monkeypatch.setattr(credits_module, "tenant_scoped_session", session_factory)
     notify = AsyncMock()
     monkeypatch.setattr(credits_module, "send_credit_alert", notify)
 
@@ -209,7 +209,7 @@ async def test_reserve_tenant_credit_lets_only_one_of_two_concurrent_reservation
     total must not both be able to reserve headroom that only fits one of
     them -- the UPDATE...WHERE has to serialize concurrent reservations
     against each other, not just guard against a later read."""
-    monkeypatch.setattr(credits_module, "async_session_factory", session_factory)
+    monkeypatch.setattr(credits_module, "tenant_scoped_session", session_factory)
 
     async with session_factory() as session:
         plan = TenantCreditPlan(tenant_id=default_tenant_row, monthly_credits=100, overage_enabled=False)
@@ -237,7 +237,7 @@ async def test_reserve_tenant_credit_lets_only_one_of_two_concurrent_reservation
 async def test_release_tenant_credit_reservation_frees_the_claimed_headroom(
     monkeypatch, session_factory, default_tenant_row,
 ):
-    monkeypatch.setattr(credits_module, "async_session_factory", session_factory)
+    monkeypatch.setattr(credits_module, "tenant_scoped_session", session_factory)
 
     async with session_factory() as session:
         plan = TenantCreditPlan(tenant_id=default_tenant_row, monthly_credits=100, overage_enabled=False)

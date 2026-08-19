@@ -81,7 +81,7 @@ class _ScriptedChatModel(BaseChatModel):
 
 @pytest.fixture
 async def tool_step_chat_env(monkeypatch, session_factory):
-    monkeypatch.setattr(chat_module, "async_session_factory", session_factory)
+    monkeypatch.setattr(chat_module, "tenant_scoped_session", session_factory)
 
     tool_call_msg = AIMessage(
         content="",

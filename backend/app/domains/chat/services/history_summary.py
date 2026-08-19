@@ -31,7 +31,7 @@ from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from app.domains.agents.catalogue import DEFAULT_MODEL
 from app.domains.agents.content import as_text
 from app.domains.agents.llm import get_chat_model
-from app.db.session import async_session_factory
+from app.db.session import tenant_scoped_session
 from app.models import Conversation
 
 logger = logging.getLogger(__name__)
@@ -98,7 +98,7 @@ async def maintain_history_summary(
 
     previous_summary: str | None = None
     try:
-        async with async_session_factory() as session:
+        async with tenant_scoped_session() as session:
             convo = await session.get(Conversation, conversation_id)
             if convo is None:
                 return None

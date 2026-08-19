@@ -202,6 +202,10 @@ def test_non_openai_models_keep_the_caller_requested_temperature():
 
 
 class _NullSession:
+    class bind:
+        class dialect:
+            name = "sqlite"
+
     async def __aenter__(self):
         return self
 

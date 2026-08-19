@@ -23,7 +23,7 @@ def _use_test_db(session_factory, monkeypatch):
     scope (a fold can happen mid-stream, outside any request's DB session), so
     it must be pointed at the SQLite test engine explicitly like token_tracker
     already is."""
-    monkeypatch.setattr(history_summary, "async_session_factory", session_factory)
+    monkeypatch.setattr(history_summary, "tenant_scoped_session", session_factory)
 
 
 def _messages(n: int) -> list:

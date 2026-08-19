@@ -113,3 +113,30 @@ async def test_unscoped_query_sees_nothing(pg_engine):
         await conn.execute(text("SET ROLE app_rls"))
         count = (await conn.execute(text("SELECT count(*) FROM conversations"))).scalar()
         assert count == 0
+
+
+async def test_get_tenant_credit_plan_is_rls_protected(pg_engine, pg_session_factory, monkeypatch):
+    """get_tenant_credit_plan (chat/services/credits.py) used to open a raw,
+    unscoped session (async_session_factory directly) -- no RLS backstop if
+    the tenant_id argument it's called with were ever wrong, only whatever
+    manual WHERE clause the code happened to write. It now goes through
+    tenant_scoped_session, so a lookup for tenant B's plan while request
+    context is set to tenant A returns nothing, regardless of which
+    tenant_id the caller passed in."""
+    from app.core.tenant_context import reset_current_tenant, set_current_tenant
+    from app.domains.chat.services.credits import get_tenant_credit_plan
+
+    tid_a, tid_b, _, _ = await _seed_two_tenants(pg_engine)
+    async with pg_engine.begin() as conn:
+        await conn.execute(text(
+            "INSERT INTO tenant_credit_plans(id, tenant_id, monthly_credits) "
+            "VALUES (gen_random_uuid(), :t, 1000)"
+        ), {"t": tid_b})
+
+    monkeypatch.setattr("app.db.session.async_session_factory", pg_session_factory)
+    token = set_current_tenant(tid_a)
+    try:
+        plan = await get_tenant_credit_plan(tid_b)
+    finally:
+        reset_current_tenant(token)
+    assert plan is None

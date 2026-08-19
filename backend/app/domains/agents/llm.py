@@ -139,10 +139,10 @@ async def _resolve_platform_model(eu_sovereign_field: str, frontier_field: str) 
     """Resolve the platform-configured model for the current tenant."""
     from app.core.tenant_context import get_current_tenant
     from app.core.tenant_settings_cache import get_platform_llm_runtime, get_tenant_runtime
-    from app.db.session import async_session_factory
+    from app.db.session import tenant_scoped_session
 
     tenant_id = get_current_tenant()
-    async with async_session_factory() as session:
+    async with tenant_scoped_session() as session:
         platform_runtime = await get_platform_llm_runtime(session)
         frontier_model = getattr(platform_runtime, frontier_field)
         if tenant_id is not None and frontier_model:

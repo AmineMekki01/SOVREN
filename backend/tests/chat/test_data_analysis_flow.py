@@ -55,7 +55,7 @@ class ScriptedChatModel(BaseChatModel):
 
 @pytest.fixture
 async def data_analysis_env(monkeypatch, session_factory):
-    monkeypatch.setattr(chat_module, "async_session_factory", session_factory)
+    monkeypatch.setattr(chat_module, "tenant_scoped_session", session_factory)
 
     # First LLM turn emits a tool call for execute_code; second turn (after
     # the tool result comes back) emits the final answer referencing the chart.

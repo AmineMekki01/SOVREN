@@ -15,7 +15,7 @@ from sqlalchemy import or_, select, update
 
 from app.core.config import settings as app_settings
 from app.core.pricing import credits_to_eur, usd_cost_to_billed_eur
-from app.db.session import async_session_factory
+from app.db.session import tenant_scoped_session
 from app.domains.usage.services.credit_alerts import send_credit_alert
 from app.domains.usage.services.token_tracker import get_tenant_month_spend
 
@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 async def get_tenant_credit_plan(tenant_id):
     from app.models import TenantCreditPlan
 
-    async with async_session_factory() as session:
+    async with tenant_scoped_session() as session:
         return await session.scalar(
             select(TenantCreditPlan).where(TenantCreditPlan.tenant_id == tenant_id)
         )
@@ -46,7 +46,7 @@ async def reserve_tenant_credit(tenant_id, used_eur: float, estimate_eur: float,
     """
     from app.models import TenantCreditPlan
 
-    async with async_session_factory() as session:
+    async with tenant_scoped_session() as session:
         result = await session.execute(
             update(TenantCreditPlan)
             .where(
@@ -70,7 +70,7 @@ async def release_tenant_credit_reservation(tenant_id, estimate_eur: float) -> N
     from app.models import TenantCreditPlan
 
     try:
-        async with async_session_factory() as session:
+        async with tenant_scoped_session() as session:
             await session.execute(
                 update(TenantCreditPlan)
                 .where(TenantCreditPlan.tenant_id == tenant_id)
@@ -87,7 +87,7 @@ async def maybe_alert_threshold(plan, used_pct: float) -> None:
     now = datetime.now(UTC)
     month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
-    async with async_session_factory() as session:
+    async with tenant_scoped_session() as session:
         result = await session.execute(
             update(TenantCreditPlan)
             .where(
@@ -113,7 +113,7 @@ async def maybe_alert_cutoff(plan) -> None:
     now = datetime.now(UTC)
     month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
-    async with async_session_factory() as session:
+    async with tenant_scoped_session() as session:
         result = await session.execute(
             update(TenantCreditPlan)
             .where(

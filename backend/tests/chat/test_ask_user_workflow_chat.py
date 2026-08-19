@@ -69,7 +69,7 @@ class ScriptedChatModel(BaseChatModel):
 
 @pytest.fixture
 async def ask_user_chat_env(monkeypatch, session_factory):
-    monkeypatch.setattr(chat_module, "async_session_factory", session_factory)
+    monkeypatch.setattr(chat_module, "tenant_scoped_session", session_factory)
     # graph.py's _create_pending_question_records/_persist_workflow_run_result
     # import async_session_factory locally inside the function body (this
     # module's own established pattern), so patching graph_module's own
@@ -434,7 +434,7 @@ async def two_question_chat_env(monkeypatch, session_factory):
     testing that the final completion turn restates *both* Q&A pairs. Also
     captures every list of messages the model was called with, so a test can
     inspect exactly what context the model saw on the completion turn."""
-    monkeypatch.setattr(chat_module, "async_session_factory", session_factory)
+    monkeypatch.setattr(chat_module, "tenant_scoped_session", session_factory)
     monkeypatch.setattr("app.db.session.async_session_factory", session_factory)
 
     tool_call_msg = AIMessage(
