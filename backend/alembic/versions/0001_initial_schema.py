@@ -538,6 +538,16 @@ def upgrade() -> None:
     )
     op.create_index("ix_notifications_tenant_id", "notifications", ["tenant_id"])
     op.create_index("ix_notifications_user_id", "notifications", ["user_id"])
+    op.create_index(
+        "ix_notifications_user_category_created_at",
+        "notifications",
+        ["user_id", "category", "created_at"],
+    )
+    op.create_index(
+        "ix_notifications_user_agent_created_at",
+        "notifications",
+        ["user_id", "agent_slug", "created_at"],
+    )
 
     op.create_table(
         "conversation_folders",
@@ -1100,16 +1110,11 @@ def upgrade() -> None:
     )
     op.create_index("ix_slack_conversations_tenant_id", "slack_conversations", ["tenant_id"])
 
-    # ===== Row-Level Security =====
-    apply_rls(op.execute)
-
-    # ===== per-tenant tracing_mode =====
-    op.add_column(
-        "llm_settings",
-        sa.Column("tracing_mode", sa.String(10), nullable=False, server_default="full"),
-    )
-
     # ===== tenant_sso_config =====
+    # Created before apply_rls() below: RLS_TABLES includes this table, and
+    # apply_rls() ALTERs every table in that list, so a fresh `alembic
+    # upgrade head` would fail with "relation tenant_sso_config does not
+    # exist" if this stayed after the RLS section.
     op.create_table(
         "tenant_sso_config",
         sa.Column("id", sa.Uuid(), primary_key=True, nullable=False),
@@ -1131,6 +1136,15 @@ def upgrade() -> None:
         sa.Column(
             "updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False,
         ),
+    )
+
+    # ===== Row-Level Security =====
+    apply_rls(op.execute)
+
+    # ===== per-tenant tracing_mode =====
+    op.add_column(
+        "llm_settings",
+        sa.Column("tracing_mode", sa.String(10), nullable=False, server_default="full"),
     )
 
 
@@ -1225,6 +1239,8 @@ def downgrade() -> None:
     op.drop_index("uq_workflow_paused_runs_conversation", table_name="workflow_paused_runs")
     op.drop_index("ix_workflow_paused_runs_tenant_id", table_name="workflow_paused_runs")
     op.drop_table("workflow_paused_runs")
+    op.drop_index("ix_notifications_user_agent_created_at", table_name="notifications")
+    op.drop_index("ix_notifications_user_category_created_at", table_name="notifications")
     op.drop_index("ix_notifications_user_id", table_name="notifications")
     op.drop_index("ix_notifications_tenant_id", table_name="notifications")
     op.drop_table("notifications")
