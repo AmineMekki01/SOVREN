@@ -5,7 +5,7 @@ import type {
   AgentSetting, AgentSettingCreate, AgentVersion, AgentVersionDetail,
   AgentFeedbackSummary, MessageFeedback, AgentEvalTestSetDetail, AgentEvalRun,
   AgentEvalRunDetail, AgentEvalSchedule, DbUser, KnowledgeSource, UploadSettings,
-  ModelOption, Skill, SkillCreate, EvalGateFailureDetail,
+  ModelOption, Skill, SkillCreate, EvalGateFailureDetail, Connector,
 } from "@/lib/api";
 import { getAllTabs, hasDraftChanges, AVAILABLE_TOOLS, type TabKey } from "./agentUtils";
 import OverviewTab from "./tabs/OverviewTab";
@@ -31,6 +31,7 @@ interface Props {
   selected: AgentSetting;
   agents: AgentSetting[];
   sources: KnowledgeSource[];
+  connectors?: Connector[];
   users: DbUser[];
   models: ModelOption[];
   uploadSettings: UploadSettings | null;
@@ -325,7 +326,7 @@ export default function AgentDetailPanel(props: Props) {
               <OverviewTab selected={s} setSelected={props.setSelected} users={props.users} models={props.models} />
             )}
             {props.activeTab === "tools" && (
-              <ToolsTab selected={s} setSelected={props.setSelected} toggleTool={props.toggleTool} />
+              <ToolsTab selected={s} setSelected={props.setSelected} toggleTool={props.toggleTool} connectors={props.connectors} />
             )}
             {props.activeTab === "skills" && (
               <SkillsTab

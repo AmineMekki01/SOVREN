@@ -20,6 +20,7 @@ const CONNECTOR_TAG_VARIANT: Record<string, "accent" | "warning" | "success" | "
   s3: "warning",
   gdrive: "success",
   slack: "accent",
+  snowflake: "success",
 };
 
 function ConnectorBadge({ type }: { type: string }) {
@@ -44,6 +45,7 @@ export default function AdminConnectors() {
   });
   const [projectKey, setProjectKey] = useState("");
   const [slackTeamId, setSlackTeamId] = useState("");
+  const [snowflakeConfig, setSnowflakeConfig] = useState({ role: "", warehouse: "", database: "", schema: "", allowedSchemas: "", allowedTables: "", maxRows: "1000", timeout: "30" });
   const [testStates, setTestStates] = useState<
     Record<string, { status: "loading" | "ok" | "error"; detail?: string | null }>
   >({});
@@ -89,11 +91,21 @@ export default function AdminConnectors() {
       if (form.connector_type === "slack" && slackTeamId.trim()) {
         body.config = { team_id: slackTeamId.trim() };
       }
+      if (form.connector_type === "snowflake") {
+        body.config = {
+          role: snowflakeConfig.role.trim(), warehouse: snowflakeConfig.warehouse.trim(), database: snowflakeConfig.database.trim(), schema: snowflakeConfig.schema.trim(),
+          allowed_schemas: snowflakeConfig.allowedSchemas.split(",").map((v) => v.trim()).filter(Boolean),
+          allowed_tables: snowflakeConfig.allowedTables.split(",").map((v) => v.trim()).filter(Boolean),
+          max_rows: Number(snowflakeConfig.maxRows) || 1000,
+          query_timeout_seconds: Number(snowflakeConfig.timeout) || 30,
+        };
+      }
       await api.createConnector(body);
       setShowForm(false);
       setForm({ slug: "", name: "", connector_type: "notion", secret_id: "" });
       setProjectKey("");
       setSlackTeamId("");
+      setSnowflakeConfig({ role: "", warehouse: "", database: "", schema: "", allowedSchemas: "", allowedTables: "", maxRows: "1000", timeout: "30" });
       await refresh();
     } catch (e: any) {
       setError(e.message || t("connectors.createFailed"));
@@ -184,6 +196,7 @@ export default function AdminConnectors() {
             <option value="s3">S3</option>
             <option value="gdrive">Google Drive</option>
             <option value="slack">Slack</option>
+            <option value="snowflake">Snowflake</option>
           </Select>
 
           {matchingSecrets.length === 0 ? (
@@ -223,10 +236,25 @@ export default function AdminConnectors() {
             />
           )}
 
+          {form.connector_type === "snowflake" && (
+            <div className="space-y-3 border-t border-line pt-3">
+              <Input value={snowflakeConfig.role} onChange={(e) => setSnowflakeConfig({ ...snowflakeConfig, role: e.target.value })} placeholder="Snowflake role" />
+              <Input value={snowflakeConfig.warehouse} onChange={(e) => setSnowflakeConfig({ ...snowflakeConfig, warehouse: e.target.value })} placeholder="Warehouse" />
+              <Input value={snowflakeConfig.database} onChange={(e) => setSnowflakeConfig({ ...snowflakeConfig, database: e.target.value })} placeholder="Database" />
+              <Input value={snowflakeConfig.schema} onChange={(e) => setSnowflakeConfig({ ...snowflakeConfig, schema: e.target.value })} placeholder="Default schema" />
+              <Input value={snowflakeConfig.allowedSchemas} onChange={(e) => setSnowflakeConfig({ ...snowflakeConfig, allowedSchemas: e.target.value })} placeholder="Allowed schemas, comma-separated" />
+              <Input value={snowflakeConfig.allowedTables} onChange={(e) => setSnowflakeConfig({ ...snowflakeConfig, allowedTables: e.target.value })} placeholder="Allowed tables, optional" />
+              <div className="grid grid-cols-2 gap-3">
+                <Input type="number" min={1} max={10000} value={snowflakeConfig.maxRows} onChange={(e) => setSnowflakeConfig({ ...snowflakeConfig, maxRows: e.target.value })} placeholder="Max rows" />
+                <Input type="number" min={1} max={300} value={snowflakeConfig.timeout} onChange={(e) => setSnowflakeConfig({ ...snowflakeConfig, timeout: e.target.value })} placeholder="Timeout seconds" />
+              </div>
+            </div>
+          )}
+
           <Button
             variant="primary"
             onClick={create}
-            disabled={saving || !form.secret_id || (form.connector_type === "slack" && !slackTeamId.trim())}
+            disabled={saving || !form.secret_id || (form.connector_type === "slack" && !slackTeamId.trim()) || (form.connector_type === "snowflake" && (!snowflakeConfig.role.trim() || !snowflakeConfig.warehouse.trim() || !snowflakeConfig.database.trim() || !snowflakeConfig.schema.trim() || !snowflakeConfig.allowedSchemas.trim()))}
           >
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
             {t("connectors.saveConnector")}

@@ -34,6 +34,12 @@ SECRET_TYPE_SCHEMAS: dict[str, list[SecretField]] = {
         SecretField("bot_token", "Bot Token", sensitive=True),
         SecretField("signing_secret", "Signing Secret", sensitive=True),
     ],
+    "snowflake": [
+        SecretField("account", "Account Identifier", sensitive=False),
+        SecretField("user", "Service User", sensitive=False),
+        SecretField("private_key", "RSA Private Key", sensitive=True),
+        SecretField("private_key_passphrase", "Private Key Passphrase", sensitive=True, required=False),
+    ],
 }
 
 DEFAULT_S3_REGION = "eu-west-3"

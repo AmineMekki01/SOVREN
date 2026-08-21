@@ -40,6 +40,7 @@ from app.domains.agents.services.sandbox_client import (
     resolve_s3_upload_client,
 )
 from app.domains.agents.tools import detect_prompt_injection, read_skill, retrieve, web_search
+from app.domains.agents.tools_snowflake import make_snowflake_tools
 from app.domains.agents.tools_analysis import execute_code, run_execute_code
 from app.domains.agents.tools_jira import create_jira_ticket, get_jira_ticket, get_my_jira_tickets
 from app.core.tracing import (
@@ -1542,6 +1543,7 @@ def _build_standard_agent_node(
     retrieval_top_k: int = 5,
     registry: dict[str, AgentSpec] | None = None,
     workflow_tools: list[StructuredTool] | None = None,
+    snowflake_tools: list[StructuredTool] | None = None,
     settings_map: dict[str, dict] | None = None,
     skills: list[dict] | None = None,
     agent_type: str = "standard",
@@ -1588,6 +1590,7 @@ def _build_standard_agent_node(
 
     for wt in workflow_tools or []:
         agent_tools.append(wt)
+    agent_tools.extend(snowflake_tools or [])
 
     llm_with_tools = llm.bind_tools(agent_tools) if agent_tools else llm
 
@@ -1804,6 +1807,7 @@ def make_agent_node(
     retrieval_top_k: int = 5,
     registry: dict[str, AgentSpec] | None = None,
     workflow_tools: list[StructuredTool] | None = None,
+    snowflake_tools: list[StructuredTool] | None = None,
     settings_map: dict[str, dict] | None = None,
     agent_type: str = "standard",
     research_config: dict | None = None,
@@ -1892,7 +1896,7 @@ def make_agent_node(
         review_config = LegalReviewConfig.from_dict(legal_config)
         _standard_node = _build_standard_agent_node(
             spec, source_ids, model, system_prompt, retrieval_top_k,
-            registry, workflow_tools, settings_map, skills, agent_type=agent_type,
+            registry, workflow_tools, snowflake_tools, settings_map, skills, agent_type=agent_type,
         )
 
         async def _legal_review_node(state: AgentState) -> dict:
@@ -1925,7 +1929,7 @@ def make_agent_node(
 
     return _build_standard_agent_node(
         spec, source_ids, model, system_prompt, retrieval_top_k,
-        registry, workflow_tools, settings_map, skills, agent_type=agent_type,
+        registry, workflow_tools, snowflake_tools, settings_map, skills, agent_type=agent_type,
     )
 
 
@@ -2161,9 +2165,33 @@ async def run_schema_inspect(attachments: list[dict]) -> str:
     return summary
 
 
+async def _record_snowflake_tool_audit(state: AgentState, tool_name: str, args: dict) -> None:
+    from app.db.session import tenant_scoped_session
+    from app.domains.usage.services.audit import record_audit
+
+    try:
+        actor_id = uuid.UUID(str(state.get("user_id"))) if state.get("user_id") else None
+    except ValueError:
+        actor_id = None
+    async with tenant_scoped_session() as session:
+        await record_audit(
+            session,
+            actor_email=state.get("user_email") or "unknown",
+            actor_user_id=actor_id,
+            action="snowflake.query",
+            target_type="snowflake_connector",
+            target_id=tool_name,
+            agent_slug=state.get("current_agent"),
+            conversation_id=state.get("conversation_id"),
+            query=str(args.get("sql", ""))[:4000],
+        )
+        await session.commit()
+
+
 def make_tools_node(
     agent_settings: dict[str, dict],
     workflow_tool_lookup: dict[str, dict[str, StructuredTool]] | None = None,
+    snowflake_tool_lookup: dict[str, dict[str, StructuredTool]] | None = None,
 ):
     """Build the shared tools executor node.
 
@@ -2338,8 +2366,13 @@ def make_tools_node(
                             outcome["result"] = f"Execution failed: {exc}"
 
                 else:
-                    workflow_tool = (workflow_tool_lookup or {}).get(current_agent, {}).get(name)
-                    if workflow_tool is not None:
+                    snowflake_tool = (snowflake_tool_lookup or {}).get(current_agent, {}).get(name)
+                    if snowflake_tool is not None:
+                        outcome["result"] = str(await snowflake_tool.ainvoke(tc))
+                        await _record_snowflake_tool_audit(state, name, args)
+                    else:
+                        workflow_tool = (workflow_tool_lookup or {}).get(current_agent, {}).get(name)
+                    if snowflake_tool is None and workflow_tool is not None:
                         usage_token = set_workflow_usage_context(
                             user_id=state.get("user_id"),
                             conversation_id=state.get("conversation_id"),
@@ -2528,12 +2561,15 @@ def build_graph(
     builder.add_node("router", make_router_node(registry, routes_map=routes_map, orchestrator_slugs=orchestrator_slugs, default_agent=default_agent))
 
     workflow_tool_lookup: dict[str, dict[str, StructuredTool]] = {}
+    snowflake_tool_lookup: dict[str, dict[str, StructuredTool]] = {}
     for slug in registry:
         for workflow_row in workflow_map.get(slug, []):
             tool = make_workflow_tool(slug, workflow_row, registry, settings_map)
             workflow_tool_lookup.setdefault(slug, {})[tool.name] = tool
+        snowflake_tools = make_snowflake_tools(settings_map.get(slug, {}).get("connected_connectors") or [])
+        snowflake_tool_lookup[slug] = {tool.name: tool for tool in snowflake_tools}
 
-    builder.add_node("tools", make_tools_node(settings_map, workflow_tool_lookup))
+    builder.add_node("tools", make_tools_node(settings_map, workflow_tool_lookup, snowflake_tool_lookup))
     builder.add_node("reflect", make_reflect_node())
 
     memory_agents: set[str] = set()
@@ -2565,6 +2601,7 @@ def build_graph(
                 retrieval_top_k=retrieval_top_k,
                 registry=registry,
                 workflow_tools=list(workflow_tool_lookup.get(slug, {}).values()),
+                snowflake_tools=list(snowflake_tool_lookup.get(slug, {}).values()),
                 settings_map=settings_map,
                 agent_type=agent_type,
                 research_config=research_config,

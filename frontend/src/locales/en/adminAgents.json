@@ -3,7 +3,9 @@
     "enabledTools": "Enabled Tools",
     "description": "Choose what this agent can do beyond answering from its knowledge sources.",
     "writesTag": "Writes to Jira",
-    "readOnlyTag": "Read only"
+    "readOnlyTag": "Read only",
+    "snowflakeConnections": "Snowflake connections",
+    "snowflakeDescription": "Choose which Snowflake connections this agent can query."
   },
   "versionsTab": {
     "title": "Version History",

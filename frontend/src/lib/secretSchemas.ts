@@ -5,7 +5,7 @@ export interface SecretField {
   required: boolean;
 }
 
-export const SECRET_TYPES = ["jira", "s3", "notion", "gdrive", "slack", "custom"] as const;
+export const SECRET_TYPES = ["jira", "s3", "notion", "gdrive", "slack", "snowflake", "custom"] as const;
 export type SecretType = (typeof SECRET_TYPES)[number];
 
 export const SECRET_TYPE_LABELS: Record<SecretType, string> = {
@@ -14,6 +14,7 @@ export const SECRET_TYPE_LABELS: Record<SecretType, string> = {
   notion: "Notion",
   gdrive: "Google Drive",
   slack: "Slack",
+  snowflake: "Snowflake",
   custom: "Custom",
 };
 
@@ -39,5 +40,11 @@ export const SECRET_TYPE_SCHEMAS: Partial<Record<SecretType, SecretField[]>> = {
   slack: [
     { key: "bot_token", label: "Bot Token", sensitive: true, required: true },
     { key: "signing_secret", label: "Signing Secret", sensitive: true, required: true },
+  ],
+  snowflake: [
+    { key: "account", label: "Account Identifier", sensitive: false, required: true },
+    { key: "user", label: "Service User", sensitive: false, required: true },
+    { key: "private_key", label: "RSA Private Key (PEM)", sensitive: true, required: true },
+    { key: "private_key_passphrase", label: "Private Key Passphrase", sensitive: true, required: false },
   ],
 };

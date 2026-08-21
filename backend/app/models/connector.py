@@ -18,6 +18,7 @@ class Connector(Base):
     - Jira
     - Google Drive
     - Slack
+    - Snowflake
     """
     __tablename__ = "connectors"
     __table_args__ = (
@@ -31,7 +32,7 @@ class Connector(Base):
     slug: Mapped[str] = mapped_column(String(50), nullable=False)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     connector_type: Mapped[str] = mapped_column(
-        Enum("notion", "s3", "jira", "gdrive", "slack", name="connector_type"),
+        Enum("notion", "s3", "jira", "gdrive", "slack", "snowflake", name="connector_type"),
         nullable=False,
     )
     secret_id: Mapped[uuid.UUID | None] = mapped_column(

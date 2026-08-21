@@ -3,7 +3,9 @@
     "enabledTools": "Outils activés",
     "description": "Choisissez ce que cet agent peut faire au-delà de répondre à partir de ses sources de connaissances.",
     "writesTag": "Écrit dans Jira",
-    "readOnlyTag": "Lecture seule"
+    "readOnlyTag": "Lecture seule",
+    "snowflakeConnections": "Connexions Snowflake",
+    "snowflakeDescription": "Choisissez les connexions Snowflake que cet agent peut interroger."
   },
   "versionsTab": {
     "title": "Historique des versions",

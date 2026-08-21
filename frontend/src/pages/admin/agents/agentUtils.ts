@@ -87,6 +87,7 @@ export const DEFAULT_NEW_AGENT: AgentSettingCreate = {
   web_search_max_results: 5,
   jira_tickets_limit: 20,
   connected_sources: [],
+  connected_connectors: [],
   tools: [],
   is_orchestrator: false,
   is_router: false,
@@ -159,6 +160,7 @@ export function mergeAgentDraft(agent: AgentSetting): AgentSetting {
   if ("system_prompt" in draft) merged.system_prompt = draft.system_prompt as string | null;
   if ("retrieval_top_k" in draft) merged.retrieval_top_k = draft.retrieval_top_k as number;
   if ("connected_sources" in draft) merged.connected_sources = draft.connected_sources as string[] | null;
+  if ("connected_connectors" in draft) merged.connected_connectors = draft.connected_connectors as string[] | null;
   if ("tools" in draft) merged.tools = draft.tools as string[] | null;
   if ("web_search_max_results" in draft) merged.web_search_max_results = draft.web_search_max_results as number;
   if ("jira_tickets_limit" in draft) merged.jira_tickets_limit = draft.jira_tickets_limit as number;
