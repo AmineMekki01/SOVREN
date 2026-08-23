@@ -48,6 +48,8 @@ dependencies = [
     "prometheus-fastapi-instrumentator>=7.0.0",
     "langchain-litellm>=0.6.6",
     "nh3>=0.3.6",
+    "snowflake-connector-python>=4.7.2",
+    "sqlglot>=30.17.0",
 ]
 
 [dependency-groups]

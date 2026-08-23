@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, field_validator
 _CONNECTOR_CONFIG_STRING_KEYS: dict[str, tuple[str, ...]] = {
     "jira": ("project_key",),
     "slack": ("team_id",),
+    "snowflake": ("role", "warehouse", "database", "schema"),
 }
 
 

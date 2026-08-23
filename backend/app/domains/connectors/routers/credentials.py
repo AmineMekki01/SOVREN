@@ -181,6 +181,10 @@ async def _run_connector_test(conn: Connector) -> ConnectorTestResult:
 
             service = _get_gdrive_service(conn)
             service.about().get(fields="user").execute()
+        elif conn.connector_type == "snowflake":
+            from app.domains.connectors.snowflake import test_connection
+
+            await test_connection(conn.slug)
         else:
             return ConnectorTestResult(ok=False, detail=f"Unsupported connector type '{conn.connector_type}'")
     except HTTPException as exc:

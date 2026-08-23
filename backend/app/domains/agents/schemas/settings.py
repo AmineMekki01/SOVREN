@@ -72,6 +72,7 @@ class AgentSettingOut(BaseModel):
     web_search_max_results: int = 5
     jira_tickets_limit: int = 20
     connected_sources: list[Any] | None
+    connected_connectors: list[str] | None = None
     tools: list[str] | None
     is_orchestrator: bool
     is_router: bool
@@ -116,6 +117,7 @@ class AgentSettingUpdate(BaseModel):
     web_search_max_results: int = Field(default=5, ge=1, le=20)
     jira_tickets_limit: int = Field(default=20, ge=1, le=50)
     connected_sources: list[str] | None = None
+    connected_connectors: list[str] | None = None
     tools: list[str] | None = None
     is_orchestrator: bool = False
     is_router: bool = False
@@ -154,6 +156,7 @@ class AgentSettingCreate(BaseModel):
     web_search_max_results: int = Field(default=5, ge=1, le=20)
     jira_tickets_limit: int = Field(default=20, ge=1, le=50)
     connected_sources: list[str] | None = None
+    connected_connectors: list[str] | None = None
     tools: list[str] | None = None
     is_orchestrator: bool = False
     is_router: bool = False
@@ -210,6 +213,7 @@ class AgentDraftSave(BaseModel):
     web_search_max_results: int = Field(default=5, ge=1, le=20)
     jira_tickets_limit: int = Field(default=20, ge=1, le=50)
     connected_sources: list[str] | None = None
+    connected_connectors: list[str] | None = None
     tools: list[str] | None = None
     is_orchestrator: bool = False
     is_router: bool = False

@@ -3,7 +3,15 @@
     "enabledTools": "Enabled Tools",
     "description": "Choose what this agent can do beyond answering from its knowledge sources.",
     "writesTag": "Writes to Jira",
-    "readOnlyTag": "Read only"
+    "readOnlyTag": "Read only",
+    "snowflakeConnections": "Snowflake connections",
+    "snowflakeDescription": "Choose which Snowflake connections this agent can query.",
+    "snowflakeListTables": "List tables",
+    "snowflakeListTablesDescription": "See the tables available in the approved schemas.",
+    "snowflakeDescribeTable": "Describe table",
+    "snowflakeDescribeTableDescription": "Inspect columns and data types before querying.",
+    "snowflakeQuery": "Query Snowflake",
+    "snowflakeQueryDescription": "Run a guarded read-only SELECT query."
   },
   "versionsTab": {
     "title": "Version History",

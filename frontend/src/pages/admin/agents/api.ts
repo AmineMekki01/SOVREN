@@ -45,6 +45,7 @@ export interface AgentSetting {
   web_search_max_results: number;
   jira_tickets_limit: number;
   connected_sources: string[] | null;
+  connected_connectors?: string[] | null;
   tools: string[] | null;
   is_orchestrator: boolean;
   is_router: boolean;
@@ -105,6 +106,7 @@ export interface AgentSettingUpdate {
   web_search_max_results?: number;
   jira_tickets_limit?: number;
   connected_sources?: string[];
+  connected_connectors?: string[];
   tools?: string[];
   is_orchestrator?: boolean;
   is_router?: boolean;
@@ -133,6 +135,7 @@ export interface AgentSettingCreate {
   web_search_max_results?: number;
   jira_tickets_limit?: number;
   connected_sources?: string[];
+  connected_connectors?: string[];
   tools?: string[];
   is_orchestrator?: boolean;
   is_router?: boolean;

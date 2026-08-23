@@ -71,11 +71,15 @@ async def _retrieve_and_format(
 
     lines = []
     sources = []
+    citation_numbers: dict[str, int] = {}
     for c in chunks:
+        source_key = c.source_id or c.source_title
+        citation_number = citation_numbers.setdefault(source_key, len(citation_numbers) + 1)
         lines.append(
-            f"[{c.rank}] {c.source_title}\nScore: {c.score:.3f}\n{c.text}"
+            f"[{citation_number}] {c.source_title}\nScore: {c.score:.3f}\n{c.text}"
         )
-        sources.append({"rank": c.rank, "title": c.source_title, "id": c.source_id, "url": c.source_url})
+        if citation_number == len(sources) + 1:
+            sources.append({"rank": citation_number, "title": c.source_title, "id": c.source_id, "url": c.source_url})
     formatted = "\n\n---\n\n".join(lines)
     return _wrap_untrusted(formatted, "knowledge_base"), sources
 

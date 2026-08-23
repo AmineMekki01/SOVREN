@@ -27,7 +27,7 @@ class Secret(Base):
     slug: Mapped[str] = mapped_column(String(50), nullable=False)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     secret_type: Mapped[str] = mapped_column(
-        Enum("s3", "gdrive", "notion", "jira", "custom", "slack", name="secret_type"),
+        Enum("s3", "gdrive", "notion", "jira", "custom", "slack", "snowflake", name="secret_type"),
         nullable=False,
     )
     credentials_encrypted: Mapped[str] = mapped_column(Text(), nullable=False)

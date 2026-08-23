@@ -27,6 +27,7 @@ vi.mock("@/lib/api", () => {
     api: {
       listAgentSettings: vi.fn(),
       listKnowledgeSources: vi.fn(),
+      listConnectors: vi.fn().mockResolvedValue([]),
       listUsers: vi.fn(),
       listModels: vi.fn(),
       getUploadSettings: vi.fn(),
@@ -195,6 +196,7 @@ function makeAgent(overrides: Partial<AgentSetting> = {}): AgentSetting {
     web_search_max_results: 5,
     jira_tickets_limit: 20,
     connected_sources: [],
+    connected_connectors: [],
     tools: [],
     is_orchestrator: false,
     is_router: false,

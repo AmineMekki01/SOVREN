@@ -4,6 +4,7 @@ import type { TFunction } from "i18next";
 import { KeyRound, Loader2, Pencil, Plus, RefreshCw, Save, Trash2, X } from "lucide-react";
 import { api, type Secret, type SecretCreate } from "@/lib/api";
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
+import Textarea from "@/components/ui/Textarea";
 import { SECRET_TYPES, SECRET_TYPE_LABELS, SECRET_TYPE_SCHEMAS, type SecretType } from "@/lib/secretSchemas";
 
 function SecretTypeBadge({ type }: { type: string }) {
@@ -13,6 +14,7 @@ function SecretTypeBadge({ type }: { type: string }) {
     s3: "bg-warning-soft text-warning border-warning/20",
     gdrive: "bg-green-500/10 text-green-400 border-green-500/20",
     slack: "bg-fuchsia-500/10 text-fuchsia-400 border-fuchsia-500/20",
+    snowflake: "bg-cyan-500/10 text-cyan-400 border-cyan-500/20",
     custom: "bg-hover text-secondary border-line",
   };
   return (
@@ -116,13 +118,22 @@ function CredentialFields({
             {field.label}
             {!field.required && ` ${t("secrets.optional")}`}
           </span>
-          <input
-            value={values[field.key] ?? ""}
-            onChange={(e) => onChange(field.key, e.target.value)}
-            placeholder={isEdit && field.sensitive ? t("secrets.leaveBlankToKeepShort") : undefined}
-            type={field.sensitive ? "password" : "text"}
-            className={`${inputClass} mt-1`}
-          />
+          {field.key === "private_key" ? (
+            <Textarea
+              value={values[field.key] ?? ""}
+              onChange={(e) => onChange(field.key, e.target.value)}
+              placeholder={isEdit ? t("secrets.leaveBlankToKeepShort") : "-----BEGIN PRIVATE KEY-----"}
+              className="mt-1 min-h-32"
+            />
+          ) : (
+            <input
+              value={values[field.key] ?? ""}
+              onChange={(e) => onChange(field.key, e.target.value)}
+              placeholder={isEdit && field.sensitive ? t("secrets.leaveBlankToKeepShort") : undefined}
+              type={field.sensitive ? "password" : "text"}
+              className={`${inputClass} mt-1`}
+            />
+          )}
         </label>
       ))}
     </div>

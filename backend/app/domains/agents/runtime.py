@@ -328,6 +328,7 @@ async def build_graph_config(
         is_router = _val("is_router", row.is_router) if (draft and "is_router" in draft) else row.is_router
         routes_to = _val("routes_to", row.routes_to) if (draft and "routes_to" in draft) else row.routes_to
         connected_sources = _val("connected_sources", row.connected_sources) if (draft and "connected_sources" in draft) else row.connected_sources
+        connected_connectors = _val("connected_connectors", row.connected_connectors) if (draft and "connected_connectors" in draft) else row.connected_connectors
         retrieval_top_k = _val("retrieval_top_k", row.retrieval_top_k)
         web_search_max_results = _val("web_search_max_results", row.web_search_max_results)
         jira_tickets_limit = _val("jira_tickets_limit", row.jira_tickets_limit)
@@ -360,6 +361,7 @@ async def build_graph_config(
             "web_search_max_results": web_search_max_results or 5,
             "jira_tickets_limit": jira_tickets_limit or 20,
             "connected_sources": sources,
+            "connected_connectors": connected_connectors or [],
             "agent_type": agent_type,
             "research_config": research_config,
             "legal_config": legal_config,
@@ -382,6 +384,7 @@ async def build_graph_config(
             "web_search_max_results": 5,
             "jira_tickets_limit": 20,
             "connected_sources": [],
+            "connected_connectors": [],
             "agent_type": "standard",
             "research_config": None,
             "legal_config": None,

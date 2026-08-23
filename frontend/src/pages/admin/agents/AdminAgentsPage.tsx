@@ -3,7 +3,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Plus, RefreshCw, Bot } from "lucide-react";
 import Button from "@/components/ui/Button";
-import { api, ApiError, type AgentSetting, type AgentSettingCreate, type KnowledgeSource, type DbUser, type AgentVersion, type AgentVersionDetail, type MessageFeedback, type AgentFeedbackSummary, type AgentEvalTestSetDetail, type AgentEvalRun, type AgentEvalRunDetail, type AgentEvalSchedule, type UploadSettings, type ModelOption, type Skill, type SkillCreate, type EvalGateFailureDetail } from "@/lib/api";
+import { api, ApiError, type AgentSetting, type AgentSettingCreate, type KnowledgeSource, type Connector, type DbUser, type AgentVersion, type AgentVersionDetail, type MessageFeedback, type AgentFeedbackSummary, type AgentEvalTestSetDetail, type AgentEvalRun, type AgentEvalRunDetail, type AgentEvalSchedule, type UploadSettings, type ModelOption, type Skill, type SkillCreate, type EvalGateFailureDetail } from "@/lib/api";
 import AgentListTable from "@/pages/admin/agents/AgentListTable";
 import CreateAgentPanel from "@/pages/admin/agents/CreateAgentPanel";
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
@@ -21,6 +21,7 @@ export default function AdminAgents() {
   const baselineRef = useRef<AgentSetting | null>(null);
   const [agents, setAgents] = useState<AgentSetting[]>([]);
   const [sources, setSources] = useState<KnowledgeSource[]>([]);
+  const [connectors, setConnectors] = useState<Connector[]>([]);
   const [users, setUsers] = useState<DbUser[]>([]);
   const [models, setModels] = useState<ModelOption[]>([]);
   const [selected, setSelected] = useState<AgentSetting | null>(null);
@@ -90,9 +91,10 @@ export default function AdminAgents() {
     setLoading(true);
     setError(null);
     try {
-      const [agentData, sourceData, userData, modelData, uploadData] = await Promise.all([
+      const [agentData, sourceData, connectorData, userData, modelData, uploadData] = await Promise.all([
         api.listAgentSettings(),
         api.listKnowledgeSources(),
+        api.listConnectors().catch(() => []),
         api.listUsers().catch(() => []),
         api.listModels(),
         api.getUploadSettings().catch(() => null),
@@ -101,6 +103,7 @@ export default function AdminAgents() {
       const mergedAgents = agentData.map(mergeAgentDraft);
       setAgents(mergedAgents);
       setSources(sourceData);
+      setConnectors(connectorData);
       setUsers(userData);
       setModels(modelData);
 
@@ -583,6 +586,7 @@ export default function AdminAgents() {
               selected={selected}
               agents={agents}
               sources={sources}
+              connectors={connectors}
               users={users}
               models={models}
               uploadSettings={uploadSettings}
