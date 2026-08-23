@@ -30,6 +30,7 @@ from app.models.tenant import Tenant
 from app.models.tenant_credit_plan import TenantCreditPlan
 from app.models.tenant_sso_config import TenantSSOConfig
 from app.models.token_usage import TokenUsage
+from app.models.tool_definition import ToolDefinition
 from app.models.upload_settings import UploadSettings
 from app.models.user import User, UserRole
 from app.models.workflow_paused_run import WorkflowPausedRun
@@ -67,6 +68,7 @@ __all__ = [
     "TenantCreditPlan",
     "TenantSSOConfig",
     "TokenUsage",
+    "ToolDefinition",
     "UploadSettings",
     "User",
     "UserRole",

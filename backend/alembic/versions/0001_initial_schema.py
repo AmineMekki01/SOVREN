@@ -29,7 +29,7 @@ OWNED = [
     "agent_eval_tests", "agent_eval_test_sets", "agent_eval_runs", "agent_eval_results",
     "agent_eval_schedules", "conversations", "conversation_folders", "messages",
     "chat_attachments", "message_feedback", "feedback_attachments", "connectors",
-    "secrets", "knowledge_sources", "token_usage", "upload_settings",
+    "secrets", "knowledge_sources", "token_usage", "upload_settings", "tool_definitions",
 ]
 
 NOT_NULL = [
@@ -38,7 +38,7 @@ NOT_NULL = [
     "agent_eval_tests", "agent_eval_test_sets", "agent_eval_runs", "agent_eval_results",
     "agent_eval_schedules", "conversations", "conversation_folders", "messages",
     "chat_attachments", "message_feedback", "feedback_attachments", "connectors",
-    "secrets", "knowledge_sources", "token_usage", "upload_settings",
+    "secrets", "knowledge_sources", "token_usage", "upload_settings", "tool_definitions",
     "llm_settings",
 ]
 
@@ -432,6 +432,24 @@ def upgrade() -> None:
             sa.column("name", sa.String), sa.column("status", sa.String),
         ),
         [{"id": uuid.UUID(DEFAULT_TENANT_ID), "slug": "default", "name": "Default", "status": "active"}],
+    )
+
+    op.create_table(
+        "tool_definitions",
+        sa.Column("id", sa.Uuid(), primary_key=True, nullable=False),
+        sa.Column("tenant_id", sa.Uuid(), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("slug", sa.String(length=100), nullable=False),
+        sa.Column("name", sa.String(length=200), nullable=False),
+        sa.Column("description", sa.Text(), nullable=False),
+        sa.Column("handler_key", sa.String(length=100), nullable=False),
+        sa.Column("input_schema", sa.JSON(), nullable=True),
+        sa.Column("category", sa.String(length=50), nullable=False, server_default="General"),
+        sa.Column("read_only", sa.Boolean(), nullable=False, server_default=sa.true()),
+        sa.Column("is_enabled", sa.Boolean(), nullable=False, server_default=sa.true()),
+        sa.Column("created_by", sa.String(length=255), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.UniqueConstraint("tenant_id", "slug", name="uq_tool_definitions_tenant_slug"),
     )
 
     # agent_workflow_versions
@@ -1210,6 +1228,7 @@ def downgrade() -> None:
     op.drop_constraint("fk_llm_settings_tenant", "llm_settings", type_="foreignkey")
     op.drop_constraint("uq_llm_settings_tenant", "llm_settings", type_="unique")
     op.drop_column("llm_settings", "tenant_id")
+    op.drop_table("tool_definitions")
     op.drop_table("tenants")
 
     # ===== drop base tables =====

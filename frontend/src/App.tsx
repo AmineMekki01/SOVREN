@@ -24,6 +24,7 @@ import AdminSso from "@/pages/admin/sso/AdminSsoPage";
 import AdminKnowledgeSources from "@/pages/admin/knowledge-sources/AdminKnowledgeSourcesPage";
 import AdminLLMModels from "@/pages/admin/llm-models/AdminLLMModelsPage";
 import AdminSecrets from "@/pages/admin/secrets/AdminSecretsPage";
+import AdminTools from "@/pages/admin/tools/AdminToolsPage";
 import AdminUploadSettings from "@/pages/admin/upload-settings/AdminUploadSettingsPage";
 import AdminUsage from "@/pages/admin/usage/AdminUsagePage";
 import AdminAnalytics from "@/pages/admin/analytics/AdminAnalyticsPage";
@@ -117,6 +118,7 @@ export default function App() {
         <Route path="users" element={<AdminUsers />} />
         <Route path="sso" element={<AdminSso />} />
         <Route path="skills" element={<AdminSkills />} />
+        <Route path="tools" element={<AdminTools />} />
         <Route path="knowledge-sources" element={<AdminKnowledgeSources />} />
         <Route path="llm-models" element={<AdminLLMModels />} />
         <Route path="secrets" element={<AdminSecrets />} />

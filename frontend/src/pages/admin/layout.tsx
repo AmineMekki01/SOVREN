@@ -1,6 +1,6 @@
 import { Link, Navigate, Outlet, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Bell, Bot, BookOpen, ChevronRight, Cpu, Flag, HardDrive, History, KeyRound, Lock, MessageSquare, Plug, ShieldCheck, Store, BarChart3, Activity, Sparkles, TrendingUp, Users } from "lucide-react";
+import { Bell, Bot, BookOpen, ChevronRight, Cpu, Flag, HardDrive, History, KeyRound, Lock, MessageSquare, Plug, ShieldCheck, Store, Wrench, BarChart3, Activity, Sparkles, TrendingUp, Users } from "lucide-react";
 import AccountMenu from "@/components/AccountMenu";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import NotificationBell from "@/components/NotificationBell";
@@ -21,6 +21,7 @@ const navGroups = [
       { to: "/admin/agents", labelKey: "adminNav.agents", icon: Bot },
       { to: "/admin/agent-templates", labelKey: "adminNav.agentTemplates", icon: Store },
       { to: "/admin/skills", labelKey: "adminNav.skills", icon: Sparkles },
+      { to: "/admin/tools", labelKey: "adminNav.tools", icon: Wrench },
       { to: "/admin/llm-models", labelKey: "adminNav.llmModels", icon: Cpu },
     ],
   },

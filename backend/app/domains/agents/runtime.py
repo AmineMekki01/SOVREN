@@ -13,7 +13,7 @@ from app.domains.agents.graph import build_graph, get_builtin_chat_spec, CHAT_AG
 from app.domains.agents.registry import AgentSpec
 from app.core.config import settings
 from app.db.session import async_session_factory
-from app.models import AgentSettings, AgentSkill, AgentWorkflow, KnowledgeSource, Skill
+from app.models import AgentSettings, AgentSkill, AgentWorkflow, KnowledgeSource, Skill, ToolDefinition
 
 logger = logging.getLogger(__name__)
 
@@ -310,6 +310,17 @@ async def build_graph_config(
 
     registry: dict[str, AgentSpec] = {}
     settings_map: dict[str, dict] = {}
+    tool_definitions = {
+        tool.slug: {
+            "name": tool.name,
+            "description": tool.description,
+            "handler_key": tool.handler_key,
+            "input_schema": tool.input_schema,
+            "category": tool.category,
+            "read_only": tool.read_only,
+        }
+        for tool in (await session.scalars(select(ToolDefinition).where(ToolDefinition.is_enabled))).all()
+    }
 
     for row in rows:
         draft = row.draft_config if (slug and row.slug == slug and row.draft_config) else None
@@ -362,6 +373,7 @@ async def build_graph_config(
             "jira_tickets_limit": jira_tickets_limit or 20,
             "connected_sources": sources,
             "connected_connectors": connected_connectors or [],
+            "tool_definitions": tool_definitions,
             "agent_type": agent_type,
             "research_config": research_config,
             "legal_config": legal_config,
@@ -385,6 +397,7 @@ async def build_graph_config(
             "jira_tickets_limit": 20,
             "connected_sources": [],
             "connected_connectors": [],
+            "tool_definitions": tool_definitions,
             "agent_type": "standard",
             "research_config": None,
             "legal_config": None,

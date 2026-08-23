@@ -16,7 +16,8 @@ import { skillsApi } from "@/pages/admin/skills/api";
 import { ssoApi } from "@/pages/admin/sso/api";
 import { supportApi } from "@/pages/admin/support/api";
 import { tracesApi } from "@/pages/admin/traces/api";
-import { uploadSettingsApi } from "@/pages/admin/upload-settings/api";
+import { toolDefinitionsApi } from "@/pages/admin/tools/api";
+import { uploadSettingsApi} from "@/pages/admin/upload-settings/api";
 import { usageApi } from "@/pages/admin/usage/api";
 import { usersApi } from "@/pages/admin/users/api";
 import { chatApi } from "@/pages/chat/api";
@@ -44,6 +45,7 @@ export const api = {
   ...ssoApi,
   ...supportApi,
   ...tracesApi,
+  ...toolDefinitionsApi,
   ...uploadSettingsApi,
   ...usageApi,
   ...usersApi,
@@ -76,6 +78,7 @@ export * from "@/pages/admin/skills/api";
 export * from "@/pages/admin/sso/api";
 export * from "@/pages/admin/support/api";
 export * from "@/pages/admin/traces/api";
+export * from "@/pages/admin/tools/api";
 export * from "@/pages/admin/upload-settings/api";
 export * from "@/pages/admin/usage/api";
 export * from "@/pages/admin/users/api";

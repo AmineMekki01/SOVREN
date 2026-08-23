@@ -20,6 +20,7 @@ from app.domains.chat.routers.ws import router as chat_ws_router
 from app.domains.agents.routers.memory import router as agent_memory_router
 from app.domains.agents.routers.admin import router as admin_agents_router
 from app.domains.agents.routers.skills import router as admin_skills_router
+from app.domains.agents.routers.tools import router as admin_tools_router
 from app.domains.agents.routers.templates import router as admin_agent_templates_router
 from app.domains.usage.routers.usage import router as admin_usage_router
 from app.domains.notifications.routers.notifications import router as notifications_router
@@ -47,7 +48,7 @@ for _r in (
     issue_reports_router, auth_router, conversations_router,
     conversation_folders_router, users_me_router, chat_router,
     chat_upload_router, chat_ws_router, agent_memory_router,
-    admin_agents_router, admin_skills_router, admin_agent_templates_router,
+    admin_agents_router, admin_skills_router, admin_tools_router, admin_agent_templates_router,
     admin_usage_router, notifications_router, agent_eval_router, agent_workflows_router,
     admin_users_router, admin_audit_log_router, admin_status_router,
     admin_upload_settings_router, admin_llm_settings_router, admin_sso_router,
