@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 vi.mock("@/lib/api", () => ({
   api: {
     listSecrets: vi.fn().mockResolvedValue([]),
+    listToolDefinitions: vi.fn().mockResolvedValue([]),
   },
 }));
 
@@ -369,6 +370,34 @@ describe("WorkflowDiagramEditor", () => {
     const newNode = last.definition.nodes[last.definition.nodes.length - 1];
     expect(newNode.type).toBe("http");
     expect(newNode.http_config.method).toBe("GET");
+  });
+
+  it("Add Node menu creates a tool node and allows selecting a catalog tool", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    vi.mocked(api.listToolDefinitions).mockResolvedValue([{
+      id: "tool-1", slug: "query-revenue", name: "Query Revenue", description: "Use for revenue questions.", handler_key: "snowflake_query", connector_slug: "snowflake-prod", resource_scope: { allowed_tables: ["REVENUE"] }, input_schema: null, category: "Snowflake", read_only: true, is_enabled: true, created_by: null, created_at: "", updated_at: "",
+    }]);
+    render(
+      <WorkflowDiagramEditor
+        workflowKey="hr"
+        agentSlug="hr"
+        agents={agents}
+        workflow={makeWorkflow([makeNode()])}
+        onChange={onChange}
+        onTestRun={vi.fn()}
+      />
+    );
+
+    await user.click(screen.getByText("workflowEditor.addNode"));
+    await user.click(screen.getByText("workflowEditor.nodeTypeTool"));
+    await user.selectOptions(screen.getByLabelText("workflowEditor.toolDefinitionLabel"), "query-revenue");
+
+    const last = onChange.mock.calls.at(-1)?.[0];
+    const newNode = last.definition.nodes[last.definition.nodes.length - 1];
+    expect(newNode.type).toBe("tool");
+    expect(newNode.tool_slug).toBe("query-revenue");
+    expect(newNode.inputs[0].name).toBe("sql");
   });
 
   it("Add Node menu creates a transform node with one default output", async () => {

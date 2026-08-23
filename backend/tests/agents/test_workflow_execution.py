@@ -2,7 +2,7 @@
 as opposed to the CRUD router tested in test_agent_workflows.py."""
 
 import pytest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from app.domains.agents.catalogue import DEFAULT_MODEL
 
@@ -19,6 +19,41 @@ def _spec(slug: str, tools=None):
 
 def _abnormal(step_trace):
     return [s for s in step_trace if s["status"] != "ok"]
+
+
+@pytest.mark.asyncio
+async def test_execute_workflow_runs_a_catalog_tool_node_with_mapped_input():
+    from app.domains.agents.graph import _execute_workflow
+
+    fake_tool = MagicMock()
+    fake_tool.description = "Look up information."
+    fake_tool.ainvoke = AsyncMock(return_value='{"answer": "ok"}')
+    fake_tool.model_copy.return_value = fake_tool
+    workflow_def = {
+        "nodes": [
+            {"id": "input", "type": "input", "input_config": {"fields": [{"name": "query"}]}},
+            {"id": "step_1", "type": "tool", "tool_slug": "lookup", "output_var": "answer",
+             "inputs": [{"name": "query", "source": "input.query"}],
+             "outputs": [{"name": "answer", "path": "answer"}]},
+            {"id": "output", "type": "output", "output_config": {"source": "step_1.answer"}},
+        ],
+        "edges": [
+            {"id": "e1", "source": "input", "target": "step_1"},
+            {"id": "e2", "source": "step_1", "target": "output"},
+        ],
+    }
+    registry = {"a": _spec("a")}
+    settings_map = {
+        "a": {
+            "tool_definitions": {"lookup": {"handler_key": "web_search", "description": "Look up information."}},
+        },
+    }
+
+    with patch.dict("app.domains.agents.graph._TOOL_REGISTRY", {"web_search": fake_tool}):
+        result = await _execute_workflow(workflow_def, "hello", registry, settings_map)
+
+    assert result.output == "ok"
+    fake_tool.ainvoke.assert_awaited_once_with({"query": "hello"})
 
 
 @pytest.mark.asyncio

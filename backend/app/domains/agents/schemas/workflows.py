@@ -156,8 +156,9 @@ class WorkflowTransformConfig(BaseModel):
 class WorkflowNode(BaseModel):
     """A single node in a workflow DAG."""
     id: str
-    type: Literal["agent", "http", "transform", "input", "output", "summarize", "ask_user"] = "agent"
+    type: Literal["agent", "tool", "http", "transform", "input", "output", "summarize", "ask_user"] = "agent"
     agent_slug: str | None = None
+    tool_slug: str | None = None
     label: str | None = None
     instructions: str | None = None
     inputs: list[WorkflowInput] = Field(default_factory=list)
@@ -177,6 +178,8 @@ class WorkflowNode(BaseModel):
     def _check_type_config(self) -> "WorkflowNode":
         if self.type == "agent" and not self.agent_slug:
             raise ValueError(f"node '{self.id}' has type=agent but no agent_slug")
+        if self.type == "tool" and not self.tool_slug:
+            raise ValueError(f"node '{self.id}' has type=tool but no tool_slug")
         if self.type == "http" and self.http_config is None:
             raise ValueError(f"node '{self.id}' has type=http but no http_config")
         if self.type == "transform" and self.transform_config is None:

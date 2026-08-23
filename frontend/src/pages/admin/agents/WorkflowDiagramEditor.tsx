@@ -48,6 +48,7 @@ import {
   Sparkles,
   Trash2,
   WandSparkles,
+  Wrench,
   X,
   XCircle,
 } from "lucide-react";
@@ -72,6 +73,7 @@ import {
   type WorkflowSummarizeConfig,
   type WorkflowTestRunResult,
   type WorkflowTransformConfig,
+  type ToolDefinition,
 } from "@/lib/api";
 import "@xyflow/react/dist/style.css";
 import AskUserCard from "@/pages/chat/components/AskUserCard";
@@ -95,10 +97,12 @@ interface Props {
 }
 
 export type CanvasNodeData = {
-  nodeType: "agent" | "http" | "transform" | "input" | "output" | "summarize" | "ask_user";
+  nodeType: "agent" | "tool" | "http" | "transform" | "input" | "output" | "summarize" | "ask_user";
   label: string;
   agentSlug: string;
   agentName: string;
+  toolSlug?: string;
+  toolName?: string;
   instructions: string;
   inputs: WorkflowInput[];
   outputs: WorkflowOutput[];
@@ -246,6 +250,17 @@ const makeDefaultNode = (
   };
 };
 
+const makeDefaultToolNode = (t: TFunction, index: number): WorkflowNode => ({
+  id: `step_${index + 1}`,
+  type: "tool",
+  label: t("workflowEditor.nodeTypeTool"),
+  tool_slug: "",
+  inputs: [{ name: "input", source: "input.query" }],
+  outputs: [{ name: "result", description: "" }],
+  output_var: "result",
+  position: createDefaultPosition(index),
+});
+
 const makeDefaultHttpNode = (t: TFunction, index: number): WorkflowNode => ({
   id: `step_${index + 1}`,
   type: "http",
@@ -291,10 +306,11 @@ export const serializeNode = (node: Node<CanvasNodeData>): WorkflowNode => ({
   id: node.id,
   type: node.data.nodeType,
   agent_slug: node.data.nodeType === "agent" ? node.data.agentSlug : null,
+  tool_slug: node.data.nodeType === "tool" ? node.data.toolSlug : null,
   label: node.data.label,
   instructions: node.data.nodeType === "agent" ? node.data.instructions : null,
-  inputs: node.data.nodeType === "agent" ? node.data.inputs : [],
-  outputs: node.data.nodeType === "agent" ? node.data.outputs : [],
+  inputs: node.data.nodeType === "agent" || node.data.nodeType === "tool" ? node.data.inputs : [],
+  outputs: node.data.nodeType === "agent" || node.data.nodeType === "tool" ? node.data.outputs : [],
   prompt_template: null,
   output_var: node.data.outputVar || "output",
   response_format: node.data.nodeType === "agent" ? node.data.responseFormat || "text" : "text",
@@ -335,6 +351,8 @@ export const toCanvasNode = (
       label,
       agentSlug: node.agent_slug || "",
       agentName: availableAgents.find((a) => a.slug === node.agent_slug)?.name || node.agent_slug || t("workflowEditor.chooseAgent"),
+      toolSlug: node.tool_slug || "",
+      toolName: node.tool_slug || "",
       instructions: node.instructions || "",
       inputs: node.inputs || [],
       outputs: node.outputs || [],
@@ -372,8 +390,9 @@ const statusBadgeStyles: Record<"ok" | "skipped" | "failed", { icon: typeof Chec
   failed: { icon: XCircle, bg: "bg-danger", ring: "border-danger/60 ring-2 ring-danger/20" },
 };
 
-const nodeTypeStyles: Record<"agent" | "http" | "transform" | "input" | "output" | "summarize" | "ask_user", { icon: typeof Bot; wrapBg: string; iconColor: string }> = {
+const nodeTypeStyles: Record<"agent" | "tool" | "http" | "transform" | "input" | "output" | "summarize" | "ask_user", { icon: typeof Bot; wrapBg: string; iconColor: string }> = {
   agent: { icon: Bot, wrapBg: "border-brand/20 bg-brand/10", iconColor: "text-brand" },
+  tool: { icon: Wrench, wrapBg: "border-success/20 bg-success/10", iconColor: "text-success" },
   http: { icon: Globe, wrapBg: "border-info/20 bg-info/10", iconColor: "text-info" },
   transform: { icon: Shuffle, wrapBg: "border-warning/20 bg-warning/10", iconColor: "text-warning" },
   input: { icon: LogIn, wrapBg: "border-success/20 bg-success/10", iconColor: "text-success" },
@@ -398,7 +417,9 @@ function WorkflowCanvasNode(props: any) {
   const subtitle =
     data.nodeType === "http"
       ? `${data.httpConfig.method} ${data.httpConfig.url}`.trim()
-      : data.nodeType === "transform"
+      : data.nodeType === "tool"
+        ? data.toolName || t("workflowEditor.chooseTool")
+        : data.nodeType === "transform"
         ? t("workflowEditor.nodeTypeTransform")
         : data.nodeType === "input"
           ? t("workflowEditor.nodeTypeInput")
@@ -523,6 +544,11 @@ function WorkflowCanvasNode(props: any) {
               </div>
             </div>
           </>
+        ) : data.nodeType === "tool" ? (
+          <div>
+            <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-tertiary">{t("workflowEditor.toolDefinitionLabel")}</div>
+            <div className="rounded-md border border-line bg-card px-2 py-1 text-secondary">{data.toolName || t("workflowEditor.chooseTool")}</div>
+          </div>
         ) : data.nodeType === "http" ? (
           <div>
             <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-tertiary">
@@ -585,7 +611,7 @@ function addBareRef(text: string | null | undefined, ids: Set<string>) {
 
 export function referencedNodeIds(data: CanvasNodeData): Set<string> {
   const ids = new Set<string>();
-  if (data.nodeType === "agent") {
+  if (data.nodeType === "agent" || data.nodeType === "tool") {
     addTemplateRefs(data.instructions, ids);
     data.inputs.forEach((input) => addBareRef(input.source, ids));
   } else if (data.nodeType === "http") {
@@ -745,10 +771,12 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
   const [testResult, setTestResult] = useState<WorkflowTestRunResult | null>(null);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [secrets, setSecrets] = useState<Secret[]>([]);
+  const [toolDefinitions, setToolDefinitions] = useState<ToolDefinition[]>([]);
   const workflowRef = useRef(workflow);
 
   useEffect(() => {
     api.listSecrets().then(setSecrets).catch(() => setSecrets([]));
+    api.listToolDefinitions().then(setToolDefinitions).catch(() => setToolDefinitions([]));
   }, []);
 
   const removeEdge = useCallback((edgeId: string) => {
@@ -1004,11 +1032,13 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
     []
   );
 
-  const addStep = (nodeType: "agent" | "http" | "transform" | "summarize" | "ask_user") => {
+  const addStep = (nodeType: "agent" | "tool" | "http" | "transform" | "summarize" | "ask_user") => {
     const nextIndex = canvasNodes.length;
     const workNodes = canvasNodes.filter((n) => n.data.nodeType !== "input" && n.data.nodeType !== "output");
     let newNode: WorkflowNode;
-    if (nodeType === "http") {
+    if (nodeType === "tool") {
+      newNode = makeDefaultToolNode(t, nextIndex);
+    } else if (nodeType === "http") {
       newNode = makeDefaultHttpNode(t, nextIndex);
     } else if (nodeType === "transform") {
       newNode = makeDefaultTransformNode(t, nextIndex);
@@ -1033,6 +1063,8 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
           label: newNode.label || newNode.id,
           agentSlug: newNode.agent_slug || "",
           agentName: availableAgents.find((a) => a.slug === newNode.agent_slug)?.name || newNode.agent_slug || t("workflowEditor.chooseAgent"),
+          toolSlug: newNode.tool_slug || "",
+          toolName: newNode.tool_slug || "",
           instructions: newNode.instructions || "",
           inputs: newNode.inputs || [],
           outputs: newNode.outputs || [],
@@ -1091,6 +1123,8 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
           label: newNode.label || newNode.id,
           agentSlug: newNode.agent_slug || "",
           agentName: availableAgents.find((a) => a.slug === newNode.agent_slug)?.name || newNode.agent_slug || t("workflowEditor.chooseAgent"),
+          toolSlug: newNode.tool_slug || "",
+          toolName: newNode.tool_slug || "",
           instructions: newNode.instructions || "",
           inputs: [
             {
@@ -1340,7 +1374,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
               </button>
               {addMenuOpen && (
                 <div className="absolute right-0 top-full z-20 mt-1 w-44 rounded-lg border border-line bg-canvas shadow-lg">
-                  {(["agent", "http", "transform", "summarize", "ask_user"] as const).map((nodeType) => (
+                  {(["agent", "tool", "http", "transform", "summarize", "ask_user"] as const).map((nodeType) => (
                     <button
                       key={nodeType}
                       onClick={() => {
@@ -1768,6 +1802,59 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
               <p className="mt-2 text-[11px] text-tertiary">
                 {t("workflowEditor.transformAvailableVarsHint")}: {availableVariablesForActiveNode.map((v) => v.value).join(", ")}
               </p>
+            </label>
+          </div>
+        ) : activeNode.data.nodeType === "tool" ? (
+          <div className="mt-4 space-y-4 overflow-y-auto pr-1">
+            <label className="block">
+              <span className="text-xs font-medium text-secondary">{t("workflowEditor.toolDefinitionLabel")}</span>
+              <select
+                aria-label={t("workflowEditor.toolDefinitionLabel")}
+                value={activeNode.data.toolSlug}
+                onChange={(e) => {
+                  const definition = toolDefinitions.find((item) => item.slug === e.target.value);
+                  updateNode(activeNode.id, (node) => ({
+                    ...node,
+                    toolSlug: definition?.slug || "",
+                    toolName: definition?.name || "",
+                    label: definition?.name || t("workflowEditor.nodeTypeTool"),
+                    inputs: definition?.handler_key === "snowflake_query"
+                      ? [{ name: "sql", source: "input.query", description: "" }]
+                      : node.inputs,
+                  }));
+                }}
+                className="mt-1 w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50"
+              >
+                <option value="">{t("workflowEditor.chooseTool")}</option>
+                {toolDefinitions.filter((tool) => tool.is_enabled).map((tool) => (
+                  <option key={tool.id} value={tool.slug}>{tool.name}</option>
+                ))}
+              </select>
+            </label>
+            {activeNode.data.toolSlug && (
+              <div className="rounded-xl border border-line bg-card p-3 text-xs text-secondary">
+                {toolDefinitions.find((tool) => tool.slug === activeNode.data.toolSlug)?.description}
+              </div>
+            )}
+            <label className="block">
+              <span className="text-xs font-medium text-secondary">{t("workflowEditor.toolInputSourceLabel")}</span>
+              <select
+                aria-label={t("workflowEditor.toolInputSourceLabel")}
+                value={activeNode.data.inputs[0]?.source || ""}
+                onChange={(e) => updateNode(activeNode.id, (node) => ({ ...node, inputs: [{ ...(node.inputs[0] || { name: "input" }), source: e.target.value }] }))}
+                className="mt-1 w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50"
+              >
+                <option value="">{t("workflowEditor.toolInputSourcePlaceholder")}</option>
+                {availableVariablesForActiveNode.map((variable) => <option key={variable.value} value={variable.value}>{variable.label} ({variable.value})</option>)}
+              </select>
+            </label>
+            <label className="block">
+              <span className="text-xs font-medium text-secondary">{t("workflowEditor.nodeOutputVariableLabel")}</span>
+              <input
+                value={activeNode.data.outputVar}
+                onChange={(e) => updateNode(activeNode.id, (node) => ({ ...node, outputVar: e.target.value }))}
+                className="mt-1 w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50"
+              />
             </label>
           </div>
         ) : activeNode.data.nodeType === "http" ? (

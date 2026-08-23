@@ -204,8 +204,9 @@ export interface WorkflowTransformConfig {
 
 export interface WorkflowNode {
   id: string;
-  type?: "agent" | "http" | "transform" | "input" | "output" | "summarize" | "ask_user";
+  type?: "agent" | "tool" | "http" | "transform" | "input" | "output" | "summarize" | "ask_user";
   agent_slug?: string | null;
+  tool_slug?: string | null;
   label?: string | null;
   instructions?: string | null;
   inputs?: WorkflowInput[];

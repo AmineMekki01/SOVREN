@@ -8,7 +8,7 @@ import time
 import uuid
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import urlsplit, urlunsplit
 
 import httpx
@@ -418,6 +418,8 @@ def _build_step_prompt(node_def: dict, variables: dict, step_id: str) -> str:
         method = config.get("method", "GET")
         url = _render_template(config.get("url", ""), variables)
         return f"{method} {url}"
+    if node_type == "tool":
+        return f"Tool: {node_def.get('tool_slug', '')}"
     if node_type == "transform":
         config = node_def.get("transform_config") or {}
         names = ", ".join(o["name"] for o in config.get("outputs", []))
@@ -857,17 +859,69 @@ class WorkflowExecutionResult:
     skipped_node_ids: list[str] | None = None
 
 
+async def _execute_tool_step(node_def: dict, variables: dict, settings_map: dict[str, dict]) -> dict:
+    tool_slug = node_def.get("tool_slug")
+    catalog = next(
+        (cfg.get("tool_definitions", {}) for cfg in settings_map.values() if tool_slug in cfg.get("tool_definitions", {})),
+        {},
+    )
+    definition = catalog.get(tool_slug, {})
+    handler_key = definition.get("handler_key", tool_slug)
+    inputs = node_def.get("inputs") or []
+    args = {
+        str(item.get("name") or "input"): _resolve_source_expression(item.get("source") or f"input.{item.get('name')}", variables)
+        for item in inputs
+    }
+
+    if handler_key == "snowflake_query":
+        connector_slug = definition.get("connector_slug")
+        if not connector_slug:
+            raise ValueError(f"Tool '{tool_slug}' has no Snowflake connector")
+        tools = make_snowflake_definition_tools(
+            tool_slug,
+            connector_slug,
+            definition.get("description") or "Query approved Snowflake data.",
+            definition.get("resource_scope"),
+        )
+        tool = next(tool for tool in tools if tool.name == tool_slug)
+    else:
+        tool = _TOOL_REGISTRY.get(handler_key)
+        if tool is None:
+            raise ValueError(f"Tool handler '{handler_key}' is not registered")
+        if tool_slug != handler_key:
+            tool = tool.model_copy(update={"name": tool_slug, "description": definition.get("description") or tool.description})
+
+    result = await tool.ainvoke(args)
+    text = str(getattr(result, "content", result))
+    output_var = node_def.get("output_var", "output")
+    resolved_outputs: dict[str, Any] = {}
+    parsed: Any = None
+    try:
+        parsed = json.loads(text)
+    except (json.JSONDecodeError, TypeError):
+        pass
+    for output in node_def.get("outputs") or []:
+        name = str(output.get("name") or "output")
+        path = output.get("path") or name
+        resolved_outputs[name] = jmespath.search(path, parsed) if parsed is not None else text
+    primary = resolved_outputs.get(output_var, parsed if parsed is not None else text)
+    return {output_var: primary, **resolved_outputs, "outputs": resolved_outputs, "result": text}
+
+
 async def _execute_single_step(
     node_def: dict,
     variables: dict,
     step_id: str,
     step_graph,
+    settings_map: dict[str, dict],
 ) -> tuple[str, dict]:
     """Dispatch a workflow node to its type-specific executor and return
     (step_id, step_values). step_graph is only used by the agent path."""
     node_type = node_def.get("type", "agent")
     if node_type == "http":
         step_values = await _execute_http_step(node_def, variables)
+    elif node_type == "tool":
+        step_values = await _execute_tool_step(node_def, variables, settings_map)
     elif node_type == "transform":
         step_values = _execute_transform_step(node_def, variables)
     elif node_type == "input":
@@ -932,7 +986,7 @@ async def _execute_workflow(
     async def _run_traced(sid: str) -> tuple[str, bool, dict | None, str | None, float]:
         t0 = time.monotonic()
         try:
-            _, step_values = await _execute_single_step(nodes[sid], variables, sid, step_graph)
+            _, step_values = await _execute_single_step(nodes[sid], variables, sid, step_graph, settings_map)
             return sid, True, step_values, None, time.monotonic() - t0
         except Exception as exc:
             logger.exception("Workflow step=%s failed", sid)

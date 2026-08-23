@@ -526,6 +526,12 @@
   "workflowEditor": {
     "newWorkflow": "Nouveau workflow",
     "stepLabel": "Étape {{n}}",
+    "nodeTypeTool": "Outil",
+    "chooseTool": "Choisir un outil",
+    "toolDefinitionLabel": "Définition de l'outil",
+    "toolInputSourceLabel": "Source d'entrée",
+    "toolInputSourcePlaceholder": "Choisir une entrée ou une sortie précédente",
+    "nodeOutputVariableLabel": "Variable de sortie",
     "firstStepInstructions": "Examinez la demande de l'utilisateur, identifiez l'objectif, et renvoyez la réponse principale du workflow.",
     "nextStepInstructions": "Utilisez le résultat de l'étape précédente pour poursuivre le workflow et produire l'étape suivante de la réponse.",
     "queryInputDescription": "La demande originale de l'utilisateur.",

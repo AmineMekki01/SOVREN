@@ -33,6 +33,8 @@ async def _refresh_runtime(request: Request) -> None:
 async def _ensure_builtin_definitions(db: DbSession, user: AIAdminUser) -> None:
     existing = set((await db.scalars(select(ToolDefinition.slug))).all())
     for handler_key, (name, description, category, read_only) in REGISTERED_HANDLERS.items():
+        if handler_key == "snowflake_query":
+            continue
         if handler_key not in existing:
             db.add(ToolDefinition(
                 slug=handler_key,
@@ -56,7 +58,7 @@ async def list_registered_handlers(user: AIAdminUser):
 async def list_tool_definitions(user: AIAdminUser, db: DbSession):
     await _ensure_builtin_definitions(db, user)
     result = await db.scalars(select(ToolDefinition).order_by(ToolDefinition.category, ToolDefinition.name))
-    return result.all()
+    return [tool for tool in result.all() if tool.handler_key != "snowflake_query" or tool.connector_slug]
 
 
 @router.post("/admin/tool-definitions", response_model=ToolDefinitionOut, status_code=status.HTTP_201_CREATED)
