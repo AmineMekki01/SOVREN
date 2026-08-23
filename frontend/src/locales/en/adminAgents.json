@@ -206,8 +206,23 @@
     "noOtherAgents": "No other agents available."
   },
   "workflowTab": {
-    "title": "Workflow",
-    "description": "Chain this agent's own turn through a fixed sequence of steps, each invoking another agent with full access to its own tools and knowledge sources."
+    "title": "Workflows",
+    "description": "Attach published workflows that this agent can use.",
+    "attach": "Attach workflow",
+    "attachTitle": "Attach workflows",
+    "searchPlaceholder": "Search workflows...",
+    "owned": "Available to this agent",
+    "sharedFrom": "Available from {{agent}}",
+    "attached": "Attached to this agent",
+    "attachToAgent": "Attach to {{agent}}",
+    "open": "Open",
+    "empty": "No workflows attached.",
+    "noResults": "No workflows match your search.",
+    "cancel": "Cancel",
+    "save": "Save attachments",
+    "saving": "Saving...",
+    "loadFailed": "Failed to load workflows",
+    "saveFailed": "Failed to save workflow attachments"
   },
   "promptsTab": {
     "description": "Configure up to 6 starter prompts users can click to begin a conversation with this agent.",
@@ -546,7 +561,7 @@
     "enabled": "Enabled",
     "disabled": "Disabled",
     "deleteWorkflowTooltip": "Delete workflow",
-    "backToAgent": "Back to Agent",
+    "backToAgent": "Back to Workflows",
     "workflowNamePlaceholder": "Workflow name",
     "toggleEnabledTooltip": "Toggle enabled",
     "saving": "Saving…",

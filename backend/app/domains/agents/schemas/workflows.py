@@ -229,12 +229,12 @@ class AgentWorkflowOut(BaseModel):
     """Agent workflow response schema, including draft/publish state and the
     most recent execution's skip summary."""
     id: UUID
-    owner_agent_slug: str
     slug: str
     name: str | None
     description: str | None
     trigger_description: str | None
     enabled: bool
+    assigned_agent_slugs: list[str] | None
     definition: WorkflowDefinition | None
     draft_definition: dict[str, Any] | None
     is_published: bool
@@ -256,6 +256,7 @@ class AgentWorkflowSummaryOut(BaseModel):
     slug: str
     name: str | None
     enabled: bool
+    assigned_agent_slugs: list[str] | None
     is_published: bool
     last_run_at: datetime | None
     updated_at: datetime
@@ -268,7 +269,12 @@ class AgentWorkflowUpsert(BaseModel):
     description: str | None = None
     trigger_description: str | None = None
     enabled: bool = False
+    assigned_agent_slugs: list[str] = Field(default_factory=list)
     definition: WorkflowDefinition
+
+
+class WorkflowAssignmentsUpdate(BaseModel):
+    assigned_agent_slugs: list[str] = Field(default_factory=list)
 
 
 class AgentWorkflowPublishRequest(BaseModel):

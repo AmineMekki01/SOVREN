@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Boolean, ForeignKey, ForeignKeyConstraint, JSON, DateTime, String, Text, UniqueConstraint, func
+from sqlalchemy import Boolean, ForeignKey, JSON, DateTime, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -10,11 +10,13 @@ from app.db.base import Base
 
 class AgentWorkflow(Base):
     """
-    Agent-to-agent workflow definition.
+    Tenant-level, DAG-based workflow definition.
 
-    Stores DAG-based workflows owned by a parent agent. When enabled, the
-    parent agent's normal LLM execution is replaced by executing the
-    workflow steps sequentially, invoking sub-agents with rendered prompts.
+    A workflow belongs to the tenant, not to any one agent -- any number of
+    agents can have it attached via assigned_agent_slugs. When a workflow is
+    attached and enabled, that agent's normal LLM execution is replaced by
+    executing the workflow steps sequentially, invoking sub-agents with
+    rendered prompts.
 
     Follows the same draft/publish lifecycle as AgentSettings: edits land in
     draft_definition and only take effect (become name/definition/enabled)
@@ -23,30 +25,19 @@ class AgentWorkflow(Base):
     """
     __tablename__ = "agent_workflows"
     __table_args__ = (
-        ForeignKeyConstraint(
-            ["tenant_id", "owner_agent_slug"],
-            ["agent_settings.tenant_id", "agent_settings.slug"],
-            ondelete="CASCADE",
-        ),
-        UniqueConstraint(
-            "tenant_id", "owner_agent_slug", "slug",
-            name="uq_agent_workflows_tenant_owner_slug",
-        ),
+        UniqueConstraint("tenant_id", "slug", name="uq_agent_workflows_tenant_slug"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     tenant_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    owner_agent_slug: Mapped[str] = mapped_column(
-        String(50),
-        nullable=False,
-    )
     slug: Mapped[str] = mapped_column(String(50), nullable=False)
     name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     description: Mapped[str | None] = mapped_column(Text(), nullable=True)
     trigger_description: Mapped[str | None] = mapped_column(Text(), nullable=True)
     enabled: Mapped[bool] = mapped_column(nullable=False, server_default="0")
+    assigned_agent_slugs: Mapped[list[str] | None] = mapped_column(JSON(), nullable=True, server_default="[]")
     definition: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
     draft_definition: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
     is_published: Mapped[bool] = mapped_column(Boolean(), nullable=False, server_default="0")

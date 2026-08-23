@@ -61,6 +61,27 @@
     "saveFailed": "Failed to save tool",
     "deleteFailed": "Failed to delete tool"
   },
+  "workflows": {
+    "title": "Workflows",
+    "description": "Create and edit workflows here. Attach them to an agent from that agent's Workflow tab.",
+    "refresh": "Refresh",
+    "newWorkflow": "New Workflow",
+    "slug": "Workflow slug",
+    "slugPlaceholder": "e.g. monthly-revenue-summary",
+    "searchPlaceholder": "Search workflows by name or slug...",
+    "assigned": "assigned",
+    "cancel": "Cancel",
+    "openEditor": "Open workflow editor",
+    "empty": "No workflows found.",
+    "loadFailed": "Failed to load workflows",
+    "delete": "Delete",
+    "deleting": "Deleting…",
+    "forceDelete": "Detach and delete",
+    "deleteConfirmTitle": "Delete workflow",
+    "deleteConfirmBody": "Delete \"{{name}}\"? This can't be undone.",
+    "deleteAttachedWarning": "This workflow is attached to: {{agents}}. Detach it from those agents first, or delete anyway to detach it everywhere and remove it.",
+    "deleteFailed": "Failed to delete workflow"
+  },
   "uploadSettings": {
     "loadFailed": "Failed to load settings",
     "loading": "Loading…",

@@ -157,7 +157,7 @@ def make_workflow_tool(
 
     return StructuredTool.from_function(
         coroutine=_run,
-        name=f"run_{workflow_row['slug']}",
+        name=workflow_row.get("tool_slug") or f"run_{workflow_row['slug']}",
         description=workflow_row.get("trigger_description") or workflow_row.get("description") or "",
         args_schema=args_model,
         response_format="content_and_artifact",

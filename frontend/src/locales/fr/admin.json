@@ -61,6 +61,27 @@
     "saveFailed": "Échec de l'enregistrement de l'outil",
     "deleteFailed": "Échec de la suppression de l'outil"
   },
+  "workflows": {
+    "title": "Workflows",
+    "description": "Créez et modifiez les workflows ici. Affectez-les à un agent depuis l'onglet Workflow de cet agent.",
+    "refresh": "Actualiser",
+    "newWorkflow": "Nouveau workflow",
+    "slug": "Slug du workflow",
+    "slugPlaceholder": "ex. synthese-revenus-mensuelle",
+    "searchPlaceholder": "Rechercher par nom ou slug...",
+    "assigned": "affecté(s)",
+    "cancel": "Annuler",
+    "openEditor": "Ouvrir l'éditeur du workflow",
+    "empty": "Aucun workflow trouvé.",
+    "loadFailed": "Échec du chargement des workflows",
+    "delete": "Supprimer",
+    "deleting": "Suppression…",
+    "forceDelete": "Détacher et supprimer",
+    "deleteConfirmTitle": "Supprimer le workflow",
+    "deleteConfirmBody": "Supprimer « {{name}} » ? Cette action est irréversible.",
+    "deleteAttachedWarning": "Ce workflow est affecté à : {{agents}}. Détachez-le de ces agents d'abord, ou supprimez-le quand même pour le détacher partout et le supprimer.",
+    "deleteFailed": "Échec de la suppression du workflow"
+  },
   "uploadSettings": {
     "loadFailed": "Échec du chargement des paramètres",
     "loading": "Chargement…",

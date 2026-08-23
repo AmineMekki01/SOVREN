@@ -380,17 +380,12 @@ def upgrade() -> None:
     op.create_table(
         "agent_workflows",
         sa.Column("id", sa.Uuid(), primary_key=True, nullable=False),
-        sa.Column(
-            "owner_agent_slug",
-            sa.String(length=50),
-            sa.ForeignKey("agent_settings.slug", ondelete="CASCADE"),
-            nullable=False,
-        ),
         sa.Column("slug", sa.String(length=50), nullable=False),
         sa.Column("name", sa.String(length=200), nullable=True),
         sa.Column("description", sa.Text(), nullable=True),
         sa.Column("trigger_description", sa.Text(), nullable=True),
         sa.Column("enabled", sa.Boolean(), nullable=False, server_default=sa.false()),
+        sa.Column("assigned_agent_slugs", sa.JSON(), nullable=True, server_default="[]"),
         sa.Column("definition", sa.JSON(), nullable=True),
         sa.Column("draft_definition", sa.JSON(), nullable=True),
         sa.Column("is_published", sa.Boolean(), nullable=False, server_default=sa.false()),
@@ -410,11 +405,6 @@ def upgrade() -> None:
             server_default=sa.text("now()"),
             nullable=False,
         ),
-    )
-    op.create_index(
-        "ix_agent_workflows_owner_agent_slug",
-        "agent_workflows",
-        ["owner_agent_slug"],
     )
     op.create_table(
         "tenants",
@@ -996,7 +986,6 @@ def upgrade() -> None:
     # Drop the FKs that target agent_settings.slug before dropping that unique.
     op.drop_constraint("agent_skills_agent_slug_fkey", "agent_skills", type_="foreignkey")
     op.drop_constraint("skills_agent_slug_fkey", "skills", type_="foreignkey")
-    op.drop_constraint("agent_workflows_owner_agent_slug_fkey", "agent_workflows", type_="foreignkey")
 
     # Global slug uniques -> composite (tenant_id, slug)
     for table in SLUG_TABLES:
@@ -1012,12 +1001,8 @@ def upgrade() -> None:
         "fk_skills_agent", "skills", "agent_settings",
         ["tenant_id", "agent_slug"], ["tenant_id", "slug"], ondelete="CASCADE",
     )
-    op.create_foreign_key(
-        "fk_agent_workflows_agent", "agent_workflows", "agent_settings",
-        ["tenant_id", "owner_agent_slug"], ["tenant_id", "slug"], ondelete="CASCADE",
-    )
     op.create_unique_constraint(
-        "uq_agent_workflows_tenant_owner_slug", "agent_workflows", ["tenant_id", "owner_agent_slug", "slug"],
+        "uq_agent_workflows_tenant_slug", "agent_workflows", ["tenant_id", "slug"],
     )
 
     # ===== access requests (platform plane) =====
@@ -1197,8 +1182,7 @@ def downgrade() -> None:
     op.drop_table("access_requests")
 
     # ===== undo constraints =====
-    op.drop_constraint("uq_agent_workflows_tenant_owner_slug", "agent_workflows", type_="unique")
-    op.drop_constraint("fk_agent_workflows_agent", "agent_workflows", type_="foreignkey")
+    op.drop_constraint("uq_agent_workflows_tenant_slug", "agent_workflows", type_="unique")
     op.drop_constraint("fk_skills_agent", "skills", type_="foreignkey")
     op.drop_constraint("fk_agent_skills_agent", "agent_skills", type_="foreignkey")
 
@@ -1214,11 +1198,6 @@ def downgrade() -> None:
         "agent_skills_agent_slug_fkey", "agent_skills", "agent_settings",
         ["agent_slug"], ["slug"], ondelete="CASCADE",
     )
-    op.create_foreign_key(
-        "agent_workflows_owner_agent_slug_fkey", "agent_workflows", "agent_settings",
-        ["owner_agent_slug"], ["slug"], ondelete="CASCADE",
-    )
-
     for table in NOT_NULL:
         op.alter_column(table, "tenant_id", nullable=True)
 
@@ -1273,7 +1252,6 @@ def downgrade() -> None:
     op.drop_index("ix_agent_workflow_versions_agent_workflow_id", table_name="agent_workflow_versions")
     op.drop_index("ix_agent_workflow_versions_tenant_id", table_name="agent_workflow_versions")
     op.drop_table("agent_workflow_versions")
-    op.drop_index("ix_agent_workflows_owner_agent_slug", table_name="agent_workflows")
     op.drop_table("agent_workflows")
     op.drop_constraint("fk_chat_attachments_message", "chat_attachments", type_="foreignkey")
     op.drop_index("ix_chat_attachments_message_id", table_name="chat_attachments")

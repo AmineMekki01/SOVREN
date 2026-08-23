@@ -300,13 +300,20 @@ async def build_graph_config(
     for wf in wf_result.all():
         definition = dict(wf.definition)
         definition["enabled"] = wf.enabled
-        workflows.setdefault(wf.owner_agent_slug, []).append({
+        base_workflow = {
             "slug": wf.slug,
             "name": wf.name,
             "trigger_description": wf.trigger_description,
             "description": wf.description,
             "definition": definition,
-        })
+        }
+        workflows.setdefault(wf.owner_agent_slug, []).append(base_workflow)
+        for assigned_slug in wf.assigned_agent_slugs or []:
+            if assigned_slug != wf.owner_agent_slug:
+                workflows.setdefault(assigned_slug, []).append({
+                    **base_workflow,
+                    "tool_slug": f"run_{wf.owner_agent_slug}_{wf.slug}",
+                })
 
     registry: dict[str, AgentSpec] = {}
     settings_map: dict[str, dict] = {}

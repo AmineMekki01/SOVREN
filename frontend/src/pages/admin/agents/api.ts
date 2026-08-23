@@ -269,12 +269,13 @@ export interface WorkflowDefinition {
 
 export interface AgentWorkflow {
   id: string;
-  owner_agent_slug: string;
+  owner_agent_slug: string | null;
   slug: string;
   name: string | null;
   description: string | null;
   trigger_description: string | null;
   enabled: boolean;
+  assigned_agent_slugs?: string[] | null;
   definition: WorkflowDefinition | null;
   draft_definition: Record<string, unknown> | null;
   is_published: boolean;
@@ -291,14 +292,17 @@ export interface AgentWorkflowUpsert {
   description?: string | null;
   trigger_description?: string | null;
   enabled: boolean;
+  assigned_agent_slugs?: string[];
   definition: WorkflowDefinition;
 }
 
 export interface AgentWorkflowSummary {
   id: string;
+  owner_agent_slug: string | null;
   slug: string;
   name: string | null;
   enabled: boolean;
+  assigned_agent_slugs: string[] | null;
   is_published: boolean;
   last_run_at: string | null;
   updated_at: string;
@@ -526,6 +530,9 @@ export const agentsApi = {
   // Agent workflows (an agent can own several, each its own draft/publish lifecycle)
   listAgentWorkflows: (agentSlug: string) =>
     request<AgentWorkflowSummary[]>(`/admin/agents/${encodeURIComponent(agentSlug)}/workflows`),
+  listWorkflowCatalog: () => request<AgentWorkflowSummary[]>("/admin/workflows"),
+  updateWorkflowAssignments: (workflowSlug: string, assigned_agent_slugs: string[]) =>
+    request<AgentWorkflowSummary>(`/admin/workflows/${encodeURIComponent(workflowSlug)}/assignments`, { method: "PUT", body: JSON.stringify({ assigned_agent_slugs }) }),
   getAgentWorkflow: (agentSlug: string, workflowSlug: string) =>
     request<AgentWorkflow>(`/admin/agents/${encodeURIComponent(agentSlug)}/workflows/${encodeURIComponent(workflowSlug)}`),
   saveAgentWorkflowDraft: (agentSlug: string, workflowSlug: string, body: AgentWorkflowUpsert) =>

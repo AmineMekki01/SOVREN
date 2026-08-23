@@ -33,6 +33,7 @@ from app.domains.agents.schemas.workflows import (
     AgentWorkflowVersionDetail,
     AgentWorkflowVersionOut,
     WorkflowDefinition,
+    WorkflowAssignmentsUpdate,
     WorkflowTestRunContinueRequest,
     WorkflowTestRunRequest,
     WorkflowTestRunResult,
@@ -40,6 +41,7 @@ from app.domains.agents.schemas.workflows import (
 from app.domains.agents.workflow_validation import MAX_WORKFLOWS_PER_AGENT, validate_workflow_definition
 
 router = APIRouter(prefix="/admin/agents", tags=["admin"])
+catalog_router = APIRouter(prefix="/admin", tags=["admin"])
 
 _WORKFLOW_SLUG_PATH = Path(..., pattern=r"^[a-z][a-z0-9_-]*$")
 
@@ -48,7 +50,6 @@ async def _get_row(db, agent_slug: str, workflow_slug: str) -> AgentWorkflow | N
     tenant_id = get_current_tenant()
     return await db.scalar(
         select(AgentWorkflow).where(
-            AgentWorkflow.owner_agent_slug == agent_slug,
             AgentWorkflow.slug == workflow_slug,
             AgentWorkflow.tenant_id == tenant_id,
         )
@@ -57,12 +58,10 @@ async def _get_row(db, agent_slug: str, workflow_slug: str) -> AgentWorkflow | N
 
 async def _list_rows(db, agent_slug: str) -> list[AgentWorkflow]:
     tenant_id = get_current_tenant()
-    result = await db.scalars(
-        select(AgentWorkflow).where(
-            AgentWorkflow.owner_agent_slug == agent_slug,
-            AgentWorkflow.tenant_id == tenant_id,
-        ).order_by(AgentWorkflow.created_at)
-    )
+    query = select(AgentWorkflow).where(AgentWorkflow.tenant_id == tenant_id)
+    if agent_slug != "__workspace__":
+        query = query.where(AgentWorkflow.owner_agent_slug == agent_slug)
+    result = await db.scalars(query.order_by(AgentWorkflow.created_at))
     return list(result.all())
 
 
@@ -82,6 +81,20 @@ async def _accessible_agent_slugs(db) -> set[str]:
     tenant_id = get_current_tenant()
     result = await db.scalars(select(AgentSettings.slug).where(AgentSettings.tenant_id == tenant_id))
     return set(result.all())
+
+
+async def _refresh_runtime(request: Request) -> None:
+    runtime = getattr(request.app.state, "runtime", None)
+    if runtime:
+        await runtime.refresh_graph()
+
+
+def _validate_assigned_agents(assigned: list[str], accessible: set[str], owner: str | None = None) -> list[str]:
+    unique = list(dict.fromkeys(assigned))
+    invalid = [slug for slug in unique if slug not in accessible]
+    if invalid:
+        raise HTTPException(status_code=422, detail=f"Unknown assigned agent(s): {', '.join(invalid)}")
+    return [slug for slug in unique if slug != owner]
 
 
 async def _ensure_tenant_has_credit() -> None:
@@ -130,6 +143,7 @@ def _snapshot(row: AgentWorkflow) -> dict[str, Any]:
         "description": row.description,
         "trigger_description": row.trigger_description,
         "enabled": row.enabled,
+        "assigned_agent_slugs": row.assigned_agent_slugs or [],
         "definition": row.definition,
     }
 
@@ -139,6 +153,33 @@ def _parse_version_id(version_id: str) -> uuid.UUID:
         return uuid.UUID(version_id)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail="Version not found") from exc
+
+
+@catalog_router.get("/workflows", response_model=list[AgentWorkflowSummaryOut])
+async def list_workflow_catalog(user: AIAdminUser, db: DbSession) -> list[AgentWorkflowSummaryOut]:
+    result = await db.scalars(select(AgentWorkflow).order_by(AgentWorkflow.updated_at.desc()))
+    return [AgentWorkflowSummaryOut.model_validate(row) for row in result.all()]
+
+
+@catalog_router.put("/workflows/{workflow_slug}/assignments", response_model=AgentWorkflowSummaryOut)
+async def update_workflow_assignments(
+    workflow_slug: str,
+    body: WorkflowAssignmentsUpdate,
+    user: AIAdminUser,
+    db: DbSession,
+    request: Request,
+) -> AgentWorkflowSummaryOut:
+    row = await _get_row(db, "__workspace__", workflow_slug)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Workflow not found")
+    if not row.is_published or not row.enabled:
+        raise HTTPException(status_code=422, detail="Only published and enabled workflows can be assigned")
+    accessible = await _accessible_agent_slugs(db)
+    row.assigned_agent_slugs = _validate_assigned_agents(body.assigned_agent_slugs, accessible)
+    await db.commit()
+    await db.refresh(row)
+    await _refresh_runtime(request)
+    return AgentWorkflowSummaryOut.model_validate(row)
 
 
 @router.get("/{agent_slug}/workflows", response_model=list[AgentWorkflowSummaryOut])
@@ -171,16 +212,18 @@ async def save_agent_workflow_draft(
     (agent_slug, workflow_slug) pair doesn't exist yet -- this doubles as
     "create a new workflow." Never affects the live workflow or the
     running graph until /publish is called."""
-    agent = await db.scalar(select(AgentSettings).where(AgentSettings.slug == agent_slug))
-    if agent is None:
+    agent = None if agent_slug == "__workspace__" else await db.scalar(select(AgentSettings).where(AgentSettings.slug == agent_slug))
+    if agent_slug != "__workspace__" and agent is None:
         raise HTTPException(status_code=404, detail="Agent not found")
 
-    _check_enable_gate(agent, body.enabled)
+    if agent is not None:
+        _check_enable_gate(agent, body.enabled)
     accessible = await _accessible_agent_slugs(db)
     try:
         validate_workflow_definition(body.definition, accessible_agent_slugs=accessible)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    assigned_agent_slugs = _validate_assigned_agents(body.assigned_agent_slugs, accessible, agent_slug)
 
     row = await _get_row(db, agent_slug, workflow_slug)
     if row is None:
@@ -190,7 +233,7 @@ async def save_agent_workflow_draft(
                 status_code=422,
                 detail=f"Agent already has {MAX_WORKFLOWS_PER_AGENT} workflows, which is the maximum.",
             )
-        row = AgentWorkflow(owner_agent_slug=agent_slug, slug=workflow_slug, tenant_id=get_current_tenant())
+        row = AgentWorkflow(owner_agent_slug=None, slug=workflow_slug, tenant_id=get_current_tenant())
         db.add(row)
 
     row.draft_definition = {
@@ -198,6 +241,7 @@ async def save_agent_workflow_draft(
         "description": body.description,
         "trigger_description": body.trigger_description,
         "enabled": body.enabled,
+        "assigned_agent_slugs": assigned_agent_slugs,
         "definition": body.definition.model_dump(),
     }
     await db.commit()
@@ -228,15 +272,17 @@ async def publish_agent_workflow(
     if row is None or (row.draft_definition is None and row.definition is None):
         raise HTTPException(status_code=422, detail="Nothing to publish yet -- save a draft first.")
 
-    agent = await db.scalar(select(AgentSettings).where(AgentSettings.slug == agent_slug))
-    if agent is None:
+    agent = None if agent_slug == "__workspace__" else await db.scalar(select(AgentSettings).where(AgentSettings.slug == agent_slug))
+    if agent_slug != "__workspace__" and agent is None:
         raise HTTPException(status_code=404, detail="Agent not found")
 
     if row.draft_definition:
         draft = row.draft_definition
         definition = WorkflowDefinition.model_validate(draft["definition"])
-        _check_enable_gate(agent, draft["enabled"])
+        if agent is not None:
+            _check_enable_gate(agent, draft["enabled"])
         accessible = await _accessible_agent_slugs(db)
+        assigned_agent_slugs = _validate_assigned_agents(draft.get("assigned_agent_slugs", []), accessible)
         try:
             validate_workflow_definition(definition, accessible_agent_slugs=accessible)
         except ValueError as exc:
@@ -246,6 +292,7 @@ async def publish_agent_workflow(
         row.description = draft["description"]
         row.trigger_description = draft.get("trigger_description")
         row.enabled = draft["enabled"]
+        row.assigned_agent_slugs = assigned_agent_slugs
         row.definition = draft["definition"]
         row.draft_definition = None
 

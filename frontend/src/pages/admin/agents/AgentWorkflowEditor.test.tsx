@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import AgentWorkflowEditor from "./AgentWorkflowEditor";
 import type { AgentSetting, AgentWorkflow } from "@/lib/api";
 
@@ -88,6 +89,14 @@ function makeWorkflow(overrides: Partial<AgentWorkflow> = {}): AgentWorkflow {
 
 const agents: AgentSetting[] = [];
 
+function renderEditor() {
+  return render(
+    <MemoryRouter>
+      <AgentWorkflowEditor agentSlug="hr" workflowSlug="offboarding" agents={agents} />
+    </MemoryRouter>
+  );
+}
+
 describe("AgentWorkflowEditor", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -95,7 +104,7 @@ describe("AgentWorkflowEditor", () => {
   });
 
   it("shows a loading spinner while fetching, then goes straight into the empty draft form for a workflow that doesn't exist yet", async () => {
-    const { container } = render(<AgentWorkflowEditor agentSlug="hr" workflowSlug="offboarding" agents={agents} />);
+    const { container } = renderEditor();
 
     expect(container.querySelector(".animate-spin")).toBeInTheDocument();
     expect(await screen.findByDisplayValue("workflowEditor.newWorkflow")).toBeInTheDocument();
@@ -104,18 +113,18 @@ describe("AgentWorkflowEditor", () => {
 
   it("a non-404 failure shows the error state instead of the empty draft form", async () => {
     vi.mocked(api.getAgentWorkflow).mockRejectedValue(new Error("network down"));
-    render(<AgentWorkflowEditor agentSlug="hr" workflowSlug="offboarding" agents={agents} />);
+    renderEditor();
 
     expect(await screen.findByText("network down")).toBeInTheDocument();
     expect(screen.queryByTestId("workflow-diagram-editor")).not.toBeInTheDocument();
   });
 
-  it("displays an existing workflow's name, description, and active status", async () => {
+  it("goes straight into the editor for an existing workflow, showing its name, description, and active status", async () => {
     vi.mocked(api.getAgentWorkflow).mockResolvedValue(makeWorkflow({ enabled: true }));
-    render(<AgentWorkflowEditor agentSlug="hr" workflowSlug="offboarding" agents={agents} />);
+    renderEditor();
 
-    expect(await screen.findByText("Onboarding Flow")).toBeInTheDocument();
-    expect(screen.getByText("Guides new hires")).toBeInTheDocument();
+    expect(await screen.findByDisplayValue("Onboarding Flow")).toBeInTheDocument();
+    expect(screen.getByTestId("workflow-diagram-editor")).toBeInTheDocument();
     expect(screen.getByText("workflowEditor.active")).toBeInTheDocument();
   });
 
@@ -123,7 +132,7 @@ describe("AgentWorkflowEditor", () => {
     vi.mocked(api.getAgentWorkflow).mockResolvedValue(
       makeWorkflow({ draft_definition: { name: "Renamed" } }),
     );
-    render(<AgentWorkflowEditor agentSlug="hr" workflowSlug="offboarding" agents={agents} />);
+    renderEditor();
 
     expect(await screen.findByText("workflowEditor.draftPending")).toBeInTheDocument();
   });
@@ -132,30 +141,17 @@ describe("AgentWorkflowEditor", () => {
     vi.mocked(api.getAgentWorkflow).mockResolvedValue(
       makeWorkflow({ is_published: false, definition: null, name: null, draft_definition: { name: "Draft" } }),
     );
-    render(<AgentWorkflowEditor agentSlug="hr" workflowSlug="offboarding" agents={agents} />);
+    renderEditor();
 
-    await screen.findByText("workflowEditor.newWorkflow");
-    expect(screen.getByText("workflowEditor.neverPublished")).toBeInTheDocument();
-  });
-
-  it("clicking the workflow row opens the editor pre-filled with its data", async () => {
-    const user = userEvent.setup();
-    vi.mocked(api.getAgentWorkflow).mockResolvedValue(makeWorkflow());
-    render(<AgentWorkflowEditor agentSlug="hr" workflowSlug="offboarding" agents={agents} />);
-
-    await user.click(await screen.findByText("Onboarding Flow"));
-
-    expect(screen.getByDisplayValue("Onboarding Flow")).toBeInTheDocument();
-    expect(screen.getByDisplayValue("Guides new hires")).toBeInTheDocument();
-    expect(screen.getByTestId("workflow-diagram-editor")).toBeInTheDocument();
+    await screen.findByText("workflowEditor.neverPublished");
   });
 
   it("shows the Workflow tab by default and reveals Overview fields only when that tab is active, without unmounting either", async () => {
     const user = userEvent.setup();
     vi.mocked(api.getAgentWorkflow).mockResolvedValue(makeWorkflow());
-    render(<AgentWorkflowEditor agentSlug="hr" workflowSlug="offboarding" agents={agents} />);
+    renderEditor();
 
-    await user.click(await screen.findByText("Onboarding Flow"));
+    await screen.findByDisplayValue("Onboarding Flow");
 
     // Workflow tab active by default: canvas visible, Overview fields present but hidden.
     expect(screen.getByTestId("workflow-diagram-editor")).toBeVisible();
@@ -171,25 +167,24 @@ describe("AgentWorkflowEditor", () => {
     expect(screen.getByTestId("workflow-diagram-editor")).toBeVisible();
   });
 
-  it("deleting a workflow calls api.deleteAgentWorkflow and returns to the empty state", async () => {
+  it("deleting a workflow calls api.deleteAgentWorkflow and navigates away", async () => {
     const user = userEvent.setup();
     vi.mocked(api.getAgentWorkflow).mockResolvedValue(makeWorkflow());
     vi.mocked(api.deleteAgentWorkflow).mockResolvedValue(undefined);
-    render(<AgentWorkflowEditor agentSlug="hr" workflowSlug="offboarding" agents={agents} />);
+    renderEditor();
 
-    await screen.findByText("Onboarding Flow");
+    await screen.findByDisplayValue("Onboarding Flow");
     await user.click(screen.getByTitle("workflowEditor.deleteWorkflowTooltip"));
 
     expect(api.deleteAgentWorkflow).toHaveBeenCalledWith("hr", "offboarding");
-    await screen.findByText("workflowEditor.noWorkflowYet");
   });
 
   it("toggling enabled in the editor flips the local enabled state", async () => {
     const user = userEvent.setup();
     vi.mocked(api.getAgentWorkflow).mockResolvedValue(makeWorkflow({ enabled: false }));
-    render(<AgentWorkflowEditor agentSlug="hr" workflowSlug="offboarding" agents={agents} />);
+    renderEditor();
 
-    await user.click(await screen.findByText("Onboarding Flow"));
+    await screen.findByDisplayValue("Onboarding Flow");
     expect(screen.getByText("workflowEditor.disabled")).toBeInTheDocument();
 
     await user.click(screen.getByTitle("workflowEditor.toggleEnabledTooltip"));
@@ -198,7 +193,7 @@ describe("AgentWorkflowEditor", () => {
   });
 
   it("editing the name and description fields updates the controlled inputs", async () => {
-    render(<AgentWorkflowEditor agentSlug="hr" workflowSlug="offboarding" agents={agents} />);
+    renderEditor();
     await screen.findByTestId("workflow-diagram-editor");
 
     const nameInput = screen.getByPlaceholderText("workflowEditor.workflowNamePlaceholder");
@@ -212,7 +207,7 @@ describe("AgentWorkflowEditor", () => {
 
   it("saving a draft includes trigger_description", async () => {
     vi.mocked(api.saveAgentWorkflowDraft).mockResolvedValue(makeWorkflow());
-    render(<AgentWorkflowEditor agentSlug="hr" workflowSlug="offboarding" agents={agents} />);
+    renderEditor();
     await screen.findByTestId("workflow-diagram-editor");
 
     fireEvent.change(screen.getByLabelText("workflowEditor.triggerDescriptionField"), {
@@ -231,7 +226,7 @@ describe("AgentWorkflowEditor", () => {
     vi.mocked(api.saveAgentWorkflowDraft).mockResolvedValue(
       makeWorkflow({ is_published: false, definition: null, name: null, draft_definition: { name: "Support Triage" } }),
     );
-    render(<AgentWorkflowEditor agentSlug="hr" workflowSlug="offboarding" agents={agents} />);
+    renderEditor();
     await screen.findByTestId("workflow-diagram-editor");
 
     fireEvent.change(screen.getByPlaceholderText("workflowEditor.workflowNamePlaceholder"), {
@@ -250,7 +245,7 @@ describe("AgentWorkflowEditor", () => {
   it("shows an error and keeps the editor open when saving a draft fails", async () => {
     const user = userEvent.setup();
     vi.mocked(api.saveAgentWorkflowDraft).mockRejectedValue(new Error("Save failed"));
-    render(<AgentWorkflowEditor agentSlug="hr" workflowSlug="offboarding" agents={agents} />);
+    renderEditor();
     await screen.findByTestId("workflow-diagram-editor");
 
     await user.click(screen.getByText("workflowEditor.saveDraft"));
@@ -259,14 +254,13 @@ describe("AgentWorkflowEditor", () => {
     expect(screen.getByTestId("workflow-diagram-editor")).toBeInTheDocument();
   });
 
-  it("clicking back closes the editor without saving", async () => {
+  it("clicking back leaves the editor without saving", async () => {
     const user = userEvent.setup();
-    render(<AgentWorkflowEditor agentSlug="hr" workflowSlug="offboarding" agents={agents} />);
+    renderEditor();
     await screen.findByTestId("workflow-diagram-editor");
 
     await user.click(screen.getByText("workflowEditor.backToAgent"));
 
-    expect(screen.queryByTestId("workflow-diagram-editor")).not.toBeInTheDocument();
     expect(api.saveAgentWorkflowDraft).not.toHaveBeenCalled();
   });
 
@@ -275,7 +269,7 @@ describe("AgentWorkflowEditor", () => {
     vi.mocked(api.saveAgentWorkflowDraft).mockResolvedValue(
       makeWorkflow({ is_published: false, definition: null, name: null, draft_definition: { name: "Changed By Diagram" } }),
     );
-    render(<AgentWorkflowEditor agentSlug="hr" workflowSlug="offboarding" agents={agents} />);
+    renderEditor();
     await screen.findByTestId("workflow-diagram-editor");
 
     await user.click(screen.getByText("mock-change"));
@@ -293,7 +287,7 @@ describe("AgentWorkflowEditor", () => {
       makeWorkflow({ is_published: false, definition: null, name: null, draft_definition: { name: "workflowEditor.newWorkflow" } }),
     );
     vi.mocked(api.publishAgentWorkflow).mockResolvedValue(makeWorkflow({ is_published: true }));
-    render(<AgentWorkflowEditor agentSlug="hr" workflowSlug="offboarding" agents={agents} />);
+    renderEditor();
     await screen.findByTestId("workflow-diagram-editor");
 
     await user.click(screen.getByText("workflowEditor.publish"));
@@ -308,11 +302,12 @@ describe("AgentWorkflowEditor", () => {
     await user.click(publishButtons[publishButtons.length - 1]);
 
     expect(api.publishAgentWorkflow).toHaveBeenCalledWith("hr", "offboarding", expect.objectContaining({ notes: null }));
-    await screen.findByText("Onboarding Flow");
-    expect(screen.queryByTestId("workflow-diagram-editor")).not.toBeInTheDocument();
+    // Publishing stays in the editor with the just-published workflow's name.
+    expect(await screen.findByDisplayValue("Onboarding Flow")).toBeInTheDocument();
+    expect(screen.getByTestId("workflow-diagram-editor")).toBeInTheDocument();
   });
 
-  it("discarding a draft calls api.discardAgentWorkflowDraft and closes the editor", async () => {
+  it("discarding a draft calls api.discardAgentWorkflowDraft and reverts the editor to the published state", async () => {
     const user = userEvent.setup();
     const published = makeWorkflow();
     vi.mocked(api.getAgentWorkflow).mockResolvedValue(
@@ -327,25 +322,28 @@ describe("AgentWorkflowEditor", () => {
       }),
     );
     vi.mocked(api.discardAgentWorkflowDraft).mockResolvedValue(makeWorkflow({ draft_definition: null }));
-    render(<AgentWorkflowEditor agentSlug="hr" workflowSlug="offboarding" agents={agents} />);
+    renderEditor();
 
-    await user.click(await screen.findByText("Onboarding Flow"));
+    await screen.findByDisplayValue("Renamed");
     await user.click(screen.getByText("workflowEditor.discardDraft"));
 
     expect(api.discardAgentWorkflowDraft).toHaveBeenCalledWith("hr", "offboarding");
-    expect(screen.queryByTestId("workflow-diagram-editor")).not.toBeInTheDocument();
+    expect(await screen.findByDisplayValue("Onboarding Flow")).toBeInTheDocument();
+    expect(screen.getByTestId("workflow-diagram-editor")).toBeInTheDocument();
   });
 
   it("shows the last-run strip with skipped steps when the workflow has run", async () => {
+    const user = userEvent.setup();
     vi.mocked(api.getAgentWorkflow).mockResolvedValue(
       makeWorkflow({
         last_run_at: "2026-01-02T10:00:00Z",
         last_run_skipped_steps: [{ node_id: "step_2", label: "Step 2", reason: "condition not met" }],
       }),
     );
-    render(<AgentWorkflowEditor agentSlug="hr" workflowSlug="offboarding" agents={agents} />);
+    renderEditor();
 
-    await screen.findByText("Onboarding Flow");
+    await screen.findByDisplayValue("Onboarding Flow");
+    await user.click(screen.getByText("workflowEditor.overviewTabLabel"));
     expect(screen.getByText("workflowEditor.lastRunLabel:", { exact: false })).toBeInTheDocument();
     expect(screen.getByText(/Step 2: condition not met/)).toBeInTheDocument();
   });
@@ -353,7 +351,7 @@ describe("AgentWorkflowEditor", () => {
   it("wires onTestRun through to api.testRunAgentWorkflow with the current editor definition", async () => {
     const user = userEvent.setup();
     vi.mocked(api.testRunAgentWorkflow).mockResolvedValue({ status: "completed", output: "final answer", steps: [] });
-    render(<AgentWorkflowEditor agentSlug="hr" workflowSlug="offboarding" agents={agents} />);
+    renderEditor();
     await screen.findByTestId("workflow-diagram-editor");
 
     await user.click(screen.getByText("mock-test-run"));

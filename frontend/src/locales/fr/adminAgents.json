@@ -206,8 +206,23 @@
     "noOtherAgents": "Aucun autre agent disponible."
   },
   "workflowTab": {
-    "title": "Workflow",
-    "description": "Enchaîne le tour de cet agent à travers une séquence fixe d'étapes, chacune invoquant un autre agent avec un accès complet à ses propres outils et sources de connaissances."
+    "title": "Workflows",
+    "description": "Affectez les workflows publiés que cet agent peut utiliser.",
+    "attach": "Affecter un workflow",
+    "attachTitle": "Affecter des workflows",
+    "searchPlaceholder": "Rechercher des workflows...",
+    "owned": "Disponible pour cet agent",
+    "sharedFrom": "Disponible depuis {{agent}}",
+    "attached": "Affecté à cet agent",
+    "attachToAgent": "Affecter à {{agent}}",
+    "open": "Ouvrir",
+    "empty": "Aucun workflow affecté.",
+    "noResults": "Aucun workflow ne correspond à votre recherche.",
+    "cancel": "Annuler",
+    "save": "Enregistrer les affectations",
+    "saving": "Enregistrement...",
+    "loadFailed": "Échec du chargement des workflows",
+    "saveFailed": "Échec de l'enregistrement des affectations"
   },
   "promptsTab": {
     "description": "Configurez jusqu'à 6 prompts de démarrage sur lesquels les utilisateurs peuvent cliquer pour commencer une conversation avec cet agent.",
@@ -546,7 +561,7 @@
     "enabled": "Activé",
     "disabled": "Désactivé",
     "deleteWorkflowTooltip": "Supprimer le workflow",
-    "backToAgent": "Retour à l'agent",
+    "backToAgent": "Retour aux workflows",
     "workflowNamePlaceholder": "Nom du workflow",
     "toggleEnabledTooltip": "Activer/désactiver",
     "saving": "Enregistrement…",

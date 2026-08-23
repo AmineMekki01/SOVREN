@@ -1,22 +1,24 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import WorkflowTab from "./WorkflowTab";
-import type { AgentSetting } from "@/lib/api";
+import type { AgentSetting, AgentWorkflowSummary } from "@/lib/api";
+import { api } from "@/lib/api";
 
-vi.mock("@/pages/admin/agents/AgentWorkflowEditor", () => ({
-  default: ({ agentSlug, workflowSlug }: { agentSlug: string; workflowSlug: string }) => (
-    <div>workflow editor for {agentSlug}/{workflowSlug}</div>
-  ),
-}));
+function renderTab(selected: AgentSetting) {
+  return render(
+    <MemoryRouter>
+      <WorkflowTab selected={selected} agents={[]} />
+    </MemoryRouter>
+  );
+}
 
-vi.mock("@/pages/admin/agents/AgentWorkflowsListPage", () => ({
-  default: ({ onSelect }: { onSelect: (slug: string) => void }) => (
-    <div>
-      <span>workflows list</span>
-      <button onClick={() => onSelect("offboarding")}>mock-select-offboarding</button>
-    </div>
-  ),
+vi.mock("@/lib/api", () => ({
+  api: {
+    listWorkflowCatalog: vi.fn(),
+    updateWorkflowAssignments: vi.fn(),
+  },
 }));
 
 function makeAgent(overrides: Partial<AgentSetting> = {}): AgentSetting {
@@ -57,30 +59,41 @@ function makeAgent(overrides: Partial<AgentSetting> = {}): AgentSetting {
   };
 }
 
+const workflow: AgentWorkflowSummary = {
+  id: "workflow-1",
+  owner_agent_slug: "hr",
+  slug: "offboarding",
+  name: "Employee Offboarding",
+  enabled: true,
+  assigned_agent_slugs: [],
+  is_published: true,
+  last_run_at: null,
+  updated_at: "2026-01-01T00:00:00Z",
+};
+
 describe("WorkflowTab", () => {
-  it("renders the header text and the workflows list by default", () => {
-    render(<WorkflowTab selected={makeAgent({ slug: "finance" })} agents={[]} />);
-
-    expect(screen.getByText("workflowTab.title")).toBeInTheDocument();
-    expect(screen.getByText("workflows list")).toBeInTheDocument();
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(api.listWorkflowCatalog).mockResolvedValue([workflow]);
+    vi.mocked(api.updateWorkflowAssignments).mockResolvedValue(workflow);
   });
 
-  it("selecting a workflow from the list switches to the editor for that agent/workflow pair", async () => {
-    const user = userEvent.setup();
-    render(<WorkflowTab selected={makeAgent({ slug: "finance" })} agents={[]} />);
+  it("renders attached workflows and the attach action", async () => {
+    renderTab(makeAgent({ slug: "finance" }));
 
-    await user.click(screen.getByText("mock-select-offboarding"));
-
-    expect(screen.getByText("workflow editor for finance/offboarding")).toBeInTheDocument();
+    expect(await screen.findByText("workflowTab.attach")).toBeInTheDocument();
+    expect(screen.getByText("workflowTab.empty")).toBeInTheDocument();
   });
 
-  it("clicking 'back to workflows' returns to the list", async () => {
+  it("searches and attaches a workflow", async () => {
     const user = userEvent.setup();
-    render(<WorkflowTab selected={makeAgent({ slug: "finance" })} agents={[]} />);
+    renderTab(makeAgent({ slug: "finance" }));
 
-    await user.click(screen.getByText("mock-select-offboarding"));
-    await user.click(screen.getByText("workflowsList.backToList"));
+    await user.click(await screen.findByText("workflowTab.attach"));
+    await user.type(screen.getByPlaceholderText("workflowTab.searchPlaceholder"), "offboarding");
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByText("workflowTab.save"));
 
-    expect(screen.getByText("workflows list")).toBeInTheDocument();
+    expect(api.updateWorkflowAssignments).toHaveBeenCalledWith("offboarding", ["finance"]);
   });
 });
