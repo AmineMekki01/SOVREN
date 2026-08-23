@@ -563,16 +563,16 @@ async def test_delete_agent_strips_it_from_other_agents_routes_to(client, admin_
 
 
 async def test_delete_agent_blocked_by_enabled_workflow(client, admin_headers, session_factory):
-    """AgentWorkflow.owner_agent_slug cascades on agent delete -- without this
-    guard, deleting the agent silently destroys the workflow definition and
-    its full version history with no warning, unlike update_agent_setting's
-    equivalent agent_type guard."""
+    """Deleting an agent with an enabled workflow assigned to it must be
+    blocked -- without this guard, the admin would silently lose access to
+    an active workflow integration with no warning, unlike
+    update_agent_setting's equivalent agent_type guard."""
     from sqlalchemy import select
     from app.models import AgentWorkflow
 
     await _seed_agent(session_factory, slug="hr", name="HR")
     async with session_factory() as session:
-        wf = AgentWorkflow(owner_agent_slug="hr", slug="main", name="WF", enabled=True, definition={"nodes": [], "edges": []})
+        wf = AgentWorkflow(slug="main", name="WF", enabled=True, definition={"nodes": [], "edges": []}, assigned_agent_slugs=["hr"])
         session.add(wf)
         await session.commit()
 
@@ -582,7 +582,7 @@ async def test_delete_agent_blocked_by_enabled_workflow(client, admin_headers, s
 
     async with session_factory() as session:
         assert await session.scalar(select(AgentSettings).where(AgentSettings.slug == "hr")) is not None
-        assert await session.scalar(select(AgentWorkflow).where(AgentWorkflow.owner_agent_slug == "hr")) is not None
+        assert await session.scalar(select(AgentWorkflow).where(AgentWorkflow.slug == "main")) is not None
 
 
 async def test_delete_agent_allowed_when_workflow_disabled(client, admin_headers, session_factory):
@@ -590,7 +590,7 @@ async def test_delete_agent_allowed_when_workflow_disabled(client, admin_headers
 
     await _seed_agent(session_factory, slug="hr", name="HR")
     async with session_factory() as session:
-        wf = AgentWorkflow(owner_agent_slug="hr", slug="main", name="WF", enabled=False, definition={"nodes": [], "edges": []})
+        wf = AgentWorkflow(slug="main", name="WF", enabled=False, definition={"nodes": [], "edges": []}, assigned_agent_slugs=["hr"])
         session.add(wf)
         await session.commit()
 
@@ -1167,7 +1167,7 @@ async def test_update_agent_type_blocked_by_enabled_workflow(client, admin_heade
 
     await _seed_agent(session_factory, slug="hr", name="HR", agent_type="standard")
     async with session_factory() as session:
-        wf = AgentWorkflow(owner_agent_slug="hr", slug="main", name="WF", enabled=True, definition={"nodes": [], "edges": []})
+        wf = AgentWorkflow(slug="main", name="WF", enabled=True, definition={"nodes": [], "edges": []}, assigned_agent_slugs=["hr"])
         session.add(wf)
         await session.commit()
 
@@ -1185,7 +1185,7 @@ async def test_update_agent_type_allowed_when_workflow_disabled(client, admin_he
 
     await _seed_agent(session_factory, slug="hr", name="HR", agent_type="standard")
     async with session_factory() as session:
-        wf = AgentWorkflow(owner_agent_slug="hr", slug="main", name="WF", enabled=False, definition={"nodes": [], "edges": []})
+        wf = AgentWorkflow(slug="main", name="WF", enabled=False, definition={"nodes": [], "edges": []}, assigned_agent_slugs=["hr"])
         session.add(wf)
         await session.commit()
 

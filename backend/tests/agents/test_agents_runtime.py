@@ -106,8 +106,9 @@ async def test_build_graph_config_includes_workflow_name(session_factory):
     async with session_factory() as session:
         session.add(AgentSettings(slug="hr-runtime-test", name="HR", agent_type="standard"))
         session.add(AgentWorkflow(
-            owner_agent_slug="hr-runtime-test", slug="offboarding", name="Employee Offboarding",
+            slug="offboarding", name="Employee Offboarding",
             enabled=True, definition={"nodes": [], "edges": []},
+            assigned_agent_slugs=["hr-runtime-test"],
         ))
         await session.commit()
 

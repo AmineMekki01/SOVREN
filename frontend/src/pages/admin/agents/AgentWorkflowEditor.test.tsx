@@ -45,7 +45,6 @@ import { api, ApiError } from "@/lib/api";
 function makeWorkflow(overrides: Partial<AgentWorkflow> = {}): AgentWorkflow {
   return {
     id: "wf-1",
-    owner_agent_slug: "hr",
     slug: "offboarding",
     name: "Onboarding Flow",
     description: "Guides new hires",

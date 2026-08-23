@@ -790,7 +790,7 @@ async def answer_pending_question(
 
     message = await db.get(Message, paused.message_id)
     pending = message.pending_question
-    owner_agent_slug = message.agent_id
+    agent_slug = message.agent_id
     if pending["answer_type"] == "options" and body.answer not in (pending["options"] or []):
         raise HTTPException(status_code=422, detail="Answer is not one of the offered options")
 
@@ -809,7 +809,7 @@ async def answer_pending_question(
 
     registry, settings_map, _ = await build_graph_config(db)
     usage_token = set_workflow_usage_context(
-        user_id=user.id, conversation_id=conversation_id, agent_slug=owner_agent_slug,
+        user_id=user.id, conversation_id=conversation_id, agent_slug=agent_slug,
     )
     resume_trace_id = paused.message_id.hex
     handler_token = set_trace_handler(new_langfuse_handler(trace_id=resume_trace_id))
@@ -835,7 +835,7 @@ async def answer_pending_question(
                 "variables": result.variables,
                 "skipped_node_ids": result.skipped_node_ids,
             },
-            owner_agent_slug=owner_agent_slug,
+            agent_slug=agent_slug,
         )
 
         async def _paused_again_generator():
@@ -850,11 +850,11 @@ async def answer_pending_question(
         {"node_id": s["node_id"], "label": s["label"], "reason": s["reason"]}
         for s in result.step_trace if s["status"] != "ok"
     ]
-    _spawn_background(_persist_workflow_run_result(owner_agent_slug, workflow_slug, skipped_steps))
+    _spawn_background(_persist_workflow_run_result(agent_slug, workflow_slug, skipped_steps))
 
     registry_keys = list(runtime.agent_registry.keys())
     default_agent = registry_keys[0] if registry_keys else ""
-    agent = owner_agent_slug or default_agent
+    agent = agent_slug or default_agent
 
     result_db = await db.execute(select(AgentSettings))
     user_allowed_slugs = [row.slug for row in result_db.scalars().all() if agent_visible(row, user)]

@@ -1104,7 +1104,7 @@ async def resume_workflow_run(
 
 
 async def _create_pending_question_records(
-    conversation_id: str, agent_workflow_slug: str, artifact: dict, owner_agent_slug: str | None = None,
+    conversation_id: str, agent_workflow_slug: str, artifact: dict, agent_slug: str | None = None,
 ) -> tuple[str, dict | None]:
     """Persist the paused-run resume state (WorkflowPausedRun) and the
     chat-visible question card (Message.pending_question). Returns
@@ -1142,7 +1142,6 @@ async def _create_pending_question_records(
         workflow = await session.scalar(
             select(AgentWorkflow).where(
                 AgentWorkflow.tenant_id == tenant_id,
-                AgentWorkflow.owner_agent_slug == owner_agent_slug,
                 AgentWorkflow.slug == agent_workflow_slug,
             )
         )
@@ -1157,7 +1156,7 @@ async def _create_pending_question_records(
         message = Message(
             conversation_id=conversation_uuid,
             role="assistant",
-            agent_id=owner_agent_slug,
+            agent_id=agent_slug,
             content=artifact["pending_question"]["question"],
             pending_question=pending_question,
         )
@@ -1180,19 +1179,19 @@ async def _create_pending_question_records(
     new_message_payload = {
         "message_id": message_id,
         "created_at": created_at,
-        "agent_id": owner_agent_slug,
+        "agent_id": agent_slug,
         "pending_question": pending_question,
     }
     return "I've asked a follow-up question -- let me know once you've answered.", new_message_payload
 
 
-async def _persist_workflow_run_result(owner_agent_slug: str, workflow_slug: str, skipped_steps: list[dict]) -> None:
+async def _persist_workflow_run_result(agent_slug: str, workflow_slug: str, skipped_steps: list[dict]) -> None:
     """Record the outcome of a workflow run for the "last run" admin panel.
 
     Fire-and-forget (see _spawn_background) -- never raises, never blocks
-    the chat response. Filters on workflow_slug too, since an agent can now
-    own several workflows -- owner_agent_slug alone no longer identifies a
-    single row.
+    the chat response. workflow_slug alone (+ tenant) already identifies a
+    single row, since slugs are tenant-unique; agent_slug is only used for
+    the debug log below.
     """
     from datetime import UTC, datetime
 
@@ -1211,7 +1210,6 @@ async def _persist_workflow_run_result(owner_agent_slug: str, workflow_slug: str
             row = await session.scalar(
                 select(AgentWorkflow).where(
                     AgentWorkflow.tenant_id == tenant_id,
-                    AgentWorkflow.owner_agent_slug == owner_agent_slug,
                     AgentWorkflow.slug == workflow_slug,
                 )
             )
@@ -1221,7 +1219,7 @@ async def _persist_workflow_run_result(owner_agent_slug: str, workflow_slug: str
             row.last_run_skipped_steps = skipped_steps
             await session.commit()
     except Exception:
-        logger.debug("Failed to persist workflow run result for agent=%s", owner_agent_slug, exc_info=True)
+        logger.debug("Failed to persist workflow run result for agent=%s", agent_slug, exc_info=True)
 
 
 def _spawn_background(coro) -> None:
@@ -2470,7 +2468,7 @@ def make_tools_node(
                             if artifact and artifact.get("status") == "paused":
                                 wait_text, new_message_payload = await _create_pending_question_records(
                                     state["conversation_id"], artifact["workflow_slug"], artifact,
-                                    owner_agent_slug=current_agent,
+                                    agent_slug=current_agent,
                                 )
                                 outcome["result"] = wait_text
                                 if new_message_payload:

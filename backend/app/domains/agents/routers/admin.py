@@ -381,11 +381,11 @@ async def update_agent_setting(
     await _enforce_sovereignty(db, data.get("llm_model"), data.get("research_config"))
 
     if data.get("agent_type") and data["agent_type"] != "standard":
-        existing_workflow = await db.scalar(
-            select(AgentWorkflow).where(
-                AgentWorkflow.owner_agent_slug == slug,
-                AgentWorkflow.enabled == True,  # noqa: E712
-            )
+        enabled_workflows = await db.scalars(
+            select(AgentWorkflow).where(AgentWorkflow.enabled == True)  # noqa: E712
+        )
+        existing_workflow = next(
+            (wf for wf in enabled_workflows if slug in (wf.assigned_agent_slugs or [])), None,
         )
         if existing_workflow:
             raise HTTPException(
@@ -478,18 +478,18 @@ async def delete_agent_setting(
     if row is None:
         raise HTTPException(status_code=404, detail="Agent not found")
 
-    existing_workflow = await db.scalar(
-        select(AgentWorkflow).where(
-            AgentWorkflow.owner_agent_slug == slug,
-            AgentWorkflow.enabled == True,  # noqa: E712
-        )
+    enabled_workflows = await db.scalars(
+        select(AgentWorkflow).where(AgentWorkflow.enabled == True)  # noqa: E712
+    )
+    existing_workflow = next(
+        (wf for wf in enabled_workflows if slug in (wf.assigned_agent_slugs or [])), None,
     )
     if existing_workflow:
         raise HTTPException(
             status_code=422,
             detail=(
-                "Cannot delete agent while an enabled workflow exists -- "
-                "disable or delete the workflow first."
+                "Cannot delete agent while an enabled workflow is assigned to it -- "
+                "detach or disable the workflow first."
             ),
         )
 

@@ -103,9 +103,10 @@ async def ask_user_chat_env(monkeypatch, session_factory):
         session.add(AgentSettings(slug="chat-decoy", name="Chat", agent_type="standard", is_published=True))
         session.add(AgentSettings(slug="hr-ask-user-test", name="HR", agent_type="standard", is_published=True))
         session.add(AgentWorkflow(
-            owner_agent_slug="hr-ask-user-test", slug="shipping", name="Shipping",
+            slug="shipping", name="Shipping",
             trigger_description="Use this to arrange shipping.",
             enabled=True, is_published=True, definition=WORKFLOW_DEFINITION,
+            assigned_agent_slugs=["hr-ask-user-test"],
         ))
         await session.commit()
 
@@ -162,9 +163,9 @@ async def test_ask_user_node_pauses_the_turn_and_shows_a_pending_question(client
 async def test_pausing_finds_this_tenant_workflow_not_a_same_named_decoy_from_another_tenant(
     client, auth_headers, ask_user_chat_env, session_factory,
 ):
-    """Regression: workflow slugs are only unique per (tenant_id,
-    owner_agent_slug, slug) -- a same-named workflow row belonging to a
-    different tenant must never be the one a paused run gets stamped with.
+    """Regression: workflow slugs are only unique per (tenant_id, slug) --
+    a same-named workflow row belonging to a different tenant must never be
+    the one a paused run gets stamped with.
     """
     import uuid
 
@@ -181,23 +182,24 @@ async def test_pausing_finds_this_tenant_workflow_not_a_same_named_decoy_from_an
         # exercise the collision, since the real row already has the lower
         # rowid from the fixture's own setup.
         real_workflow_before = await session.scalar(
-            select(AgentWorkflow).where(AgentWorkflow.owner_agent_slug == "hr-ask-user-test", AgentWorkflow.slug == "shipping")
+            select(AgentWorkflow).where(AgentWorkflow.slug == "shipping")
         )
         await session.delete(real_workflow_before)
         await session.flush()
 
         session.add(AgentWorkflow(
             tenant_id=other_tenant_id,
-            owner_agent_slug="hr-ask-user-test", slug="shipping", name="Shipping (other tenant's decoy)",
+            slug="shipping", name="Shipping (other tenant's decoy)",
             trigger_description="Use this to arrange shipping.",
             enabled=True, is_published=True, definition=WORKFLOW_DEFINITION,
         ))
         await session.flush()
 
         session.add(AgentWorkflow(
-            owner_agent_slug="hr-ask-user-test", slug="shipping", name="Shipping",
+            slug="shipping", name="Shipping",
             trigger_description="Use this to arrange shipping.",
             enabled=True, is_published=True, definition=WORKFLOW_DEFINITION,
+            assigned_agent_slugs=["hr-ask-user-test"],
         ))
         await session.commit()
 
@@ -212,7 +214,6 @@ async def test_pausing_finds_this_tenant_workflow_not_a_same_named_decoy_from_an
     async with session_factory() as session:
         real_workflow = await session.scalar(
             select(AgentWorkflow).where(
-                AgentWorkflow.owner_agent_slug == "hr-ask-user-test",
                 AgentWorkflow.slug == "shipping",
                 AgentWorkflow.tenant_id != other_tenant_id,
             )
@@ -462,9 +463,10 @@ async def two_question_chat_env(monkeypatch, session_factory):
     async with session_factory() as session:
         session.add(AgentSettings(slug="hr-two-q-test", name="HR", agent_type="standard", is_published=True))
         session.add(AgentWorkflow(
-            owner_agent_slug="hr-two-q-test", slug="shipping2", name="Shipping2",
+            slug="shipping2", name="Shipping2",
             trigger_description="Use this to arrange shipping.",
             enabled=True, is_published=True, definition=TWO_QUESTION_WORKFLOW_DEFINITION,
+            assigned_agent_slugs=["hr-two-q-test"],
         ))
         await session.commit()
 

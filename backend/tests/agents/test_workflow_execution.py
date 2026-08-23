@@ -738,7 +738,7 @@ async def test_persist_workflow_run_result_updates_the_row(monkeypatch, session_
 
     async with session_factory() as session:
         session.add(AgentSettings(slug="wf-run-agent", name="Agent", agent_type="standard"))
-        session.add(AgentWorkflow(owner_agent_slug="wf-run-agent", slug="main", enabled=True, is_published=True))
+        session.add(AgentWorkflow(slug="main", enabled=True, is_published=True, assigned_agent_slugs=["wf-run-agent"]))
         await session.commit()
 
     await _persist_workflow_run_result(
@@ -747,7 +747,7 @@ async def test_persist_workflow_run_result_updates_the_row(monkeypatch, session_
 
     async with session_factory() as session:
         from sqlalchemy import select
-        row = await session.scalar(select(AgentWorkflow).where(AgentWorkflow.owner_agent_slug == "wf-run-agent"))
+        row = await session.scalar(select(AgentWorkflow).where(AgentWorkflow.slug == "main"))
         assert row.last_run_at is not None
         assert row.last_run_skipped_steps == [{"node_id": "b", "label": "Step B", "reason": "condition not met"}]
 
@@ -771,8 +771,8 @@ async def test_persist_workflow_run_result_only_updates_the_matching_slug(monkey
 
     async with session_factory() as session:
         session.add(AgentSettings(slug="two-wf-agent", name="Agent", agent_type="standard"))
-        session.add(AgentWorkflow(owner_agent_slug="two-wf-agent", slug="offboarding", enabled=True, is_published=True))
-        session.add(AgentWorkflow(owner_agent_slug="two-wf-agent", slug="onboarding", enabled=True, is_published=True))
+        session.add(AgentWorkflow(slug="offboarding", enabled=True, is_published=True, assigned_agent_slugs=["two-wf-agent"]))
+        session.add(AgentWorkflow(slug="onboarding", enabled=True, is_published=True, assigned_agent_slugs=["two-wf-agent"]))
         await session.commit()
 
     await _persist_workflow_run_result("two-wf-agent", "offboarding", [{"node_id": "x", "label": "X", "reason": "r"}])
@@ -780,7 +780,7 @@ async def test_persist_workflow_run_result_only_updates_the_matching_slug(monkey
     async with session_factory() as session:
         from sqlalchemy import select
         rows = (await session.scalars(
-            select(AgentWorkflow).where(AgentWorkflow.owner_agent_slug == "two-wf-agent")
+            select(AgentWorkflow).where(AgentWorkflow.slug.in_(["offboarding", "onboarding"]))
         )).all()
         by_slug = {r.slug: r for r in rows}
         assert by_slug["offboarding"].last_run_at is not None
@@ -1487,7 +1487,7 @@ async def _make_conversation_for_pending_question(session_factory, agent_slug: s
         await session.commit()
         await session.refresh(user)
 
-        workflow = AgentWorkflow(owner_agent_slug=agent_slug, slug=workflow_slug)
+        workflow = AgentWorkflow(slug=workflow_slug, assigned_agent_slugs=[agent_slug])
         session.add(workflow)
         conversation = Conversation(user_id=user.id, entry_agent=agent_slug, title="t")
         session.add(conversation)
@@ -1516,7 +1516,7 @@ async def test_create_pending_question_records_persists_message_and_paused_run(m
     conversation_id = await _make_conversation_for_pending_question(session_factory, "wf-pq-agent", "shipping")
 
     wait_text, new_message_payload = await _create_pending_question_records(
-        str(conversation_id), "shipping", _pending_question_artifact(), owner_agent_slug="wf-pq-agent",
+        str(conversation_id), "shipping", _pending_question_artifact(), agent_slug="wf-pq-agent",
     )
     assert "follow-up question" in wait_text
     assert new_message_payload is not None
@@ -1546,10 +1546,10 @@ async def test_create_pending_question_records_backs_off_instead_of_crashing_on_
     conversation_id = await _make_conversation_for_pending_question(session_factory, "wf-pq-agent-2", "shipping")
 
     first, first_payload = await _create_pending_question_records(
-        str(conversation_id), "shipping", _pending_question_artifact("ask_a"), owner_agent_slug="wf-pq-agent-2",
+        str(conversation_id), "shipping", _pending_question_artifact("ask_a"), agent_slug="wf-pq-agent-2",
     )
     second, second_payload = await _create_pending_question_records(
-        str(conversation_id), "shipping", _pending_question_artifact("ask_b"), owner_agent_slug="wf-pq-agent-2",
+        str(conversation_id), "shipping", _pending_question_artifact("ask_b"), agent_slug="wf-pq-agent-2",
     )
 
     assert "follow-up question" in first

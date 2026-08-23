@@ -448,7 +448,7 @@ async def test_a_paused_workflow_artifact_creates_pending_question_records_inste
 
     mock_create_records.assert_called_once_with(
         "11111111-1111-1111-1111-111111111111", "offboarding", paused_artifact,
-        owner_agent_slug="hr_specialist-1",
+        agent_slug="hr_specialist-1",
     )
     assert "follow-up question" in result["messages"][0].content
     assert result["pending_workflow_runs"] == []

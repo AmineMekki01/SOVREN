@@ -85,9 +85,10 @@ async def workflow_chat_env(monkeypatch, session_factory):
     async with session_factory() as session:
         session.add(AgentSettings(slug="hr-wf-test", name="HR", agent_type="standard", is_published=True))
         session.add(AgentWorkflow(
-            owner_agent_slug="hr-wf-test", slug="offboarding", name="Employee Offboarding",
+            slug="offboarding", name="Employee Offboarding",
             trigger_description="Use this to offboard an employee.",
             enabled=True, is_published=True, definition=WORKFLOW_DEFINITION,
+            assigned_agent_slugs=["hr-wf-test"],
         ))
         await session.commit()
 

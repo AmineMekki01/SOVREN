@@ -65,6 +65,29 @@ describe("request", () => {
     );
   });
 
+  it("renders a FastAPI validation-error list as readable field: message text", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      mockResponse({
+        ok: false,
+        status: 422,
+        statusText: "Unprocessable",
+        jsonBody: {
+          detail: [
+            {
+              type: "value_error",
+              loc: ["body", "definition", "nodes", 1],
+              msg: "Value error, node 'step_1' has type=agent but no agent_slug",
+            },
+          ],
+        },
+      })
+    );
+
+    await expect(request("/fails")).rejects.toMatchObject({
+      message: "definition.nodes[1]: node 'step_1' has type=agent but no agent_slug",
+    });
+  });
+
   it("falls back to statusText when the error response body isn't JSON", async () => {
     const res = mockResponse({ ok: false, status: 500, statusText: "Internal Server Error" });
     (res.json as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("not json"));

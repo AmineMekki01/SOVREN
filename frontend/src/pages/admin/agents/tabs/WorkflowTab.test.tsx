@@ -61,7 +61,6 @@ function makeAgent(overrides: Partial<AgentSetting> = {}): AgentSetting {
 
 const workflow: AgentWorkflowSummary = {
   id: "workflow-1",
-  owner_agent_slug: "hr",
   slug: "offboarding",
   name: "Employee Offboarding",
   enabled: true,

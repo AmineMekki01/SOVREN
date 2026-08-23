@@ -17,7 +17,7 @@ from app.domains.agents.workflow_validation import (
 
 
 def _node(node_id: str, agent_slug: str = "agent-a") -> WorkflowNode:
-    return WorkflowNode(id=node_id, agent_slug=agent_slug, output_var="output")
+    return WorkflowNode(id=node_id, agent_slug=agent_slug, output_var="output", instructions="Do the thing.")
 
 
 def _input_node() -> WorkflowNode:
@@ -293,7 +293,7 @@ def test_validate_workflow_definition_rejects_condition_defaulting_against_a_cus
 
 
 def test_validate_workflow_definition_accepts_condition_matching_a_custom_output_var():
-    a = WorkflowNode(id="a", agent_slug="agent-a", output_var="result")
+    a = WorkflowNode(id="a", agent_slug="agent-a", output_var="result", instructions="Do the thing.")
     definition = _definition(
         [a, _node("b")],
         [WorkflowEdge(
@@ -305,7 +305,7 @@ def test_validate_workflow_definition_accepts_condition_matching_a_custom_output
 
 
 def test_validate_workflow_definition_accepts_condition_matching_a_declared_agent_output_name():
-    a = WorkflowNode(id="a", agent_slug="agent-a", outputs=[{"name": "risk_level"}])
+    a = WorkflowNode(id="a", agent_slug="agent-a", outputs=[{"name": "risk_level"}], instructions="Do the thing.")
     definition = _definition(
         [a, _node("b")],
         [WorkflowEdge(

@@ -24,7 +24,7 @@ from app.domains.chat.services.credits import (
 )
 from app.domains.agents.graph import _execute_workflow, _synthesize_input_output_nodes, resume_workflow_run
 from app.domains.agents.runtime import build_graph_config
-from app.models import AgentSettings, AgentWorkflow, AgentWorkflowVersion
+from app.models import AgentSettings, AgentWorkflow, AgentWorkflowVersion, ToolDefinition
 from app.domains.agents.schemas.workflows import (
     AgentWorkflowOut,
     AgentWorkflowPublishRequest,
@@ -56,11 +56,9 @@ async def _get_row(db, agent_slug: str, workflow_slug: str) -> AgentWorkflow | N
     )
 
 
-async def _list_rows(db, agent_slug: str) -> list[AgentWorkflow]:
+async def _list_rows(db) -> list[AgentWorkflow]:
     tenant_id = get_current_tenant()
     query = select(AgentWorkflow).where(AgentWorkflow.tenant_id == tenant_id)
-    if agent_slug != "__workspace__":
-        query = query.where(AgentWorkflow.owner_agent_slug == agent_slug)
     result = await db.scalars(query.order_by(AgentWorkflow.created_at))
     return list(result.all())
 
@@ -83,18 +81,24 @@ async def _accessible_agent_slugs(db) -> set[str]:
     return set(result.all())
 
 
+async def _accessible_tool_slugs(db) -> set[str]:
+    tenant_id = get_current_tenant()
+    result = await db.scalars(select(ToolDefinition.slug).where(ToolDefinition.tenant_id == tenant_id))
+    return set(result.all())
+
+
 async def _refresh_runtime(request: Request) -> None:
     runtime = getattr(request.app.state, "runtime", None)
     if runtime:
         await runtime.refresh_graph()
 
 
-def _validate_assigned_agents(assigned: list[str], accessible: set[str], owner: str | None = None) -> list[str]:
+def _validate_assigned_agents(assigned: list[str], accessible: set[str]) -> list[str]:
     unique = list(dict.fromkeys(assigned))
     invalid = [slug for slug in unique if slug not in accessible]
     if invalid:
         raise HTTPException(status_code=422, detail=f"Unknown assigned agent(s): {', '.join(invalid)}")
-    return [slug for slug in unique if slug != owner]
+    return unique
 
 
 async def _ensure_tenant_has_credit() -> None:
@@ -124,6 +128,22 @@ def _check_enable_gate(agent: AgentSettings, enabled: bool) -> None:
             detail=(
                 f"Cannot enable a workflow on an agent with agent_type "
                 f"'{agent.agent_type}' -- workflows require agent_type 'standard'."
+            ),
+        )
+
+
+def _check_trigger_description(enabled: bool, trigger_description: str | None, description: str | None) -> None:
+    """Once enabled, a workflow is exposed to its assigned agents as a
+    callable tool, and trigger_description (falling back to description --
+    see graph.py's make_workflow_tool) is the only thing the calling
+    agent's LLM reads to decide whether to invoke it. Blank means an
+    undiscoverable tool, silently never called."""
+    if enabled and not (trigger_description or description or "").strip():
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "This workflow is enabled but has no trigger description (or description) -- "
+                "the agent calling it needs that to know when to use it."
             ),
         )
 
@@ -184,8 +204,11 @@ async def update_workflow_assignments(
 
 @router.get("/{agent_slug}/workflows", response_model=list[AgentWorkflowSummaryOut])
 async def list_agent_workflows(agent_slug: str, user: AIAdminUser, db: DbSession) -> list[AgentWorkflowSummaryOut]:
-    """List all workflows owned by this agent (summary rows, no definition blobs)."""
-    rows = await _list_rows(db, agent_slug)
+    """List all of this tenant's workflows (summary rows, no definition
+    blobs). `agent_slug` is unused -- kept only because it's part of this
+    router's URL shape; see `catalog_router`'s /workflows for the same
+    listing under the tenant-level route."""
+    rows = await _list_rows(db)
     return [AgentWorkflowSummaryOut.model_validate(r) for r in rows]
 
 
@@ -218,22 +241,24 @@ async def save_agent_workflow_draft(
 
     if agent is not None:
         _check_enable_gate(agent, body.enabled)
+    _check_trigger_description(body.enabled, body.trigger_description, body.description)
     accessible = await _accessible_agent_slugs(db)
+    accessible_tools = await _accessible_tool_slugs(db)
     try:
-        validate_workflow_definition(body.definition, accessible_agent_slugs=accessible)
+        validate_workflow_definition(body.definition, accessible_agent_slugs=accessible, accessible_tool_slugs=accessible_tools)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    assigned_agent_slugs = _validate_assigned_agents(body.assigned_agent_slugs, accessible, agent_slug)
+    assigned_agent_slugs = _validate_assigned_agents(body.assigned_agent_slugs, accessible)
 
     row = await _get_row(db, agent_slug, workflow_slug)
     if row is None:
-        existing = await _list_rows(db, agent_slug)
+        existing = await _list_rows(db)
         if len(existing) >= MAX_WORKFLOWS_PER_AGENT:
             raise HTTPException(
                 status_code=422,
-                detail=f"Agent already has {MAX_WORKFLOWS_PER_AGENT} workflows, which is the maximum.",
+                detail=f"Tenant already has {MAX_WORKFLOWS_PER_AGENT} workflows, which is the maximum.",
             )
-        row = AgentWorkflow(owner_agent_slug=None, slug=workflow_slug, tenant_id=get_current_tenant())
+        row = AgentWorkflow(slug=workflow_slug, tenant_id=get_current_tenant())
         db.add(row)
 
     row.draft_definition = {
@@ -281,10 +306,12 @@ async def publish_agent_workflow(
         definition = WorkflowDefinition.model_validate(draft["definition"])
         if agent is not None:
             _check_enable_gate(agent, draft["enabled"])
+        _check_trigger_description(draft["enabled"], draft.get("trigger_description"), draft["description"])
         accessible = await _accessible_agent_slugs(db)
+        accessible_tools = await _accessible_tool_slugs(db)
         assigned_agent_slugs = _validate_assigned_agents(draft.get("assigned_agent_slugs", []), accessible)
         try:
-            validate_workflow_definition(definition, accessible_agent_slugs=accessible)
+            validate_workflow_definition(definition, accessible_agent_slugs=accessible, accessible_tool_slugs=accessible_tools)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -361,8 +388,9 @@ async def test_run_agent_workflow(
     await _ensure_tenant_has_credit()
 
     accessible = await _accessible_agent_slugs(db)
+    accessible_tools = await _accessible_tool_slugs(db)
     try:
-        validate_workflow_definition(body.definition, accessible_agent_slugs=accessible)
+        validate_workflow_definition(body.definition, accessible_agent_slugs=accessible, accessible_tool_slugs=accessible_tools)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -425,8 +453,9 @@ async def continue_test_run_agent_workflow(
         raise HTTPException(status_code=422, detail="Invalid or expired continuation token") from exc
 
     accessible = await _accessible_agent_slugs(db)
+    accessible_tools = await _accessible_tool_slugs(db)
     try:
-        validate_workflow_definition(body.definition, accessible_agent_slugs=accessible)
+        validate_workflow_definition(body.definition, accessible_agent_slugs=accessible, accessible_tool_slugs=accessible_tools)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 

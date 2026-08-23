@@ -17,7 +17,6 @@ import { api } from "@/lib/api";
 function makeWorkflow(overrides: Partial<AgentWorkflowSummary> = {}): AgentWorkflowSummary {
   return {
     id: "wf-1",
-    owner_agent_slug: null as unknown as string,
     slug: "offboarding",
     name: "Employee Offboarding",
     enabled: true,

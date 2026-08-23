@@ -269,7 +269,6 @@ export interface WorkflowDefinition {
 
 export interface AgentWorkflow {
   id: string;
-  owner_agent_slug: string | null;
   slug: string;
   name: string | null;
   description: string | null;
@@ -298,7 +297,6 @@ export interface AgentWorkflowUpsert {
 
 export interface AgentWorkflowSummary {
   id: string;
-  owner_agent_slug: string | null;
   slug: string;
   name: string | null;
   enabled: boolean;

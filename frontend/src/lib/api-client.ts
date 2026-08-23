@@ -13,6 +13,34 @@ function getToken(): string | null {
   return localStorage.getItem("token");
 }
 
+interface FastApiValidationIssue {
+  loc?: Array<string | number>;
+  msg?: string;
+}
+
+function isValidationIssue(value: unknown): value is FastApiValidationIssue {
+  return typeof value === "object" && value !== null && "msg" in value;
+}
+
+/** FastAPI's own request-validation errors (a field failed Pydantic
+ * validation before the endpoint ever ran) come back as `detail: [{loc,
+ * msg, type}, ...]`, not a string -- left alone, that whole struct gets
+ * JSON.stringify'd into one unreadable blob. Render each issue as
+ * "field.path: message" instead, so the field that's actually wrong is
+ * visible without opening devtools. */
+function describeValidationErrors(issues: FastApiValidationIssue[]): string {
+  return issues
+    .map((issue) => {
+      const msg = (issue.msg ?? JSON.stringify(issue)).replace(/^Value error, /, "");
+      const path = (issue.loc ?? [])
+        .filter((part) => part !== "body")
+        .map((part, i) => (typeof part === "number" ? `[${part}]` : i === 0 ? String(part) : `.${part}`))
+        .join("");
+      return path ? `${path}: ${msg}` : msg;
+    })
+    .join("; ");
+}
+
 export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = getToken();
   const isFormData = options.body instanceof FormData;
@@ -31,7 +59,13 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
     try {
       const body = await res.json();
       rawDetail = body.detail;
-      message = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+      if (typeof body.detail === "string") {
+        message = body.detail;
+      } else if (Array.isArray(body.detail) && body.detail.every(isValidationIssue)) {
+        message = describeValidationErrors(body.detail);
+      } else {
+        message = JSON.stringify(body.detail);
+      }
     } catch {
       // keep statusText
     }

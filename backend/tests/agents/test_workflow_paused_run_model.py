@@ -12,7 +12,7 @@ async def test_paused_run_round_trips_variables_and_skipped_nodes(session_factor
         await session.commit()
         await session.refresh(user)
 
-        workflow = AgentWorkflow(owner_agent_slug="wf-pause-agent", slug="main")
+        workflow = AgentWorkflow(slug="main")
         session.add(workflow)
         conversation = Conversation(user_id=user.id, entry_agent="wf-pause-agent", title="t")
         session.add(conversation)
@@ -62,7 +62,7 @@ async def test_only_one_paused_run_per_conversation(session_factory):
         await session.commit()
         await session.refresh(user)
 
-        workflow = AgentWorkflow(owner_agent_slug="wf-pause-agent-2", slug="main")
+        workflow = AgentWorkflow(slug="main")
         session.add(workflow)
         conversation = Conversation(user_id=user.id, entry_agent="wf-pause-agent-2", title="t")
         session.add(conversation)

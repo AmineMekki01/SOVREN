@@ -274,8 +274,9 @@ async def build_graph_config(
 ) -> tuple[dict[str, AgentSpec], dict[str, dict], dict[str, list[dict]]]:
     """
     Build (registry, settings_map, workflows) from the DB. workflows maps
-    agent slug -> list of that agent's enabled workflow rows (an agent can
-    own several), each exposed as a callable tool rather than a single
+    agent slug -> list of enabled workflow rows assigned to that agent (a
+    workflow can be assigned to several agents, and an agent can have
+    several assigned), each exposed as a callable tool rather than a single
     hijacking definition.
     """
     from app.models import AgentSettings as _AS
@@ -306,14 +307,13 @@ async def build_graph_config(
             "trigger_description": wf.trigger_description,
             "description": wf.description,
             "definition": definition,
+            # Slugs are tenant-unique, so this name never collides across
+            # workflows even when the same workflow is assigned to several
+            # agents.
+            "tool_slug": f"run_{wf.slug}",
         }
-        workflows.setdefault(wf.owner_agent_slug, []).append(base_workflow)
         for assigned_slug in wf.assigned_agent_slugs or []:
-            if assigned_slug != wf.owner_agent_slug:
-                workflows.setdefault(assigned_slug, []).append({
-                    **base_workflow,
-                    "tool_slug": f"run_{wf.owner_agent_slug}_{wf.slug}",
-                })
+            workflows.setdefault(assigned_slug, []).append(base_workflow)
 
     registry: dict[str, AgentSpec] = {}
     settings_map: dict[str, dict] = {}

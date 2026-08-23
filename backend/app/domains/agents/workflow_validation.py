@@ -110,7 +110,9 @@ def topological_levels(nodes: dict[str, dict], edges: list[dict]) -> list[list[s
 
 
 def validate_workflow_definition(
-    definition: WorkflowDefinition, accessible_agent_slugs: set[str],
+    definition: WorkflowDefinition,
+    accessible_agent_slugs: set[str],
+    accessible_tool_slugs: set[str] = frozenset(),
 ) -> None:
     """Raise ValueError with a specific, admin-facing message on the first
     problem found. Called at save time so a broken workflow never reaches
@@ -147,8 +149,17 @@ def validate_workflow_definition(
                 )
 
     for node in definition.nodes:
-        if node.type == "agent" and node.agent_slug not in accessible_agent_slugs:
-            raise ValueError(f"Node '{node.id}' references unknown or inaccessible agent '{node.agent_slug}'")
+        if node.type == "agent":
+            if node.agent_slug not in accessible_agent_slugs:
+                raise ValueError(f"Node '{node.id}' references unknown or inaccessible agent '{node.agent_slug}'")
+            if not (node.instructions or "").strip():
+                raise ValueError(f"Node '{node.id}' is an agent step but has no instructions telling it what to do.")
+        elif node.type == "tool":
+            if node.tool_slug not in accessible_tool_slugs:
+                raise ValueError(f"Node '{node.id}' references unknown or inaccessible tool '{node.tool_slug}'")
+        elif node.type == "http":
+            if not (node.http_config.url or "").strip():
+                raise ValueError(f"Node '{node.id}' is an HTTP step with no URL configured.")
 
     edges_as_dicts = [e.model_dump() for e in definition.edges]
     levels = topological_levels(nodes_by_id, edges_as_dicts)
@@ -156,7 +167,12 @@ def validate_workflow_definition(
     level_index = {node_id: i for i, level in enumerate(levels) for node_id in level}
     for node in definition.nodes:
         for inp in node.inputs:
-            if not inp.source or inp.source.startswith("input."):
+            if not (inp.source or "").strip():
+                raise ValueError(
+                    f"Node '{node.id}' declares input '{inp.name}' but it isn't wired to a source -- "
+                    f"connect it to the workflow input or an earlier node's output, or remove it."
+                )
+            if inp.source.startswith("input."):
                 continue
             ref_node_id = inp.source.split(".", 1)[0]
             if ref_node_id not in level_index:

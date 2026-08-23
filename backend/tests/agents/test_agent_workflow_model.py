@@ -1,17 +1,12 @@
-import uuid
-
 import pytest
 
 
 @pytest.mark.asyncio
 async def test_new_workflow_defaults_to_unpublished_with_nullable_live_fields(session_factory):
-    from app.models import AgentSettings, AgentWorkflow
+    from app.models import AgentWorkflow
 
     async with session_factory() as session:
-        session.add(AgentSettings(slug="wf-model-agent", name="Agent", agent_type="standard"))
-        await session.commit()
-
-        row = AgentWorkflow(owner_agent_slug="wf-model-agent", slug="main")
+        row = AgentWorkflow(slug="main")
         session.add(row)
         await session.commit()
         await session.refresh(row)
@@ -28,15 +23,11 @@ async def test_new_workflow_defaults_to_unpublished_with_nullable_live_fields(se
 
 @pytest.mark.asyncio
 async def test_workflow_version_snapshot_links_to_its_workflow(session_factory):
-    from app.models import AgentSettings, AgentWorkflow, AgentWorkflowVersion
+    from app.models import AgentWorkflow, AgentWorkflowVersion
     from app.core.tenant_context import get_current_tenant
 
     async with session_factory() as session:
-        session.add(AgentSettings(slug="wf-version-agent", name="Agent", agent_type="standard"))
-        await session.commit()
-
         row = AgentWorkflow(
-            owner_agent_slug="wf-version-agent",
             slug="main",
             name="Live",
             enabled=True,
@@ -64,34 +55,31 @@ async def test_workflow_version_snapshot_links_to_its_workflow(session_factory):
 
 
 @pytest.mark.asyncio
-async def test_agent_can_have_two_workflows_with_different_slugs(session_factory):
+async def test_a_workflow_can_be_assigned_to_several_agents(session_factory):
     from app.models import AgentSettings, AgentWorkflow
 
     async with session_factory() as session:
-        session.add(AgentSettings(slug="multi-agent", name="Multi", agent_type="standard"))
-        session.add(AgentWorkflow(owner_agent_slug="multi-agent", slug="offboarding"))
-        session.add(AgentWorkflow(owner_agent_slug="multi-agent", slug="onboarding"))
+        session.add(AgentSettings(slug="multi-agent-a", name="A", agent_type="standard"))
+        session.add(AgentSettings(slug="multi-agent-b", name="B", agent_type="standard"))
+        session.add(AgentWorkflow(slug="shared", assigned_agent_slugs=["multi-agent-a", "multi-agent-b"]))
         await session.commit()
 
     async with session_factory() as session:
         from sqlalchemy import select
-        rows = (await session.scalars(
-            select(AgentWorkflow).where(AgentWorkflow.owner_agent_slug == "multi-agent")
-        )).all()
-        assert {r.slug for r in rows} == {"offboarding", "onboarding"}
+        row = (await session.scalars(select(AgentWorkflow).where(AgentWorkflow.slug == "shared"))).one()
+        assert set(row.assigned_agent_slugs) == {"multi-agent-a", "multi-agent-b"}
 
 
 @pytest.mark.asyncio
-async def test_duplicate_slug_on_same_agent_is_rejected(session_factory):
+async def test_duplicate_slug_in_tenant_is_rejected(session_factory):
     from sqlalchemy.exc import IntegrityError
-    from app.models import AgentSettings, AgentWorkflow
+    from app.models import AgentWorkflow
 
     async with session_factory() as session:
-        session.add(AgentSettings(slug="dup-agent", name="Dup", agent_type="standard"))
-        session.add(AgentWorkflow(owner_agent_slug="dup-agent", slug="offboarding"))
+        session.add(AgentWorkflow(slug="offboarding"))
         await session.commit()
 
     async with session_factory() as session:
-        session.add(AgentWorkflow(owner_agent_slug="dup-agent", slug="offboarding"))
+        session.add(AgentWorkflow(slug="offboarding"))
         with pytest.raises(IntegrityError):
             await session.commit()

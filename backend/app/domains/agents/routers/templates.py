@@ -108,13 +108,17 @@ async def deploy_agent_template(
     await db.refresh(agent_row)
 
     for wf_def in template.get("workflows", []):
+        # Workflow slugs are unique per tenant (not per owner) now, so
+        # namespace with the new agent's slug -- otherwise deploying this
+        # template a second time would collide with the first deploy's
+        # workflow row.
         wf_row = AgentWorkflow(
-            owner_agent_slug=effective_slug,
-            slug=wf_def.get("slug") or "main",
+            slug=f"{effective_slug}-{wf_def.get('slug') or 'main'}",
             name=wf_def.get("name", "Untitled Workflow"),
             description=wf_def.get("description"),
             enabled=wf_def.get("enabled", False),
             definition=wf_def.get("definition", {}),
+            assigned_agent_slugs=[effective_slug],
         )
         db.add(wf_row)
 
