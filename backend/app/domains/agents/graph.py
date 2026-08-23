@@ -1593,12 +1593,19 @@ def _build_standard_agent_node(
     context_window = resolve_context_window(model_name)
 
     agent_tools = []
+    configured_tools = (settings_map or {}).get(spec.slug, {}).get("tool_definitions", {})
 
     if source_ids:
         agent_tools.append(_TOOL_REGISTRY["retrieve"])
     for t in (spec.tools or []):
-        if t in _TOOL_REGISTRY and t != "retrieve":
-            agent_tools.append(_TOOL_REGISTRY[t])
+        definition = configured_tools.get(t, {})
+        handler_key = definition.get("handler_key", t)
+        if handler_key in _TOOL_REGISTRY and handler_key != "retrieve":
+            tool = _TOOL_REGISTRY[handler_key]
+            updates = {"name": t}
+            if definition.get("description"):
+                updates["description"] = definition["description"]
+            agent_tools.append(tool.model_copy(update=updates))
 
     if skills:
         agent_tools.append(_TOOL_REGISTRY["read_skill"])
@@ -2209,6 +2216,7 @@ def make_tools_node(
     agent_settings: dict[str, dict],
     workflow_tool_lookup: dict[str, dict[str, StructuredTool]] | None = None,
     snowflake_tool_lookup: dict[str, dict[str, StructuredTool]] | None = None,
+    tool_handler_lookup: dict[str, dict[str, str]] | None = None,
 ):
     """Build the shared tools executor node.
 
@@ -2254,6 +2262,7 @@ def make_tools_node(
             other call already in flight for the same turn.
             """
             name = tc.get("name")
+            handler_name = (tool_handler_lookup or {}).get(current_agent, {}).get(name, name)
             args = tc.get("args", {})
             outcome: dict = {
                 "result": "", "sources": [], "chart_updates": {},
@@ -2261,7 +2270,7 @@ def make_tools_node(
             }
 
             try:
-                if name == "retrieve":
+                if handler_name == "retrieve":
                     query = args.get("query", "")
                     llm_sources = args.get("sources")
                     resolved_sources = llm_sources if llm_sources is not None else source_ids
@@ -2291,7 +2300,7 @@ def make_tools_node(
                         outcome["result"] = parsed["text"]
                         outcome["sources"] = parsed.get("sources", [])
 
-                elif name == "web_search":
+                elif handler_name == "web_search":
                     tool_fn = _TOOL_REGISTRY.get("web_search")
                     result = await tool_fn.ainvoke({
                         "query": args.get("query", ""),
@@ -2313,7 +2322,7 @@ def make_tools_node(
                         ))
                     outcome["result"] = text
 
-                elif name == "create_jira_ticket":
+                elif handler_name == "create_jira_ticket":
                     tool_fn = _TOOL_REGISTRY.get("create_jira_ticket")
                     result = await tool_fn.ainvoke({
                         "summary": args.get("summary", ""),
@@ -2324,7 +2333,7 @@ def make_tools_node(
                     logger.info("Jira ticket result: %s", result)
                     outcome["result"] = str(result)
 
-                elif name == "get_my_jira_tickets":
+                elif handler_name == "get_my_jira_tickets":
                     tool_fn = _TOOL_REGISTRY.get("get_my_jira_tickets")
                     result = await tool_fn.ainvoke({
                         "user_email": state.get("user_email"),
@@ -2332,7 +2341,7 @@ def make_tools_node(
                     })
                     outcome["result"] = str(result)
 
-                elif name == "get_jira_ticket":
+                elif handler_name == "get_jira_ticket":
                     tool_fn = _TOOL_REGISTRY.get("get_jira_ticket")
                     result = await tool_fn.ainvoke({
                         "ticket_key": args.get("ticket_key", ""),
@@ -2340,7 +2349,7 @@ def make_tools_node(
                     })
                     outcome["result"] = str(result)
 
-                elif name == "read_skill":
+                elif handler_name == "read_skill":
                     skill_name = args.get("skill_name", "")
                     agent_skills = cfg.get("skills", [])
                     matched = next((s for s in agent_skills if s.get("name") == skill_name), None)
@@ -2358,7 +2367,7 @@ def make_tools_node(
                             current_agent, skill_name, available,
                         )
 
-                elif name == "execute_code":
+                elif handler_name == "execute_code":
                     calls_so_far = state.get("_execute_code_calls") or 0
                     if calls_so_far >= MAX_EXECUTE_CALLS_PER_TURN:
                         outcome["result"] = (
@@ -2579,6 +2588,13 @@ def build_graph(
 
     workflow_tool_lookup: dict[str, dict[str, StructuredTool]] = {}
     snowflake_tool_lookup: dict[str, dict[str, StructuredTool]] = {}
+    tool_handler_lookup: dict[str, dict[str, str]] = {
+        slug: {
+            tool_slug: definition.get("handler_key", tool_slug)
+            for tool_slug, definition in settings_map.get(slug, {}).get("tool_definitions", {}).items()
+        }
+        for slug in registry
+    }
     for slug in registry:
         for workflow_row in workflow_map.get(slug, []):
             tool = make_workflow_tool(slug, workflow_row, registry, settings_map)
@@ -2586,7 +2602,7 @@ def build_graph(
         snowflake_tools = make_snowflake_tools(settings_map.get(slug, {}).get("connected_connectors") or [])
         snowflake_tool_lookup[slug] = {tool.name: tool for tool in snowflake_tools}
 
-    builder.add_node("tools", make_tools_node(settings_map, workflow_tool_lookup, snowflake_tool_lookup))
+    builder.add_node("tools", make_tools_node(settings_map, workflow_tool_lookup, snowflake_tool_lookup, tool_handler_lookup))
     builder.add_node("reflect", make_reflect_node())
 
     memory_agents: set[str] = set()

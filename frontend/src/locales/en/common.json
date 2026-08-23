@@ -55,6 +55,7 @@
     "agents": "Agents",
     "agentTemplates": "Templates",
     "skills": "Skills",
+    "tools": "Tools",
     "llmModels": "LLM Models",
     "secrets": "Secrets",
     "connectors": "Connectors",

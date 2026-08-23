@@ -28,6 +28,7 @@ vi.mock("@/lib/api", () => {
       listAgentSettings: vi.fn(),
       listKnowledgeSources: vi.fn(),
       listConnectors: vi.fn().mockResolvedValue([]),
+      listToolDefinitions: vi.fn().mockResolvedValue([]),
       listUsers: vi.fn(),
       listModels: vi.fn(),
       getUploadSettings: vi.fn(),

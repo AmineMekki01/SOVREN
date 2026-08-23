@@ -1,0 +1,190 @@
+import { useCallback, useEffect, useState } from "react";
+import { Loader2, Pencil, Plus, RefreshCw, Save, Trash2, Wrench, X } from "lucide-react";
+import { useTranslation } from "react-i18next";
+
+import Button from "@/components/ui/Button";
+import Card from "@/components/ui/Card";
+import Input from "@/components/ui/Input";
+import Select from "@/components/ui/Select";
+import Textarea from "@/components/ui/Textarea";
+import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
+import { api, type RegisteredToolHandler, type ToolDefinition, type ToolDefinitionCreate } from "@/lib/api";
+
+const EMPTY_FORM: ToolDefinitionCreate = {
+  slug: "",
+  name: "",
+  description: "",
+  handler_key: "web_search",
+  category: "General",
+  read_only: true,
+};
+
+export default function AdminToolsPage() {
+  const { t } = useTranslation("admin");
+  const [tools, setTools] = useState<ToolDefinition[]>([]);
+  const [handlers, setHandlers] = useState<RegisteredToolHandler[]>([]);
+  const [form, setForm] = useState<ToolDefinitionCreate>(EMPTY_FORM);
+  const [editingSlug, setEditingSlug] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [showEditor, setShowEditor] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const [definitions, registeredHandlers] = await Promise.all([
+        api.listToolDefinitions(),
+        api.listRegisteredToolHandlers(),
+      ]);
+      setTools(definitions);
+      setHandlers(registeredHandlers);
+    } catch (e) {
+      setError((e as Error).message || t("tools.loadFailed"));
+    } finally {
+      setLoading(false);
+    }
+  }, [t]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const openCreate = () => {
+    setEditingSlug(null);
+    setForm(EMPTY_FORM);
+    setShowEditor(true);
+  };
+
+  const openEdit = (tool: ToolDefinition) => {
+    setEditingSlug(tool.slug);
+    setForm({
+      slug: tool.slug,
+      name: tool.name,
+      description: tool.description,
+      handler_key: tool.handler_key,
+      category: tool.category,
+      read_only: tool.read_only,
+    });
+    setShowEditor(true);
+  };
+
+  const save = async () => {
+    if (!form.slug.trim() || !form.name.trim() || !form.description.trim()) return;
+    setSaving(true);
+    setError("");
+    try {
+      if (editingSlug) {
+        await api.updateToolDefinition(editingSlug, {
+          name: form.name,
+          description: form.description,
+          category: form.category,
+          read_only: form.read_only,
+        });
+      } else {
+        await api.createToolDefinition({ ...form, slug: form.slug.trim() });
+      }
+      setShowEditor(false);
+      setEditingSlug(null);
+      await load();
+    } catch (e) {
+      setError((e as Error).message || t("tools.saveFailed"));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const visibleTools = tools.filter((tool) => {
+    const query = searchQuery.trim().toLowerCase();
+    return !query || [tool.name, tool.slug, tool.description, tool.category].some((value) => value.toLowerCase().includes(query));
+  });
+
+  const remove = async (tool: ToolDefinition) => {
+    if (!window.confirm(t("tools.deleteConfirm", { name: tool.name }))) return;
+    setError("");
+    try {
+      await api.deleteToolDefinition(tool.slug);
+      await load();
+    } catch (e) {
+      setError((e as Error).message || t("tools.deleteFailed"));
+    }
+  };
+
+  return (
+    <div>
+      <AdminPageHeader title={t("tools.title")} description={t("tools.description")} icon={Wrench}>
+        <Button variant="primary" onClick={openCreate}>
+          <Plus className="h-3.5 w-3.5" />
+          {t("tools.newTool")}
+        </Button>
+        <Button variant="secondary" onClick={load}>
+          <RefreshCw className="h-3.5 w-3.5" />
+          {t("tools.refresh")}
+        </Button>
+      </AdminPageHeader>
+
+      {error && <div className="mb-4 border border-danger/30 bg-danger-soft px-4 py-2.5 text-sm text-danger">{error}</div>}
+
+      <div className="mb-4 max-w-xl">
+        <Input value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder={t("tools.searchPlaceholder")} />
+      </div>
+
+      {showEditor && (
+        <Card className="mb-6 max-w-2xl space-y-3">
+          <div className="flex items-center justify-between">
+            <p className="eyebrow">{t(editingSlug ? "tools.editTool" : "tools.newTool")}</p>
+            <button type="button" onClick={() => setShowEditor(false)} className="rounded p-1 text-tertiary hover:bg-hover hover:text-primary">
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <Input disabled={!!editingSlug} value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} placeholder={t("tools.slugPlaceholder")} />
+          <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={t("tools.namePlaceholder")} />
+          <Textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder={t("tools.descriptionPlaceholder")} rows={4} />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Select disabled={!!editingSlug} value={form.handler_key} onChange={(e) => setForm({ ...form, handler_key: e.target.value })}>
+              {handlers.map((handler) => <option key={handler.handler_key} value={handler.handler_key}>{handler.name}</option>)}
+            </Select>
+            <Input value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} placeholder={t("tools.categoryPlaceholder")} />
+          </div>
+          <label className="flex items-center gap-2 text-sm text-secondary">
+            <input type="checkbox" checked={form.read_only} onChange={(e) => setForm({ ...form, read_only: e.target.checked })} />
+            {t("tools.readOnly")}
+          </label>
+          <Button variant="primary" onClick={save} disabled={saving || !form.slug.trim() || !form.name.trim() || !form.description.trim()}>
+            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+            {t(editingSlug ? "tools.updateTool" : "tools.saveTool")}
+          </Button>
+        </Card>
+      )}
+
+      {loading ? (
+        <div className="flex items-center justify-center py-12 text-tertiary"><Loader2 className="h-5 w-5 animate-spin" /></div>
+      ) : (
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          {visibleTools.map((tool) => (
+            <div key={tool.id} className="group rounded-[14px] border border-line bg-card p-4 shadow-sm">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <Wrench className="h-4 w-4 shrink-0 text-brand" />
+                    <h2 className="truncate font-medium text-primary">{tool.name}</h2>
+                    <span className="shrink-0 rounded-md border border-line bg-hover px-1.5 py-0.5 text-[10px] text-tertiary">{tool.category}</span>
+                  </div>
+                  <p className="mt-2 text-sm leading-relaxed text-secondary">{tool.description}</p>
+                  <p className="mt-2 font-mono text-[11px] text-tertiary">{tool.slug} · {tool.read_only ? t("tools.readOnly") : t("tools.writesData")}</p>
+                </div>
+                <div className="flex shrink-0 gap-1 opacity-0 transition group-hover:opacity-100">
+                  <button type="button" onClick={() => openEdit(tool)} className="rounded p-2 text-tertiary hover:bg-hover hover:text-primary" title={t("tools.edit")}><Pencil className="h-4 w-4" /></button>
+                  <button type="button" onClick={() => remove(tool)} className="rounded p-2 text-tertiary hover:bg-danger-soft hover:text-danger" title={t("tools.delete")}><Trash2 className="h-4 w-4" /></button>
+                </div>
+              </div>
+            </div>
+          ))}
+          {visibleTools.length === 0 && <p className="col-span-full py-12 text-center text-sm text-tertiary">{t("tools.noToolsFound")}</p>}
+        </div>
+      )}
+    </div>
+  );
+}

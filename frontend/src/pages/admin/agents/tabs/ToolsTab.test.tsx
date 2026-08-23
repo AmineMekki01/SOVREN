@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ToolsTab from "./ToolsTab";
 import type { AgentSetting } from "@/lib/api";
@@ -43,44 +43,54 @@ function makeAgent(overrides: Partial<AgentSetting> = {}): AgentSetting {
 }
 
 describe("ToolsTab", () => {
-  it("passes the agent's tools and config values through to ToolsGrid", () => {
+  it("shows the selected catalog tool and its description", () => {
     render(
       <ToolsTab
-        selected={makeAgent({ tools: ["web_search"], web_search_max_results: 7 })}
+        selected={makeAgent({ tools: ["web_search"] })}
         setSelected={vi.fn()}
         toggleTool={vi.fn()}
+        toolDefinitions={[{
+          id: "tool-1", slug: "web_search", name: "Web Search", description: "Search current public information.", handler_key: "web_search", input_schema: null, category: "General", read_only: true, is_enabled: true, created_by: null, created_at: "", updated_at: "",
+        }]}
       />
     );
 
-    expect(screen.getAllByRole("switch")[0]).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByDisplayValue("7")).toBeInTheDocument();
+    expect(screen.getByText("Web Search")).toBeInTheDocument();
+    expect(screen.getByText("Search current public information.")).toBeInTheDocument();
   });
 
-  it("toggling a tool calls toggleTool with the agent and the tool key", async () => {
+  it("adds a catalog tool from the picker", async () => {
     const user = userEvent.setup();
-    const toggleTool = vi.fn();
-    const agent = makeAgent();
-    render(<ToolsTab selected={agent} setSelected={vi.fn()} toggleTool={toggleTool} />);
-
-    await user.click(screen.getAllByRole("switch")[0]);
-
-    expect(toggleTool).toHaveBeenCalledWith(agent, "web_search");
-  });
-
-  it("changing a config value calls setSelected with the updated field", () => {
     const setSelected = vi.fn();
+    const agent = makeAgent();
     render(
       <ToolsTab
-        selected={makeAgent({ tools: ["web_search"], web_search_max_results: 5 })}
+        selected={agent}
         setSelected={setSelected}
         toggleTool={vi.fn()}
+        toolDefinitions={[{
+          id: "tool-1", slug: "web_search", name: "Web Search", description: "Search current public information.", handler_key: "web_search", input_schema: null, category: "General", read_only: true, is_enabled: true, created_by: null, created_at: "", updated_at: "",
+        }]}
       />
     );
 
-    fireEvent.change(screen.getByDisplayValue("5"), { target: { value: "3" } });
+    await user.click(screen.getByRole("button", { name: "toolsTab.addTool" }));
+    await user.click(screen.getByRole("checkbox"));
 
-    expect(setSelected).toHaveBeenLastCalledWith(
-      expect.objectContaining({ web_search_max_results: 3 })
+    expect(setSelected).toHaveBeenCalledWith(expect.objectContaining({ tools: ["web_search"] }));
+  });
+
+  it("shows Snowflake tool descriptions with an assigned connection", () => {
+    render(
+      <ToolsTab
+        selected={makeAgent({ connected_connectors: ["snowflake-prod"] })}
+        setSelected={vi.fn()}
+        toggleTool={vi.fn()}
+        connectors={[{ id: "connector-1", slug: "snowflake-prod", name: "Snowflake Production", connector_type: "snowflake", secret_id: null, secret_name: null, config: null, created_at: "" }]}
+      />
     );
+
+    expect(screen.getByText("toolsTab.snowflakeQuery")).toBeInTheDocument();
+    expect(screen.getByText("toolsTab.snowflakeQueryDescription")).toBeInTheDocument();
   });
 });
