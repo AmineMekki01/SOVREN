@@ -10,6 +10,8 @@ class ToolDefinitionCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     description: str = Field(min_length=1, max_length=4000)
     handler_key: str = Field(min_length=1, max_length=100)
+    connector_slug: str | None = Field(default=None, max_length=100)
+    resource_scope: dict[str, Any] | None = None
     input_schema: dict[str, Any] | None = None
     category: str = Field(default="General", min_length=1, max_length=50)
     read_only: bool = True
@@ -19,6 +21,8 @@ class ToolDefinitionCreate(BaseModel):
 class ToolDefinitionUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = Field(default=None, min_length=1, max_length=4000)
+    connector_slug: str | None = Field(default=None, max_length=100)
+    resource_scope: dict[str, Any] | None = None
     input_schema: dict[str, Any] | None = None
     category: str | None = Field(default=None, min_length=1, max_length=50)
     read_only: bool | None = None
@@ -31,6 +35,8 @@ class ToolDefinitionOut(BaseModel):
     name: str
     description: str
     handler_key: str
+    connector_slug: str | None
+    resource_scope: dict[str, Any] | None
     input_schema: dict[str, Any] | None
     category: str
     read_only: bool

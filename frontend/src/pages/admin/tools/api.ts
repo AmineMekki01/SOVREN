@@ -6,6 +6,8 @@ export interface ToolDefinition {
   name: string;
   description: string;
   handler_key: string;
+  connector_slug?: string | null;
+  resource_scope?: Record<string, unknown> | null;
   input_schema: Record<string, unknown> | null;
   category: string;
   read_only: boolean;
@@ -20,6 +22,8 @@ export interface ToolDefinitionCreate {
   name: string;
   description: string;
   handler_key: string;
+  connector_slug?: string | null;
+  resource_scope?: Record<string, unknown> | null;
   input_schema?: Record<string, unknown> | null;
   category?: string;
   read_only?: boolean;

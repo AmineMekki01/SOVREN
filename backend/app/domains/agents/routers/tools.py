@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from app.api.deps import AIAdminUser, DbSession
 from app.domains.agents.schemas.tools import ToolDefinitionCreate, ToolDefinitionOut, ToolDefinitionUpdate
-from app.models import ToolDefinition
+from app.models import Connector, ToolDefinition
 
 router = APIRouter(tags=["admin"])
 
@@ -15,6 +15,7 @@ REGISTERED_HANDLERS = {
     "get_my_jira_tickets": ("List my Jira tickets", "List the current user's Jira tickets.", "Jira", True),
     "get_jira_ticket": ("Look up Jira ticket", "Look up one of the current user's Jira tickets.", "Jira", True),
     "execute_code": ("Execute analysis code", "Run isolated code for data analysis and charts.", "Analysis", True),
+    "snowflake_query": ("Query Snowflake", "Use for live business data from the assigned Snowflake scope; runs read-only SELECT queries.", "Snowflake", True),
 }
 
 
@@ -67,6 +68,12 @@ async def create_tool_definition(
 ):
     if body.handler_key not in REGISTERED_HANDLERS:
         raise HTTPException(status_code=422, detail="Unknown registered tool handler")
+    if body.handler_key == "snowflake_query":
+        if not body.connector_slug:
+            raise HTTPException(status_code=422, detail="Snowflake tools require a connector")
+        connector = await db.scalar(select(Connector).where(Connector.slug == body.connector_slug, Connector.connector_type == "snowflake"))
+        if connector is None:
+            raise HTTPException(status_code=422, detail="Snowflake connector not found")
     existing = await db.scalar(select(ToolDefinition).where(ToolDefinition.slug == body.slug))
     if existing:
         raise HTTPException(status_code=409, detail="Tool slug already exists")
@@ -89,7 +96,15 @@ async def update_tool_definition(
     tool = await db.scalar(select(ToolDefinition).where(ToolDefinition.slug == slug))
     if tool is None:
         raise HTTPException(status_code=404, detail="Tool definition not found")
-    for field, value in body.model_dump(exclude_unset=True).items():
+    update = body.model_dump(exclude_unset=True)
+    if tool.handler_key == "snowflake_query":
+        connector_slug = update.get("connector_slug", tool.connector_slug)
+        if not connector_slug:
+            raise HTTPException(status_code=422, detail="Snowflake tools require a connector")
+        connector = await db.scalar(select(Connector).where(Connector.slug == connector_slug, Connector.connector_type == "snowflake"))
+        if connector is None:
+            raise HTTPException(status_code=422, detail="Snowflake connector not found")
+    for field, value in update.items():
         setattr(tool, field, value)
     await db.commit()
     await db.refresh(tool)

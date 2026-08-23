@@ -22,8 +22,6 @@ export default function ToolsTab({ selected, setSelected, connectors = [], toolD
     return !query || [tool.name, tool.slug, tool.description, tool.category].some((value) => value.toLowerCase().includes(query));
   });
   const selectedToolSlugs = selected.tools ?? [];
-  const snowflakeConnectors = connectors.filter((connector) => connector.connector_type === "snowflake");
-  const connectedConnectors = selected.connected_connectors ?? [];
   return (
     <div className="max-w-[920px] space-y-4">
       {catalogTools.length > 0 && (
@@ -47,6 +45,16 @@ export default function ToolsTab({ selected, setSelected, connectors = [], toolD
                   </button>
                 </div>
                 <p className="mt-0.5 text-xs leading-relaxed text-secondary">{tool.description}</p>
+                {tool.connector_slug && (
+                  <p className="mt-1 text-[11px] text-tertiary">
+                    {t("toolsTab.connectionScope", {
+                      connector: connectors.find((item) => item.slug === tool.connector_slug)?.name ?? tool.connector_slug,
+                      tables: Array.isArray(tool.resource_scope?.allowed_tables) && tool.resource_scope.allowed_tables.length > 0
+                        ? tool.resource_scope.allowed_tables.join(", ")
+                        : t("toolsTab.connectorScope"),
+                    })}
+                  </p>
+                )}
               </div>
             ))}
             {selectedToolSlugs.every((slug) => !catalogTools.some((tool) => tool.slug === slug)) && (
@@ -70,42 +78,6 @@ export default function ToolsTab({ selected, setSelected, connectors = [], toolD
               </div>
             </div>
           </Modal>
-        </div>
-      )}
-      {snowflakeConnectors.length > 0 && (
-        <div className="space-y-3 border border-line bg-card p-4">
-          <div>
-            <p className="eyebrow">{t("toolsTab.snowflakeConnections")}</p>
-            <p className="mt-0.5 text-xs text-tertiary">{t("toolsTab.snowflakeDescription")}</p>
-          </div>
-          <div className="space-y-3">
-            {snowflakeConnectors.map((connector) => {
-              const checked = connectedConnectors.includes(connector.slug);
-              return (
-                <div key={connector.id} className="space-y-2">
-                  <label className="flex cursor-pointer items-center gap-2 text-sm text-primary">
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => setSelected({
-                        ...selected,
-                        connected_connectors: checked
-                          ? connectedConnectors.filter((slug) => slug !== connector.slug)
-                          : [...connectedConnectors, connector.slug],
-                      })}
-                    />
-                    <span className="font-medium">{connector.name}</span>
-                    <span className="text-xs text-tertiary">{connector.slug}</span>
-                  </label>
-                  <div className="ml-6 space-y-1 border-l border-line pl-3 text-xs">
-                    <div><span className="font-medium text-primary">{t("toolsTab.snowflakeListTables")}</span><span className="ml-2 text-tertiary">{t("toolsTab.snowflakeListTablesDescription")}</span></div>
-                    <div><span className="font-medium text-primary">{t("toolsTab.snowflakeDescribeTable")}</span><span className="ml-2 text-tertiary">{t("toolsTab.snowflakeDescribeTableDescription")}</span></div>
-                    <div><span className="font-medium text-primary">{t("toolsTab.snowflakeQuery")}</span><span className="ml-2 text-tertiary">{t("toolsTab.snowflakeQueryDescription")}</span></div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
         </div>
       )}
     </div>

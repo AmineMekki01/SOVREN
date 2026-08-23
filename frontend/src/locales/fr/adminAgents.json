@@ -13,6 +13,8 @@
     "noToolsFound": "Aucun outil ne correspond à votre recherche.",
     "removeTool": "Retirer",
     "noToolsSelected": "Aucun outil réutilisable sélectionné.",
+    "connectionScope": "Connexion : {{connector}} · Tables : {{tables}}",
+    "connectorScope": "toutes les tables approuvées du connecteur",
     "readOnly": "Lecture seule",
     "writesData": "Écrit des données",
     "snowflakeConnections": "Connexions Snowflake",

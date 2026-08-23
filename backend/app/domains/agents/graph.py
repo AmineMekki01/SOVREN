@@ -40,7 +40,7 @@ from app.domains.agents.services.sandbox_client import (
     resolve_s3_upload_client,
 )
 from app.domains.agents.tools import detect_prompt_injection, read_skill, retrieve, web_search
-from app.domains.agents.tools_snowflake import make_snowflake_tools
+from app.domains.agents.tools_snowflake import make_snowflake_definition_tools, make_snowflake_tools
 from app.domains.agents.tools_analysis import execute_code, run_execute_code
 from app.domains.agents.tools_jira import create_jira_ticket, get_jira_ticket, get_my_jira_tickets
 from app.core.tracing import (
@@ -2599,8 +2599,21 @@ def build_graph(
         for workflow_row in workflow_map.get(slug, []):
             tool = make_workflow_tool(slug, workflow_row, registry, settings_map)
             workflow_tool_lookup.setdefault(slug, {})[tool.name] = tool
-        snowflake_tools = make_snowflake_tools(settings_map.get(slug, {}).get("connected_connectors") or [])
-        snowflake_tool_lookup[slug] = {tool.name: tool for tool in snowflake_tools}
+        catalog = settings_map.get(slug, {}).get("tool_definitions", {})
+        catalog_snowflake_tools = [
+            tool
+            for tool_slug in settings_map.get(slug, {}).get("selected_tools", [])
+            for definition in [catalog.get(tool_slug, {})]
+            if definition.get("handler_key") == "snowflake_query" and definition.get("connector_slug")
+            for tool in make_snowflake_definition_tools(
+                tool_slug,
+                definition["connector_slug"],
+                definition.get("description") or "Query approved Snowflake data.",
+                definition.get("resource_scope"),
+            )
+        ]
+        legacy_tools = [] if catalog_snowflake_tools else make_snowflake_tools(settings_map.get(slug, {}).get("connected_connectors") or [])
+        snowflake_tool_lookup[slug] = {tool.name: tool for tool in [*legacy_tools, *catalog_snowflake_tools]}
 
     builder.add_node("tools", make_tools_node(settings_map, workflow_tool_lookup, snowflake_tool_lookup, tool_handler_lookup))
     builder.add_node("reflect", make_reflect_node())

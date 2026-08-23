@@ -80,17 +80,19 @@ describe("ToolsTab", () => {
     expect(setSelected).toHaveBeenCalledWith(expect.objectContaining({ tools: ["web_search"] }));
   });
 
-  it("shows Snowflake tool descriptions with an assigned connection", () => {
+  it("shows a selected Snowflake tool definition", () => {
     render(
       <ToolsTab
-        selected={makeAgent({ connected_connectors: ["snowflake-prod"] })}
+        selected={makeAgent({ tools: ["query-revenue"] })}
         setSelected={vi.fn()}
         toggleTool={vi.fn()}
-        connectors={[{ id: "connector-1", slug: "snowflake-prod", name: "Snowflake Production", connector_type: "snowflake", secret_id: null, secret_name: null, config: null, created_at: "" }]}
+        toolDefinitions={[{
+          id: "tool-1", slug: "query-revenue", name: "Query Revenue", description: "Use for current revenue questions.", handler_key: "snowflake_query", connector_slug: "snowflake-prod", resource_scope: { allowed_tables: ["REVENUE"] }, input_schema: null, category: "Snowflake", read_only: true, is_enabled: true, created_by: null, created_at: "", updated_at: "",
+        }]}
       />
     );
 
-    expect(screen.getByText("toolsTab.snowflakeQuery")).toBeInTheDocument();
-    expect(screen.getByText("toolsTab.snowflakeQueryDescription")).toBeInTheDocument();
+    expect(screen.getByText("Query Revenue")).toBeInTheDocument();
+    expect(screen.getByText("Use for current revenue questions.")).toBeInTheDocument();
   });
 });

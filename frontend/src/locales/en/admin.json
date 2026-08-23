@@ -47,6 +47,8 @@
     "slugPlaceholder": "Slug (e.g. revenue-summary)",
     "namePlaceholder": "Display name",
     "descriptionPlaceholder": "Describe exactly when the agent should use this tool.",
+    "selectSnowflakeConnector": "Select Snowflake connector",
+    "allowedTablesPlaceholder": "Allowed tables, comma-separated (optional)",
     "categoryPlaceholder": "Category",
     "readOnly": "Read-only",
     "writesData": "Writes data",

@@ -8,7 +8,7 @@ import Input from "@/components/ui/Input";
 import Select from "@/components/ui/Select";
 import Textarea from "@/components/ui/Textarea";
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
-import { api, type RegisteredToolHandler, type ToolDefinition, type ToolDefinitionCreate } from "@/lib/api";
+import { api, type Connector, type RegisteredToolHandler, type ToolDefinition, type ToolDefinitionCreate } from "@/lib/api";
 
 const EMPTY_FORM: ToolDefinitionCreate = {
   slug: "",
@@ -23,7 +23,9 @@ export default function AdminToolsPage() {
   const { t } = useTranslation("admin");
   const [tools, setTools] = useState<ToolDefinition[]>([]);
   const [handlers, setHandlers] = useState<RegisteredToolHandler[]>([]);
+  const [connectors, setConnectors] = useState<Connector[]>([]);
   const [form, setForm] = useState<ToolDefinitionCreate>(EMPTY_FORM);
+  const [snowflakeTables, setSnowflakeTables] = useState("");
   const [editingSlug, setEditingSlug] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [showEditor, setShowEditor] = useState(false);
@@ -35,12 +37,14 @@ export default function AdminToolsPage() {
     setLoading(true);
     setError("");
     try {
-      const [definitions, registeredHandlers] = await Promise.all([
+      const [definitions, registeredHandlers, connectorData] = await Promise.all([
         api.listToolDefinitions(),
         api.listRegisteredToolHandlers(),
+        api.listConnectors(),
       ]);
       setTools(definitions);
       setHandlers(registeredHandlers);
+      setConnectors(connectorData);
     } catch (e) {
       setError((e as Error).message || t("tools.loadFailed"));
     } finally {
@@ -55,6 +59,7 @@ export default function AdminToolsPage() {
   const openCreate = () => {
     setEditingSlug(null);
     setForm(EMPTY_FORM);
+    setSnowflakeTables("");
     setShowEditor(true);
   };
 
@@ -65,9 +70,13 @@ export default function AdminToolsPage() {
       name: tool.name,
       description: tool.description,
       handler_key: tool.handler_key,
+      connector_slug: tool.connector_slug,
+      resource_scope: tool.resource_scope,
       category: tool.category,
       read_only: tool.read_only,
     });
+    const allowedTables = tool.resource_scope?.allowed_tables;
+    setSnowflakeTables(Array.isArray(allowedTables) ? allowedTables.join(", ") : "");
     setShowEditor(true);
   };
 
@@ -76,15 +85,20 @@ export default function AdminToolsPage() {
     setSaving(true);
     setError("");
     try {
+      const snowflakeScope = form.handler_key === "snowflake_query"
+        ? { allowed_tables: snowflakeTables.split(",").map((value) => value.trim()).filter(Boolean) }
+        : undefined;
       if (editingSlug) {
         await api.updateToolDefinition(editingSlug, {
           name: form.name,
           description: form.description,
           category: form.category,
           read_only: form.read_only,
+          connector_slug: form.connector_slug,
+          resource_scope: snowflakeScope,
         });
       } else {
-        await api.createToolDefinition({ ...form, slug: form.slug.trim() });
+        await api.createToolDefinition({ ...form, slug: form.slug.trim(), resource_scope: snowflakeScope });
       }
       setShowEditor(false);
       setEditingSlug(null);
@@ -148,11 +162,20 @@ export default function AdminToolsPage() {
             </Select>
             <Input value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} placeholder={t("tools.categoryPlaceholder")} />
           </div>
+          {form.handler_key === "snowflake_query" && (
+            <div className="space-y-3 rounded-lg border border-line bg-hover p-3">
+              <Select value={form.connector_slug ?? ""} onChange={(e) => setForm({ ...form, connector_slug: e.target.value })}>
+                <option value="">{t("tools.selectSnowflakeConnector")}</option>
+                {connectors.filter((connector) => connector.connector_type === "snowflake").map((connector) => <option key={connector.id} value={connector.slug}>{connector.name}</option>)}
+              </Select>
+              <Input value={snowflakeTables} onChange={(e) => setSnowflakeTables(e.target.value)} placeholder={t("tools.allowedTablesPlaceholder")} />
+            </div>
+          )}
           <label className="flex items-center gap-2 text-sm text-secondary">
             <input type="checkbox" checked={form.read_only} onChange={(e) => setForm({ ...form, read_only: e.target.checked })} />
             {t("tools.readOnly")}
           </label>
-          <Button variant="primary" onClick={save} disabled={saving || !form.slug.trim() || !form.name.trim() || !form.description.trim()}>
+          <Button variant="primary" onClick={save} disabled={saving || !form.slug.trim() || !form.name.trim() || !form.description.trim() || (form.handler_key === "snowflake_query" && !form.connector_slug)}>
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
             {t(editingSlug ? "tools.updateTool" : "tools.saveTool")}
           </Button>

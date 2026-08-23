@@ -442,6 +442,8 @@ def upgrade() -> None:
         sa.Column("name", sa.String(length=200), nullable=False),
         sa.Column("description", sa.Text(), nullable=False),
         sa.Column("handler_key", sa.String(length=100), nullable=False),
+        sa.Column("connector_slug", sa.String(length=100), nullable=True),
+        sa.Column("resource_scope", sa.JSON(), nullable=True),
         sa.Column("input_schema", sa.JSON(), nullable=True),
         sa.Column("category", sa.String(length=50), nullable=False, server_default="General"),
         sa.Column("read_only", sa.Boolean(), nullable=False, server_default=sa.true()),

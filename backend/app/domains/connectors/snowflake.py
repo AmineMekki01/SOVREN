@@ -38,14 +38,22 @@ def _private_key(credentials: dict[str, Any]) -> bytes:
     )
 
 
-async def _connector_config(slug: str) -> tuple[dict[str, Any], dict[str, Any]]:
+async def _connector_config(slug: str, scope: dict[str, Any] | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
     async with tenant_scoped_session() as session:
         connector = await session.scalar(
             select(Connector).where(Connector.slug == slug, Connector.connector_type == "snowflake")
         )
         if connector is None:
             raise ValueError(f"Snowflake connector '{slug}' is not configured")
-        return get_connector_credentials(connector), dict(connector.config or {})
+        config = dict(connector.config or {})
+        if scope:
+            for key in ("allowed_schemas", "allowed_tables"):
+                scoped = {str(value).upper() for value in scope.get(key, [])}
+                configured = {str(value).upper() for value in config.get(key, [])}
+                if scoped:
+                    intersection = scoped & configured
+                    config[key] = sorted(intersection) if intersection else (sorted(scoped) if not configured else ["__SOVREN_NO_MATCH__"])
+        return get_connector_credentials(connector), config
 
 
 def _connect(credentials: dict[str, Any], config: dict[str, Any]):
@@ -118,14 +126,14 @@ def _run_query(credentials: dict[str, Any], config: dict[str, Any], sql: str) ->
         connection.close()
 
 
-async def query_snowflake(slug: str, sql: str) -> list[dict[str, Any]]:
-    credentials, config = await _connector_config(slug)
+async def query_snowflake(slug: str, sql: str, scope: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    credentials, config = await _connector_config(slug, scope)
     validated = _validate_query(sql, config)
     return await asyncio.to_thread(_run_query, credentials, config, validated)
 
 
-async def list_tables(slug: str) -> list[dict[str, Any]]:
-    credentials, config = await _connector_config(slug)
+async def list_tables(slug: str, scope: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    credentials, config = await _connector_config(slug, scope)
     database = _identifier(config["database"])
     schemas = config.get("allowed_schemas") or [config.get("schema") or config.get("default_schema")]
     schemas = [s for s in schemas if s]
@@ -136,8 +144,8 @@ async def list_tables(slug: str) -> list[dict[str, Any]]:
     return await asyncio.to_thread(_run_query, credentials, config, sql)
 
 
-async def describe_table(slug: str, schema: str, table: str) -> list[dict[str, Any]]:
-    credentials, config = await _connector_config(slug)
+async def describe_table(slug: str, schema: str, table: str, scope: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    credentials, config = await _connector_config(slug, scope)
     if not _allowed_table(config, config["database"], schema, table):
         raise ValueError(f"Table '{schema}.{table}' is outside the connector allowlist")
     database = _identifier(config["database"])

@@ -13,6 +13,8 @@
     "noToolsFound": "No tools match your search.",
     "removeTool": "Remove",
     "noToolsSelected": "No reusable tools selected.",
+    "connectionScope": "Connection: {{connector}} · Tables: {{tables}}",
+    "connectorScope": "all connector-approved tables",
     "readOnly": "Read only",
     "writesData": "Writes data",
     "snowflakeConnections": "Snowflake connections",

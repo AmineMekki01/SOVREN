@@ -47,6 +47,8 @@
     "slugPlaceholder": "Slug (ex. synthese-revenus)",
     "namePlaceholder": "Nom affiché",
     "descriptionPlaceholder": "Décrivez exactement quand l'agent doit utiliser cet outil.",
+    "selectSnowflakeConnector": "Sélectionner un connecteur Snowflake",
+    "allowedTablesPlaceholder": "Tables autorisées, séparées par des virgules (facultatif)",
     "categoryPlaceholder": "Catégorie",
     "readOnly": "Lecture seule",
     "writesData": "Écrit des données",
