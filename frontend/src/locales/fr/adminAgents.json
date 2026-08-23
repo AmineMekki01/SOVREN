@@ -5,7 +5,13 @@
     "writesTag": "Écrit dans Jira",
     "readOnlyTag": "Lecture seule",
     "snowflakeConnections": "Connexions Snowflake",
-    "snowflakeDescription": "Choisissez les connexions Snowflake que cet agent peut interroger."
+    "snowflakeDescription": "Choisissez les connexions Snowflake que cet agent peut interroger.",
+    "snowflakeListTables": "Lister les tables",
+    "snowflakeListTablesDescription": "Voir les tables disponibles dans les schémas approuvés.",
+    "snowflakeDescribeTable": "Décrire la table",
+    "snowflakeDescribeTableDescription": "Examiner les colonnes et les types avant l'interrogation.",
+    "snowflakeQuery": "Interroger Snowflake",
+    "snowflakeQueryDescription": "Exécuter une requête SELECT en lecture seule."
   },
   "versionsTab": {
     "title": "Historique des versions",

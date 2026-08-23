@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
-  AlertTriangle, CheckCircle2, ExternalLink, Loader2, Plus, PlugZap, RefreshCw, Save, Trash2, Plug, XCircle,
+  AlertTriangle, CheckCircle2, ExternalLink, Loader2, Pencil, Plus, PlugZap, RefreshCw, Save, Trash2, Plug, XCircle,
 } from "lucide-react";
 import { api, type Connector, type ConnectorCreate, type KnowledgeSource, type Secret, type UploadSettings } from "@/lib/api";
 import ServiceIcon from "@/pages/admin/shared/ServiceIcon";
@@ -36,6 +36,7 @@ export default function AdminConnectors() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
+  const [editingSlug, setEditingSlug] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState<ConnectorCreate>({
     slug: "",
@@ -79,18 +80,46 @@ export default function AdminConnectors() {
 
   const matchingSecrets = secrets.filter((s) => s.secret_type === form.connector_type);
 
-  const create = async () => {
+  const resetForm = () => {
+    setForm({ slug: "", name: "", connector_type: "notion", secret_id: "" });
+    setProjectKey("");
+    setSlackTeamId("");
+    setSnowflakeConfig({ role: "", warehouse: "", database: "", schema: "", allowedSchemas: "", allowedTables: "", maxRows: "1000", timeout: "30" });
+  };
+
+  const closeForm = () => {
+    setShowForm(false);
+    setEditingSlug(null);
+    resetForm();
+  };
+
+  const openEdit = (connector: Connector) => {
+    const config = connector.config || {};
+    setEditingSlug(connector.slug);
+    setForm({ slug: connector.slug, name: connector.name, connector_type: connector.connector_type, secret_id: connector.secret_id || "" });
+    setProjectKey(String(config.project_key || ""));
+    setSlackTeamId(String(config.team_id || ""));
+    setSnowflakeConfig({
+      role: String(config.role || ""),
+      warehouse: String(config.warehouse || ""),
+      database: String(config.database || ""),
+      schema: String(config.schema || config.default_schema || ""),
+      allowedSchemas: Array.isArray(config.allowed_schemas) ? config.allowed_schemas.join(", ") : "",
+      allowedTables: Array.isArray(config.allowed_tables) ? config.allowed_tables.join(", ") : "",
+      maxRows: String(config.max_rows || 1000),
+      timeout: String(config.query_timeout_seconds || 30),
+    });
+    setShowForm(true);
+  };
+
+  const saveConnector = async () => {
     if (!form.slug.trim() || !form.name.trim() || !form.secret_id) return;
     setSaving(true);
     setError(null);
     try {
       const body: ConnectorCreate = { ...form };
-      if (form.connector_type === "jira" && projectKey.trim()) {
-        body.config = { project_key: projectKey.trim() };
-      }
-      if (form.connector_type === "slack" && slackTeamId.trim()) {
-        body.config = { team_id: slackTeamId.trim() };
-      }
+      if (form.connector_type === "jira" && projectKey.trim()) body.config = { project_key: projectKey.trim() };
+      if (form.connector_type === "slack" && slackTeamId.trim()) body.config = { team_id: slackTeamId.trim() };
       if (form.connector_type === "snowflake") {
         body.config = {
           role: snowflakeConfig.role.trim(), warehouse: snowflakeConfig.warehouse.trim(), database: snowflakeConfig.database.trim(), schema: snowflakeConfig.schema.trim(),
@@ -100,15 +129,15 @@ export default function AdminConnectors() {
           query_timeout_seconds: Number(snowflakeConfig.timeout) || 30,
         };
       }
-      await api.createConnector(body);
-      setShowForm(false);
-      setForm({ slug: "", name: "", connector_type: "notion", secret_id: "" });
-      setProjectKey("");
-      setSlackTeamId("");
-      setSnowflakeConfig({ role: "", warehouse: "", database: "", schema: "", allowedSchemas: "", allowedTables: "", maxRows: "1000", timeout: "30" });
+      if (editingSlug) {
+        await api.updateConnector(editingSlug, { name: body.name, secret_id: body.secret_id, config: body.config });
+      } else {
+        await api.createConnector(body);
+      }
+      closeForm();
       await refresh();
     } catch (e: any) {
-      setError(e.message || t("connectors.createFailed"));
+      setError(e.message || t(editingSlug ? "connectors.updateFailed" : "connectors.createFailed"));
     } finally {
       setSaving(false);
     }
@@ -154,8 +183,8 @@ export default function AdminConnectors() {
         iconColor="text-brand"
         iconBg="bg-brand/10"
       >
-        <Button variant="primary" onClick={() => setShowForm((s) => !s)}>
-          <Plus className="h-3.5 w-3.5" />
+        <Button variant="primary" onClick={showForm ? closeForm : () => { setEditingSlug(null); resetForm(); setShowForm(true); }}>
+          {showForm ? <XCircle className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
           {showForm ? t("connectors.cancel") : t("connectors.addConnector")}
         </Button>
         <Button variant="secondary" onClick={refresh}>
@@ -176,9 +205,10 @@ export default function AdminConnectors() {
 
       {showForm && (
         <Card className="mb-6 max-w-lg space-y-3">
-          <p className="eyebrow">{t("connectors.newConnector")}</p>
+          <p className="eyebrow">{t(editingSlug ? "connectors.editConnector" : "connectors.newConnector")}</p>
           <Input
             value={form.slug}
+            disabled={!!editingSlug}
             onChange={(e) => setForm({ ...form, slug: e.target.value })}
             placeholder={t("connectors.slugPlaceholder")}
           />
@@ -189,6 +219,7 @@ export default function AdminConnectors() {
           />
           <Select
             value={form.connector_type}
+            disabled={!!editingSlug}
             onChange={(e) => setForm({ ...form, connector_type: e.target.value, secret_id: "" })}
           >
             <option value="notion">Notion</option>
@@ -253,11 +284,11 @@ export default function AdminConnectors() {
 
           <Button
             variant="primary"
-            onClick={create}
+            onClick={saveConnector}
             disabled={saving || !form.secret_id || (form.connector_type === "slack" && !slackTeamId.trim()) || (form.connector_type === "snowflake" && (!snowflakeConfig.role.trim() || !snowflakeConfig.warehouse.trim() || !snowflakeConfig.database.trim() || !snowflakeConfig.schema.trim() || !snowflakeConfig.allowedSchemas.trim()))}
           >
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-            {t("connectors.saveConnector")}
+            {t(editingSlug ? "connectors.updateConnector" : "connectors.saveConnector")}
           </Button>
         </Card>
       )}
@@ -290,6 +321,13 @@ export default function AdminConnectors() {
               </div>
             </div>
             <div className="flex items-center gap-2">
+              <button
+                onClick={() => openEdit(c)}
+                className="p-2 text-tertiary transition hover:bg-hover hover:text-primary"
+                title={t("connectors.edit")}
+              >
+                <Pencil className="h-4 w-4" />
+              </button>
               {testStates[c.slug]?.status === "ok" && (
                 <span className="flex items-center gap-1 text-xs text-success">
                   <CheckCircle2 className="h-3.5 w-3.5" />

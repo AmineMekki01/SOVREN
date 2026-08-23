@@ -204,6 +204,27 @@ async def test_retrieve_and_format_wraps_chunks_as_untrusted_content(monkeypatch
     assert sources == [{"rank": 1, "title": "Doc 1", "id": "src1", "url": None}]
 
 
+async def test_retrieve_and_format_deduplicates_source_citations(monkeypatch):
+    from unittest.mock import AsyncMock, MagicMock
+
+    from app.domains.agents import tools
+    from app.domains.knowledge.rag import RetrievedChunk
+
+    chunks = [
+        RetrievedChunk(id="chunk1", text="First passage", score=0.9, source_id="src1", source_title="Doc 1", page=None, rank=1),
+        RetrievedChunk(id="chunk2", text="Second passage", score=0.8, source_id="src1", source_title="Doc 1", page=None, rank=2),
+    ]
+    fake_rag = MagicMock()
+    fake_rag.retrieve = AsyncMock(return_value=chunks)
+    monkeypatch.setattr(tools, "get_rag_service", lambda: fake_rag)
+
+    text, sources = await tools._retrieve_and_format("finance")
+
+    assert "[1] Doc 1" in text
+    assert text.count("[1] Doc 1") == 2
+    assert sources == [{"rank": 1, "title": "Doc 1", "id": "src1", "url": None}]
+
+
 @pytest.mark.parametrize(
     "text,expected_match",
     [

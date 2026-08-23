@@ -487,3 +487,26 @@ async def test_a_completed_workflow_artifact_is_unaffected_by_the_pause_check(mo
     mock_create_records.assert_not_called()
     assert result["messages"][0].content == "Done."
     assert result["pending_workflow_runs"] == [artifact]
+
+
+async def test_snowflake_tool_dispatches_only_argument_payload(monkeypatch):
+    fake_tool = MagicMock()
+    fake_tool.ainvoke = AsyncMock(return_value="[{\"REGION\": \"West\"}]")
+    audit = AsyncMock()
+    monkeypatch.setattr(graph_module, "_record_snowflake_tool_audit", audit)
+
+    node = graph_module.make_tools_node(
+        agent_settings={"finance": {}},
+        snowflake_tool_lookup={"finance": {"snowflake_conn_query": fake_tool}},
+    )
+    state = {
+        "messages": [_ai_message_calling("snowflake_conn_query", {"sql": "SELECT 1"})],
+        "current_agent": "finance",
+        "sources": [],
+    }
+
+    result = await node(state)
+
+    fake_tool.ainvoke.assert_awaited_once_with({"sql": "SELECT 1"})
+    audit.assert_awaited_once()
+    assert result["messages"][0].content == "[{\"REGION\": \"West\"}]"

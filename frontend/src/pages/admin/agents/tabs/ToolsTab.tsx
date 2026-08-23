@@ -21,24 +21,31 @@ export default function ToolsTab({ selected, setSelected, toggleTool, connectors
             <p className="eyebrow">{t("toolsTab.snowflakeConnections")}</p>
             <p className="mt-0.5 text-xs text-tertiary">{t("toolsTab.snowflakeDescription")}</p>
           </div>
-          <div className="space-y-2">
+          <div className="space-y-3">
             {snowflakeConnectors.map((connector) => {
               const checked = connectedConnectors.includes(connector.slug);
               return (
-                <label key={connector.id} className="flex cursor-pointer items-center gap-2 text-sm text-primary">
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() => setSelected({
-                      ...selected,
-                      connected_connectors: checked
-                        ? connectedConnectors.filter((slug) => slug !== connector.slug)
-                        : [...connectedConnectors, connector.slug],
-                    })}
-                  />
-                  {connector.name}
-                  <span className="text-xs text-tertiary">{connector.slug}</span>
-                </label>
+                <div key={connector.id} className="space-y-2">
+                  <label className="flex cursor-pointer items-center gap-2 text-sm text-primary">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => setSelected({
+                        ...selected,
+                        connected_connectors: checked
+                          ? connectedConnectors.filter((slug) => slug !== connector.slug)
+                          : [...connectedConnectors, connector.slug],
+                      })}
+                    />
+                    <span className="font-medium">{connector.name}</span>
+                    <span className="text-xs text-tertiary">{connector.slug}</span>
+                  </label>
+                  <div className="ml-6 space-y-1 border-l border-line pl-3 text-xs">
+                    <div><span className="font-medium text-primary">{t("toolsTab.snowflakeListTables")}</span><span className="ml-2 text-tertiary">{t("toolsTab.snowflakeListTablesDescription")}</span></div>
+                    <div><span className="font-medium text-primary">{t("toolsTab.snowflakeDescribeTable")}</span><span className="ml-2 text-tertiary">{t("toolsTab.snowflakeDescribeTableDescription")}</span></div>
+                    <div><span className="font-medium text-primary">{t("toolsTab.snowflakeQuery")}</span><span className="ml-2 text-tertiary">{t("toolsTab.snowflakeQueryDescription")}</span></div>
+                  </div>
+                </div>
               );
             })}
           </div>

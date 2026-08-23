@@ -18,17 +18,17 @@ def make_snowflake_tools(connector_slugs: list[str]) -> list[StructuredTool]:
             StructuredTool.from_function(
                 coroutine=lambda slug=slug: _list_tables(slug),
                 name=f"snowflake_{safe_slug}_list_tables",
-                description=f"List tables available through the Snowflake connector '{slug}'.",
+                description=f"Use when you need to discover which Snowflake tables are available before answering a data question. Lists only approved tables through connector '{slug}'.",
             ),
             StructuredTool.from_function(
                 coroutine=lambda schema_name, table, slug=slug: _describe_table(slug, schema_name, table),
                 name=f"snowflake_{safe_slug}_describe_table",
-                description=f"Describe a table available through the Snowflake connector '{slug}'.",
+                description=f"Use before querying an unfamiliar table to learn its columns and data types. Describes only approved tables through connector '{slug}'.",
             ),
             StructuredTool.from_function(
                 coroutine=lambda sql, slug=slug: _query(slug, sql),
                 name=f"snowflake_{safe_slug}_query",
-                description=f"Run one guarded read-only SELECT query through Snowflake connector '{slug}'.",
+                description=f"Use for business questions that require data from Snowflake. Runs one guarded read-only SELECT query through connector '{slug}'; never use it to modify data.",
             ),
         ])
     return tools
