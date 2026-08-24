@@ -44,8 +44,25 @@ async def test_list_tool_definitions_seeds_registered_handlers(client, admin_hea
     assert response.status_code == 200
     assert {tool["slug"] for tool in response.json()} >= {
         "web_search",
-        "snowflake_query",
+        "create_jira_ticket",
+        "get_my_jira_tickets",
+        "get_jira_ticket",
+        "execute_code",
     }
+
+
+async def test_list_tool_definitions_excludes_connectorless_snowflake_handler(client, admin_headers):
+    response = await client.get("/api/admin/tool-definitions", headers=admin_headers)
+
+    assert response.status_code == 200
+    assert "snowflake_query" not in {tool["slug"] for tool in response.json()}
+
+
+async def test_list_registered_handlers_includes_snowflake(client, admin_headers):
+    response = await client.get("/api/admin/tool-definitions/handlers", headers=admin_headers)
+
+    assert response.status_code == 200
+    assert "snowflake_query" in {handler["handler_key"] for handler in response.json()}
 
 
 async def test_create_tool_definition_requires_registered_handler(client, admin_headers):

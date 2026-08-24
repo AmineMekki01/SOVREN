@@ -104,10 +104,12 @@ async function _parseSSEStream(
 export function useChatStream() {
   const [streaming, setStreaming] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  const busyRef = useRef(false);
 
   const stop = useCallback(() => {
     abortRef.current?.abort();
     abortRef.current = null;
+    busyRef.current = false;
     setStreaming(false);
   }, []);
 
@@ -122,6 +124,8 @@ export function useChatStream() {
       attachmentIds: string[] = [],
       draft: boolean = false
     ) => {
+      if (busyRef.current) return;
+      busyRef.current = true;
       const controller = new AbortController();
       abortRef.current = controller;
       setStreaming(true);
@@ -152,6 +156,7 @@ export function useChatStream() {
       } finally {
         setStreaming(false);
         abortRef.current = null;
+        busyRef.current = false;
       }
     },
     []
@@ -163,6 +168,8 @@ export function useChatStream() {
       mode: string,
       callbacks: StreamCallbacks,
     ) => {
+      if (busyRef.current) return;
+      busyRef.current = true;
       const controller = new AbortController();
       abortRef.current = controller;
       setStreaming(true);
@@ -186,6 +193,7 @@ export function useChatStream() {
       } finally {
         setStreaming(false);
         abortRef.current = null;
+        busyRef.current = false;
       }
     },
     []
@@ -199,6 +207,8 @@ export function useChatStream() {
       mode: string,
       callbacks: StreamCallbacks,
     ) => {
+      if (busyRef.current) return;
+      busyRef.current = true;
       const controller = new AbortController();
       abortRef.current = controller;
       setStreaming(true);
@@ -222,6 +232,7 @@ export function useChatStream() {
       } finally {
         setStreaming(false);
         abortRef.current = null;
+        busyRef.current = false;
       }
     },
     []
@@ -233,6 +244,8 @@ export function useChatStream() {
       answer: string,
       callbacks: StreamCallbacks,
     ) => {
+      if (busyRef.current) return;
+      busyRef.current = true;
       const controller = new AbortController();
       abortRef.current = controller;
       setStreaming(true);
@@ -256,6 +269,7 @@ export function useChatStream() {
       } finally {
         setStreaming(false);
         abortRef.current = null;
+        busyRef.current = false;
       }
     },
     []

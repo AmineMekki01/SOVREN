@@ -154,4 +154,35 @@ describe("useChatStream", () => {
 
     expect(result.current.streaming).toBe(false);
   });
+
+  it("ignores a same-tick double-fire so only one request per action reaches the server", async () => {
+    vi.mocked(fetch).mockReturnValue(new Promise(() => {}));
+    const { result } = renderHook(() => useChatStream());
+
+    await act(async () => {
+      void result.current.regenerate("conv-1", "auto", { onToken: vi.fn() });
+      void result.current.regenerate("conv-1", "auto", { onToken: vi.fn() });
+      void result.current.editMessage("conv-1", "msg-1", "edited", "auto", { onToken: vi.fn() });
+      void result.current.answerPendingQuestion("conv-1", "Paris", { onToken: vi.fn() });
+      await Promise.resolve();
+    });
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows a new call once the in-flight one finishes", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      sseResponse([{ event: "done", data: { message_id: "msg-1" } }])
+    );
+    const { result } = renderHook(() => useChatStream());
+
+    await act(async () => {
+      await result.current.regenerate("conv-1", "auto", { onToken: vi.fn() });
+    });
+    await act(async () => {
+      await result.current.regenerate("conv-1", "auto", { onToken: vi.fn() });
+    });
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
 });
