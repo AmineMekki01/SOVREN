@@ -38,13 +38,20 @@ async def test_purge_tenant_removes_tenant_and_cascaded_rows(pg_session_factory)
 
     with (
         patch("app.db.celery_session.get_celery_session_factory", return_value=pg_session_factory),
-        patch("app.domains.agents.services.memory._get_qdrant", return_value=mock_qdrant),
+        patch("app.domains.agents.services.memory._get_raw_qdrant", return_value=mock_qdrant),
         patch("app.domains.usage.services.langfuse_admin.purge_tenant_traces", return_value=0) as mock_traces,
     ):
         await _purge_tenant(tenant_id)
 
     mock_traces.assert_called_once_with(tenant_id)
     assert mock_qdrant.delete.call_count == 2  # both collections
+    # Regression: the filter must be scoped to this tenant_id explicitly,
+    # on the raw client -- not an empty (match-all) filter relying on
+    # TenantScopedQdrant's ambient-context injection.
+    for call in mock_qdrant.delete.call_args_list:
+        points_selector = call.kwargs["points_selector"]
+        assert points_selector.must[0].key == "tenant_id"
+        assert points_selector.must[0].match.value == str(tenant_id)
 
     async with pg_session_factory() as session:
         assert await session.get(Tenant, tenant_id) is None

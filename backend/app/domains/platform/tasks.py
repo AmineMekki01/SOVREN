@@ -33,7 +33,8 @@ async def _purge_tenant(tenant_id: uuid.UUID) -> None:
     from app.db.celery_session import get_celery_session_factory, tenant_scoped_session
     from app.models import ChatAttachment, FeedbackAttachment, Tenant
     from app.domains.usage.services.langfuse_admin import purge_tenant_traces
-    from app.domains.agents.services.memory import MEMORIES_COLLECTION, _get_qdrant
+    from app.domains.agents.services.memory import MEMORIES_COLLECTION, _get_raw_qdrant
+    from app.domains.knowledge.qdrant_tenant import TENANT_KEY
     from app.domains.knowledge.rag import COLLECTION_NAME as RAG_COLLECTION
 
     # 1. Langfuse traces first, and let it raise: traces hold customer
@@ -43,10 +44,19 @@ async def _purge_tenant(tenant_id: uuid.UUID) -> None:
     purge_tenant_traces(tenant_id)
 
     # 2. Qdrant vectors in both collections this tenant could have data in.
-    qdrant = _get_qdrant()
-    empty_filter = qdrant_models.Filter()
-    await qdrant.delete(collection_name=RAG_COLLECTION, points_selector=empty_filter)
-    await qdrant.delete(collection_name=MEMORIES_COLLECTION, points_selector=empty_filter)
+    # Filtered explicitly by this function's own tenant_id parameter, on the
+    # raw (unwrapped) client, rather than via TenantScopedQdrant's ambient-
+    # context filter injection -- a bulk delete this destructive must not
+    # depend on Celery having threaded tenant_id through as a keyword arg
+    # somewhere else (see TenantTask.__call__, which only picks it up from
+    # kwargs). If that ever silently stopped happening, this call would
+    # otherwise fall back to an unfiltered, match-all delete.
+    raw_qdrant = _get_raw_qdrant()
+    tenant_filter = qdrant_models.Filter(
+        must=[qdrant_models.FieldCondition(key=TENANT_KEY, match=qdrant_models.MatchValue(value=str(tenant_id)))]
+    )
+    await raw_qdrant.delete(collection_name=RAG_COLLECTION, points_selector=tenant_filter)
+    await raw_qdrant.delete(collection_name=MEMORIES_COLLECTION, points_selector=tenant_filter)
 
     # 3. S3 objects -- read attachment rows *before* step 4 cascade-deletes
     # them; once the tenant row is gone, so is our record of what to delete.
