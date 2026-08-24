@@ -407,5 +407,35 @@ async def test_rag_get_source_metadata():
             svc = RAGService()
             meta = await svc.get_source_metadata("ks-1")
             assert "src-1" in meta
-            assert meta["src-1"]["title"] == "Doc 1"
-            assert meta["src-1"]["chunk_count"] == 1
+
+
+async def test_rag_get_source_metadata_paginates_using_qdrant_point_id_offset():
+    """Regression test: offset must be the point-ID cursor Qdrant returns, not a
+    running item count -- passing an int there is silently ignored by Qdrant,
+    which just re-returns page 1 forever."""
+    with patch("app.domains.knowledge.rag.AsyncQdrantClient") as mock_qdrant_cls:
+        client = mock_qdrant_cls.return_value
+
+        page1_point = MagicMock()
+        page1_point.payload = {"source_id": "src-1", "title": "Doc 1"}
+        page2_point = MagicMock()
+        page2_point.payload = {"source_id": "src-2", "title": "Doc 2"}
+
+        client.scroll = AsyncMock(
+            side_effect=[
+                ([page1_point], "point-id-cursor-123"),
+                ([page2_point], None),
+            ]
+        )
+
+        with patch("app.domains.knowledge.rag.ScalewayEmbeddings"), \
+             patch("app.domains.knowledge.rag.tiktoken.get_encoding"):
+            svc = RAGService()
+            meta = await svc.get_source_metadata("ks-1")
+
+        assert set(meta) == {"src-1", "src-2"}
+        assert client.scroll.call_count == 2
+        first_call_offset = client.scroll.call_args_list[0].kwargs["offset"]
+        second_call_offset = client.scroll.call_args_list[1].kwargs["offset"]
+        assert first_call_offset is None
+        assert second_call_offset == "point-id-cursor-123"

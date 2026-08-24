@@ -520,6 +520,7 @@ class RAGService:
             Number of chunks deleted
         """
         total_deleted = 0
+        next_offset = None
         while True:
             points, next_offset = await _qdrant_retry(
                 self.qdrant.scroll,
@@ -533,7 +534,7 @@ class RAGService:
                     ]
                 ),
                 limit=250,
-                offset=total_deleted,
+                offset=next_offset,
                 with_payload=False,
             )
             if not points:
@@ -562,6 +563,7 @@ class RAGService:
             Number of chunks deleted.
         """
         total_deleted = 0
+        next_offset = None
         while True:
             points, next_offset = await _qdrant_retry(
                 self.qdrant.scroll,
@@ -579,7 +581,7 @@ class RAGService:
                     ]
                 ),
                 limit=250,
-                offset=total_deleted,
+                offset=next_offset,
                 with_payload=False,
             )
             if not points:
@@ -604,7 +606,7 @@ class RAGService:
         for incremental sync comparisons.
         """
         result: dict[str, dict[str, Any]] = {}
-        offset = 0
+        next_offset = None
         while True:
             points, next_offset = await _qdrant_retry(
                 self.qdrant.scroll,
@@ -618,7 +620,7 @@ class RAGService:
                     ]
                 ),
                 limit=250,
-                offset=offset,
+                offset=next_offset,
                 with_payload=True,
                 with_vectors=False,
             )
@@ -635,7 +637,6 @@ class RAGService:
                     result[sid]["chunk_count"] += 1
             if not next_offset:
                 break
-            offset += len(points)
         return result
 
 
