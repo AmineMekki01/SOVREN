@@ -78,73 +78,6 @@ class AgentRuntime:
                 normalized.append(str(ks.id))
         return normalized if normalized else None
 
-    async def _load_agent_skills(
-        self,
-        session,
-        draft_slug: str | None = None,
-        draft_skill_ids: list[str] | None = None,
-    ) -> dict[str, list[dict]]:
-        """Load enabled skills for each agent (per-agent + assigned shared)."""
-        skills_map: dict[str, list[dict]] = {}
-
-        per_agent_result = await session.execute(
-            select(Skill).where(Skill.scope == "agent", Skill.is_enabled == True)
-        )
-        for skill in per_agent_result.scalars().all():
-            if not skill.agent_slug:
-                continue
-            skills_map.setdefault(skill.agent_slug, []).append({
-                "name": skill.name,
-                "description": skill.description,
-                "content": skill.content,
-            })
-
-        if draft_slug and draft_skill_ids is not None:
-            draft_uuids = [str(sid) for sid in draft_skill_ids]
-            shared_result = await session.execute(
-                select(Skill).where(
-                    Skill.scope == "shared",
-                    Skill.is_enabled == True,
-                    Skill.id.in_([uuid.UUID(sid) for sid in draft_uuids if sid]),
-                )
-            )
-            for skill in shared_result.scalars().all():
-                skills_map.setdefault(draft_slug, []).append({
-                    "name": skill.name,
-                    "description": skill.description,
-                    "content": skill.content,
-                })
-
-            non_draft_result = await session.execute(
-                select(AgentSkill, Skill)
-                .join(Skill, AgentSkill.skill_id == Skill.id)
-                .where(Skill.scope == "shared", Skill.is_enabled == True)
-                .where(AgentSkill.agent_slug != draft_slug)
-            )
-            for link, skill in non_draft_result.all():
-                skills_map.setdefault(link.agent_slug, []).append({
-                    "name": skill.name,
-                    "description": skill.description,
-                    "content": skill.content,
-                })
-        else:
-            shared_result = await session.execute(
-                select(AgentSkill, Skill)
-                .join(Skill, AgentSkill.skill_id == Skill.id)
-                .where(Skill.scope == "shared", Skill.is_enabled == True)
-            )
-            for link, skill in shared_result.all():
-                skills_map.setdefault(link.agent_slug, []).append({
-                    "name": skill.name,
-                    "description": skill.description,
-                    "content": skill.content,
-                })
-
-        for agent_slug, agent_skill_list in skills_map.items():
-            logger.info("Skills loaded for agent=%s: %s", agent_slug, [s["name"] for s in agent_skill_list])
-
-        return skills_map
-
     async def _load_agent_registry(self, session) -> dict[str, AgentSpec]:
         """Build the agent registry from DB settings."""
         registry: dict[str, AgentSpec] = {}
@@ -268,6 +201,79 @@ class AgentRuntime:
             await self._pool.close()
 
 
+async def _load_agent_skills(
+    session,
+    draft_slug: str | None = None,
+    draft_skill_ids: list[str] | None = None,
+) -> dict[str, list[dict]]:
+    """Load enabled skills for each agent (per-agent + assigned shared).
+
+    A free function, not an AgentRuntime method: it never touches instance
+    state, and its only caller (build_graph_config, below) has no real
+    AgentRuntime to call it on -- it used to construct a throwaway one just
+    for this.
+    """
+    skills_map: dict[str, list[dict]] = {}
+
+    per_agent_result = await session.execute(
+        select(Skill).where(Skill.scope == "agent", Skill.is_enabled == True)
+    )
+    for skill in per_agent_result.scalars().all():
+        if not skill.agent_slug:
+            continue
+        skills_map.setdefault(skill.agent_slug, []).append({
+            "name": skill.name,
+            "description": skill.description,
+            "content": skill.content,
+        })
+
+    if draft_slug and draft_skill_ids is not None:
+        draft_uuids = [str(sid) for sid in draft_skill_ids]
+        shared_result = await session.execute(
+            select(Skill).where(
+                Skill.scope == "shared",
+                Skill.is_enabled == True,
+                Skill.id.in_([uuid.UUID(sid) for sid in draft_uuids if sid]),
+            )
+        )
+        for skill in shared_result.scalars().all():
+            skills_map.setdefault(draft_slug, []).append({
+                "name": skill.name,
+                "description": skill.description,
+                "content": skill.content,
+            })
+
+        non_draft_result = await session.execute(
+            select(AgentSkill, Skill)
+            .join(Skill, AgentSkill.skill_id == Skill.id)
+            .where(Skill.scope == "shared", Skill.is_enabled == True)
+            .where(AgentSkill.agent_slug != draft_slug)
+        )
+        for link, skill in non_draft_result.all():
+            skills_map.setdefault(link.agent_slug, []).append({
+                "name": skill.name,
+                "description": skill.description,
+                "content": skill.content,
+            })
+    else:
+        shared_result = await session.execute(
+            select(AgentSkill, Skill)
+            .join(Skill, AgentSkill.skill_id == Skill.id)
+            .where(Skill.scope == "shared", Skill.is_enabled == True)
+        )
+        for link, skill in shared_result.all():
+            skills_map.setdefault(link.agent_slug, []).append({
+                "name": skill.name,
+                "description": skill.description,
+                "content": skill.content,
+            })
+
+    for agent_slug, agent_skill_list in skills_map.items():
+        logger.info("Skills loaded for agent=%s: %s", agent_slug, [s["name"] for s in agent_skill_list])
+
+    return skills_map
+
+
 async def build_graph_config(
     session,
     slug: str | None = None,
@@ -290,7 +296,7 @@ async def build_graph_config(
         if draft_row and "skill_ids" in draft_row.draft_config:
             draft_skill_ids = draft_row.draft_config["skill_ids"]
 
-    skills_map = await AgentRuntime()._load_agent_skills(
+    skills_map = await _load_agent_skills(
         session,
         draft_slug=slug if draft_skill_ids is not None else None,
         draft_skill_ids=draft_skill_ids,
