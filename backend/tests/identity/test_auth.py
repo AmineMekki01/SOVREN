@@ -27,6 +27,56 @@ async def test_login_nonexistent_user(client):
     assert res.status_code == 401
 
 
+async def test_login_hashes_a_password_even_for_a_nonexistent_user(client, monkeypatch):
+    """Regression: verify_password used to be skipped entirely (via `or`
+    short-circuiting on `user is None`) whenever no account matched, making
+    response time a timing side-channel for email enumeration. It must now
+    always run, against a dummy hash when there's no real user."""
+    from app.domains.identity.routers import auth as auth_module
+
+    calls = []
+    original = auth_module.verify_password
+
+    def spy(plain, hashed):
+        calls.append(hashed)
+        return original(plain, hashed)
+
+    monkeypatch.setattr(auth_module, "verify_password", spy)
+
+    res = await client.post("/api/auth/login", json=CREDS)
+
+    assert res.status_code == 401
+    assert calls == [auth_module._DUMMY_PASSWORD_HASH]
+
+
+async def test_login_hashes_the_real_password_for_a_deactivated_user(
+    client, create_test_user, session_factory, monkeypatch
+):
+    """Same timing gap existed for deactivated accounts: `not user.is_active`
+    short-circuited before verify_password ever ran."""
+    from app.domains.identity.routers import auth as auth_module
+
+    user = await create_test_user(CREDS["email"], CREDS["password"])
+    async with session_factory() as session:
+        row = await session.get(type(user), user.id)
+        row.is_active = False
+        await session.commit()
+
+    calls = []
+    original = auth_module.verify_password
+
+    def spy(plain, hashed):
+        calls.append(hashed)
+        return original(plain, hashed)
+
+    monkeypatch.setattr(auth_module, "verify_password", spy)
+
+    res = await client.post("/api/auth/login", json=CREDS)
+
+    assert res.status_code == 401
+    assert calls == [user.password_hash]
+
+
 async def test_login_rejects_deactivated_user(client, create_test_user, session_factory):
     user = await create_test_user(CREDS["email"], CREDS["password"])
     async with session_factory() as session:

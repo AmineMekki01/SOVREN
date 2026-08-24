@@ -37,6 +37,11 @@ from app.domains.identity.schemas import (
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
+# Hashed once at import time (hashing itself is the expensive part) so login
+# has something to run verify_password against when no real user matches
+# see login()'s docstring for why this must never be skipped.
+_DUMMY_PASSWORD_HASH = hash_password("not-a-real-password-timing-safety-only")
+
 
 async def _user_out(db, user: User) -> UserOut:
     """Serialise a user together with the name of the workspace they belong to.
@@ -114,13 +119,18 @@ async def login(request: Request, body: LoginRequest, db: PlatformDb) -> TokenRe
 
     Raises:
         HTTPException: If email or password is invalid
+
+    Always runs verify_password, even when no user matches -- against a
+    fixed dummy hash in that case, so response time doesn't leak whether
+    the email is registered. `or` short-circuiting `not verify_password(...)`
+    behind `user is None` would make Argon2's ~tens-of-ms cost run only for
+    real accounts, a remotely measurable timing side-channel that defeats
+    the anti-enumeration intent documented on resolve_login_method above.
     """
     user = await db.scalar(select(User).where(User.email == body.email.lower()))
-    if (
-        user is None
-        or not user.is_active
-        or not verify_password(body.password, user.password_hash)
-    ):
+    password_hash = user.password_hash if user is not None else _DUMMY_PASSWORD_HASH
+    password_ok = verify_password(body.password, password_hash)
+    if user is None or not user.is_active or not password_ok:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
