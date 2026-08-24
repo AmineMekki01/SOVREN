@@ -397,6 +397,19 @@ async def _handle_clarification_response(
         return
 
     async with tenant_scoped_session() as db:
+        conv = await db.scalar(
+            select(Conversation).where(
+                Conversation.id == conversation_id,
+                Conversation.user_id == user.id,
+            )
+        )
+        if conv is None:
+            await websocket.send_text(json.dumps({
+                "type": "error",
+                "detail": "Conversation not found",
+            }))
+            return
+
         # Save user's clarification answer
         msg = Message(
             conversation_id=conversation_id,

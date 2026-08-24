@@ -21,6 +21,7 @@ from app.core.security import (
     decode_access_token,
     decode_invite_token,
     hash_password,
+    token_was_revoked,
     verify_password,
 )
 from app.models.tenant import Tenant
@@ -326,7 +327,9 @@ async def sso_exchange(body: SSOExchangeRequest, db: PlatformDb) -> TokenRespons
         user = await db.get(User, uuid.UUID(payload["sub"]))
     except (jwt.PyJWTError, KeyError, ValueError):
         user = None
-    if user is None:
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=401, detail="Invalid or expired login link")
+    if token_was_revoked(payload.get("iat"), user.tokens_revoked_at):
         raise HTTPException(status_code=401, detail="Invalid or expired login link")
 
     return TokenResponse(access_token=access_token, user=await _user_out(db, user))

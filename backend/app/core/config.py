@@ -81,7 +81,7 @@ class Settings(BaseSettings):
     jira_api_token: str = ""
     jira_project_key: str = ""
 
-    jwt_secret: str = "dev-only-insecure-secret-change-me-in-production!"
+    jwt_secret: str = ""
     fernet_key: str = ""
 
     langfuse_public_key: str = ""
