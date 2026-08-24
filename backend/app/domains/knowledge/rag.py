@@ -159,6 +159,7 @@ class RAGService:
         self._sparse_model: Any | None = None
         self._sparse_available: bool | None = None
         self._local_reranker: Any | None = None
+        self._collection_ready = False
 
     def _token_length(self, text: str) -> int:
         """Count tokens using the model-aware tokenizer."""
@@ -230,6 +231,11 @@ class RAGService:
 
         If the collection exists but was created with an old unnamed vector
         schema, it is dropped and recreated.
+
+        Caches success on this instance (_collection_ready) since nothing
+        outside this method ever deletes or recreates the collection at
+        runtime -- callers on the hot path (retrieve) should check that flag
+        first rather than re-verifying with Qdrant on every call.
         """
         exists = await _qdrant_retry(self.qdrant.collection_exists, COLLECTION_NAME)
         if exists:
@@ -239,6 +245,7 @@ class RAGService:
             if vectors is not None and hasattr(vectors, "get") and vectors.get("dense"):
                 existing_dim = getattr(vectors["dense"], "size", None)
                 if existing_dim == DENSE_DIM:
+                    self._collection_ready = True
                     return
                 logger.warning(
                     "Collection %s is %s-dim but the code expects %s. Recreating — "
@@ -285,6 +292,7 @@ class RAGService:
             field_schema=models.KeywordIndexParams(type="keyword", is_tenant=True),
         )
         logger.info("Created Qdrant collection %s", COLLECTION_NAME)
+        self._collection_ready = True
 
     async def ingest_document(
         self,
@@ -419,7 +427,8 @@ class RAGService:
         the fused candidates with a local cross-encoder if available. If no
         reranker is configured, returns the RRF-ranked results.
         """
-        await self.ensure_collection()
+        if not self._collection_ready:
+            await self.ensure_collection()
 
         prefetch_limit = top_k * 3
         rrf_limit = top_k * 2

@@ -120,6 +120,38 @@ async def test_rag_ensure_collection_already_exists_with_dense():
             svc = RAGService()
             await svc.ensure_collection()
             client.create_collection.assert_not_called()
+            assert svc._collection_ready is True
+
+
+async def test_rag_retrieve_only_checks_collection_once_across_calls():
+    """Regression: ensure_collection used to run on every retrieve() call,
+    adding a collection_exists + get_collection round trip to every chat
+    turn for a check that can't change after the first successful call in
+    this process (nothing else ever deletes/recreates the collection)."""
+    with patch("app.domains.knowledge.rag.AsyncQdrantClient") as mock_qdrant_cls:
+        client = mock_qdrant_cls.return_value
+        client.collection_exists = AsyncMock(return_value=True)
+        dense = MagicMock()
+        dense.size = DENSE_DIM
+        mock_info = MagicMock()
+        mock_info.config.params.vectors = {"dense": dense}
+        client.get_collection = AsyncMock(return_value=mock_info)
+        client.query_points = AsyncMock(return_value=MagicMock(points=[]))
+
+        with patch("app.domains.knowledge.rag.ScalewayEmbeddings") as mock_emb_cls:
+            emb = mock_emb_cls.return_value
+            emb.aembed_query = AsyncMock(return_value=[0.1] * DENSE_DIM)
+
+            with patch("app.domains.knowledge.rag.tiktoken.get_encoding"):
+                svc = RAGService()
+                svc._sparse_available = False
+
+                await svc.retrieve("first query")
+                await svc.retrieve("second query")
+
+        assert client.collection_exists.call_count == 1
+        assert client.get_collection.call_count == 1
+        assert client.query_points.call_count == 2
 
 
 async def test_rag_ensure_collection_recreates_on_dimension_change():
