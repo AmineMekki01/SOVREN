@@ -54,6 +54,29 @@ async def test_authenticate_ws_rejects_when_user_missing(session_factory, monkey
 
 
 @pytest.mark.asyncio
+async def test_authenticate_ws_rejects_a_deactivated_user(session_factory, monkeypatch):
+    from app.domains.chat.routers import ws as chat_ws
+    from app.models import User
+
+    monkeypatch.setattr(chat_ws, "async_session_factory", session_factory)
+
+    tid = uuid.uuid4()
+    async with session_factory() as s:
+        user = User(id=uuid.uuid4(), email="wsdeactivated@example.com",
+                    password_hash=hash_password("x"), tenant_id=tid, is_active=False)
+        s.add(user)
+        await s.commit()
+        await s.refresh(user)
+
+    token = create_access_token(user.id, user.role, tid)
+
+    class FakeWebSocket:
+        query_params = {"token": token}
+
+    assert await chat_ws._authenticate_ws(FakeWebSocket()) is None
+
+
+@pytest.mark.asyncio
 async def test_authenticate_ws_rejects_missing_token():
     from app.domains.chat.routers import ws as chat_ws
 

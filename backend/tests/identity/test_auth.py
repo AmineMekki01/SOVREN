@@ -149,6 +149,21 @@ async def test_me_with_token(client, create_test_user):
     assert res.json()["email"] == CREDS["email"]
 
 
+async def test_me_rejects_a_live_token_after_the_user_is_deactivated(
+    client, create_test_user, session_factory
+):
+    user = await create_test_user(CREDS["email"], CREDS["password"])
+    token = create_access_token(user.id, user.role, user.tenant_id)
+
+    async with session_factory() as session:
+        row = await session.get(type(user), user.id)
+        row.is_active = False
+        await session.commit()
+
+    res = await client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert res.status_code == 401
+
+
 async def test_login_case_insensitive_email(client, create_test_user):
     await create_test_user("user@example.com", "password123")
     res = await client.post(

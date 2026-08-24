@@ -68,7 +68,7 @@ async def _authenticate_ws(websocket: WebSocket) -> tuple[User, uuid.UUID | None
         user = await session.scalar(
             select(User).where(User.id == user_id, User.tenant_id == tenant_id)
         )
-        if user is None:
+        if user is None or not user.is_active:
             return None
         return user, tenant_id
 
