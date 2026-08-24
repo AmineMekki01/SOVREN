@@ -114,10 +114,18 @@ def _credit_check_uses_test_db(monkeypatch, session_factory):
     its connections are bound to whichever event loop first opened them,
     and pytest-asyncio's fresh event loop per test occasionally recycles
     one from an already-closed loop, surfacing as a spurious RuntimeError
-    deep inside an otherwise-unrelated test."""
+    deep inside an otherwise-unrelated test.
+
+    The credit-exhausted/threshold path also fans out through
+    send_credit_alert -> notify_tenant_admins, which opens its own session
+    via a separate tenant_scoped_session binding in dispatch.py -- patching
+    only credits_module leaves that one hitting the real DB, so both must
+    be patched here."""
     from app.domains.chat.services import credits as credits_module
+    from app.domains.notifications.services import dispatch as dispatch_module
 
     monkeypatch.setattr(credits_module, "tenant_scoped_session", session_factory)
+    monkeypatch.setattr(dispatch_module, "tenant_scoped_session", session_factory)
 
 
 @pytest.fixture
