@@ -91,12 +91,18 @@ async def resolve_login_method(
 
 @router.post("/login", response_model=TokenResponse)
 @limiter.limit(lambda: app_settings.rate_limit_login)
-async def login(request: Request, body: LoginRequest, db: DbSession) -> TokenResponse:
+async def login(request: Request, body: LoginRequest, db: PlatformDb) -> TokenResponse:
     """
     Authenticate a user and return an access token.
 
     Rate-limited by client IP (no user/token exists yet at this point) to
     slow down credential-stuffing/brute-force attempts against a known email.
+
+    Uses PlatformDb, not DbSession, for the same reason as
+    resolve_login_method above: which tenant this email belongs to is the
+    very thing being resolved, so the lookup must cross tenants by design
+    rather than accidentally working because the app's DB role happens to
+    bypass RLS.
 
     Args:
         request: FastAPI request, required by the rate limiter
@@ -245,9 +251,13 @@ async def sso_callback(request: Request, tenant_slug: str, state: str, code: str
 
 @router.post("/accept-invite", response_model=TokenResponse)
 @limiter.limit(lambda: app_settings.rate_limit_login)
-async def accept_invite(request: Request, body: AcceptInviteRequest, db: DbSession) -> TokenResponse:
+async def accept_invite(request: Request, body: AcceptInviteRequest, db: PlatformDb) -> TokenResponse:
     """Complete a user invite: verify the invite token, set the real
-    password, activate the account, and log the user straight in."""
+    password, activate the account, and log the user straight in.
+
+    Uses PlatformDb like login/resolve_login_method: the invite token is
+    the only thing authenticating this request, and no tenant is in
+    context yet when it's looked up by user id."""
     try:
         payload = decode_invite_token(body.token)
     except jwt.InvalidTokenError:
