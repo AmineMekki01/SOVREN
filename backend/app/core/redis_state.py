@@ -33,3 +33,23 @@ async def pop_sso_state(state: str) -> dict | None:
             return None
         await client.delete(key)
     return json.loads(raw)
+
+
+async def store_exchange_code(code: str, access_token: str, *, ttl_seconds: int) -> None:
+    """Map a short-lived, single-use opaque code to a real access token, so
+    a redirect URL or a WebSocket connect URL can carry the low-value code
+    instead of a long-lived bearer token that a proxy/CDN/RUM tool might log."""
+    async with _new_redis_client() as client:
+        await client.setex(f"exchange_code:{code}", ttl_seconds, access_token)
+
+
+async def pop_exchange_code(code: str) -> str | None:
+    """Read and delete in one round trip's worth of intent -- a code must be
+    usable exactly once."""
+    key = f"exchange_code:{code}"
+    async with _new_redis_client() as client:
+        raw = await client.get(key)
+        if raw is None:
+            return None
+        await client.delete(key)
+    return raw.decode() if isinstance(raw, bytes) else raw

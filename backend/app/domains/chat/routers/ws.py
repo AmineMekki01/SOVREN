@@ -18,6 +18,7 @@ from app.domains.agents.services.visibility import agent_visible
 from app.core.config import settings
 from app.core.pricing import estimate_message_cost_usd, usd_cost_to_billed_eur
 from app.core.rate_limit import check_rate_limit
+from app.core.redis_state import pop_exchange_code
 from app.core.tenant_context import get_current_tenant
 from app.core.tracing import new_langfuse_handler, trace_url_from_id
 from app.db.session import async_session_factory, tenant_scoped_session
@@ -47,13 +48,24 @@ def _estimate_deep_research_cost_usd(dr_config: DeepResearchConfig) -> float:
 
 
 async def _authenticate_ws(websocket: WebSocket) -> tuple[User, uuid.UUID | None] | None:
-    """Authenticate a WebSocket connection via query param token.
+    """Authenticate a WebSocket connection via a one-time ticket query param.
 
     Returns (user, tenant_id) so the caller can set tenant context for the
     connection's lifetime -- WebSocket scope is never seen by TenantMiddleware
     (it only handles ASGI scope type "http"), so nothing else establishes it.
+
+    Browsers can't attach an Authorization header to a WebSocket handshake,
+    so the connect URL has to carry *something* -- but a long-lived bearer
+    token sitting in a URL is exactly what proxy/CDN access logs capture.
+    The client fetches a short-lived, single-use ticket via POST
+    /auth/ws-ticket first (identity/routers/auth.py's create_ws_ticket) and
+    connects with that instead; it's redeemed here for the real token it
+    was minted from, and can never be reused after.
     """
-    token = websocket.query_params.get("token")
+    ticket = websocket.query_params.get("ticket")
+    if not ticket:
+        return None
+    token = await pop_exchange_code(ticket)
     if not token:
         return None
     try:

@@ -130,7 +130,17 @@ async def test_callback_issues_a_real_jwt_for_an_existing_user(
     )
     assert r.status_code in (302, 307)
     location = r.headers["location"]
-    assert "/sso-callback?token=" in location
+    assert "/sso-callback?code=" in location
+    assert "token=" not in location
+
+    exchange_code = location.split("code=", 1)[1]
+    exchange_res = await client.post("/api/auth/sso/exchange", json={"code": exchange_code})
+    assert exchange_res.status_code == 200
+    assert exchange_res.json()["access_token"]
+    assert exchange_res.json()["user"]["email"] == "ssouser@acme.com"
+
+    replay_res = await client.post("/api/auth/sso/exchange", json={"code": exchange_code})
+    assert replay_res.status_code == 401
 
 
 async def test_callback_rejects_unknown_email_invite_only_gate(

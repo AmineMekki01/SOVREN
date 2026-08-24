@@ -35,28 +35,28 @@ describe("SSOCallbackPage", () => {
     useAuth.setState({ user: null, token: null, loading: false });
   });
 
-  it("shows an error and never navigates when there is no token in the URL", () => {
+  it("shows an error and never navigates when there is no code in the URL", () => {
     renderAt("/sso/callback");
 
     expect(screen.getByText("Invalid login link.")).toBeInTheDocument();
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 
-  it("logs in with the token and navigates home on success", async () => {
+  it("exchanges the code and navigates home, replacing history, on success", async () => {
     useAuth.setState({
-      loginWithToken: vi.fn().mockResolvedValue(undefined),
+      ssoExchange: vi.fn().mockResolvedValue(undefined),
     });
-    renderAt("/sso/callback?token=abc123");
+    renderAt("/sso/callback?code=abc123");
 
-    await vi.waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/"));
-    expect(useAuth.getState().loginWithToken).toHaveBeenCalledWith("abc123");
+    await vi.waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/", { replace: true }));
+    expect(useAuth.getState().ssoExchange).toHaveBeenCalledWith("abc123");
   });
 
-  it("shows an error when logging in with the token fails", async () => {
+  it("shows an error when exchanging the code fails", async () => {
     useAuth.setState({
-      loginWithToken: vi.fn().mockRejectedValue(new Error("expired")),
+      ssoExchange: vi.fn().mockRejectedValue(new Error("expired")),
     });
-    renderAt("/sso/callback?token=bad-token");
+    renderAt("/sso/callback?code=bad-code");
 
     expect(await screen.findByText("Login failed.")).toBeInTheDocument();
     expect(mockNavigate).not.toHaveBeenCalled();

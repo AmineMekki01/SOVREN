@@ -7,6 +7,8 @@ vi.mock("@/lib/api", () => ({
   api: {
     login: vi.fn(),
     acceptInvite: vi.fn(),
+    exchangeSsoCode: vi.fn(),
+    logout: vi.fn(),
     me: vi.fn(),
     updatePreferredLanguage: vi.fn(),
   },
@@ -65,26 +67,39 @@ describe("useAuth", () => {
     expect(localStorage.getItem("token")).toBe("invite-token");
   });
 
-  it("loginWithToken stores the token, then fetches and stores the user", async () => {
-    const user = makeUser({ id: "user-2" });
-    vi.mocked(api.me).mockResolvedValue(user);
+  it("ssoExchange redeems the code and stores the token and user", async () => {
+    const response = makeAuthResponse({ access_token: "exchanged-token" });
+    vi.mocked(api.exchangeSsoCode).mockResolvedValue(response);
 
-    await useAuth.getState().loginWithToken("direct-token");
+    await useAuth.getState().ssoExchange("one-time-code");
 
-    expect(localStorage.getItem("token")).toBe("direct-token");
-    expect(useAuth.getState().token).toBe("direct-token");
-    expect(api.me).toHaveBeenCalled();
-    expect(useAuth.getState().user).toEqual(user);
+    expect(api.exchangeSsoCode).toHaveBeenCalledWith("one-time-code");
+    expect(useAuth.getState().token).toBe("exchanged-token");
+    expect(useAuth.getState().user).toEqual(response.user);
+    expect(localStorage.getItem("token")).toBe("exchanged-token");
   });
 
-  it("logout clears the token and user", () => {
+  it("logout revokes the token server-side, then clears local state", async () => {
     useAuth.setState({ token: "some-token", user: makeUser() });
     localStorage.setItem("token", "some-token");
+    vi.mocked(api.logout).mockResolvedValue(undefined);
 
-    useAuth.getState().logout();
+    await useAuth.getState().logout();
 
+    expect(api.logout).toHaveBeenCalled();
     expect(useAuth.getState().token).toBeNull();
     expect(useAuth.getState().user).toBeNull();
+    expect(localStorage.getItem("token")).toBeNull();
+  });
+
+  it("logout still clears local state even if the revocation call fails", async () => {
+    useAuth.setState({ token: "some-token", user: makeUser() });
+    localStorage.setItem("token", "some-token");
+    vi.mocked(api.logout).mockRejectedValue(new Error("offline"));
+
+    await useAuth.getState().logout();
+
+    expect(useAuth.getState().token).toBeNull();
     expect(localStorage.getItem("token")).toBeNull();
   });
 

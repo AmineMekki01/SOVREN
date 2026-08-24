@@ -87,6 +87,19 @@ class AcceptInviteRequest(BaseModel):
     password: str = Field(min_length=8)
 
 
+class SSOExchangeRequest(BaseModel):
+    """Body for redeeming the short-lived code from an SSO callback redirect
+    for the real access token -- see sso_callback's docstring."""
+    code: str
+
+
+class WsTicketOut(BaseModel):
+    """A short-lived, single-use credential for opening the deep-research
+    WebSocket connection without putting the real bearer token in the
+    connect URL -- see create_ws_ticket's docstring."""
+    ticket: str
+
+
 class TokenResponse(BaseModel):
     """
     Token response schema.

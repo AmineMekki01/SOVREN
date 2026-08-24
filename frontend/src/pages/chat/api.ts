@@ -137,6 +137,7 @@ export interface MessageFeedbackCreate {
 }
 
 export const chatApi = {
+  getWsTicket: () => request<{ ticket: string }>("/auth/ws-ticket", { method: "POST" }),
   listConversations: (folderId?: string | null, unfiled?: boolean) => {
     const params = new URLSearchParams();
     if (unfiled) params.set("unfiled", "true");

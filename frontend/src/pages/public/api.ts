@@ -38,6 +38,11 @@ export const publicApi = {
       method: "POST",
       body: JSON.stringify({ token, password }),
     }),
+  exchangeSsoCode: (code: string) =>
+    request<AuthResponse>("/auth/sso/exchange", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    }),
   me: () => request<User>("/auth/me"),
   logout: () => request<void>("/auth/logout", { method: "POST" }),
   updatePreferredLanguage: (preferred_language: "fr" | "en") =>

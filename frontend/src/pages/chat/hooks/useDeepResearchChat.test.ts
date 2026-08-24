@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { useDeepResearchChat } from "./useDeepResearchChat";
+import { chatApi } from "@/pages/chat/api";
+
+vi.mock("@/pages/chat/api", () => ({
+  chatApi: { getWsTicket: vi.fn() },
+}));
 
 class MockWebSocket {
   static instances: MockWebSocket[] = [];
@@ -39,6 +44,7 @@ describe("useDeepResearchChat", () => {
     MockWebSocket.instances = [];
     vi.stubGlobal("WebSocket", MockWebSocket);
     localStorage.clear();
+    vi.mocked(chatApi.getWsTicket).mockResolvedValue({ ticket: "test-ticket" });
   });
 
   afterEach(() => {
@@ -48,8 +54,8 @@ describe("useDeepResearchChat", () => {
   it("opens a WebSocket and sends the initial message on open", async () => {
     const { result } = renderHook(() => useDeepResearchChat());
 
-    act(() => {
-      void result.current.send("conv-1", "research this", "deep-agent", "auto", { onToken: vi.fn() });
+    await act(async () => {
+      await result.current.send("conv-1", "research this", "deep-agent", "auto", { onToken: vi.fn() });
     });
     const ws = MockWebSocket.instances[0];
     act(() => {
@@ -67,8 +73,8 @@ describe("useDeepResearchChat", () => {
     const onStep = vi.fn();
     const onToken = vi.fn();
 
-    act(() => {
-      void result.current.send("conv-1", "research this", "deep-agent", "auto", { onStep, onToken });
+    await act(async () => {
+      await result.current.send("conv-1", "research this", "deep-agent", "auto", { onStep, onToken });
     });
     const ws = MockWebSocket.instances[0];
 
@@ -88,8 +94,8 @@ describe("useDeepResearchChat", () => {
     const { result } = renderHook(() => useDeepResearchChat());
     const onClarification = vi.fn();
 
-    act(() => {
-      void result.current.send("conv-1", "research this", "deep-agent", "auto", {
+    await act(async () => {
+      await result.current.send("conv-1", "research this", "deep-agent", "auto", {
         onToken: vi.fn(),
         onClarification,
       });
@@ -108,8 +114,8 @@ describe("useDeepResearchChat", () => {
     const { result } = renderHook(() => useDeepResearchChat());
     const onDone = vi.fn();
 
-    act(() => {
-      void result.current.send("conv-1", "research this", "deep-agent", "auto", { onToken: vi.fn(), onDone });
+    await act(async () => {
+      await result.current.send("conv-1", "research this", "deep-agent", "auto", { onToken: vi.fn(), onDone });
     });
     const ws = MockWebSocket.instances[0];
 
@@ -125,8 +131,8 @@ describe("useDeepResearchChat", () => {
     const { result } = renderHook(() => useDeepResearchChat());
     const onError = vi.fn();
 
-    act(() => {
-      void result.current.send("conv-1", "research this", "deep-agent", "auto", { onToken: vi.fn(), onError });
+    await act(async () => {
+      await result.current.send("conv-1", "research this", "deep-agent", "auto", { onToken: vi.fn(), onError });
     });
     const ws = MockWebSocket.instances[0];
 
@@ -141,8 +147,8 @@ describe("useDeepResearchChat", () => {
   it("stop() closes the socket and resets streaming/clarification", async () => {
     const { result } = renderHook(() => useDeepResearchChat());
 
-    act(() => {
-      void result.current.send("conv-1", "research this", "deep-agent", "auto", { onToken: vi.fn() });
+    await act(async () => {
+      await result.current.send("conv-1", "research this", "deep-agent", "auto", { onToken: vi.fn() });
     });
     const ws = MockWebSocket.instances[0];
     act(() => {
@@ -162,8 +168,8 @@ describe("useDeepResearchChat", () => {
   it("sendClarificationResponse sends the answer over the open socket", async () => {
     const { result } = renderHook(() => useDeepResearchChat());
 
-    act(() => {
-      void result.current.send("conv-1", "research this", "deep-agent", "auto", { onToken: vi.fn() });
+    await act(async () => {
+      await result.current.send("conv-1", "research this", "deep-agent", "auto", { onToken: vi.fn() });
     });
     const ws = MockWebSocket.instances[0];
 
@@ -175,5 +181,19 @@ describe("useDeepResearchChat", () => {
       JSON.stringify({ type: "clarification_response", content: "Europe", agent: "deep-agent" })
     );
     expect(result.current.streaming).toBe(true);
+  });
+
+  it("surfaces an error and resets streaming when fetching the WS ticket fails, without opening a socket", async () => {
+    vi.mocked(chatApi.getWsTicket).mockRejectedValue(new Error("401"));
+    const { result } = renderHook(() => useDeepResearchChat());
+    const onError = vi.fn();
+
+    await act(async () => {
+      await result.current.send("conv-1", "research this", "deep-agent", "auto", { onToken: vi.fn(), onError });
+    });
+
+    expect(MockWebSocket.instances).toHaveLength(0);
+    expect(onError).toHaveBeenCalledWith("Could not start deep research: failed to authenticate.");
+    expect(result.current.streaming).toBe(false);
   });
 });

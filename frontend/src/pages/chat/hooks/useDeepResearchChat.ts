@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 
-import { getToken } from "@/lib/api";
+import { chatApi } from "@/pages/chat/api";
 import type { SourceInfo } from "@/pages/chat/hooks/useChatStream";
 
 export interface DeepResearchStep {
@@ -40,9 +40,16 @@ export function useDeepResearchChat() {
       setSteps([]);
       callbacksRef.current = callbacks;
 
-      const token = getToken();
+      let ticket: string;
+      try {
+        ({ ticket } = await chatApi.getWsTicket());
+      } catch {
+        setStreaming(false);
+        callbacks.onError?.("Could not start deep research: failed to authenticate.");
+        return;
+      }
       const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-      const wsUrl = `${protocol}//${window.location.host}/api/ws/chat/${conversationId}?token=${token}`;
+      const wsUrl = `${protocol}//${window.location.host}/api/ws/chat/${conversationId}?ticket=${ticket}`;
 
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;

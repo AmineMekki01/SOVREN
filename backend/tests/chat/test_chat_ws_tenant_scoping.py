@@ -10,7 +10,17 @@ import uuid
 
 import pytest
 
+from app.core.redis_state import store_exchange_code
 from app.core.security import create_access_token, hash_password
+
+
+async def _issue_ticket(token: str, ticket: str = "test-ticket") -> str:
+    """_authenticate_ws now redeems a one-time ticket for the real token
+    (see SEC-07 / create_ws_ticket) rather than trusting a token straight
+    off the URL -- these tests mint that mapping directly, the way
+    POST /auth/ws-ticket would."""
+    await store_exchange_code(ticket, token, ttl_seconds=60)
+    return ticket
 
 
 @pytest.mark.asyncio
@@ -29,9 +39,10 @@ async def test_authenticate_ws_extracts_tenant_id_from_the_token(session_factory
         await s.refresh(user)
 
     token = create_access_token(user.id, user.role, tid)
+    ticket = await _issue_ticket(token)
 
     class FakeWebSocket:
-        query_params = {"token": token}
+        query_params = {"ticket": ticket}
 
     result = await chat_ws._authenticate_ws(FakeWebSocket())
     assert result is not None
@@ -41,14 +52,40 @@ async def test_authenticate_ws_extracts_tenant_id_from_the_token(session_factory
 
 
 @pytest.mark.asyncio
+async def test_authenticate_ws_rejects_a_reused_ticket(session_factory, monkeypatch):
+    from app.domains.chat.routers import ws as chat_ws
+    from app.models import User
+
+    monkeypatch.setattr(chat_ws, "async_session_factory", session_factory)
+
+    tid = uuid.uuid4()
+    async with session_factory() as s:
+        user = User(id=uuid.uuid4(), email="wsreuse@example.com",
+                    password_hash=hash_password("x"), tenant_id=tid)
+        s.add(user)
+        await s.commit()
+        await s.refresh(user)
+
+    token = create_access_token(user.id, user.role, tid)
+    ticket = await _issue_ticket(token)
+
+    class FakeWebSocket:
+        query_params = {"ticket": ticket}
+
+    assert await chat_ws._authenticate_ws(FakeWebSocket()) is not None
+    assert await chat_ws._authenticate_ws(FakeWebSocket()) is None
+
+
+@pytest.mark.asyncio
 async def test_authenticate_ws_rejects_when_user_missing(session_factory, monkeypatch):
     from app.domains.chat.routers import ws as chat_ws
 
     monkeypatch.setattr(chat_ws, "async_session_factory", session_factory)
     token = create_access_token(uuid.uuid4(), "user", uuid.uuid4())
+    ticket = await _issue_ticket(token)
 
     class FakeWebSocket:
-        query_params = {"token": token}
+        query_params = {"ticket": ticket}
 
     assert await chat_ws._authenticate_ws(FakeWebSocket()) is None
 
@@ -69,15 +106,26 @@ async def test_authenticate_ws_rejects_a_deactivated_user(session_factory, monke
         await s.refresh(user)
 
     token = create_access_token(user.id, user.role, tid)
+    ticket = await _issue_ticket(token)
 
     class FakeWebSocket:
-        query_params = {"token": token}
+        query_params = {"ticket": ticket}
 
     assert await chat_ws._authenticate_ws(FakeWebSocket()) is None
 
 
 @pytest.mark.asyncio
-async def test_authenticate_ws_rejects_missing_token():
+async def test_authenticate_ws_rejects_an_unknown_ticket():
+    from app.domains.chat.routers import ws as chat_ws
+
+    class FakeWebSocket:
+        query_params = {"ticket": "never-issued"}
+
+    assert await chat_ws._authenticate_ws(FakeWebSocket()) is None
+
+
+@pytest.mark.asyncio
+async def test_authenticate_ws_rejects_missing_ticket():
     from app.domains.chat.routers import ws as chat_ws
 
     class FakeWebSocket:

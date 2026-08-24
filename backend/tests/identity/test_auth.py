@@ -214,6 +214,34 @@ async def test_me_rejects_a_live_token_after_the_user_is_deactivated(
     assert res.status_code == 401
 
 
+async def test_sso_exchange_rejects_an_unknown_code(client):
+    res = await client.post("/api/auth/sso/exchange", json={"code": "never-issued"})
+    assert res.status_code == 401
+
+
+async def test_ws_ticket_requires_auth(client):
+    res = await client.post("/api/auth/ws-ticket")
+    assert res.status_code == 401
+
+
+async def test_ws_ticket_is_single_use(client, create_test_user):
+    await create_test_user(CREDS["email"], CREDS["password"])
+    login_res = await client.post("/api/auth/login", json=CREDS)
+    token = login_res.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    ticket_res = await client.post("/api/auth/ws-ticket", headers=headers)
+    assert ticket_res.status_code == 200
+    ticket = ticket_res.json()["ticket"]
+
+    from app.core.redis_state import pop_exchange_code
+
+    redeemed = await pop_exchange_code(ticket)
+    assert redeemed is not None
+
+    assert await pop_exchange_code(ticket) is None
+
+
 async def test_logout_revokes_the_calling_token_immediately(client, create_test_user):
     await create_test_user(CREDS["email"], CREDS["password"])
     login_res = await client.post("/api/auth/login", json=CREDS)

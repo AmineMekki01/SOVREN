@@ -18,6 +18,7 @@ import uuid
 import pytest
 from starlette.websockets import WebSocketDisconnect
 
+from app.core.redis_state import store_exchange_code
 from app.core.security import create_access_token, hash_password
 from app.domains.chat.routers import ws as chat_ws
 from app.domains.chat.services import credits as credits_module
@@ -28,9 +29,19 @@ from tests.conftest import DEFAULT_TEST_TENANT
 # async_session_factory to the test DB for every test in the suite.
 
 
+async def _issue_ticket(token: str) -> str:
+    """_authenticate_ws redeems a one-time ticket for the real token (see
+    SEC-07 / create_ws_ticket) rather than trusting a token straight off the
+    connect URL -- mint that mapping directly here, the way
+    POST /auth/ws-ticket would."""
+    ticket = f"test-ticket-{uuid.uuid4()}"
+    await store_exchange_code(ticket, token, ttl_seconds=60)
+    return ticket
+
+
 class FakeWebSocket:
-    def __init__(self, token: str | None = None, messages: list[dict] | None = None):
-        self.query_params = {"token": token} if token else {}
+    def __init__(self, ticket: str | None = None, messages: list[dict] | None = None):
+        self.query_params = {"ticket": ticket} if ticket else {}
         self._to_receive = [json.dumps(m) for m in (messages or [])]
         self.sent: list[dict] = []
         self.closed: tuple[int, str] | None = None
@@ -95,7 +106,7 @@ def _make_user_obj(role="user", email="x@example.com"):
 
 
 async def test_chat_ws_closes_when_unauthenticated():
-    ws = FakeWebSocket(token=None)
+    ws = FakeWebSocket(ticket=None)
     await chat_ws.chat_ws(ws, uuid.uuid4())
     assert ws.closed == (4001, "Not authenticated")
     assert ws.accepted is False
@@ -104,10 +115,11 @@ async def test_chat_ws_closes_when_unauthenticated():
 async def test_chat_ws_closes_when_rate_limited(session_factory, monkeypatch):
     user = await _seed_user(session_factory)
     token = create_access_token(user.id, user.role, user.tenant_id)
+    ticket = await _issue_ticket(token)
     monkeypatch.setattr(chat_ws, "async_session_factory", session_factory)
     monkeypatch.setattr(chat_ws, "check_rate_limit", lambda *a, **k: False)
 
-    ws = FakeWebSocket(token=token)
+    ws = FakeWebSocket(ticket=ticket)
     await chat_ws.chat_ws(ws, uuid.uuid4())
     assert ws.closed == (4008, "Rate limit exceeded")
     assert ws.accepted is False
@@ -116,10 +128,11 @@ async def test_chat_ws_closes_when_rate_limited(session_factory, monkeypatch):
 async def test_chat_ws_unknown_message_type_sends_error(session_factory, monkeypatch):
     user = await _seed_user(session_factory)
     token = create_access_token(user.id, user.role, user.tenant_id)
+    ticket = await _issue_ticket(token)
     monkeypatch.setattr(chat_ws, "async_session_factory", session_factory)
     monkeypatch.setattr(chat_ws, "check_rate_limit", lambda *a, **k: True)
 
-    ws = FakeWebSocket(token=token, messages=[{"type": "bogus"}])
+    ws = FakeWebSocket(ticket=ticket, messages=[{"type": "bogus"}])
     await chat_ws.chat_ws(ws, uuid.uuid4())
 
     assert ws.accepted is True
@@ -129,6 +142,7 @@ async def test_chat_ws_unknown_message_type_sends_error(session_factory, monkeyp
 async def test_chat_ws_dispatches_message_type(session_factory, monkeypatch):
     user = await _seed_user(session_factory)
     token = create_access_token(user.id, user.role, user.tenant_id)
+    ticket = await _issue_ticket(token)
     monkeypatch.setattr(chat_ws, "async_session_factory", session_factory)
     monkeypatch.setattr(chat_ws, "check_rate_limit", lambda *a, **k: True)
 
@@ -139,7 +153,7 @@ async def test_chat_ws_dispatches_message_type(session_factory, monkeypatch):
 
     monkeypatch.setattr(chat_ws, "_handle_message", fake_handle_message)
 
-    ws = FakeWebSocket(token=token, messages=[{"type": "message", "content": "hi", "agent": "researcher"}])
+    ws = FakeWebSocket(ticket=ticket, messages=[{"type": "message", "content": "hi", "agent": "researcher"}])
     await chat_ws.chat_ws(ws, uuid.uuid4())
 
     assert calls == [("message", {"type": "message", "content": "hi", "agent": "researcher"})]
@@ -148,6 +162,7 @@ async def test_chat_ws_dispatches_message_type(session_factory, monkeypatch):
 async def test_chat_ws_dispatches_clarification_response_type(session_factory, monkeypatch):
     user = await _seed_user(session_factory)
     token = create_access_token(user.id, user.role, user.tenant_id)
+    ticket = await _issue_ticket(token)
     monkeypatch.setattr(chat_ws, "async_session_factory", session_factory)
     monkeypatch.setattr(chat_ws, "check_rate_limit", lambda *a, **k: True)
 
@@ -158,7 +173,7 @@ async def test_chat_ws_dispatches_clarification_response_type(session_factory, m
 
     monkeypatch.setattr(chat_ws, "_handle_clarification_response", fake_handle_clarification)
 
-    ws = FakeWebSocket(token=token, messages=[{"type": "clarification_response", "content": "yes"}])
+    ws = FakeWebSocket(ticket=ticket, messages=[{"type": "clarification_response", "content": "yes"}])
     await chat_ws.chat_ws(ws, uuid.uuid4())
 
     assert calls == [("clarification", {"type": "clarification_response", "content": "yes"})]
@@ -167,6 +182,7 @@ async def test_chat_ws_dispatches_clarification_response_type(session_factory, m
 async def test_chat_ws_handler_exception_sends_error_frame(session_factory, monkeypatch):
     user = await _seed_user(session_factory)
     token = create_access_token(user.id, user.role, user.tenant_id)
+    ticket = await _issue_ticket(token)
     monkeypatch.setattr(chat_ws, "async_session_factory", session_factory)
     monkeypatch.setattr(chat_ws, "check_rate_limit", lambda *a, **k: True)
 
@@ -175,7 +191,7 @@ async def test_chat_ws_handler_exception_sends_error_frame(session_factory, monk
 
     monkeypatch.setattr(chat_ws, "_handle_message", boom)
 
-    ws = FakeWebSocket(token=token, messages=[{"type": "message"}])
+    ws = FakeWebSocket(ticket=ticket, messages=[{"type": "message"}])
     await chat_ws.chat_ws(ws, uuid.uuid4())
 
     assert ws.sent == [{"type": "error", "detail": "kaboom"}]
@@ -184,10 +200,11 @@ async def test_chat_ws_handler_exception_sends_error_frame(session_factory, monk
 async def test_chat_ws_client_disconnect_is_handled_gracefully(session_factory, monkeypatch):
     user = await _seed_user(session_factory)
     token = create_access_token(user.id, user.role, user.tenant_id)
+    ticket = await _issue_ticket(token)
     monkeypatch.setattr(chat_ws, "async_session_factory", session_factory)
     monkeypatch.setattr(chat_ws, "check_rate_limit", lambda *a, **k: True)
 
-    ws = FakeWebSocket(token=token, messages=[])  # receive_text raises WebSocketDisconnect immediately
+    ws = FakeWebSocket(ticket=ticket, messages=[])  # receive_text raises WebSocketDisconnect immediately
     await chat_ws.chat_ws(ws, uuid.uuid4())  # must not raise
     assert ws.sent == []
 

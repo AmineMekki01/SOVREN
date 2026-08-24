@@ -8,18 +8,18 @@ import { useAuth } from "@/stores/auth";
 export default function SSOCallbackPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { loginWithToken } = useAuth();
+  const { ssoExchange } = useAuth();
   const { t } = useLang();
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const token = searchParams.get("token");
-    if (!token) {
+    const code = searchParams.get("code");
+    if (!code) {
       setError(t({ fr: "Lien de connexion invalide.", en: "Invalid login link." }));
       return;
     }
-    loginWithToken(token)
-      .then(() => navigate("/"))
+    ssoExchange(code)
+      .then(() => navigate("/", { replace: true }))
       .catch(() => setError(t({ fr: "Échec de la connexion.", en: "Login failed." })));
   }, []);
 

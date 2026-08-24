@@ -1,3 +1,4 @@
+import secrets
 import uuid
 from datetime import UTC, datetime
 
@@ -14,9 +15,10 @@ from sqlalchemy import select
 from app.api.deps import CurrentUser, DbSession, PlatformDb
 from app.core.config import settings as app_settings
 from app.core.rate_limit import limiter
-from app.core.redis_state import pop_sso_state, store_sso_state
+from app.core.redis_state import pop_exchange_code, pop_sso_state, store_exchange_code, store_sso_state
 from app.core.security import (
     create_access_token,
+    decode_access_token,
     decode_invite_token,
     hash_password,
     verify_password,
@@ -30,10 +32,17 @@ from app.domains.identity.schemas import (
     LoginRequest,
     LoginResolveRequest,
     LoginResolveResponse,
+    SSOExchangeRequest,
     TokenResponse,
     UserOut,
     UserPreferencesUpdate,
+    WsTicketOut,
 )
+
+# Both well under the SSO OAuth state's 10-minute TTL (sso_state_ttl_seconds):
+# each code/ticket is redeemed by the frontend within milliseconds of being
+# issued, not carried across a slow human-driven IdP login flow.
+_EXCHANGE_CODE_TTL_SECONDS = 60
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -192,7 +201,16 @@ async def sso_login(request: Request, tenant_slug: str, db: PlatformDb):
 @router.get("/sso/{tenant_slug}/callback")
 @limiter.limit(lambda: app_settings.rate_limit_login)
 async def sso_callback(request: Request, tenant_slug: str, state: str, code: str, db: PlatformDb):
-    """Uses PlatformDb -- see resolve_login_method's docstring."""
+    """Uses PlatformDb, see resolve_login_method's docstring.
+
+    Redirects with a short-lived, single-use exchange code rather than the
+    real access token: this whole request is a 302 to a frontend URL, which
+    means the token would otherwise sit in plain sight in any reverse
+    proxy/CDN/APM access log that records full request URLs, for its entire
+    24h lifetime. The frontend immediately redeems the code via
+    POST /auth/sso/exchange (see below), only that low-value, one-time
+    code is ever exposed to a URL logger.
+    """
     login_page = f"{app_settings.frontend_base_url.rstrip('/')}/login"
 
     stored = await pop_sso_state(state)
@@ -254,8 +272,10 @@ async def sso_callback(request: Request, tenant_slug: str, state: str, code: str
         return RedirectResponse(f"{login_page}?error=sso_no_account")
 
     access_token = create_access_token(user.id, user.role, user.tenant_id)
+    exchange_code = secrets.token_urlsafe(32)
+    await store_exchange_code(exchange_code, access_token, ttl_seconds=_EXCHANGE_CODE_TTL_SECONDS)
     return RedirectResponse(
-        f"{app_settings.frontend_base_url.rstrip('/')}/sso-callback?token={access_token}"
+        f"{app_settings.frontend_base_url.rstrip('/')}/sso-callback?code={exchange_code}"
     )
 
 
@@ -287,6 +307,46 @@ async def accept_invite(request: Request, body: AcceptInviteRequest, db: Platfor
 
     token = create_access_token(user.id, user.role, user.tenant_id)
     return TokenResponse(access_token=token, user=await _user_out(db, user))
+
+
+@router.post("/sso/exchange", response_model=TokenResponse)
+async def sso_exchange(body: SSOExchangeRequest, db: PlatformDb) -> TokenResponse:
+    """Redeem the one-time code from an SSO callback redirect for the real
+    access token -- see sso_callback's docstring for why the redirect never
+    carries the token itself. Uses PlatformDb like login: no tenant is in
+    context yet, and this must work regardless of which tenant the code's
+    underlying token belongs to.
+    """
+    access_token = await pop_exchange_code(body.code)
+    if access_token is None:
+        raise HTTPException(status_code=401, detail="Invalid or expired login link")
+
+    try:
+        payload = decode_access_token(access_token)
+        user = await db.get(User, uuid.UUID(payload["sub"]))
+    except (jwt.PyJWTError, KeyError, ValueError):
+        user = None
+    if user is None:
+        raise HTTPException(status_code=401, detail="Invalid or expired login link")
+
+    return TokenResponse(access_token=access_token, user=await _user_out(db, user))
+
+
+@router.post("/ws-ticket", response_model=WsTicketOut)
+async def create_ws_ticket(user: CurrentUser) -> WsTicketOut:
+    """Mint a short-lived, single-use ticket for opening the deep-research
+    WebSocket connection. Browsers can't attach an Authorization header to a
+    WebSocket handshake, so that connection has always needed its token in
+    the URL, but the URL is on the wire (and in proxy/CDN logs) for
+    connections that can stay open far longer than this ticket's TTL, and
+    that used to be the real 24h bearer token. Now the connect URL only ever
+    carries this one-time ticket; _authenticate_ws (chat/routers/ws.py)
+    redeems it server-side for the real token before it does anything else.
+    """
+    ticket = secrets.token_urlsafe(32)
+    fresh_token = create_access_token(user.id, user.role, user.tenant_id)
+    await store_exchange_code(ticket, fresh_token, ttl_seconds=_EXCHANGE_CODE_TTL_SECONDS)
+    return WsTicketOut(ticket=ticket)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
