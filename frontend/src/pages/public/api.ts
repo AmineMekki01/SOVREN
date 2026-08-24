@@ -39,6 +39,7 @@ export const publicApi = {
       body: JSON.stringify({ token, password }),
     }),
   me: () => request<User>("/auth/me"),
+  logout: () => request<void>("/auth/logout", { method: "POST" }),
   updatePreferredLanguage: (preferred_language: "fr" | "en") =>
     request<User>("/auth/me/preferences", {
       method: "PATCH",

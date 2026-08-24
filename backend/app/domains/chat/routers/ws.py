@@ -57,7 +57,7 @@ async def _authenticate_ws(websocket: WebSocket) -> tuple[User, uuid.UUID | None
     if not token:
         return None
     try:
-        from app.core.security import decode_access_token
+        from app.core.security import decode_access_token, token_was_revoked
         payload = decode_access_token(token)
         user_id = uuid.UUID(payload["sub"])
         tenant_id = uuid.UUID(payload["tenant_id"]) if payload.get("tenant_id") else None
@@ -69,6 +69,8 @@ async def _authenticate_ws(websocket: WebSocket) -> tuple[User, uuid.UUID | None
             select(User).where(User.id == user_id, User.tenant_id == tenant_id)
         )
         if user is None or not user.is_active:
+            return None
+        if token_was_revoked(payload.get("iat"), user.tokens_revoked_at):
             return None
         return user, tenant_id
 

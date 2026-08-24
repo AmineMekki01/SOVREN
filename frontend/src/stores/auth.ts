@@ -13,7 +13,7 @@ interface AuthState {
   login: (email: string, password: string) => Promise<void>;
   acceptInvite: (token: string, password: string) => Promise<void>;
   loginWithToken: (token: string) => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
   restore: () => Promise<void>;
   updatePreferredLanguage: (lang: "fr" | "en") => Promise<void>;
 }
@@ -52,7 +52,12 @@ export const useAuth = create<AuthState>((set, get) => ({
     }
   },
 
-  logout: () => {
+  logout: async () => {
+    try {
+      await api.logout();
+    } catch {
+ 
+    }
     localStorage.removeItem("token");
     set({ token: null, user: null });
   },

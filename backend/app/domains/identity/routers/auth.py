@@ -279,6 +279,18 @@ async def accept_invite(request: Request, body: AcceptInviteRequest, db: Platfor
     return TokenResponse(access_token=token, user=await _user_out(db, user))
 
 
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+async def logout(user: CurrentUser, db: DbSession) -> None:
+    """Revoke every access token issued to this user before now, not just
+    the one used to call this endpoint. Access tokens are stateless and
+    carry no per-token identifier, so a single per-user cutoff (compared
+    against each token's `iat` in get_current_user/_authenticate_ws) is the
+    only way to invalidate them early -- logging out kills every session on
+    every device, not just this one."""
+    user.tokens_revoked_at = datetime.now(UTC)
+    await db.commit()
+
+
 @router.get("/me", response_model=UserOut)
 async def me(user: CurrentUser, db: DbSession) -> UserOut:
     """

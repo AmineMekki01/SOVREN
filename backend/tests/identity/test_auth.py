@@ -164,6 +164,44 @@ async def test_me_rejects_a_live_token_after_the_user_is_deactivated(
     assert res.status_code == 401
 
 
+async def test_logout_revokes_the_calling_token_immediately(client, create_test_user):
+    await create_test_user(CREDS["email"], CREDS["password"])
+    login_res = await client.post("/api/auth/login", json=CREDS)
+    token = login_res.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    res = await client.post("/api/auth/logout", headers=headers)
+    assert res.status_code == 204
+
+    res = await client.get("/api/auth/me", headers=headers)
+    assert res.status_code == 401
+
+
+async def test_logout_revokes_every_earlier_token_not_just_the_calling_one(
+    client, create_test_user
+):
+    user = await create_test_user(CREDS["email"], CREDS["password"])
+    older_token = create_access_token(user.id, user.role, user.tenant_id)
+
+    login_res = await client.post("/api/auth/login", json=CREDS)
+    newer_token = login_res.json()["access_token"]
+
+    res = await client.post(
+        "/api/auth/logout", headers={"Authorization": f"Bearer {newer_token}"}
+    )
+    assert res.status_code == 204
+
+    res = await client.get(
+        "/api/auth/me", headers={"Authorization": f"Bearer {older_token}"}
+    )
+    assert res.status_code == 401
+
+
+async def test_logout_requires_auth(client):
+    res = await client.post("/api/auth/logout")
+    assert res.status_code == 401
+
+
 async def test_login_case_insensitive_email(client, create_test_user):
     await create_test_user("user@example.com", "password123")
     res = await client.post(

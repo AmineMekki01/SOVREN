@@ -40,6 +40,7 @@ class User(Base):
     invite_accepted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    tokens_revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     preferred_language: Mapped[str] = mapped_column(String(5), nullable=False, server_default="fr")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

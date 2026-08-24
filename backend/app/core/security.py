@@ -67,6 +67,32 @@ def create_access_token(
     return jwt.encode(payload, settings.jwt_secret, algorithm=ALGORITHM)
 
 
+def token_was_revoked(issued_at: int | None, tokens_revoked_at: datetime | None) -> bool:
+    """True if a token predates (or was issued in the same second as) the
+    user's last logout, i.e. it must be rejected even though it's not
+    expired and the signature is valid.
+
+    Access tokens are stateless (no session store, no per-token jti), so the
+    only way to invalidate one before its 24h expiry is to compare its `iat`
+    against a per-user cutoff set at logout -- this necessarily invalidates
+    every token issued before that moment, not just the one being logged out
+    from (logout-everywhere, not logout-this-device).
+
+    `iat` is a JWT-spec integer Unix timestamp with 1-second resolution, so a
+    token issued in the same wall-clock second as a logout call (including,
+    typically, the very token used to call it) can't be ordered relative to
+    it precisely -- comparing at second resolution (`<=` on the floored
+    second) deliberately treats that whole second as "before", which is what
+    makes the calling token's own immediate self-revocation reliable. The
+    trade-off: logging in and out within the same second can make the new
+    token look revoked too; a fast retry after the second rolls over clears
+    it.
+    """
+    if tokens_revoked_at is None or issued_at is None:
+        return False
+    return issued_at <= int(tokens_revoked_at.timestamp())
+
+
 def decode_access_token(token: str) -> dict:
     """
     Decode and verify a JWT access token.
