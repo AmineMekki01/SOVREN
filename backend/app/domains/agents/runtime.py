@@ -20,6 +20,14 @@ logger = logging.getLogger(__name__)
 _REGISTRY_VERSION_KEY = "agent_runtime:registry_version"
 
 
+def _is_uuid(value: str) -> bool:
+    try:
+        uuid.UUID(value)
+        return True
+    except ValueError:
+        return False
+
+
 class AgentRuntime:
     """Holds the compiled LangGraph and its checkpointer resources."""
 
@@ -52,30 +60,31 @@ class AgentRuntime:
         """
         Resolve any slugs in connected_sources to knowledge_source UUIDs.
         Drop values that can't be resolved.
-        
+
         Args:
             session: Database session
             sources: List of source IDs (UUIDs or slugs)
-            
+
         Returns:
             List of normalized source IDs (UUIDs only)
         """
         if not sources:
             return sources
-        
+
+        slugs = [s for s in sources if not _is_uuid(s)]
+        slug_to_id: dict[str, str] = {}
+        if slugs:
+            result = await session.scalars(
+                select(KnowledgeSource).where(KnowledgeSource.slug.in_(slugs))
+            )
+            slug_to_id = {ks.slug: str(ks.id) for ks in result.all()}
+
         normalized: list[str] = []
-
         for s in sources:
-            try:
-                uuid.UUID(s)
+            if _is_uuid(s):
                 normalized.append(s)
-                continue
-            except ValueError:
-                pass
-
-            ks = await session.scalar(select(KnowledgeSource).where(KnowledgeSource.slug == s))
-            if ks:
-                normalized.append(str(ks.id))
+            elif s in slug_to_id:
+                normalized.append(slug_to_id[s])
         return normalized if normalized else None
 
     async def _load_agent_registry(self, session) -> dict[str, AgentSpec]:

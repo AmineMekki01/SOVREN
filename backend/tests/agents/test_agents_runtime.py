@@ -98,6 +98,42 @@ async def test_build_graph_config_handles_agent_with_no_llm_model(session_factor
 
 
 @pytest.mark.asyncio
+async def test_normalize_sources_batches_slug_lookup_in_a_single_query(session_factory):
+    """Regression: used to issue one query per unresolved slug (N+1). Every
+    non-UUID slug must resolve via a single batched WHERE slug IN (...)
+    query, however many are passed in."""
+    import uuid as uuid_module
+
+    from app.models import KnowledgeSource
+
+    async with session_factory() as session:
+        ks1 = KnowledgeSource(slug="handbook", name="Handbook", source_type="s3")
+        ks2 = KnowledgeSource(slug="policies", name="Policies", source_type="s3")
+        session.add_all([ks1, ks2])
+        await session.commit()
+
+        real_execute = session.execute
+        call_count = 0
+
+        async def counting_execute(*args, **kwargs):
+            nonlocal call_count
+            call_count += 1
+            return await real_execute(*args, **kwargs)
+
+        session.execute = counting_execute
+
+        runtime = AgentRuntime()
+        real_uuid = str(uuid_module.uuid4())
+        result = await runtime._normalize_sources(
+            session, ["handbook", "policies", "nonexistent-slug", real_uuid]
+        )
+
+    assert call_count == 1
+    assert result is not None
+    assert set(result) == {str(ks1.id), str(ks2.id), real_uuid}
+
+
+@pytest.mark.asyncio
 async def test_build_graph_config_includes_workflow_name(session_factory):
     """Test that workflow name is included in the workflow dict"""
     from app.domains.agents.runtime import build_graph_config
