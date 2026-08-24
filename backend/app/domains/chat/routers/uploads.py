@@ -90,7 +90,8 @@ async def upload_chat_file(
     base_prefix = settings.s3_base_prefix
     if base_prefix and not base_prefix.endswith("/"):
         base_prefix += "/"
-    folder_prefix = f"{subfolder}/" if subfolder else ""
+    safe_subfolder = "/".join(_sanitize_filename(part) for part in subfolder.split("/")) if subfolder else ""
+    folder_prefix = f"{safe_subfolder}/" if safe_subfolder else ""
     s3_key = f"{base_prefix}{folder_prefix}{user.id}/{conversation_id}/{timestamp}_{safe_name}"
 
     s3_client = _get_s3_client(credentials)
