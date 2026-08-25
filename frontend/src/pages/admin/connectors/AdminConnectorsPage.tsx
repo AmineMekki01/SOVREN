@@ -307,7 +307,7 @@ export default function AdminConnectors() {
           >
             <div className="flex items-center gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-line bg-soft">
-                <ServiceIcon type={c.connector_type} size={22} />
+                <ServiceIcon type={c.connector_type} size={30} />
               </div>
               <div>
                 <div className="flex items-center gap-2 font-medium text-primary">

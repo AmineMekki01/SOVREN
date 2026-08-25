@@ -1,6 +1,8 @@
 import { FileText } from "lucide-react";
 
 const ICON_MAP: Record<string, string> = {
+  slack: "/icons/slack.svg",
+  snowflake: "/icons/snowflake.svg",
   notion: "/icons/notion.svg",
   jira: "/icons/jira.svg",
   s3: "/icons/s3.svg",
