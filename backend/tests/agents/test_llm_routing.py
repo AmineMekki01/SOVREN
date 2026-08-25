@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.domains.agents.llm import get_chat_model, resolve_eval_judge_model, resolve_internal_model
+from app.domains.agents.llm import get_chat_model, resolve_agent_model, resolve_eval_judge_model, resolve_internal_model
 
 
 def _unwrap(model):
@@ -307,3 +307,51 @@ async def test_resolve_eval_judge_model_reads_its_own_field_pair_not_the_interna
 
     assert await resolve_internal_model() == "mistral-large-2512"
     assert await resolve_eval_judge_model() == "mistral-small-2603"
+
+
+def _patch_resolve_agent_model(monkeypatch, *, tenant_id, tenant_profile, include_sovereign=False):
+    from app.core.tenant_settings_cache import TenantRuntime
+
+    monkeypatch.setattr("app.core.tenant_context.get_current_tenant", lambda: tenant_id)
+    monkeypatch.setattr("app.db.session.async_session_factory", lambda: _NullSession())
+    monkeypatch.setattr(
+        "app.core.tenant_settings_cache.get_tenant_runtime",
+        AsyncMock(return_value=TenantRuntime(
+            sovereignty_profile=tenant_profile, include_sovereign_models=include_sovereign,
+        )),
+    )
+
+
+@pytest.mark.asyncio
+async def test_resolve_agent_model_keeps_a_compliant_model(monkeypatch):
+    _patch_resolve_agent_model(monkeypatch, tenant_id=uuid.uuid4(), tenant_profile="eu_sovereign")
+    assert await resolve_agent_model("glm-5.2") == "glm-5.2"
+
+
+@pytest.mark.asyncio
+async def test_resolve_agent_model_falls_back_when_stranded_outside_the_current_profile(monkeypatch):
+    """The exact bug this was built for: an agent published while the tenant
+    was on frontier keeps its frontier model id forever unless something
+    checks it live against whatever profile is active *now*."""
+    from app.domains.agents.catalogue import cheapest_model_id
+
+    _patch_resolve_agent_model(monkeypatch, tenant_id=uuid.uuid4(), tenant_profile="eu_sovereign")
+    resolved = await resolve_agent_model("gpt-5.6-sol")  # frontier-only model
+    assert resolved != "gpt-5.6-sol"
+    assert resolved == cheapest_model_id("eu_sovereign")
+
+
+@pytest.mark.asyncio
+async def test_resolve_agent_model_respects_include_sovereign_opt_in(monkeypatch):
+    _patch_resolve_agent_model(
+        monkeypatch, tenant_id=uuid.uuid4(), tenant_profile="frontier_eu_resident", include_sovereign=True,
+    )
+    assert await resolve_agent_model("glm-5.2") == "glm-5.2"
+
+
+@pytest.mark.asyncio
+async def test_resolve_agent_model_with_no_tenant_in_context_is_unchanged(monkeypatch):
+    """Background/non-request contexts have no tenant to check against --
+    leave the model as configured rather than guessing."""
+    _patch_resolve_agent_model(monkeypatch, tenant_id=None, tenant_profile="eu_sovereign")
+    assert await resolve_agent_model("gpt-5.6-sol") == "gpt-5.6-sol"

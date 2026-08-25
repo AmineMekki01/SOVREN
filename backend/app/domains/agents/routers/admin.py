@@ -21,6 +21,7 @@ from app.domains.agents.catalogue import (
     models_for_profile,
     validate_model_allowed,
 )
+from app.domains.agents.services.sovereignty import agent_sovereignty_status
 from app.api.deps import AIAdminUser, AnalystUser, DbSession
 from app.core.config import settings
 from app.domains.agents.singleton_agents import SINGLETON_AGENT_SLUGS
@@ -249,7 +250,14 @@ async def list_agent_settings(user: AIAdminUser, db: DbSession) -> list[AgentSet
         List of agent settings
     """
     rows = await _fetch_agent_settings(db)
-    return [AgentSettingOut.model_validate(r) for r in rows]
+    llm_settings = await _get_llm_settings(db)
+    profile = getattr(llm_settings, "sovereignty_profile", None) or "eu_sovereign"
+    include_sovereign = getattr(llm_settings, "include_sovereign_models", False)
+
+    out = [AgentSettingOut.model_validate(r) for r in rows]
+    for o, r in zip(out, rows):
+        o.sovereignty_status = agent_sovereignty_status(r, profile, include_sovereign)
+    return out
 
 
 @router.get("/{slug}", response_model=AgentSettingOut)
@@ -268,7 +276,13 @@ async def get_agent_setting(slug: str, user: AIAdminUser, db: DbSession) -> Agen
     rows = await _fetch_agent_settings(db, slug=slug)
     if not rows:
         raise HTTPException(status_code=404, detail="Agent not found")
-    return AgentSettingOut.model_validate(rows[0])
+    llm_settings = await _get_llm_settings(db)
+    profile = getattr(llm_settings, "sovereignty_profile", None) or "eu_sovereign"
+    include_sovereign = getattr(llm_settings, "include_sovereign_models", False)
+
+    out = AgentSettingOut.model_validate(rows[0])
+    out.sovereignty_status = agent_sovereignty_status(rows[0], profile, include_sovereign)
+    return out
 
 
 @router.post("", response_model=AgentSettingOut, status_code=201)

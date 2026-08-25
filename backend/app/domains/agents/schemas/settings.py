@@ -93,6 +93,7 @@ class AgentSettingOut(BaseModel):
     is_published: bool = False
     published_at: datetime | None = None
     published_version_id: UUID | None = None
+    sovereignty_status: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

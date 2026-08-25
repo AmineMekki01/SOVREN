@@ -266,3 +266,187 @@ async def test_restore_version_rejects_a_model_outside_the_tenant_profile(
         json={},
     )
     assert r.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_switching_profile_notifies_admin_of_drifted_agents(
+    client, admin_headers, session_factory
+):
+    """glm-5.2 is eu_sovereign -- compliant under the tenant's default
+    profile. Switching to frontier without opting into sovereign models
+    strands it outside the new profile; the admin should hear about it."""
+    from sqlalchemy import select
+
+    from app.models import AgentSettings, Notification
+
+    async with session_factory() as session:
+        session.add(AgentSettings(
+            slug="drift-notify-test", name="Drift Notify Test",
+            llm_model="glm-5.2", allow_uploads=False, is_published=True,
+        ))
+        await session.commit()
+
+    r = await client.put(
+        "/api/admin/llm-settings",
+        headers=admin_headers,
+        json={**FULL_BODY, "sovereignty_profile": "frontier_eu_resident"},
+    )
+    assert r.status_code == 200
+
+    async with session_factory() as session:
+        notifs = (await session.scalars(
+            select(Notification).where(Notification.type == "sovereignty_drift")
+        )).all()
+
+    assert len(notifs) == 1
+    assert "drift-notify-test" in notifs[0].body
+
+
+@pytest.mark.asyncio
+async def test_saving_settings_without_changing_profile_does_not_renotify(
+    client, admin_headers, session_factory
+):
+    """Re-saving llm-settings (e.g. just tracing_mode) with the same profile
+    must not re-fire the drift notification on every unrelated save."""
+    from sqlalchemy import select
+
+    from app.models import AgentSettings, Notification
+
+    async with session_factory() as session:
+        session.add(AgentSettings(
+            slug="no-renotify-test", name="No Renotify Test",
+            llm_model="glm-5.2", allow_uploads=False, is_published=True,
+        ))
+        await session.commit()
+
+    await client.put(
+        "/api/admin/llm-settings",
+        headers=admin_headers,
+        json={**FULL_BODY, "sovereignty_profile": "frontier_eu_resident"},
+    )
+    await client.put(
+        "/api/admin/llm-settings",
+        headers=admin_headers,
+        json={**FULL_BODY, "sovereignty_profile": "frontier_eu_resident"},
+    )
+
+    async with session_factory() as session:
+        notifs = (await session.scalars(
+            select(Notification).where(Notification.type == "sovereignty_drift")
+        )).all()
+
+    assert len(notifs) == 1
+
+
+@pytest.mark.asyncio
+async def test_agent_list_badges_a_frontier_tenant_stranded_on_sovereign_model(
+    client, admin_headers, session_factory
+):
+    """Not a compliance breach (eu_sovereign satisfies an equal-or-stricter
+    bar), just a missed-upgrade signal -- "sovereign_only"."""
+    from app.models import AgentSettings
+
+    async with session_factory() as session:
+        session.add(AgentSettings(
+            slug="badge-sovereign-only", name="Badge Test",
+            llm_model="glm-5.2", allow_uploads=False, is_published=True,
+        ))
+        await session.commit()
+
+    await client.put(
+        "/api/admin/llm-settings",
+        headers=admin_headers,
+        json={**FULL_BODY, "sovereignty_profile": "frontier_eu_resident"},
+    )
+
+    r = await client.get("/api/admin/agents", headers=admin_headers)
+    agent = next(a for a in r.json() if a["slug"] == "badge-sovereign-only")
+    assert agent["sovereignty_status"] == "sovereign_only"
+
+
+@pytest.mark.asyncio
+async def test_agent_detail_badges_a_sovereign_tenant_stranded_on_frontier_model(
+    client, admin_headers, session_factory
+):
+    """The dangerous direction -- an actual guarantee breach, running on a
+    runtime fallback right now: "frontier_only"."""
+    from app.models import AgentSettings
+
+    async with session_factory() as session:
+        session.add(AgentSettings(
+            slug="badge-frontier-only", name="Badge Test 2",
+            llm_model="gpt-5.6-sol", allow_uploads=False, is_published=True,
+        ))
+        await session.commit()
+
+    r = await client.get("/api/admin/agents/badge-frontier-only", headers=admin_headers)
+    assert r.json()["sovereignty_status"] == "frontier_only"
+
+
+@pytest.mark.asyncio
+async def test_agent_list_has_no_badge_for_a_compliant_agent(client, admin_headers, session_factory):
+    from app.models import AgentSettings
+
+    async with session_factory() as session:
+        session.add(AgentSettings(
+            slug="badge-none", name="Badge Test 3",
+            llm_model="glm-5.2", allow_uploads=False, is_published=True,
+        ))
+        await session.commit()
+
+    r = await client.get("/api/admin/agents", headers=admin_headers)
+    agent = next(a for a in r.json() if a["slug"] == "badge-none")
+    assert agent["sovereignty_status"] is None
+
+
+@pytest.mark.asyncio
+async def test_switching_profile_writes_an_audit_log_entry(client, admin_headers, session_factory):
+    """A sovereignty profile change is a compliance-relevant admin action --
+    it belongs in the audit trail, not just an admin notification."""
+    from sqlalchemy import select
+
+    from app.models import AgentSettings, AuditLog
+
+    async with session_factory() as session:
+        session.add(AgentSettings(
+            slug="audit-drift-test", name="Audit Drift Test",
+            llm_model="glm-5.2", allow_uploads=False, is_published=True,
+        ))
+        await session.commit()
+
+    r = await client.put(
+        "/api/admin/llm-settings",
+        headers=admin_headers,
+        json={**FULL_BODY, "sovereignty_profile": "frontier_eu_resident"},
+    )
+    assert r.status_code == 200
+
+    async with session_factory() as session:
+        entries = (await session.scalars(
+            select(AuditLog).where(AuditLog.action == "llm_settings.sovereignty_profile_change")
+        )).all()
+
+    assert len(entries) == 1
+    entry = entries[0]
+    assert entry.extra["from_profile"] == "eu_sovereign"
+    assert entry.extra["to_profile"] == "frontier_eu_resident"
+    assert "audit-drift-test" in entry.extra["drifted_agents"]
+
+
+@pytest.mark.asyncio
+async def test_saving_settings_without_changing_profile_does_not_write_an_audit_entry(
+    client, admin_headers, session_factory,
+):
+    from sqlalchemy import select
+
+    from app.models import AuditLog
+
+    await client.put("/api/admin/llm-settings", headers=admin_headers, json=FULL_BODY)
+    await client.put("/api/admin/llm-settings", headers=admin_headers, json=FULL_BODY)
+
+    async with session_factory() as session:
+        entries = (await session.scalars(
+            select(AuditLog).where(AuditLog.action == "llm_settings.sovereignty_profile_change")
+        )).all()
+
+    assert len(entries) == 0

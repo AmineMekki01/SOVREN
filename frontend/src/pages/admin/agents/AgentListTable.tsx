@@ -118,7 +118,21 @@ export default function AgentListTable({
                     <span className="font-mono text-[11px] text-tertiary">@{a.slug}</span>
                   </TCell>
                   <TCell className="text-secondary">{formatOwnerLabel(a.created_by)}</TCell>
-                  <TCell className="text-secondary">{a.llm_model || "—"}</TCell>
+                  <TCell className="text-secondary">
+                    <span className="flex items-center gap-1.5">
+                      {a.llm_model || "—"}
+                      {a.sovereignty_status === "frontier_only" && (
+                        <span title={t("sovereignty.frontierOnlyBody")}>
+                          <Tag variant="danger" dot>{t("listTable.sovereigntyFrontierOnlyTag")}</Tag>
+                        </span>
+                      )}
+                      {a.sovereignty_status === "sovereign_only" && (
+                        <span title={t("sovereignty.sovereignOnlyBody")}>
+                          <Tag variant="accent">{t("listTable.sovereigntySovereignOnlyTag")}</Tag>
+                        </span>
+                      )}
+                    </span>
+                  </TCell>
                   <TCell className="text-secondary">
                     {sourceCount > 0 ? t("listTable.sourceCount", { count: sourceCount }) : "—"}
                   </TCell>

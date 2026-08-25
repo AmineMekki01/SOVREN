@@ -128,6 +128,27 @@ def _credit_check_uses_test_db(monkeypatch, session_factory):
     monkeypatch.setattr(dispatch_module, "tenant_scoped_session", session_factory)
 
 
+@pytest.fixture(autouse=True)
+def _agent_model_resolution_uses_test_db(monkeypatch, session_factory):
+    """resolve_agent_model / _resolve_platform_model (app/domains/agents/llm.py)
+    do their own local `from app.db.session import tenant_scoped_session`
+    inside the function body, a fresh lookup on app.db.session itself, not
+    a name any other module's monkeypatch (chat_module, credits_module, ...)
+    can reach.
+
+    Patches async_session_factory, the primitive tenant_scoped_session's real
+    body calls internally (not tenant_scoped_session itself), so its existing
+    dialect check (skip the RLS SET LOCAL ROLE SQL for SQLite, apply it for
+    real Postgres) stays intact. That matters because several pg-marked
+    tests (test_admin_usage.py's retention tests) already re-patch just
+    async_session_factory to pg_session_factory and rely on
+    tenant_scoped_session's unmodified body to pick it up, replacing the
+    whole function here would silently strand them on SQLite instead."""
+    import app.db.session as db_session_module
+
+    monkeypatch.setattr(db_session_module, "async_session_factory", session_factory)
+
+
 @pytest.fixture
 async def db_engine():
     engine = create_async_engine(

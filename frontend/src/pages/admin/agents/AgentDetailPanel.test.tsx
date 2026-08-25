@@ -396,4 +396,37 @@ describe("AgentDetailPanel", () => {
     await user.click(screen.getByText("detailPanel.announcePromptSkip"));
     expect(onDismissAnnouncePrompt).toHaveBeenCalled();
   });
+
+  it("shows the compliance-breach banner when the published model is frontier-only", () => {
+    render(
+      <AgentDetailPanel
+        {...baseProps({ selected: makeAgent({ sovereignty_status: "frontier_only" }) })}
+      />
+    );
+
+    expect(screen.getByText("sovereignty.frontierOnlyTitle")).toBeInTheDocument();
+    expect(screen.queryByText("sovereignty.sovereignOnlyTitle")).not.toBeInTheDocument();
+  });
+
+  it("shows the upgrade-available banner when the published model is sovereign-only", () => {
+    render(
+      <AgentDetailPanel
+        {...baseProps({ selected: makeAgent({ sovereignty_status: "sovereign_only" }) })}
+      />
+    );
+
+    expect(screen.getByText("sovereignty.sovereignOnlyTitle")).toBeInTheDocument();
+    expect(screen.queryByText("sovereignty.frontierOnlyTitle")).not.toBeInTheDocument();
+  });
+
+  it("shows no sovereignty banner when the agent's model is compliant", () => {
+    render(
+      <AgentDetailPanel
+        {...baseProps({ selected: makeAgent({ sovereignty_status: null }) })}
+      />
+    );
+
+    expect(screen.queryByText("sovereignty.frontierOnlyTitle")).not.toBeInTheDocument();
+    expect(screen.queryByText("sovereignty.sovereignOnlyTitle")).not.toBeInTheDocument();
+  });
 });

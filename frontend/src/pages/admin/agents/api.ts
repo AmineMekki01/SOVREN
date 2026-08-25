@@ -66,6 +66,10 @@ export interface AgentSetting {
   is_published: boolean;
   published_at: string | null;
   published_version_id: string | null;
+  /** "frontier_only" | "sovereign_only" | null -- whether this agent's
+   * published model no longer matches the tenant's *current* sovereignty
+   * profile. Computed by the backend per-request, not stored. */
+  sovereignty_status?: "frontier_only" | "sovereign_only" | null;
 }
 
 export interface AgentVersion {

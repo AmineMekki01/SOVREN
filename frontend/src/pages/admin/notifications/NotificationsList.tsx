@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { api, type Notification } from "@/lib/api";
+import { getNotificationTarget } from "@/lib/notificationNav";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import RichTextBody from "@/components/RichTextBody";
@@ -107,7 +108,8 @@ export default function NotificationsList({ category }: NotificationsListProps) 
                 key={n.id}
                 onClick={() => {
                   markRead(n.id);
-                  if (n.agent_slug) navigate("/", { state: { presetAgentSlug: n.agent_slug } });
+                  const target = getNotificationTarget(n);
+                  if (target) navigate(target.pathname, target.state ? { state: target.state } : undefined);
                 }}
                 className="flex w-full items-start gap-3 py-3 text-left transition hover:bg-hover"
               >

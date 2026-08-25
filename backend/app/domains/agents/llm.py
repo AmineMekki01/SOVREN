@@ -1,12 +1,15 @@
 import asyncio
+import logging
 from collections.abc import AsyncIterator
 from typing import Any
 
 from langchain_core.language_models import BaseChatModel
 from langchain_litellm import ChatLiteLLM
 
-from app.domains.agents.catalogue import CATALOGUE, FRONTIER, get_entry
+from app.domains.agents.catalogue import CATALOGUE, FRONTIER, cheapest_model_id, get_entry, is_model_allowed
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 def _register_scaleway_tool_support() -> None:
     """Tell LiteLLM that Scaleway models accept `tools`."""
@@ -165,3 +168,36 @@ async def resolve_eval_judge_model() -> str:
     current request.
     """
     return await _resolve_platform_model("eval_judge_model_eu_sovereign", "eval_judge_model_frontier")
+
+
+async def resolve_agent_model(model_id: str) -> str:
+    """`model_id` if it's still permitted under the tenant's *current*
+    sovereignty profile, otherwise the cheapest compliant model instead.
+
+    An agent's configured model is fixed at publish time; a tenant's profile
+    can change afterward without anyone touching that agent again. Checked
+    live on every call (not baked into the compiled graph) so a stale
+    published model can never actually breach the tenant's current
+    guarantee, and it self-heals the moment the profile changes back.
+    """
+    from app.core.tenant_context import get_current_tenant
+    from app.core.tenant_settings_cache import get_tenant_runtime
+    from app.db.session import tenant_scoped_session
+
+    tenant_id = get_current_tenant()
+    if tenant_id is None:
+        return model_id
+
+    async with tenant_scoped_session() as session:
+        runtime = await get_tenant_runtime(session, tenant_id)
+
+    if is_model_allowed(model_id, runtime.sovereignty_profile, runtime.include_sovereign_models):
+        return model_id
+
+    fallback = cheapest_model_id(runtime.sovereignty_profile)
+    logger.warning(
+        "Model %r not permitted under tenant %s's current sovereignty profile %r; "
+        "falling back to %r for this call",
+        model_id, tenant_id, runtime.sovereignty_profile, fallback,
+    )
+    return fallback

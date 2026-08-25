@@ -91,15 +91,30 @@ describe("NotificationBell", () => {
     expect(await screen.findByRole("link", { name: "notifications.viewAll" })).toHaveAttribute("href", "/notifications");
   });
 
-  it("clicking a notification with an agent_slug navigates to chat with that agent preset", async () => {
+  it("clicking a user-lane notification with an agent_slug navigates to chat with that agent preset", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.listNotifications).mockResolvedValue([makeNotification({ agent_slug: "legal_contract" })]);
+    vi.mocked(api.listNotifications).mockResolvedValue([
+      makeNotification({ category: "user", type: "announcement", agent_slug: "legal_contract" }),
+    ]);
+    vi.mocked(api.markNotificationRead).mockResolvedValue({ status: "ok" });
+    renderBell({ category: "user" });
+
+    await user.click(screen.getByRole("button", { name: /notifications/i }));
+    await user.click(await screen.findByText("80% of credits used"));
+
+    expect(mockNavigate).toHaveBeenCalledWith("/", { state: { presetAgentSlug: "legal_contract" } });
+  });
+
+  it("clicking an admin notification navigates to its target page and closes the dropdown", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listNotifications).mockResolvedValue([makeNotification({ type: "sovereignty_drift" })]);
     vi.mocked(api.markNotificationRead).mockResolvedValue({ status: "ok" });
     renderBell();
 
     await user.click(screen.getByRole("button", { name: /notifications/i }));
     await user.click(await screen.findByText("80% of credits used"));
 
-    expect(mockNavigate).toHaveBeenCalledWith("/", { state: { presetAgentSlug: "legal_contract" } });
+    expect(mockNavigate).toHaveBeenCalledWith("/admin/agents", undefined);
+    expect(screen.queryByRole("link", { name: "notifications.viewAll" })).not.toBeInTheDocument();
   });
 });

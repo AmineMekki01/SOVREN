@@ -258,7 +258,15 @@
     "filterUnpublished": "Jamais publié",
     "filterAllOwners": "Tous les propriétaires",
     "sourceCount_one": "{{count}} source",
-    "sourceCount_other": "{{count}} sources"
+    "sourceCount_other": "{{count}} sources",
+    "sovereigntyFrontierOnlyTag": "Dérive de souveraineté",
+    "sovereigntySovereignOnlyTag": "Frontier disponible"
+  },
+  "sovereignty": {
+    "frontierOnlyTitle": "Modèle publié non autorisé",
+    "frontierOnlyBody": "Cet agent a été publié sur un modèle Frontier, mais le profil de souveraineté actuel de votre organisation est EU-Sovereign. Il utilise automatiquement un modèle de repli pour le moment — vérifiez puis republiez pour mettre à jour son modèle configuré.",
+    "sovereignOnlyTitle": "Un modèle Frontier est maintenant disponible",
+    "sovereignOnlyBody": "Cet agent a été publié sur un modèle EU-Sovereign. Votre organisation autorise désormais les modèles Frontier — republiez avec l'un d'eux si vous souhaitez l'utiliser."
   },
   "simpleModals": {
     "deleteAgentTitle": "Supprimer l'agent ?",

@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import { Loader2, Save, ChevronLeft, Eye, RotateCcw, Rocket, Users, Megaphone } from "lucide-react";
+import { Loader2, Save, ChevronLeft, Eye, RotateCcw, Rocket, Users, Megaphone, ShieldAlert, Sparkles } from "lucide-react";
 import type {
   AgentSetting, AgentSettingCreate, AgentVersion, AgentVersionDetail,
   AgentFeedbackSummary, MessageFeedback, AgentEvalTestSetDetail, AgentEvalRun,
@@ -264,6 +264,21 @@ export default function AgentDetailPanel(props: Props) {
             </Button>
           </div>
         </div>
+
+        {s.sovereignty_status === "frontier_only" && (
+          <div className="flex items-center gap-2 border-b border-line bg-danger-soft px-5 py-3 text-sm">
+            <ShieldAlert className="h-4 w-4 shrink-0 text-danger" />
+            <span className="font-medium text-danger">{t("sovereignty.frontierOnlyTitle")}</span>
+            <span className="text-secondary">{t("sovereignty.frontierOnlyBody")}</span>
+          </div>
+        )}
+        {s.sovereignty_status === "sovereign_only" && (
+          <div className="flex items-center gap-2 border-b border-line bg-brand-soft px-5 py-3 text-sm">
+            <Sparkles className="h-4 w-4 shrink-0 text-brand" />
+            <span className="font-medium text-brand">{t("sovereignty.sovereignOnlyTitle")}</span>
+            <span className="text-secondary">{t("sovereignty.sovereignOnlyBody")}</span>
+          </div>
+        )}
 
         {props.showAnnouncePrompt && (
           <div className="flex items-center justify-between gap-4 border-b border-line bg-brand/5 px-5 py-3">

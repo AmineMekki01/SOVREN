@@ -171,4 +171,52 @@ describe("AgentListTable", () => {
     expect(onDelete).toHaveBeenCalledWith("finance");
     expect(onSelect).not.toHaveBeenCalled();
   });
+
+  it("shows the sovereignty drift badge when the published model breaches the current profile", () => {
+    render(
+      <AgentListTable
+        agents={[makeAgent({ sovereignty_status: "frontier_only" })]}
+        users={[]}
+        loading={false}
+        selectedSlug={null}
+        onSelect={vi.fn()}
+        onDelete={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText("listTable.sovereigntyFrontierOnlyTag")).toBeInTheDocument();
+    expect(screen.queryByText("listTable.sovereigntySovereignOnlyTag")).not.toBeInTheDocument();
+  });
+
+  it("shows the frontier-available badge when the published model is stricter than needed", () => {
+    render(
+      <AgentListTable
+        agents={[makeAgent({ sovereignty_status: "sovereign_only" })]}
+        users={[]}
+        loading={false}
+        selectedSlug={null}
+        onSelect={vi.fn()}
+        onDelete={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText("listTable.sovereigntySovereignOnlyTag")).toBeInTheDocument();
+    expect(screen.queryByText("listTable.sovereigntyFrontierOnlyTag")).not.toBeInTheDocument();
+  });
+
+  it("shows no badge when the agent's model is compliant", () => {
+    render(
+      <AgentListTable
+        agents={[makeAgent({ sovereignty_status: null })]}
+        users={[]}
+        loading={false}
+        selectedSlug={null}
+        onSelect={vi.fn()}
+        onDelete={vi.fn()}
+      />
+    );
+
+    expect(screen.queryByText("listTable.sovereigntyFrontierOnlyTag")).not.toBeInTheDocument();
+    expect(screen.queryByText("listTable.sovereigntySovereignOnlyTag")).not.toBeInTheDocument();
+  });
 });

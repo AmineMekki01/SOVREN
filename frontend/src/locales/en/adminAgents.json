@@ -258,7 +258,15 @@
     "filterUnpublished": "Never published",
     "filterAllOwners": "All owners",
     "sourceCount_one": "{{count}} source",
-    "sourceCount_other": "{{count}} sources"
+    "sourceCount_other": "{{count}} sources",
+    "sovereigntyFrontierOnlyTag": "Sovereignty drift",
+    "sovereigntySovereignOnlyTag": "Frontier available"
+  },
+  "sovereignty": {
+    "frontierOnlyTitle": "Published model no longer permitted",
+    "frontierOnlyBody": "This agent was published on a Frontier model, but your tenant's current sovereignty profile is EU-Sovereign. It's automatically running on a fallback model for now — review and republish to update its configured model.",
+    "sovereignOnlyTitle": "A Frontier model is now available",
+    "sovereignOnlyBody": "This agent was published on an EU-Sovereign model. Your tenant now allows Frontier models — republish with one if you'd like to use it."
   },
   "simpleModals": {
     "deleteAgentTitle": "Delete Agent?",

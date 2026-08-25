@@ -23,6 +23,7 @@ class TenantRuntime:
 
     tracing_mode: str = DEFAULT_TRACING_MODE
     sovereignty_profile: str = EU_SOVEREIGN
+    include_sovereign_models: bool = False
 
 
 DEFAULT_RUNTIME = TenantRuntime()
@@ -54,6 +55,7 @@ async def get_tenant_runtime(db: AsyncSession, tenant_id: uuid.UUID) -> TenantRu
                 select(
                     LLMSettings.tracing_mode,
                     LLMSettings.sovereignty_profile,
+                    LLMSettings.include_sovereign_models,
                 ).where(LLMSettings.tenant_id == tenant_id)
             )
         ).first()
@@ -66,6 +68,7 @@ async def get_tenant_runtime(db: AsyncSession, tenant_id: uuid.UUID) -> TenantRu
     runtime = TenantRuntime(
         tracing_mode=row[0] or DEFAULT_TRACING_MODE,
         sovereignty_profile=row[1] or EU_SOVEREIGN,
+        include_sovereign_models=bool(row[2]),
     )
     _cache[tenant_id] = (runtime, now + _TTL_SECONDS)
     return runtime

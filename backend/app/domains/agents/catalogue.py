@@ -138,6 +138,12 @@ class SovereigntyViolation(Exception):
     """Raised when a model id is not permitted under a sovereignty profile."""
 
 
+def is_model_allowed(model_id: str, profile: str, include_sovereign: bool = False) -> bool:
+    """Whether `model_id` belongs to `profile` -- see validate_model_allowed
+    for the raising counterpart and the meaning of `include_sovereign`."""
+    return model_id in {e.id for e in models_for_profile(profile, include_sovereign=include_sovereign)}
+
+
 def validate_model_allowed(model_id: str, profile: str, include_sovereign: bool = False) -> None:
     """Raise SovereigntyViolation unless `model_id` belongs to `profile`.
 
@@ -151,8 +157,7 @@ def validate_model_allowed(model_id: str, profile: str, include_sovereign: bool 
     EU_SOVEREIGN models when they've opted in; it has no effect for the
     eu_sovereign profile itself, which never gains frontier access.
     """
-    allowed = {e.id for e in models_for_profile(profile, include_sovereign=include_sovereign)}
-    if model_id not in allowed:
+    if not is_model_allowed(model_id, profile, include_sovereign):
         raise SovereigntyViolation(
             f"model '{model_id}' is not permitted under sovereignty profile '{profile}'"
         )

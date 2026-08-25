@@ -163,11 +163,13 @@ describe("NotificationsList", () => {
     expect(await screen.findByText("Server error")).toBeInTheDocument();
   });
 
-  it("clicking a row with an agent_slug navigates to chat with that agent preset, and marks it read", async () => {
+  it("clicking a user-lane row with an agent_slug navigates to chat with that agent preset, and marks it read", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.listNotifications).mockResolvedValue([makeNotification({ agent_slug: "legal_contract" })]);
+    vi.mocked(api.listNotifications).mockResolvedValue([
+      makeNotification({ category: "user", type: "announcement", agent_slug: "legal_contract" }),
+    ]);
     vi.mocked(api.markNotificationRead).mockResolvedValue({ status: "ok" });
-    renderList();
+    renderList("user");
 
     await user.click(await screen.findByText("80% of credits used"));
 
@@ -175,9 +177,38 @@ describe("NotificationsList", () => {
     expect(mockNavigate).toHaveBeenCalledWith("/", { state: { presetAgentSlug: "legal_contract" } });
   });
 
-  it("clicking a row with no agent_slug only marks it read, no navigation", async () => {
+  it("clicking a user-lane row with no agent_slug only marks it read, no navigation", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.listNotifications).mockResolvedValue([makeNotification({ agent_slug: null })]);
+    vi.mocked(api.listNotifications).mockResolvedValue([
+      makeNotification({ category: "user", type: "announcement", agent_slug: null }),
+    ]);
+    vi.mocked(api.markNotificationRead).mockResolvedValue({ status: "ok" });
+    renderList("user");
+
+    await user.click(await screen.findByText("80% of credits used"));
+
+    expect(api.markNotificationRead).toHaveBeenCalledWith("notif-1");
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["credit_threshold", "/admin/usage"],
+    ["credit_exhausted", "/admin/usage"],
+    ["sovereignty_drift", "/admin/agents"],
+  ])("clicking an admin '%s' notification navigates to %s", async (type, path) => {
+    const user = userEvent.setup();
+    vi.mocked(api.listNotifications).mockResolvedValue([makeNotification({ type })]);
+    vi.mocked(api.markNotificationRead).mockResolvedValue({ status: "ok" });
+    renderList();
+
+    await user.click(await screen.findByText("80% of credits used"));
+
+    expect(mockNavigate).toHaveBeenCalledWith(path, undefined);
+  });
+
+  it("clicking an admin notification of an unrecognized type only marks it read, no navigation", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listNotifications).mockResolvedValue([makeNotification({ type: "something_new" })]);
     vi.mocked(api.markNotificationRead).mockResolvedValue({ status: "ok" });
     renderList();
 

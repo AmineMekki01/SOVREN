@@ -4,6 +4,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { Bell } from "lucide-react";
 
 import { api, type Notification } from "@/lib/api";
+import { getNotificationTarget } from "@/lib/notificationNav";
 
 const POLL_INTERVAL_MS = 60_000;
 
@@ -80,9 +81,7 @@ export default function NotificationBell({ category, viewAllPath, compact = fals
       </button>
 
       {open && (
-        <div className={compact
-          ? "absolute bottom-full right-0 z-20 mb-1 max-h-80 w-80 overflow-y-auto rounded-xl border border-line bg-popover shadow-lg"
-          : "absolute bottom-full left-0 z-20 mb-1 max-h-80 w-80 overflow-y-auto rounded-xl border border-line bg-popover shadow-lg"}>
+        <div className="absolute bottom-full left-0 z-20 mb-1 max-h-80 w-80 overflow-y-auto rounded-xl border border-line bg-popover shadow-lg">
           {notifications.length === 0 ? (
             <p className="px-3 py-4 text-center text-xs text-tertiary">{t("notifications.empty")}</p>
           ) : (
@@ -91,7 +90,9 @@ export default function NotificationBell({ category, viewAllPath, compact = fals
                 key={n.id}
                 onClick={() => {
                   markRead(n.id);
-                  if (n.agent_slug) navigate("/", { state: { presetAgentSlug: n.agent_slug } });
+                  setOpen(false);
+                  const target = getNotificationTarget(n);
+                  if (target) navigate(target.pathname, target.state ? { state: target.state } : undefined);
                 }}
                 className="flex w-full items-start gap-2 border-b border-line px-3 py-2.5 text-left transition hover:bg-hover"
               >

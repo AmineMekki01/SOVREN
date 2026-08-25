@@ -30,7 +30,7 @@ from app.domains.agents.context import (
     resolve_context_window,
     trim_history,
 )
-from app.domains.agents.llm import get_chat_model, resolve_internal_model
+from app.domains.agents.llm import get_chat_model, resolve_agent_model, resolve_internal_model
 from app.domains.agents.registry import AgentSpec
 from app.domains.agents.state import AgentState
 from app.domains.agents.services.sandbox_client import (
@@ -1765,6 +1765,15 @@ def _build_standard_agent_node(
         effective_tools_llm = llm_with_tools
         effective_model_name = model_name
         effective_window = context_window
+
+        compliant_model_name = await resolve_agent_model(effective_model_name)
+        if compliant_model_name != effective_model_name:
+            effective_model_name = compliant_model_name
+            effective_llm = get_chat_model(effective_model_name)
+            effective_tools_llm = (
+                effective_llm.bind_tools(agent_tools) if agent_tools else effective_llm
+            )
+            effective_window = resolve_context_window(effective_model_name)
 
         system_msg = SystemMessage(content=dynamic_prompt)
         system_tokens = effective_llm.get_num_tokens(system_msg.content or "")
