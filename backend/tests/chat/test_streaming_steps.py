@@ -142,3 +142,35 @@ async def test_thinking_step_shows_the_agent_display_name(client, auth_headers, 
     )
     assert res.status_code == 200
     assert '"step": "thinking", "detail": "Legal Helper"' in res.text
+
+
+async def test_one_tool_call_logs_exactly_one_completed_entry(client, auth_headers, tool_step_chat_env, session_factory):
+    """Regression test: on_tool_end used to append its own 'completed' entry
+    on top of the one on_chain_end already writes by matching the tools
+    node's output back to the started entry by tool_call_id -- so a single
+    real tool call produced two log entries."""
+    convo = (await client.post("/api/conversations", headers=auth_headers)).json()
+    res = await client.post(
+        f"/api/chat/{convo['id']}/stream",
+        headers=auth_headers,
+        json={"content": "What's the standard liability cap?", "agent": "step-test"},
+    )
+    assert res.status_code == 200
+
+    import uuid
+
+    from sqlalchemy import select
+
+    from app.models import Message
+
+    async with session_factory() as session:
+        msg = (await session.scalars(
+            select(Message).where(
+                Message.conversation_id == uuid.UUID(convo["id"]),
+                Message.tool_calls_log.is_not(None),
+            )
+        )).first()
+
+    assert msg is not None
+    completed = [e for e in msg.tool_calls_log if e.get("status") == "completed"]
+    assert len(completed) == 1, f"expected exactly one completed entry, got {len(completed)}: {completed}"

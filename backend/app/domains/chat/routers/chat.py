@@ -5,7 +5,7 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage
 from sqlalchemy import func, select, update
 from sse_starlette.sse import EventSourceResponse
 
@@ -314,20 +314,6 @@ def _make_stream_response(
                             "detail": _describe_tool_call(tool_name, tool_input),
                         }),
                     }
-                elif kind == "on_tool_end":
-                    data = event.get("data", {})
-                    tool_name = event.get("name") or ""
-                    tool_input = data.get("input", {}) if isinstance(data, dict) else {}
-                    tool_output = data.get("output") if isinstance(data, dict) else None
-                    if isinstance(tool_output, ToolMessage):
-                        tool_output = tool_output.content
-                    tool_calls_log.append({
-                        "tool": tool_name,
-                        "args": tool_input,
-                        "result": tool_output,
-                        "timestamp": datetime.now().isoformat(),
-                        "status": "completed",
-                    })
                 elif kind == "on_chain_end":
                     output = event.get("data", {}).get("output", {})
                     if isinstance(output, dict):
