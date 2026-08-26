@@ -14,6 +14,20 @@
     "backToChat": "Back to chat",
     "pageDescription": "Updates and announcements relevant to you."
   },
+  "docs": {
+    "title": "Docs",
+    "backToAdmin": "Admin console",
+    "backToChat": "Chat",
+    "searchPlaceholder": "Search docs…",
+    "adminGuide": "Admin Guide",
+    "userGuide": "User Guide",
+    "noResults": "No articles match your search.",
+    "groupGettingStarted": "Getting Started",
+    "groupConversations": "Conversations",
+    "groupAgents": "Agents",
+    "groupFiles": "Files",
+    "groupAccount": "Account"
+  },
   "errorBoundary": {
     "title": "Something went wrong",
     "reload": "Reload",
@@ -66,6 +80,7 @@
     "analytics": "Analytics",
     "notifications": "Notifications",
     "systemStatus": "System Status",
+    "docs": "Docs",
     "support": "Support",
     "auditLog": "Audit Log",
     "panelTitle": "Admin Panel",
@@ -113,6 +128,7 @@
       "noConversationsYet": "No conversations yet",
       "startNewChat": "Start a new chat to begin",
       "adminPanel": "Admin Panel",
+      "help": "Help",
       "conversationOptions": "Conversation options",
       "rename": "Rename…",
       "moveToFolder": "Move to folder…",

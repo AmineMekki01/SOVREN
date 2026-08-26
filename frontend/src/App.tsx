@@ -36,6 +36,7 @@ import AboutPage from "@/pages/public/AboutPage";
 import PricingPage from "@/pages/public/PricingPage";
 import ChatPage from "@/pages/chat/ChatPage";
 import UserNotificationsPage from "@/pages/chat/notifications/UserNotificationsPage";
+import DocsPage from "@/pages/docs/DocsPage";
 import HomePage from "@/pages/public/HomePage";
 import LoginPage from "@/pages/public/LoginPage";
 import AcceptInvitePage from "@/pages/public/AcceptInvitePage";
@@ -100,6 +101,14 @@ export default function App() {
       <Route
         path="/notifications"
         element={user ? <ErrorBoundary resetKey={location.pathname}><UserNotificationsPage /></ErrorBoundary> : <Navigate to="/login" replace />}
+      />
+      <Route
+        path="/docs"
+        element={user ? <Navigate to="/docs/admin/getting-started" replace /> : <Navigate to="/login" replace />}
+      />
+      <Route
+        path="/docs/:section/:slug"
+        element={user ? <ErrorBoundary resetKey={location.pathname}><DocsPage /></ErrorBoundary> : <Navigate to="/login" replace />}
       />
       {/* Platform plane — Sovren staff only. */}
       <Route path="/platform" element={<PlatformLayout />}>

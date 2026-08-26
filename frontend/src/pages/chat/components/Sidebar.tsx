@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, ChevronRight, Folder, FolderPlus, MessageSquare, MoreHorizontal, Pencil, Plus, Search, Settings, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Folder, FolderPlus, HelpCircle, MessageSquare, MoreHorizontal, Pencil, Plus, Search, Settings, Trash2, X } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import AccountMenu from "@/components/AccountMenu";
@@ -519,8 +519,8 @@ export default function Sidebar({
         )}
       </nav>
 
-      {(isAdmin() || isAIAdmin() || isAnalyst()) && (
-        <div className="flex items-center gap-2 px-3 py-2 border-t border-line">
+      <div className="flex items-center gap-2 px-3 py-2 border-t border-line">
+        {(isAdmin() || isAIAdmin() || isAnalyst()) && (
           <Link
             to="/admin"
             className="flex flex-1 items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-secondary transition hover:bg-hover hover:text-primary"
@@ -528,8 +528,15 @@ export default function Sidebar({
             <Settings className="h-4 w-4 text-tertiary" />
             {t("chat.sidebar.adminPanel")}
           </Link>
-        </div>
-      )}
+        )}
+        <Link
+          to="/docs/user/getting-started"
+          className="flex flex-1 items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-secondary transition hover:bg-hover hover:text-primary"
+        >
+          <HelpCircle className="h-4 w-4 text-tertiary" />
+          {t("chat.sidebar.help")}
+        </Link>
+      </div>
       <div className="relative">
         <NotificationBell category="user" viewAllPath="/notifications" compact />
         <AccountMenu />
