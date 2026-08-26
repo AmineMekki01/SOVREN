@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import AdminKnowledgeSources from "./AdminKnowledgeSourcesPage";
 import type {
@@ -99,8 +99,6 @@ function makeSyncStatus(overrides: Partial<SyncStatusOut> = {}): SyncStatusOut {
 describe("AdminKnowledgeSourcesPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.spyOn(window, "confirm").mockReturnValue(true);
-    vi.spyOn(window, "alert").mockImplementation(() => {});
     vi.mocked(api.listKnowledgeSources).mockResolvedValue([]);
     vi.mocked(api.listConnectors).mockResolvedValue([]);
   });
@@ -127,7 +125,7 @@ describe("AdminKnowledgeSourcesPage", () => {
     render(<AdminKnowledgeSources />);
 
     await screen.findByText("Employee Handbook");
-    expect(screen.getByText("knowledgeSources.statusPartial")).toBeInTheDocument();
+    expect(screen.getByText("knowledgeSources.statusPartial", { selector: "span" })).toBeInTheDocument();
     expect(screen.getByText(/knowledgeSources\.failedCount/)).toBeInTheDocument();
   });
 
@@ -144,6 +142,46 @@ describe("AdminKnowledgeSourcesPage", () => {
     render(<AdminKnowledgeSources />);
 
     expect(await screen.findByText("knowledgeSources.noSourcesConfigured")).toBeInTheDocument();
+  });
+
+  it("searching filters sources by name, slug, and connector name", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listKnowledgeSources).mockResolvedValue([
+      makeSource({ id: "src-1", slug: "handbook", name: "Employee Handbook", connector_id: "conn-1" }),
+      makeSource({ id: "src-2", slug: "finance-docs", name: "Finance Documents", connector_id: "conn-2", source_type: "s3" }),
+    ]);
+    vi.mocked(api.listConnectors).mockResolvedValue([
+      makeConnector({ id: "conn-1", name: "Notion Main" }),
+      makeConnector({ id: "conn-2", name: "S3 Uploads", connector_type: "s3" }),
+    ]);
+    render(<AdminKnowledgeSources />);
+
+    await screen.findByText("Employee Handbook");
+    expect(screen.getByText("Finance Documents")).toBeInTheDocument();
+
+    await user.type(screen.getByPlaceholderText("knowledgeSources.searchPlaceholder"), "finance");
+
+    expect(screen.queryByText("Employee Handbook")).not.toBeInTheDocument();
+    expect(screen.getByText("Finance Documents")).toBeInTheDocument();
+  });
+
+  it("filtering by type and status narrows the list, showing the no-matches empty state when nothing fits", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listKnowledgeSources).mockResolvedValue([
+      makeSource({ id: "src-1", slug: "handbook", name: "Employee Handbook", source_type: "notion", status: "ready" }),
+      makeSource({ id: "src-2", slug: "finance-docs", name: "Finance Documents", source_type: "s3", status: "error" }),
+    ]);
+    render(<AdminKnowledgeSources />);
+
+    await screen.findByText("Employee Handbook");
+
+    await user.selectOptions(screen.getByDisplayValue("knowledgeSources.allTypes"), "s3");
+    expect(screen.queryByText("Employee Handbook")).not.toBeInTheDocument();
+    expect(screen.getByText("Finance Documents")).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByDisplayValue("knowledgeSources.allStatuses"), "ready");
+    expect(screen.queryByText("Finance Documents")).not.toBeInTheDocument();
+    expect(screen.getByText("knowledgeSources.noMatchingSources")).toBeInTheDocument();
   });
 
   it("shows an error banner instead of the empty state when the initial load fails", async () => {
@@ -225,7 +263,7 @@ describe("AdminKnowledgeSourcesPage", () => {
     );
   });
 
-  it("shows an alert and keeps the form open when creating a source fails", async () => {
+  it("shows an inline error and keeps the modal open when creating a source fails", async () => {
     const user = userEvent.setup();
     vi.mocked(api.createKnowledgeSource).mockRejectedValue(new Error("Slug already exists"));
     render(<AdminKnowledgeSources />);
@@ -236,9 +274,7 @@ describe("AdminKnowledgeSourcesPage", () => {
     await user.type(screen.getByPlaceholderText("knowledgeSources.namePlaceholder"), "Policies");
     await user.click(screen.getByText("knowledgeSources.createSource"));
 
-    await waitFor(() =>
-      expect(window.alert).toHaveBeenCalledWith("knowledgeSources.createFailed")
-    );
+    expect(await screen.findByText("knowledgeSources.createFailed")).toBeInTheDocument();
     expect(screen.getByText("knowledgeSources.createSource")).toBeInTheDocument();
     expect(screen.getByPlaceholderText("knowledgeSources.slugPlaceholder")).toHaveValue("policies");
   });
@@ -316,7 +352,7 @@ describe("AdminKnowledgeSourcesPage", () => {
     expect(screen.getByDisplayValue("folder-1")).toBeInTheDocument();
   });
 
-  it("deleting a source confirms and calls deleteKnowledgeSource", async () => {
+  it("deleting a source shows a confirmation modal and calls deleteKnowledgeSource on confirm", async () => {
     const user = userEvent.setup();
     vi.mocked(api.listKnowledgeSources).mockResolvedValue([makeSource()]);
     vi.mocked(api.deleteKnowledgeSource).mockResolvedValue(undefined);
@@ -324,8 +360,25 @@ describe("AdminKnowledgeSourcesPage", () => {
 
     await user.click(await screen.findByTitle("knowledgeSources.delete"));
 
-    expect(window.confirm).toHaveBeenCalled();
+    expect(await screen.findByText("knowledgeSources.deleteSourceTitle")).toBeInTheDocument();
+    const modal = screen.getByRole("dialog");
+    await user.click(within(modal).getByRole("button", { name: "knowledgeSources.delete" }));
+
     await waitFor(() => expect(api.deleteKnowledgeSource).toHaveBeenCalledWith("handbook"));
+    expect(screen.queryByText("knowledgeSources.deleteSourceTitle")).not.toBeInTheDocument();
+  });
+
+  it("clicking cancel in the delete modal closes it without deleting", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listKnowledgeSources).mockResolvedValue([makeSource()]);
+    render(<AdminKnowledgeSources />);
+
+    await user.click(await screen.findByTitle("knowledgeSources.delete"));
+    await screen.findByText("knowledgeSources.deleteSourceTitle");
+    await user.click(screen.getByRole("button", { name: "knowledgeSources.cancel" }));
+
+    expect(screen.queryByText("knowledgeSources.deleteSourceTitle")).not.toBeInTheDocument();
+    expect(api.deleteKnowledgeSource).not.toHaveBeenCalled();
   });
 
   it("renaming a source inline saves on Enter and calls updateKnowledgeSource", async () => {
@@ -356,7 +409,7 @@ describe("AdminKnowledgeSourcesPage", () => {
     expect(screen.queryByDisplayValue(/Employee Handbook/)).not.toBeInTheDocument();
   });
 
-  it("expanding sync details fetches and shows the sync status once, without refetching on collapse/expand", async () => {
+  it("opening sync details fetches and shows the sync status once, without refetching on reopen", async () => {
     const user = userEvent.setup();
     vi.mocked(api.listKnowledgeSources).mockResolvedValue([makeSource()]);
     vi.mocked(api.getSyncStatus).mockResolvedValue(makeSyncStatus());
@@ -367,9 +420,11 @@ describe("AdminKnowledgeSourcesPage", () => {
     expect(await screen.findByText("2")).toBeInTheDocument();
     expect(api.getSyncStatus).toHaveBeenCalledTimes(1);
 
-    await user.click(screen.getByText("knowledgeSources.details"));
-    await user.click(screen.getByText("knowledgeSources.details"));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByText("2")).not.toBeInTheDocument();
 
+    await user.click(screen.getByText("knowledgeSources.details"));
+    expect(await screen.findByText("2")).toBeInTheDocument();
     expect(api.getSyncStatus).toHaveBeenCalledTimes(1);
   });
 
@@ -403,7 +458,7 @@ describe("AdminKnowledgeSourcesPage", () => {
 
     await waitFor(() => expect(screen.getByText("knowledgeSources.sync")).toBeInTheDocument());
     expect(screen.getByText("knowledgeSources.sync").closest("button")).not.toBeDisabled();
-    expect(window.alert).toHaveBeenCalledWith("knowledgeSources.syncStillRunning");
+    expect(screen.getByText("knowledgeSources.syncStillRunning")).toBeInTheDocument();
 
     vi.useRealTimers();
   });
