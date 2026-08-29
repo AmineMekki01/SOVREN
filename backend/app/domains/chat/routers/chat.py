@@ -41,9 +41,13 @@ _TOOL_DETAIL_ARG = {
     "read_skill": "skill_name",
     "create_jira_ticket": "summary",
     "get_jira_ticket": "ticket_key",
+    "execute_code": "task",
 }
 
-_MAX_STEP_DETAIL_LEN = 100
+# A safety ceiling, not a display width -- the frontend truncates to one
+# line and expands to this on click, so this just bounds how much an
+# unusually verbose model response can put into a step event.
+_MAX_STEP_DETAIL_LEN = 300
 
 
 @router.get("/agents", response_model=list[AgentOut])
@@ -123,19 +127,26 @@ def _describe_tool_call(tool_name: str, args: dict) -> str | None:
     """Short, safe-to-show detail for a live 'tool_call' step event.
 
     Only surfaces args that are inherently short and non-sensitive (a search
-    query, a ticket key/summary) -- never a Jira description body or code, and
-    never anything for a dynamic workflow tool since its arg shape is
-    per-workflow and unknown here.
+    query, a ticket key/summary, a schema.table pair, execute_code's
+    model-written one-line task description) -- never a Jira description
+    body, SQL text, or the code itself, and never anything for a dynamic
+    workflow tool since its arg shape is per-workflow and unknown here.
     """
     if not isinstance(args, dict):
         return None
-    arg_name = _TOOL_DETAIL_ARG.get(tool_name)
-    if not arg_name:
-        return None
-    detail = args.get(arg_name)
-    if not isinstance(detail, str) or not detail.strip():
-        return None
-    detail = detail.strip()
+    if tool_name.endswith("_describe_table"):
+        schema, table = args.get("schema_name"), args.get("table")
+        if not isinstance(schema, str) or not isinstance(table, str) or not schema.strip() or not table.strip():
+            return None
+        detail = f"{schema.strip()}.{table.strip()}"
+    else:
+        arg_name = _TOOL_DETAIL_ARG.get(tool_name)
+        if not arg_name:
+            return None
+        detail = args.get(arg_name)
+        if not isinstance(detail, str) or not detail.strip():
+            return None
+        detail = detail.strip()
     if len(detail) > _MAX_STEP_DETAIL_LEN:
         detail = detail[:_MAX_STEP_DETAIL_LEN].rstrip() + "…"
     return detail
@@ -173,14 +184,7 @@ def _make_stream_response(
 
     async def event_generator():
         collected: list[str] = []
-        # Set once a reservation is claimed below; released in the finally
-        # at the bottom no matter how this generator exits (success, error,
-        # or client disconnect/cancellation).
         reserved_credit_eur: float | None = None
-        # Bound before anything that could raise, so the except block's error-
-        # message persistence never itself crashes with UnboundLocalError and
-        # silently drops the real error (see credit-check estimate below, which
-        # can raise before this would otherwise have been set).
         routed_agent = agent
         try:
             message_id = str(uuid.uuid4())
@@ -234,10 +238,6 @@ def _make_stream_response(
             tenant_id = get_current_tenant()
             spec = draft_registry.get(agent) or draft_registry.get(entry_agent)
             model_for_estimate = spec.default_model if spec else DEFAULT_MODEL
-            # estimate_message_cost_usd only knows quick/mid/deep -- "auto"
-            # (the request default) isn't resolved to one of those until
-            # the agent node runs, so resolve it here the same way the
-            # graph does, rather than guessing or crashing on a KeyError.
             estimate_mode = auto_select_mode(llm_content) if mode == "auto" else mode
             estimate_eur = usd_cost_to_billed_eur(
                 estimate_message_cost_usd(model_for_estimate, estimate_mode),
@@ -271,6 +271,15 @@ def _make_stream_response(
             title: str | None = None
             agent_slugs = set(draft_registry.keys())
             tool_calls_log: list[dict] = []
+            last_step_key: tuple | None = None
+
+            def _step_event(payload: dict) -> dict | None:
+                nonlocal last_step_key
+                key = (payload.get("step"), payload.get("tool"), payload.get("detail"))
+                if key == last_step_key:
+                    return None
+                last_step_key = key
+                return {"event": "step", "data": json.dumps(payload)}
 
             async for event in graph.astream_events(input_state, config, version="v2"):
                 kind = event.get("event")
@@ -278,9 +287,10 @@ def _make_stream_response(
                 tags = event.get("tags") or []
 
                 if kind == "on_chain_start" and name == "router":
-                    yield {"event": "step", "data": json.dumps({"step": "routing"})}
+                    step_event = _step_event({"step": "routing"})
+                    if step_event:
+                        yield step_event
                 elif kind == "on_chain_start" and name == "tools":
-                    yield {"event": "step", "data": json.dumps({"step": "searching"})}
                     tool_input = event.get("data", {}).get("input", {})
                     state_tools = tool_input.get("messages", []) if isinstance(tool_input, dict) else []
                     for msg in state_tools:
@@ -296,24 +306,29 @@ def _make_stream_response(
                                     "status": "started",
                                 })
                 elif kind == "on_chain_start" and name == "reflect":
-                    yield {"event": "step", "data": json.dumps({"step": "verifying"})}
+                    step_event = _step_event({"step": "verifying"})
+                    if step_event:
+                        yield step_event
                 elif kind in ("on_chain_start", "on_chain_stream") and name in agent_slugs:
                     agent_spec = draft_registry.get(name)
-                    yield {
-                        "event": "step",
-                        "data": json.dumps({"step": "thinking", "detail": agent_spec.name if agent_spec else None}),
-                    }
-                elif kind == "on_tool_start":
-                    tool_name = event.get("name") or ""
-                    tool_input = event.get("data", {}).get("input", {})
-                    yield {
-                        "event": "step",
-                        "data": json.dumps({
-                            "step": "tool_call",
-                            "tool": tool_name,
-                            "detail": _describe_tool_call(tool_name, tool_input),
-                        }),
-                    }
+                    step_event = _step_event({"step": "thinking", "detail": agent_spec.name if agent_spec else None})
+                    if step_event:
+                        yield step_event
+                elif kind == "on_custom_event" and name == "progress":
+                    custom_data = event.get("data") or {}
+                    step_event = _step_event({"step": custom_data.get("step"), "detail": custom_data.get("detail")})
+                    if step_event:
+                        yield step_event
+                elif kind == "on_custom_event" and name == "tool_call":
+                    custom_data = event.get("data") or {}
+                    tool_name = custom_data.get("tool") or ""
+                    step_event = _step_event({
+                        "step": "tool_call",
+                        "tool": tool_name,
+                        "detail": _describe_tool_call(tool_name, custom_data.get("args") or {}),
+                    })
+                    if step_event:
+                        yield step_event
                 elif kind == "on_chain_end":
                     output = event.get("data", {}).get("output", {})
                     if isinstance(output, dict):

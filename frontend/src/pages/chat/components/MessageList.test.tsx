@@ -152,7 +152,32 @@ describe("MessageList", () => {
     ];
     renderList({ messages });
 
-    expect(screen.getByText("chat.messages.stepRouting")).toBeInTheDocument();
+    expect(screen.getByText("chat.messages.stepRouting…")).toBeInTheDocument();
+  });
+
+  it("scrolls to the top of a message once it finishes, not past its full text", () => {
+    const scrollSpy = window.HTMLElement.prototype.scrollIntoView as ReturnType<typeof vi.fn>;
+    const streamingMsg: DisplayMessage = {
+      id: "m1", role: "assistant", content: "", agent_id: null, streaming: true, step: "thinking",
+    };
+    const { rerender } = render(
+      <MemoryRouter>
+        <MessageList messages={[streamingMsg]} agents={[makeAgent()]} emptyState={<div />} />
+      </MemoryRouter>
+    );
+    scrollSpy.mockClear();
+
+    rerender(
+      <MemoryRouter>
+        <MessageList
+          messages={[{ ...streamingMsg, streaming: false, step: undefined, content: "A long final report." }]}
+          agents={[makeAgent()]}
+          emptyState={<div />}
+        />
+      </MemoryRouter>
+    );
+
+    expect(scrollSpy).toHaveBeenCalledWith(expect.objectContaining({ block: "start" }));
   });
 
   it("shows which specific tool is running, not a generic 'searching' label", () => {
@@ -164,7 +189,7 @@ describe("MessageList", () => {
     ];
     renderList({ messages });
 
-    expect(screen.getByText("chat.messages.stepToolWebSearch")).toBeInTheDocument();
+    expect(screen.getByText("chat.messages.stepToolWebSearch…")).toBeInTheDocument();
   });
 
   it("falls back to a generic 'using tool' label for a tool with no dedicated step key", () => {
@@ -176,7 +201,32 @@ describe("MessageList", () => {
     ];
     renderList({ messages });
 
-    expect(screen.getByText("chat.messages.stepToolGeneric")).toBeInTheDocument();
+    expect(screen.getByText("chat.messages.stepToolGeneric…")).toBeInTheDocument();
+  });
+
+  it("shows the task description for a code execution step", () => {
+    const messages: DisplayMessage[] = [
+      {
+        id: "m1", role: "assistant", content: "", agent_id: null, streaming: true,
+        step: "tool_call", stepTool: "execute_code", stepDetail: "Chart total revenue by month",
+      },
+    ];
+    renderList({ messages });
+
+    expect(screen.getByText("chat.messages.stepToolExecuteCode…")).toBeInTheDocument();
+  });
+
+  it("falls back to a generic label for a code execution step with no task description, instead of a dangling ': ...'", () => {
+    const messages: DisplayMessage[] = [
+      {
+        id: "m1", role: "assistant", content: "", agent_id: null, streaming: true,
+        step: "tool_call", stepTool: "execute_code", stepDetail: null,
+      },
+    ];
+    renderList({ messages });
+
+    expect(screen.getByText("chat.messages.stepToolGeneric…")).toBeInTheDocument();
+    expect(screen.queryByText("chat.messages.stepToolExecuteCode…")).not.toBeInTheDocument();
   });
 
   it("shows which agent is thinking when the backend sent an agent name", () => {
@@ -185,7 +235,7 @@ describe("MessageList", () => {
     ];
     renderList({ messages });
 
-    expect(screen.getByText("chat.messages.stepThinkingAgent")).toBeInTheDocument();
+    expect(screen.getByText("chat.messages.stepThinkingAgent…")).toBeInTheDocument();
   });
 
   it("falls back to the generic thinking label when no agent detail is present", () => {
@@ -194,7 +244,117 @@ describe("MessageList", () => {
     ];
     renderList({ messages });
 
-    expect(screen.getByText("chat.messages.stepThinking")).toBeInTheDocument();
+    expect(screen.getByText("chat.messages.stepThinking…")).toBeInTheDocument();
+  });
+
+  it("shows every step reached so far while streaming, not just the latest", () => {
+    const messages: DisplayMessage[] = [
+      {
+        id: "m1", role: "assistant", content: "", agent_id: null, streaming: true,
+        stepsHistory: [
+          { step: "routing" },
+          { step: "tool_call", tool: "web_search", detail: "vendor liability caps" },
+          { step: "verifying" },
+        ],
+      },
+    ];
+    renderList({ messages });
+
+    // Only the last (still running) step carries the in-progress ellipsis.
+    expect(screen.getByText("chat.messages.stepRouting")).toBeInTheDocument();
+    expect(screen.getByText("chat.messages.stepToolWebSearch")).toBeInTheDocument();
+    expect(screen.getByText("chat.messages.stepVerifying…")).toBeInTheDocument();
+  });
+
+  it("matches dynamic per-connector Snowflake tool names by suffix, not exact name", () => {
+    const messages: DisplayMessage[] = [
+      {
+        id: "m1", role: "assistant", content: "", agent_id: null, streaming: true,
+        step: "tool_call", stepTool: "snowflake_acme_finance_describe_table", stepDetail: "public.invoices",
+      },
+    ];
+    renderList({ messages });
+
+    expect(screen.getByText("chat.messages.stepToolSnowflakeDescribeTable…")).toBeInTheDocument();
+  });
+
+  it("hides the step history once streaming ends, behind a collapsed disclosure", async () => {
+    const user = userEvent.setup();
+    const messages: DisplayMessage[] = [
+      {
+        id: "m1", role: "assistant", content: "Done.", agent_id: null, streaming: false,
+        stepsHistory: [
+          { step: "routing" },
+          { step: "tool_call", tool: "web_search", detail: "vendor liability caps" },
+        ],
+      },
+    ];
+    renderList({ messages });
+
+    expect(screen.queryByText("chat.messages.stepToolWebSearch")).not.toBeInTheDocument();
+    const disclosure = screen.getByText("chat.messages.stepsCompleted");
+    await user.click(disclosure);
+    expect(screen.getByText("chat.messages.stepToolWebSearch")).toBeInTheDocument();
+  });
+
+  it("does not end a finished step in an ellipsis, which reads as cut-off text", async () => {
+    const user = userEvent.setup();
+    const messages: DisplayMessage[] = [
+      {
+        id: "m1", role: "assistant", content: "Done.", agent_id: null, streaming: false,
+        stepsHistory: [{ step: "tool_call", tool: "execute_code", detail: "Build a full diagnostic." }],
+      },
+    ];
+    renderList({ messages });
+    await user.click(screen.getByText("chat.messages.stepsCompleted"));
+
+    expect(screen.getByText("chat.messages.stepToolExecuteCode")).toBeInTheDocument();
+    expect(screen.queryByText("chat.messages.stepToolExecuteCode…")).not.toBeInTheDocument();
+  });
+
+  it("shows the completed steps disclosure above the answer, not below it", () => {
+    const messages: DisplayMessage[] = [
+      {
+        id: "m1", role: "assistant", content: "The final answer.", agent_id: null, streaming: false,
+        stepsHistory: [{ step: "routing" }],
+      },
+    ];
+    const { container } = renderList({ messages });
+
+    const disclosure = screen.getByText("chat.messages.stepsCompleted");
+    const answer = screen.getByText("The final answer.");
+    expect(disclosure.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(container).toBeTruthy();
+  });
+
+  it("clicking a truncated step row expands it to show the full text", async () => {
+    const user = userEvent.setup();
+    const messages: DisplayMessage[] = [
+      {
+        id: "m1", role: "assistant", content: "Done.", agent_id: null, streaming: false,
+        stepsHistory: [
+          { step: "tool_call", tool: "execute_code", detail: "A very long task description that would otherwise be cut off" },
+        ],
+      },
+    ];
+    renderList({ messages });
+    await user.click(screen.getByText("chat.messages.stepsCompleted"));
+
+    const label = screen.getByText("chat.messages.stepToolExecuteCode");
+    expect(label.className).toContain("truncate");
+
+    await user.click(label.closest("button")!);
+    expect(label.className).not.toContain("truncate");
+    expect(label.className).toContain("whitespace-normal");
+  });
+
+  it("shows no steps disclosure for a completed message with no recorded steps", () => {
+    const messages: DisplayMessage[] = [
+      { id: "m1", role: "assistant", content: "Hi.", agent_id: null, streaming: false },
+    ];
+    renderList({ messages });
+
+    expect(screen.queryByText("chat.messages.stepsCompleted")).not.toBeInTheDocument();
   });
 
   it("expanding sources reveals the list, and clicking a citation link expands and highlights it", async () => {

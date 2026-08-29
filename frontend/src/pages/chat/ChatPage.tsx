@@ -10,12 +10,19 @@ import MemoryPanel from "@/pages/chat/components/MemoryPanel";
 import MessageList, { type DisplayMessage } from "@/pages/chat/components/MessageList";
 import ModeSelector, { type Mode } from "@/pages/chat/components/ModeSelector";
 import Sidebar from "@/pages/chat/components/Sidebar";
-import { useChatStream, type SourceInfo } from "@/pages/chat/hooks/useChatStream";
+import { useChatStream, type SourceInfo, type StepPayload } from "@/pages/chat/hooks/useChatStream";
 import { useDeepResearchChat } from "@/pages/chat/hooks/useDeepResearchChat";
 import { api, type Agent, type Conversation, type ConversationFolder } from "@/lib/api";
 import type { NewPendingQuestionPayload } from "@/pages/chat/api";
 import { useDraftAgentPreview } from "@/pages/chat/hooks/useDraftAgentPreview";
 import { useAuth } from "@/stores/auth";
+
+/** Appends an incoming step event to a message's step history instead of
+ * overwriting it, so the UI can show a running list of what the agent has
+ * done, not just the latest step. */
+function appendStep(m: DisplayMessage, s: StepPayload): DisplayMessage {
+  return { ...m, step: s.step, stepTool: s.tool, stepDetail: s.detail, stepsHistory: [...(m.stepsHistory ?? []), s] };
+}
 
 export default function ChatPage() {
   const { t } = useTranslation();
@@ -304,7 +311,7 @@ export default function ChatPage() {
         onStep: (stepInfo) => {
           setMessages((ms) =>
             ms.map((m) =>
-              m.id === placeholderId ? { ...m, step: stepInfo.step } : m
+              m.id === placeholderId ? appendStep(m, stepInfo) : m
             )
           );
         },
@@ -373,9 +380,7 @@ export default function ChatPage() {
       onStep: (stepPayload) =>
         setMessages((ms) =>
           ms.map((m) =>
-            m.id === placeholderId
-              ? { ...m, step: stepPayload.step, stepTool: stepPayload.tool, stepDetail: stepPayload.detail }
-              : m
+            m.id === placeholderId ? appendStep(m, stepPayload) : m
           )
         ),
       onSources: (sources) =>
@@ -461,9 +466,7 @@ export default function ChatPage() {
       onStep: (stepPayload) =>
         setMessages((ms) =>
           ms.map((m) =>
-            m.id === placeholderId
-              ? { ...m, step: stepPayload.step, stepTool: stepPayload.tool, stepDetail: stepPayload.detail }
-              : m
+            m.id === placeholderId ? appendStep(m, stepPayload) : m
           )
         ),
       onSources: (sources) =>
@@ -543,9 +546,7 @@ export default function ChatPage() {
       onStep: (stepPayload) =>
         setMessages((ms) =>
           ms.map((m) =>
-            m.id === placeholderId
-              ? { ...m, step: stepPayload.step, stepTool: stepPayload.tool, stepDetail: stepPayload.detail }
-              : m
+            m.id === placeholderId ? appendStep(m, stepPayload) : m
           )
         ),
       onSources: (sources) =>
@@ -624,9 +625,7 @@ export default function ChatPage() {
       onStep: (stepPayload) =>
         setMessages((ms) =>
           ms.map((m) =>
-            m.id === placeholderId
-              ? { ...m, step: stepPayload.step, stepTool: stepPayload.tool, stepDetail: stepPayload.detail }
-              : m
+            m.id === placeholderId ? appendStep(m, stepPayload) : m
           )
         ),
       onSources: (sources) =>
@@ -701,7 +700,7 @@ export default function ChatPage() {
       onStep: (stepInfo) => {
         setMessages((ms) =>
           ms.map((m) =>
-            m.id === placeholderId ? { ...m, step: stepInfo.step } : m
+            m.id === placeholderId ? appendStep(m, stepInfo) : m
           )
         );
       },

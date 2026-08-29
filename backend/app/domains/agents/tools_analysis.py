@@ -43,6 +43,12 @@ async def run_execute_code(code: str, dataframe_refs: list[dict]) -> tuple[str, 
 @tool
 async def execute_code(
     code: Annotated[str, "Python code to run against the loaded dataframe(s)"],
+    task: Annotated[
+        str,
+        "One short plain-English sentence describing what this code does, e.g. "
+        "'Compute average order value by customer segment'. Shown to the user "
+        "live while the code runs, so never put code, variable, or column names in it.",
+    ],
     dataframe_refs: Annotated[list[dict], "Injected by the tools node, not the LLM"] = [],
 ) -> str:
     """

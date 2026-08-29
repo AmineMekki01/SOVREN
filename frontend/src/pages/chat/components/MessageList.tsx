@@ -4,10 +4,11 @@ import { useTranslation } from "react-i18next";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import Plot from "react-plotly.js";
 import remarkGfm from "remark-gfm";
-import { ChevronDown, ChevronRight, Download, ExternalLink, Loader2, Paperclip, Pencil, RotateCcw, ThumbsUp, ThumbsDown, ArrowRight, Workflow, X, SendHorizonal } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Download, ExternalLink, ListChecks, Loader2, Paperclip, Pencil, RotateCcw, ThumbsUp, ThumbsDown, ArrowRight, Workflow, X, SendHorizonal } from "lucide-react";
 
 import type { Agent } from "@/lib/api";
 import type { ContractReview, PendingQuestion, WorkflowRunTrace } from "@/pages/chat/api";
+import type { StepPayload as StepEntry } from "@/pages/chat/hooks/useChatStream";
 import i18n from "@/lib/i18n";
 import WorkflowStepTraceCard from "@/pages/admin/agents/WorkflowStepTraceCard";
 import Tag from "@/components/ui/Tag";
@@ -36,6 +37,7 @@ export interface DisplayMessage {
   step?: string;
   stepTool?: string;
   stepDetail?: string | null;
+  stepsHistory?: StepEntry[];
   attachments?: AttachmentInfo[];
   draft?: boolean;
   awaitingClarification?: boolean;
@@ -83,19 +85,40 @@ function humanizeToolName(tool: string): string {
   return tool.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-/** Live "what's happening now" label shown under a streaming message.
- * Prefers concrete detail (which tool, which agent) over the generic step
- * name when the backend sent it. */
-function stepLabel(m: DisplayMessage, t: (key: string, opts?: Record<string, unknown>) => string): string {
-  if (m.step === "tool_call" && m.stepTool) {
-    const key = TOOL_STEP_KEYS[m.stepTool];
-    if (key) return t(key, { detail: m.stepDetail ?? "" });
-    return t("chat.messages.stepToolGeneric", { detail: humanizeToolName(m.stepTool) });
+/** Resolves a tool name to its i18n step-label key. Most tools are matched
+ * exactly, but Snowflake tool names are generated per-connector at agent
+ * build time (e.g. "snowflake_acme_finance_describe_table"), so those are
+ * matched by suffix instead. Workflow-as-tool names are admin-chosen and
+ * arbitrary -- those fall through to the generic humanized-name label. */
+function toolStepKey(tool: string): string | undefined {
+  if (TOOL_STEP_KEYS[tool]) return TOOL_STEP_KEYS[tool];
+  if (tool.endsWith("_describe_table")) return "chat.messages.stepToolSnowflakeDescribeTable";
+  if (tool.endsWith("_list_tables")) return "chat.messages.stepToolSnowflakeListTables";
+  if (tool.endsWith("_query") || tool.startsWith("snowflake_")) return "chat.messages.stepToolSnowflakeQuery";
+  return undefined;
+}
+
+/** Step-label keys whose template has no {{detail}} placeholder to begin
+ * with -- those are fine to show without one. Every other tool_call key
+ * needs an actual detail value, or the template renders a dangling
+ * "...: ..." with nothing filled in (e.g. when the model skipped an
+ * optional-in-practice arg like execute_code's task description). */
+const NO_DETAIL_NEEDED_KEYS = new Set([
+  "chat.messages.stepToolJiraList",
+  "chat.messages.stepToolSnowflakeListTables",
+  "chat.messages.stepToolSnowflakeQuery",
+]);
+
+function rawStepEntryLabel(s: StepEntry, t: (key: string, opts?: Record<string, unknown>) => string): string {
+  if (s.step === "tool_call" && s.tool) {
+    const key = toolStepKey(s.tool);
+    if (key && (s.detail || NO_DETAIL_NEEDED_KEYS.has(key))) return t(key, { detail: s.detail ?? "" });
+    return t("chat.messages.stepToolGeneric", { detail: humanizeToolName(s.tool) });
   }
-  if (m.step === "thinking" && m.stepDetail) {
-    return t("chat.messages.stepThinkingAgent", { agent: m.stepDetail });
+  if (s.step === "thinking" && s.detail) {
+    return t("chat.messages.stepThinkingAgent", { agent: s.detail });
   }
-  switch (m.step) {
+  switch (s.step) {
     case "routing": return t("chat.messages.stepRouting");
     case "clarifying": return t("chat.messages.stepClarifying");
     case "planning": return t("chat.messages.stepPlanning");
@@ -108,6 +131,25 @@ function stepLabel(m: DisplayMessage, t: (key: string, opts?: Record<string, unk
     case "verifying": return t("chat.messages.stepVerifying");
     default: return t("chat.messages.stepGenerating");
   }
+}
+
+/** Label for one step entry (used for both the live "what's happening now"
+ * chip and each row of the past-steps list). Prefers concrete detail (which
+ * tool, which agent) over the generic step name when the backend sent it.
+ *
+ * Every label template ends in an in-progress "…", which is right for the
+ * step currently running and wrong for one already ticked off -- and worse,
+ * a finished detail sentence ending in a period rendered as "…charts.…",
+ * which reads as truncated text even though nothing was cut. So the
+ * trailing punctuation is normalized away and the "…" re-added only while
+ * the step is actually running. */
+function stepEntryLabel(
+  s: StepEntry,
+  t: (key: string, opts?: Record<string, unknown>) => string,
+  running = false,
+): string {
+  const base = rawStepEntryLabel(s, t).replace(/[.…\s]+$/, "");
+  return running ? `${base}…` : base;
 }
 
 
@@ -142,6 +184,17 @@ function AssistantMessage({
   const [showModal, setShowModal] = useState(false);
   const [modalInitialUp, setModalInitialUp] = useState(true);
   const [sourcesExpanded, setSourcesExpanded] = useState(false);
+  const [stepsExpanded, setStepsExpanded] = useState(false);
+  const [expandedStepRows, setExpandedStepRows] = useState<Set<number>>(new Set());
+
+  function toggleStepRow(i: number) {
+    setExpandedStepRows((prev) => {
+      const next = new Set(prev);
+      if (next.has(i)) next.delete(i);
+      else next.add(i);
+      return next;
+    });
+  }
   const [workflowRunsExpanded, setWorkflowRunsExpanded] = useState<Record<string, boolean>>({});
   const [downloadMenuOpen, setDownloadMenuOpen] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
@@ -197,6 +250,39 @@ function AssistantMessage({
           : "prose-chat text-sm leading-relaxed text-primary"
       }
     >
+      {/* Above the answer, where the live step list already sits while
+          streaming -- so the steps stay put when the turn finishes instead
+          of jumping below the answer and its sources. */}
+      {!m.streaming && (m.stepsHistory?.length ?? 0) > 0 && (
+        <div className="mb-3">
+          <button
+            onClick={() => setStepsExpanded((v) => !v)}
+            className="flex items-center gap-1.5 border border-line bg-soft px-2.5 py-1.5 text-[11px] font-medium text-secondary transition hover:text-primary"
+          >
+            <ListChecks className="h-3.5 w-3.5" />
+            {t("chat.messages.stepsCompleted", { count: m.stepsHistory!.length })}
+            {stepsExpanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+          </button>
+          {stepsExpanded && (
+            <div className="mt-2 flex flex-col gap-1">
+              {m.stepsHistory!.map((s, i) => {
+                const expanded = expandedStepRows.has(i);
+                return (
+                  <button
+                    type="button"
+                    key={i}
+                    onClick={() => toggleStepRow(i)}
+                    className="inline-flex max-w-full items-center gap-1.5 border border-line bg-soft px-2.5 py-1 text-left text-[11px] font-medium text-tertiary"
+                  >
+                    <Check className="h-3 w-3 shrink-0" />
+                    <span className={expanded ? "whitespace-normal break-words" : "min-w-0 truncate"}>{stepEntryLabel(s, t)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
       {!contentDuplicatesPendingQuestion && !contentDuplicatesContractReview && (
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
@@ -242,10 +328,25 @@ function AssistantMessage({
       </ReactMarkdown>
       )}
       {m.streaming && (
-        <span className="ml-1 inline-flex items-center gap-1.5 border border-brand-border bg-brand-soft px-2.5 py-1 text-[11px] font-medium text-brand">
-          <Loader2 className="h-3 w-3 animate-spin" />
-          {stepLabel(m, t)}
-        </span>
+        <div className="ml-1 mt-1 flex flex-col gap-1">
+          {(m.stepsHistory?.length ? m.stepsHistory : m.step ? [{ step: m.step, tool: m.stepTool, detail: m.stepDetail }] : []).map((s, i, arr) => {
+            const isCurrent = i === arr.length - 1;
+            const expanded = expandedStepRows.has(i);
+            return (
+              <button
+                type="button"
+                key={i}
+                onClick={() => toggleStepRow(i)}
+                className={`inline-flex max-w-full items-center gap-1.5 border px-2.5 py-1 text-left text-[11px] font-medium ${
+                  isCurrent ? "border-brand-border bg-brand-soft text-brand" : "border-line bg-soft text-tertiary"
+                }`}
+              >
+                {isCurrent ? <Loader2 className="h-3 w-3 shrink-0 animate-spin" /> : <Check className="h-3 w-3 shrink-0" />}
+                <span className={expanded ? "whitespace-normal break-words" : "min-w-0 truncate"}>{stepEntryLabel(s, t, isCurrent)}</span>
+              </button>
+            );
+          })}
+        </div>
       )}
       {dedupedSources.length > 0 && (
         <div className="mt-4 border-t border-line pt-3">
@@ -459,12 +560,25 @@ export default function MessageList({
 }: MessageListProps) {
   const { t } = useTranslation();
   const bottomRef = useRef<HTMLDivElement>(null);
+  const lastMessageRef = useRef<HTMLDivElement>(null);
+  const wasStreamingRef = useRef(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editContent, setEditContent] = useState("");
   const editTextareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    const last = messages[messages.length - 1];
+    const isStreaming = last?.streaming ?? false;
+    if (isStreaming) {
+      // Follow along while steps/content are still coming in.
+      bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    } else if (wasStreamingRef.current) {
+      // The final answer lands as one single block, not token-by-token --
+      // jumping to the very bottom would skip straight past all of it, so
+      // show the top of the just-finished message instead of its end.
+      lastMessageRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    wasStreamingRef.current = isStreaming;
   }, [messages]);
 
   if (messages.length === 0) {
@@ -518,7 +632,7 @@ export default function MessageList({
           const prevAgent = prevAssistantAgents[idx];
           const isHandoff = m.role === "assistant" && !!m.agent_id && prevAgent !== null && prevAgent !== m.agent_id;
           return (
-            <div key={m.id} className="group animate-fade-in-up">
+            <div key={m.id} ref={idx === messages.length - 1 ? lastMessageRef : undefined} className="group animate-fade-in-up">
               {isHandoff && (
                 <div className="mb-4 flex w-full items-center gap-3">
                   <div className="h-px flex-1 bg-line" />

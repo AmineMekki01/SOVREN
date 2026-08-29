@@ -14,6 +14,7 @@ from urllib.parse import urlsplit, urlunsplit
 import httpx
 import jmespath
 
+from langchain_core.callbacks.manager import adispatch_custom_event
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import StructuredTool
 from langgraph.graph import END, START, StateGraph
@@ -1928,6 +1929,14 @@ def make_agent_node(
                     last_user_msg = as_text(getattr(m, "content", ""))
                     break
 
+            async def _dispatch_progress(progress_event: dict) -> None:
+                try:
+                    await adispatch_custom_event(
+                        "progress", {"step": progress_event.get("step"), "detail": progress_event.get("detail")},
+                    )
+                except Exception:
+                    logger.debug("Failed to dispatch deep-research progress step event", exc_info=True)
+
             logger.info("Deep research agent=%s starting research", spec.slug)
             report_text = ""
             dr_sources: list[dict] = []
@@ -1940,6 +1949,8 @@ def make_agent_node(
                     report_text = event["content"]
                 elif event.get("type") == "sources":
                     dr_sources = event.get("sources", [])
+                elif event.get("type") == "progress":
+                    await _dispatch_progress(event)
                 elif event.get("type") == "clarification":
                     question = event.get("question", "")
                     logger.info("Deep research agent=%s clarification needed (SSE mode - auto-answering)", spec.slug)
@@ -1954,6 +1965,8 @@ def make_agent_node(
                             report_text = event2["content"]
                         elif event2.get("type") == "sources":
                             dr_sources = event2.get("sources", [])
+                        elif event2.get("type") == "progress":
+                            await _dispatch_progress(event2)
                         elif event2.get("type") == "error":
                             report_text = f"Deep research failed: {event2.get('detail', 'unknown error')}"
                 elif event.get("type") == "error":
@@ -2329,6 +2342,11 @@ def make_tools_node(
                 "result": "", "sources": [], "chart_updates": {},
                 "workflow_run": None, "pending_question": None,
             }
+
+            try:
+                await adispatch_custom_event("tool_call", {"tool": handler_name, "args": args})
+            except Exception:
+                logger.debug("Failed to dispatch tool_call step event for %s", handler_name, exc_info=True)
 
             try:
                 if handler_name == "retrieve":

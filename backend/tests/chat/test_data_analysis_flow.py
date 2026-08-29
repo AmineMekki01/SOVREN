@@ -61,7 +61,11 @@ async def data_analysis_env(monkeypatch, session_factory):
     # the tool result comes back) emits the final answer referencing the chart.
     tool_call_msg = AIMessage(
         content="",
-        tool_calls=[{"name": "execute_code", "args": {"code": "print('chart made')"}, "id": "call_1"}],
+        tool_calls=[{
+            "name": "execute_code",
+            "args": {"code": "print('chart made')", "task": "Chart total revenue by month"},
+            "id": "call_1",
+        }],
     )
     final_msg = AIMessage(content=FAKE_FINAL_REPLY)
 
@@ -129,6 +133,8 @@ async def test_data_analysis_agent_streams_and_persists_chart_data(client, auth_
     body = res.text
     assert "event: chart" in body
     assert "revenue" in body
+    assert '"step": "tool_call"' in body
+    assert "Chart total revenue by month" in body
 
     messages_res = await client.get(f"/api/conversations/{convo['id']}", headers=auth_headers)
     messages = messages_res.json()["messages"]
