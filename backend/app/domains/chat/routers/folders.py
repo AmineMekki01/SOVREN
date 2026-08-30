@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 
 from app.api.deps import CurrentUser, DbSession
-from app.models import Conversation, ConversationFolder
+from app.models import ConversationFolder
 from app.domains.chat.schemas import (
     ConversationFolderCreate,
     ConversationFolderOut,

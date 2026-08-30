@@ -6,7 +6,6 @@ from typing import Any
 
 import httpx
 
-from app.core.config import settings
 from app.core.tenant_context import get_current_tenant
 from app.db.session import tenant_scoped_session
 from app.models import Connector

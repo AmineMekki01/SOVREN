@@ -9,7 +9,6 @@ from app.core.config import settings
 from app.core.encryption import EncryptionService
 from app.db.celery_session import run_async
 from app.core.tenant_task import TenantTask
-from app.domains.chat.services.parsers import parse_upload
 from app.domains.knowledge.rag import RAGService, get_rag_service
 from app.domains.knowledge.sync.status import update_source_status
 

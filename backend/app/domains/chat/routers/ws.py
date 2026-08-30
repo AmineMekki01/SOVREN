@@ -160,7 +160,6 @@ async def _handle_message(
     """Handle a new user message - start deep research."""
     content = data.get("content", "")
     agent_slug = data.get("agent", "")
-    mode = data.get("mode", "auto")
 
     if not content or not agent_slug:
         await websocket.send_text(json.dumps({

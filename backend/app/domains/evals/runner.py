@@ -20,7 +20,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.agents.llm import get_chat_model
-from app.core.config import settings
 from app.core.tracing import new_langfuse_handler, trace_config, trace_url_for
 from app.models import AgentSkill
 

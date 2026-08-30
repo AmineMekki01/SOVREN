@@ -39,7 +39,7 @@ from app.domains.agents.deep_research_prompts import (
 from app.domains.agents.catalogue import DEFAULT_MODEL
 from app.domains.agents.content import as_text
 from app.domains.agents.llm import get_chat_model
-from app.domains.agents.tools import retrieve, web_search
+from app.domains.agents.tools import web_search
 from app.core.tracing import trace_config
 from app.domains.usage.services.token_tracker import record_usage as _record_token_usage
 

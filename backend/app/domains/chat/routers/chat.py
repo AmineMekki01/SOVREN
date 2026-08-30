@@ -1,4 +1,3 @@
-import asyncio
 import json
 import logging
 import uuid
@@ -284,7 +283,6 @@ def _make_stream_response(
             async for event in graph.astream_events(input_state, config, version="v2"):
                 kind = event.get("event")
                 name = event.get("name", "")
-                tags = event.get("tags") or []
 
                 if kind == "on_chain_start" and name == "router":
                     step_event = _step_event({"step": "routing"})

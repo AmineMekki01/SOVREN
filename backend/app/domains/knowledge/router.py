@@ -1,6 +1,5 @@
 """Knowledge sources admin API."""
 
-import uuid
 
 from fastapi import APIRouter, HTTPException, Request, status
 from sqlalchemy import func, select
@@ -9,7 +8,7 @@ from sqlalchemy.orm import selectinload
 from app.api.deps import AIAdminUser, DbSession
 from app.core.config import settings as app_settings
 from app.core.rate_limit import limiter
-from app.models import AgentSettings, Connector, KnowledgeSource
+from app.models import AgentSettings, KnowledgeSource
 from app.domains.knowledge.schemas import (
     KnowledgeSourceCreate,
     KnowledgeSourceOut,

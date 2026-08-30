@@ -1952,7 +1952,6 @@ def make_agent_node(
                 elif event.get("type") == "progress":
                     await _dispatch_progress(event)
                 elif event.get("type") == "clarification":
-                    question = event.get("question", "")
                     logger.info("Deep research agent=%s clarification needed (SSE mode - auto-answering)", spec.slug)
 
                     async for event2 in run_deep_research(
@@ -2319,7 +2318,6 @@ def make_tools_node(
         current_agent = state.get("current_agent", "general")
         cfg = agent_settings.get(current_agent, {})
         source_ids = cfg.get("connected_sources")
-        top_k = cfg.get("retrieval_top_k", 5)
         trace_id = state.get("trace_id")
 
         execute_calls = (state.get("_execute_code_calls") or 0) + (

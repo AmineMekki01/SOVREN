@@ -17,12 +17,10 @@ from app.api.deps import AIAdminUser, AnalystUser, CurrentUser, DbSession
 from app.domains.connectors.secret_schemas import DEFAULT_S3_REGION
 from app.domains.connectors.service import get_connector_credentials
 from app.models import (
-    Conversation,
     FeedbackAttachment,
     Message,
     MessageFeedback,
     UploadSettings,
-    User,
 )
 from app.domains.chat.schemas import (
     AgentFeedbackSummary,

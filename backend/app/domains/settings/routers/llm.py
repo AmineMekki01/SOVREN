@@ -1,11 +1,9 @@
 """Admin LLM settings API."""
 
-import httpx
 from fastapi import APIRouter
 from sqlalchemy import select
 
 from app.api.deps import AIAdminUser, DbSession
-from app.core.config import settings as app_settings
 from app.models import LLMSettings
 from app.domains.settings.schemas import (
     LLMSettingsOut,

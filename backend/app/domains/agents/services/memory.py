@@ -16,7 +16,7 @@ from qdrant_client import AsyncQdrantClient, models
 
 from app.domains.agents.content import as_text, strip_json_fence
 from app.domains.knowledge.qdrant_tenant import TENANT_KEY, TenantScopedQdrant
-from sqlalchemy import desc, or_, select
+from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.agents.catalogue import DEFAULT_MODEL

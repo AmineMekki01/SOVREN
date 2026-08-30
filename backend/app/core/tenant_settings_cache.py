@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.tracing import DEFAULT_TRACING_MODE
-from app.domains.agents.catalogue import DEFAULT_MODEL, EU_SOVEREIGN, FRONTIER
+from app.domains.agents.catalogue import DEFAULT_MODEL, EU_SOVEREIGN
 from app.models.llm_settings import LLMSettings
 from app.models.platform_llm_settings import PlatformLLMSettings
 

@@ -1,7 +1,6 @@
 """Celery tasks: purge expired chat attachments, and permanently erase a tenant."""
 
 import logging
-import uuid
 
 from app.celery_app import celery_app
 from app.db.celery_session import run_async

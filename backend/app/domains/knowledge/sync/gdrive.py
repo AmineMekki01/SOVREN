@@ -1,6 +1,5 @@
 """Google Drive connector: sync files from Drive folders into the knowledge base."""
 
-import io
 import json
 import logging
 import uuid

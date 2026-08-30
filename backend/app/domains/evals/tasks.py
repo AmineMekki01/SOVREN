@@ -6,7 +6,7 @@ import uuid
 from sqlalchemy import select
 
 from app.celery_app import celery_app
-from app.db.celery_session import get_celery_session_factory, run_async, tenant_scoped_session
+from app.db.celery_session import run_async, tenant_scoped_session
 from app.models import (
     AgentEvalRun, AgentEvalResult, AgentEvalSchedule, AgentEvalTest, AgentEvalTestSet,
     AgentSettings,

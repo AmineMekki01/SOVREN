@@ -1,6 +1,6 @@
 """Admin agent template gallery API."""
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import select
 
 from app.api.deps import AIAdminUser, DbSession
