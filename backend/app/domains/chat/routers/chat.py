@@ -151,6 +151,38 @@ def _describe_tool_call(tool_name: str, args: dict) -> str | None:
     return detail
 
 
+def _step_payload_for(event: dict, agent_slugs: set[str], draft_registry: dict) -> dict | None:
+    """Map one astream_events event to a live 'step' payload, or None if it isn't one.
+
+    Kept free of the surrounding SSE/persistence machinery so step behavior is
+    unit-testable without driving a whole graph run. Dedup stays with the
+    caller, since that is stateful across events.
+    """
+    kind = event.get("event")
+    name = event.get("name", "")
+
+    if kind == "on_chain_start":
+        if name == "router":
+            return {"step": "routing"}
+        if name == "reflect":
+            return {"step": "verifying"}
+    if kind in ("on_chain_start", "on_chain_stream") and name in agent_slugs:
+        spec = draft_registry.get(name)
+        return {"step": "thinking", "detail": spec.name if spec else None}
+    if kind == "on_custom_event":
+        data = event.get("data") or {}
+        if name == "progress":
+            return {"step": data.get("step"), "detail": data.get("detail")}
+        if name == "tool_call":
+            tool_name = data.get("tool") or ""
+            return {
+                "step": "tool_call",
+                "tool": tool_name,
+                "detail": _describe_tool_call(tool_name, data.get("args") or {}),
+            }
+    return None
+
+
 def _make_stream_response(
     *,
     conversation_id: uuid.UUID,
@@ -284,11 +316,13 @@ def _make_stream_response(
                 kind = event.get("event")
                 name = event.get("name", "")
 
-                if kind == "on_chain_start" and name == "router":
-                    step_event = _step_event({"step": "routing"})
+                step_payload = _step_payload_for(event, agent_slugs, draft_registry)
+                if step_payload:
+                    step_event = _step_event(step_payload)
                     if step_event:
                         yield step_event
-                elif kind == "on_chain_start" and name == "tools":
+
+                if kind == "on_chain_start" and name == "tools":
                     tool_input = event.get("data", {}).get("input", {})
                     state_tools = tool_input.get("messages", []) if isinstance(tool_input, dict) else []
                     for msg in state_tools:
@@ -303,30 +337,6 @@ def _make_stream_response(
                                     "timestamp": datetime.now().isoformat(),
                                     "status": "started",
                                 })
-                elif kind == "on_chain_start" and name == "reflect":
-                    step_event = _step_event({"step": "verifying"})
-                    if step_event:
-                        yield step_event
-                elif kind in ("on_chain_start", "on_chain_stream") and name in agent_slugs:
-                    agent_spec = draft_registry.get(name)
-                    step_event = _step_event({"step": "thinking", "detail": agent_spec.name if agent_spec else None})
-                    if step_event:
-                        yield step_event
-                elif kind == "on_custom_event" and name == "progress":
-                    custom_data = event.get("data") or {}
-                    step_event = _step_event({"step": custom_data.get("step"), "detail": custom_data.get("detail")})
-                    if step_event:
-                        yield step_event
-                elif kind == "on_custom_event" and name == "tool_call":
-                    custom_data = event.get("data") or {}
-                    tool_name = custom_data.get("tool") or ""
-                    step_event = _step_event({
-                        "step": "tool_call",
-                        "tool": tool_name,
-                        "detail": _describe_tool_call(tool_name, custom_data.get("args") or {}),
-                    })
-                    if step_event:
-                        yield step_event
                 elif kind == "on_chain_end":
                     output = event.get("data", {}).get("output", {})
                     if isinstance(output, dict):

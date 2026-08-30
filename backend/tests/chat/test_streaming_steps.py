@@ -15,7 +15,7 @@ from app.domains.agents import llm as llm_module
 from app.domains.agents.registry import AgentSpec
 from app.domains.agents.runtime import AgentRuntime
 from app.domains.chat.routers import chat as chat_module
-from app.domains.chat.routers.chat import _describe_tool_call
+from app.domains.chat.routers.chat import _describe_tool_call, _step_payload_for
 from app.main import app as fastapi_app
 from app.models import AgentSettings
 
@@ -61,6 +61,50 @@ def test_describe_tool_call_extracts_schema_table_for_dynamic_snowflake_tools():
         "snowflake_acme_finance_describe_table", {"schema_name": "public", "table": "invoices"}
     ) == "public.invoices"
     assert _describe_tool_call("acme-finance-db_describe_table", {"schema_name": "raw", "table": "orders"}) == "raw.orders"
+
+
+def test_step_payload_for_maps_node_starts_to_their_step():
+    assert _step_payload_for({"event": "on_chain_start", "name": "router"}, set(), {}) == {"step": "routing"}
+    assert _step_payload_for({"event": "on_chain_start", "name": "reflect"}, set(), {}) == {"step": "verifying"}
+
+
+def test_step_payload_for_names_the_thinking_agent():
+    class _Spec:
+        name = "Data Analyst"
+
+    payload = _step_payload_for(
+        {"event": "on_chain_start", "name": "analyst"}, {"analyst"}, {"analyst": _Spec()}
+    )
+    assert payload == {"step": "thinking", "detail": "Data Analyst"}
+
+
+def test_step_payload_for_maps_custom_tool_call_to_tool_and_detail():
+    event = {
+        "event": "on_custom_event",
+        "name": "tool_call",
+        "data": {"tool": "web_search", "args": {"query": "vendor liability caps"}},
+    }
+    assert _step_payload_for(event, set(), {}) == {
+        "step": "tool_call", "tool": "web_search", "detail": "vendor liability caps",
+    }
+
+
+def test_step_payload_for_forwards_deep_research_progress():
+    event = {
+        "event": "on_custom_event",
+        "name": "progress",
+        "data": {"step": "planning", "detail": "Creating research plan..."},
+    }
+    assert _step_payload_for(event, set(), {}) == {"step": "planning", "detail": "Creating research plan..."}
+
+
+def test_step_payload_for_ignores_events_that_are_not_steps():
+    """The tools node start carries the tool_calls_log accumulation but must
+    not emit a step of its own -- the custom tool_call event does that, with
+    the real tool name."""
+    assert _step_payload_for({"event": "on_chain_start", "name": "tools"}, set(), {}) is None
+    assert _step_payload_for({"event": "on_chain_end", "name": "router"}, set(), {}) is None
+    assert _step_payload_for({"event": "on_chat_model_stream", "name": "x"}, set(), {}) is None
 
 
 def test_describe_tool_call_never_shows_sql_or_table_lists():
