@@ -59,6 +59,13 @@ async def execute_code(
     answer, call `save_chart(fig, id="some_id")` with a Plotly figure, then
     reference it in your final answer as `![description](chart:some_id)`.
 
+    Charts render inside a chat column, not a dashboard page. Give each
+    chart its own figure and its own save_chart call with a distinct id --
+    never combine several panels into one figure with make_subplots, and
+    never set width or height on the layout, since the UI sizes the chart
+    to the column. For a multi-part answer, save several charts and place
+    each one next to the text that discusses it.
+
     Returns the code's stdout, or a Python traceback if it raised -- read
     the traceback and retry with corrected code if it failed.
     """

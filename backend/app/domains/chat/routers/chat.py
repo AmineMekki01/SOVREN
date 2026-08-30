@@ -48,6 +48,22 @@ _TOOL_DETAIL_ARG = {
 # unusually verbose model response can put into a step event.
 _MAX_STEP_DETAIL_LEN = 300
 
+_SPREADSHEET_MIMES = (
+    "text/csv",
+    "application/vnd.ms-excel",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+)
+
+
+def _spreadsheet_refs(attachments) -> list[dict]:
+    """The subset of attachments the sandbox can load as dataframes."""
+    return [
+        {"id": str(att.id), "filename": att.filename, "s3_bucket": att.s3_bucket, "s3_key": att.s3_key}
+        for att in attachments
+        if (att.mime_type or "").lower() in _SPREADSHEET_MIMES
+        or att.filename.lower().endswith((".csv", ".xlsx", ".xls"))
+    ]
+
 
 @router.get("/agents", response_model=list[AgentOut])
 async def list_agents(user: CurrentUser, db: DbSession) -> list[AgentOut]:
@@ -695,14 +711,7 @@ async def chat_stream(
     if body.attachment_ids:
         new_attachments = [att for att in all_attachments if att.id in body.attachment_ids]
         if is_data_analysis_agent:
-            pending_attachments = [
-                {"id": str(att.id), "filename": att.filename, "s3_bucket": att.s3_bucket, "s3_key": att.s3_key}
-                for att in new_attachments
-                if (att.mime_type or "").lower() in (
-                    "text/csv", "application/vnd.ms-excel",
-                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                ) or att.filename.lower().endswith((".csv", ".xlsx", ".xls"))
-            ]
+            pending_attachments = _spreadsheet_refs(new_attachments)
         elif is_legal_agent and new_attachments:
             first = new_attachments[0]
             pending_contract_review = {"filename": first.filename, "extracted_text": first.extracted_text or ""}
@@ -734,6 +743,9 @@ async def chat_stream(
         len(llm_content),
         llm_content[:500],
     )
+
+    if is_data_analysis_agent and not pending_attachments:
+        pending_attachments = _spreadsheet_refs(all_attachments)
 
     return _make_stream_response(
         conversation_id=conversation_id,
@@ -1008,6 +1020,14 @@ async def regenerate_response(
         elif m.role == "assistant" and m.status == "success":
             history_messages.append(AIMessage(content=m.content))
 
+    pending_attachments = []
+    if agent_row is not None and agent_row.agent_type == "data_analysis":
+        pending_attachments = _spreadsheet_refs((await db.execute(
+            select(ChatAttachment)
+            .where(ChatAttachment.conversation_id == conversation.id)
+            .order_by(ChatAttachment.created_at.asc())
+        )).scalars().all())
+
     return _make_stream_response(
         conversation_id=conversation_id,
         agent=agent,
@@ -1026,6 +1046,7 @@ async def regenerate_response(
         needs_title=needs_title,
         title_content=last_user_msg.content,
         input_messages=history_messages,
+        pending_attachments=pending_attachments,
     )
 
 
@@ -1141,6 +1162,14 @@ async def edit_message(
         elif m.role == "assistant" and m.status == "success":
             history_messages.append(AIMessage(content=m.content))
 
+    pending_attachments = []
+    if agent_row is not None and agent_row.agent_type == "data_analysis":
+        pending_attachments = _spreadsheet_refs((await db.execute(
+            select(ChatAttachment)
+            .where(ChatAttachment.conversation_id == conversation.id)
+            .order_by(ChatAttachment.created_at.asc())
+        )).scalars().all())
+
     return _make_stream_response(
         conversation_id=conversation_id,
         agent=agent,
@@ -1159,6 +1188,7 @@ async def edit_message(
         needs_title=needs_title,
         title_content=body.content,
         input_messages=history_messages,
+        pending_attachments=pending_attachments,
     )
 
 

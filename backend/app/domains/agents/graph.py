@@ -1701,13 +1701,21 @@ def _build_standard_agent_node(
             dynamic_prompt = dynamic_prompt + skills_block
 
         pending_attachments = state.get("pending_attachments") or []
+        if agent_type == "data_analysis":
+            logger.info("Agent[%s] pending_attachments=%d", spec.slug, len(pending_attachments))
         if agent_type == "data_analysis" and pending_attachments:
             schema_summary = await run_schema_inspect(pending_attachments)
+            frame_keys = ", ".join(
+                f'dataframes["{a["filename"]}"]' for a in pending_attachments
+            )
             dynamic_prompt = dynamic_prompt + (
                 "\n\n## Uploaded Data Schema\n"
                 "The user uploaded spreadsheet(s). Here is their real structure -- "
                 "use these exact column names, never guess:\n\n"
                 f"{schema_summary}\n"
+                f"\nAccess the data as: {frame_keys}. The key is the filename "
+                "including its extension. `df` is bound only when exactly one "
+                "file was uploaded; with more than one it is None.\n"
             )
         user_allowed = state.get("user_allowed_slugs")
         accessible_names = [registry[slug].name for slug in (user_allowed or []) if slug in registry]
@@ -2238,9 +2246,11 @@ async def run_schema_inspect(attachments: list[dict]) -> str:
     """Runs the fixed inspect script through the sandbox and returns a
     grounding-context string. Not a tool call -- this happens automatically,
     the LLM never chooses to invoke it."""
+    names = [a["filename"] for a in attachments]
     try:
         s3_client = await resolve_s3_upload_client()
     except RuntimeError as exc:
+        logger.warning("Schema inspect: no S3 client for %s: %s", names, exc)
         return f"(Could not inspect uploaded data: {exc})"
 
     dataframe_refs = build_dataframe_refs(
@@ -2248,10 +2258,11 @@ async def run_schema_inspect(attachments: list[dict]) -> str:
         get_url=lambda b, k: presigned_get_url(s3_client, b, k),
         put_url=lambda b, k: presigned_put_url(s3_client, b, k),
     )
-    names = [a["filename"] for a in attachments]
     result = await call_sandbox(code=build_inspect_script(names), dataframe_refs=dataframe_refs)
     if result.get("error"):
+        logger.warning("Schema inspect failed for %s (%d refs): %s", names, len(dataframe_refs), result["error"])
         return f"(Could not inspect uploaded data: {result['error']})"
+    logger.info("Schema inspect ok for %s: %d chars", names, len(result.get("stdout") or ""))
     summary = result.get("stdout") or "(no schema information returned)"
     truncated_names = [name for name, was_truncated in (result.get("truncated") or {}).items() if was_truncated]
     if truncated_names:
