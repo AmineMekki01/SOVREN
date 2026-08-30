@@ -386,6 +386,37 @@ describe("ChatPage", () => {
     );
   });
 
+  it("wires every shared stream handler onto the placeholder message", async () => {
+    const user = userEvent.setup();
+    const send = vi.fn().mockImplementation(async (_conversationId, _content, _agent, _isNew, _mode, callbacks) => {
+      // All six handlers the shared factory provides must stay wired, and each
+      // must land on the placeholder message rather than some other row.
+      for (const name of ["onAgent", "onToken", "onStep", "onSources", "onChart", "onError"]) {
+        expect(typeof callbacks[name]).toBe("function");
+      }
+      callbacks.onToken("partial answer");
+      callbacks.onStep({ step: "tool_call", tool: "web_search", detail: "vendor liability caps" });
+    });
+    vi.mocked(useChatStream).mockReturnValue({
+      send,
+      stop: vi.fn(),
+      streaming: false,
+      regenerate: vi.fn(),
+      editMessage: vi.fn(),
+      answerPendingQuestion: vi.fn(),
+    });
+    vi.mocked(api.createConversation).mockResolvedValue(makeConversation({ id: "new-conv" }));
+    renderAt("/");
+
+    await screen.findByText("chat.page.eyebrowAgent");
+    await user.type(screen.getByPlaceholderText("chat.composer.messagePlaceholder"), "Hello there");
+    await user.click(screen.getByRole("button", { name: "chat.composer.sendMessage" }));
+
+    await waitFor(() => expect(send).toHaveBeenCalled());
+    expect(await screen.findByText("partial answer")).toBeInTheDocument();
+    expect(await screen.findByText("chat.messages.stepToolWebSearch…")).toBeInTheDocument();
+  });
+
   it("appends a new pending-question card when the done event carries one mid-turn", async () => {
     const user = userEvent.setup();
     const send = vi.fn().mockImplementation(async (_conversationId, _content, _agent, _isNew, _mode, callbacks) => {

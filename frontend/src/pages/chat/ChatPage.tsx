@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Loader2, Brain, FlaskConical } from "lucide-react";
@@ -22,6 +22,29 @@ import { useAuth } from "@/stores/auth";
  * done, not just the latest step. */
 function appendStep(m: DisplayMessage, s: StepPayload): DisplayMessage {
   return { ...m, step: s.step, stepTool: s.tool, stepDetail: s.detail, stepsHistory: [...(m.stepsHistory ?? []), s] };
+}
+
+function placeholderStreamHandlers(
+  placeholderId: string,
+  setMessages: Dispatch<SetStateAction<DisplayMessage[]>>,
+) {
+  const patch = (fn: (m: DisplayMessage) => DisplayMessage) =>
+    setMessages((ms) => ms.map((m) => (m.id === placeholderId ? fn(m) : m)));
+  return {
+    onAgent: (slug: string) => patch((m) => ({ ...m, agent_id: slug })),
+    onToken: (delta: string) => patch((m) => ({ ...m, content: m.content + delta })),
+    onStep: (s: StepPayload) => patch((m) => appendStep(m, s)),
+    onSources: (sources: SourceInfo[]) => patch((m) => ({ ...m, sources })),
+    onChart: (charts: Record<string, unknown>) => patch((m) => ({ ...m, chart_data: charts })),
+    onError: (detail: string) =>
+      patch((m) => ({
+        ...m,
+        content: `⚠️ ${detail}`,
+        status: "error" as const,
+        streaming: false,
+        step: undefined,
+      })),
+  };
 }
 
 export default function ChatPage() {
@@ -366,35 +389,7 @@ export default function ChatPage() {
     }
 
     await send(conversationId, content.trim(), agent, isForced, mode, {
-      onAgent: (slug) => {
-        setMessages((ms) =>
-          ms.map((m) => (m.id === placeholderId ? { ...m, agent_id: slug } : m))
-        );
-      },
-      onToken: (delta) =>
-        setMessages((ms) =>
-          ms.map((m) =>
-            m.id === placeholderId ? { ...m, content: m.content + delta } : m
-          )
-        ),
-      onStep: (stepPayload) =>
-        setMessages((ms) =>
-          ms.map((m) =>
-            m.id === placeholderId ? appendStep(m, stepPayload) : m
-          )
-        ),
-      onSources: (sources) =>
-        setMessages((ms) =>
-          ms.map((m) =>
-            m.id === placeholderId ? { ...m, sources } : m
-          )
-        ),
-      onChart: (charts) =>
-        setMessages((ms) =>
-          ms.map((m) =>
-            m.id === placeholderId ? { ...m, chart_data: charts } : m
-          )
-        ),
+      ...placeholderStreamHandlers(placeholderId, setMessages),
       onContractReview: (review) =>
         setMessages((ms) =>
           ms.map((m) =>
@@ -422,14 +417,6 @@ export default function ChatPage() {
             c.id === conversationId ? { ...c, title } : c
           )
         ),
-      onError: (detail) =>
-        setMessages((ms) =>
-          ms.map((m) =>
-            m.id === placeholderId
-              ? { ...m, content: `⚠️ ${detail}`, status: "error", streaming: false, step: undefined }
-              : m
-          )
-        ),
     }, attachmentIds, testDraft);
   }
 
@@ -452,35 +439,7 @@ export default function ChatPage() {
     });
 
     await regenerate(activeId, mode, {
-      onAgent: (slug) => {
-        setMessages((ms) =>
-          ms.map((m) => (m.id === placeholderId ? { ...m, agent_id: slug } : m))
-        );
-      },
-      onToken: (delta) =>
-        setMessages((ms) =>
-          ms.map((m) =>
-            m.id === placeholderId ? { ...m, content: m.content + delta } : m
-          )
-        ),
-      onStep: (stepPayload) =>
-        setMessages((ms) =>
-          ms.map((m) =>
-            m.id === placeholderId ? appendStep(m, stepPayload) : m
-          )
-        ),
-      onSources: (sources) =>
-        setMessages((ms) =>
-          ms.map((m) =>
-            m.id === placeholderId ? { ...m, sources } : m
-          )
-        ),
-      onChart: (charts) =>
-        setMessages((ms) =>
-          ms.map((m) =>
-            m.id === placeholderId ? { ...m, chart_data: charts } : m
-          )
-        ),
+      ...placeholderStreamHandlers(placeholderId, setMessages),
       onDone: ({ message_id, title, has_trace, workflow_runs, new_pending_question }) => {
         setMessages((ms) =>
           ms.map((m) =>
@@ -500,14 +459,6 @@ export default function ChatPage() {
         setConversations((cs) =>
           cs.map((c) =>
             c.id === activeId ? { ...c, title } : c
-          )
-        ),
-      onError: (detail) =>
-        setMessages((ms) =>
-          ms.map((m) =>
-            m.id === placeholderId
-              ? { ...m, content: `⚠️ ${detail}`, status: "error", streaming: false, step: undefined }
-              : m
           )
         ),
     });
@@ -532,35 +483,7 @@ export default function ChatPage() {
     });
 
     await editMessage(activeId, messageId, newContent, mode, {
-      onAgent: (slug) => {
-        setMessages((ms) =>
-          ms.map((m) => (m.id === placeholderId ? { ...m, agent_id: slug } : m))
-        );
-      },
-      onToken: (delta) =>
-        setMessages((ms) =>
-          ms.map((m) =>
-            m.id === placeholderId ? { ...m, content: m.content + delta } : m
-          )
-        ),
-      onStep: (stepPayload) =>
-        setMessages((ms) =>
-          ms.map((m) =>
-            m.id === placeholderId ? appendStep(m, stepPayload) : m
-          )
-        ),
-      onSources: (sources) =>
-        setMessages((ms) =>
-          ms.map((m) =>
-            m.id === placeholderId ? { ...m, sources } : m
-          )
-        ),
-      onChart: (charts) =>
-        setMessages((ms) =>
-          ms.map((m) =>
-            m.id === placeholderId ? { ...m, chart_data: charts } : m
-          )
-        ),
+      ...placeholderStreamHandlers(placeholderId, setMessages),
       onDone: ({ message_id, title, has_trace, workflow_runs, new_pending_question }) => {
         setMessages((ms) =>
           ms.map((m) =>
@@ -580,14 +503,6 @@ export default function ChatPage() {
         setConversations((cs) =>
           cs.map((c) =>
             c.id === activeId ? { ...c, title } : c
-          )
-        ),
-      onError: (detail) =>
-        setMessages((ms) =>
-          ms.map((m) =>
-            m.id === placeholderId
-              ? { ...m, content: `⚠️ ${detail}`, status: "error", streaming: false, step: undefined }
-              : m
           )
         ),
     });
@@ -611,35 +526,7 @@ export default function ChatPage() {
     ]);
 
     await answerPendingQuestion(activeId, answer, {
-      onAgent: (slug) => {
-        setMessages((ms) =>
-          ms.map((m) => (m.id === placeholderId ? { ...m, agent_id: slug } : m))
-        );
-      },
-      onToken: (delta) =>
-        setMessages((ms) =>
-          ms.map((m) =>
-            m.id === placeholderId ? { ...m, content: m.content + delta } : m
-          )
-        ),
-      onStep: (stepPayload) =>
-        setMessages((ms) =>
-          ms.map((m) =>
-            m.id === placeholderId ? appendStep(m, stepPayload) : m
-          )
-        ),
-      onSources: (sources) =>
-        setMessages((ms) =>
-          ms.map((m) =>
-            m.id === placeholderId ? { ...m, sources } : m
-          )
-        ),
-      onChart: (charts) =>
-        setMessages((ms) =>
-          ms.map((m) =>
-            m.id === placeholderId ? { ...m, chart_data: charts } : m
-          )
-        ),
+      ...placeholderStreamHandlers(placeholderId, setMessages),
       onDone: ({ message_id, title, has_trace, workflow_runs, new_pending_question }) => {
         setMessages((ms) => {
           const placeholder = ms.find((m) => m.id === placeholderId);
@@ -663,14 +550,6 @@ export default function ChatPage() {
         setConversations((cs) =>
           cs.map((c) =>
             c.id === activeId ? { ...c, title } : c
-          )
-        ),
-      onError: (detail) =>
-        setMessages((ms) =>
-          ms.map((m) =>
-            m.id === placeholderId
-              ? { ...m, content: `⚠️ ${detail}`, status: "error", streaming: false, step: undefined }
-              : m
           )
         ),
     });
