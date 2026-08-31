@@ -510,3 +510,62 @@ async def test_snowflake_tool_dispatches_only_argument_payload(monkeypatch):
     fake_tool.ainvoke.assert_awaited_once_with({"sql": "SELECT 1"})
     audit.assert_awaited_once()
     assert result["messages"][0].content == "[{\"REGION\": \"West\"}]"
+
+
+async def test_each_builtin_tool_name_routes_to_its_own_handler(monkeypatch):
+    """Characterization for the dispatch-table refactor: every builtin name
+    must still reach its own executor. A registry keyed on the wrong name,
+    or a branch lost while moving it, shows up here as the wrong text coming
+    back (or an 'unknown tool' error)."""
+    fake_retrieve = MagicMock()
+    fake_retrieve.ainvoke = AsyncMock(return_value=json.dumps({"text": "RETRIEVED", "sources": []}))
+    fake_web = MagicMock()
+    fake_web.ainvoke = AsyncMock(return_value=json.dumps({"text": "SEARCHED", "sources": []}))
+    fake_jira_get = MagicMock()
+    fake_jira_get.ainvoke = AsyncMock(return_value="JIRA_ONE")
+    fake_jira_mine = MagicMock()
+    fake_jira_mine.ainvoke = AsyncMock(return_value="JIRA_MINE")
+    monkeypatch.setitem(graph_module._TOOL_REGISTRY, "retrieve", fake_retrieve)
+    monkeypatch.setitem(graph_module._TOOL_REGISTRY, "web_search", fake_web)
+    monkeypatch.setitem(graph_module._TOOL_REGISTRY, "get_jira_ticket", fake_jira_get)
+    monkeypatch.setitem(graph_module._TOOL_REGISTRY, "get_my_jira_tickets", fake_jira_mine)
+
+    node = graph_module.make_tools_node(agent_settings={"general": {}})
+
+    cases = [
+        ("retrieve", {"query": "q"}, "RETRIEVED"),
+        ("web_search", {"query": "q"}, "SEARCHED"),
+        ("get_jira_ticket", {"ticket_key": "IT-1"}, "JIRA_ONE"),
+        ("get_my_jira_tickets", {}, "JIRA_MINE"),
+    ]
+    for tool_name, args, expected in cases:
+        out = await node({
+            "messages": [_ai_message_calling(tool_name, args)],
+            "current_agent": "general",
+            "trace_id": "t",
+            "sources": [],
+        })
+        content = "".join(m.content for m in out["messages"] if isinstance(m, ToolMessage))
+        assert expected in content, f"{tool_name} did not reach its handler, got: {content!r}"
+
+
+async def test_tool_handler_lookup_aliases_a_renamed_tool_to_its_builtin(monkeypatch):
+    """tool_handler_lookup maps an agent's custom tool name onto a builtin
+    handler. The registry refactor must key on the resolved handler_name,
+    not the raw call name, or every aliased tool falls through to unknown."""
+    fake_web = MagicMock()
+    fake_web.ainvoke = AsyncMock(return_value=json.dumps({"text": "SEARCHED", "sources": []}))
+    monkeypatch.setitem(graph_module._TOOL_REGISTRY, "web_search", fake_web)
+
+    node = graph_module.make_tools_node(
+        agent_settings={"general": {}},
+        tool_handler_lookup={"general": {"company_search": "web_search"}},
+    )
+    out = await node({
+        "messages": [_ai_message_calling("company_search", {"query": "q"})],
+        "current_agent": "general",
+        "trace_id": "t",
+        "sources": [],
+    })
+    content = "".join(m.content for m in out["messages"] if isinstance(m, ToolMessage))
+    assert "SEARCHED" in content, f"aliased tool did not reach the builtin handler: {content!r}"
