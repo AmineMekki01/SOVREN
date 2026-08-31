@@ -3,6 +3,7 @@ from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import MemorySaver
 
+from app.domains.agents import background as background_module
 from app.domains.agents import graph as graph_module
 from app.domains.agents import llm as llm_module
 from app.domains.agents.registry import AgentSpec
@@ -171,7 +172,6 @@ async def test_chat_stream_threads_agent_message_id_into_memory_post_processing(
     """
     import asyncio
 
-    from app.domains.agents import graph as graph_module
 
     captured: dict = {}
 
@@ -182,7 +182,9 @@ async def test_chat_stream_threads_agent_message_id_into_memory_post_processing(
         captured["agent_message_id"] = agent_message_id
         captured["conversation_id"] = conversation_id
 
-    monkeypatch.setattr(graph_module, "_run_memory_post_processing", fake_post_processing)
+    monkeypatch.setattr(
+        "app.domains.agents.memory_nodes._run_memory_post_processing", fake_post_processing
+    )
 
     convo = (await client.post("/api/conversations", headers=auth_headers)).json()
 
@@ -193,7 +195,7 @@ async def test_chat_stream_threads_agent_message_id_into_memory_post_processing(
     )
     assert res.status_code == 200
 
-    pending = [t for t in graph_module._BACKGROUND_TASKS if not t.done()]
+    pending = [t for t in background_module._BACKGROUND_TASKS if not t.done()]
     if pending:
         await asyncio.gather(*pending)
 

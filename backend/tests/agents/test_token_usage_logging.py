@@ -5,6 +5,7 @@ or above (see app.domains.agents.graph)."""
 import asyncio
 from types import SimpleNamespace
 
+from app.domains.agents import background as background_module
 from app.domains.agents import graph as graph_module
 from app.domains.agents.graph import (
     _extract_and_record_tokens,
@@ -47,7 +48,7 @@ async def test_extract_and_record_tokens_holds_a_reference_via_spawn_background(
     garbage-collected before it completes (per asyncio's own docs) -- these
     tasks feed TokenUsage rows that drive tenant credit billing, so a GC'd
     task here is a silent billing-accuracy gap. Must go through
-    _spawn_background, which holds it in _BACKGROUND_TASKS until done."""
+    spawn_background, which holds it in _BACKGROUND_TASKS until done."""
     recorded = {}
 
     async def fake_record_token_usage(**kwargs):
@@ -58,9 +59,9 @@ async def test_extract_and_record_tokens_holds_a_reference_via_spawn_background(
     response = SimpleNamespace(usage_metadata={"input_tokens": 5, "output_tokens": 3})
     state = {"user_id": "u1", "conversation_id": "c1"}
 
-    before = set(graph_module._BACKGROUND_TASKS)
+    before = set(background_module._BACKGROUND_TASKS)
     _extract_and_record_tokens(response, "chat", "gpt-4", state)
-    new_tasks = graph_module._BACKGROUND_TASKS - before
+    new_tasks = background_module._BACKGROUND_TASKS - before
     assert len(new_tasks) == 1
 
     await asyncio.gather(*new_tasks)
@@ -82,9 +83,9 @@ async def test_record_usage_from_context_holds_a_reference_via_spawn_background(
     try:
         response = SimpleNamespace(usage_metadata={"input_tokens": 7, "output_tokens": 2})
 
-        before = set(graph_module._BACKGROUND_TASKS)
+        before = set(background_module._BACKGROUND_TASKS)
         _record_usage_from_context(response, "gpt-4")
-        new_tasks = graph_module._BACKGROUND_TASKS - before
+        new_tasks = background_module._BACKGROUND_TASKS - before
         assert len(new_tasks) == 1
 
         await asyncio.gather(*new_tasks)

@@ -99,8 +99,8 @@ async def maybe_alert_threshold(plan, used_pct: float) -> None:
         await session.commit()
     if result.rowcount == 0:
         return
-    from app.domains.agents.graph import _spawn_background
-    _spawn_background(send_credit_alert(
+    from app.domains.agents.background import spawn_background
+    spawn_background(send_credit_alert(
         plan.tenant_id, type="credit_threshold",
         title=f"{round(used_pct)}% of Sovren credits used",
         body=f"Your organization has used {round(used_pct)}% of its monthly Sovren credits.",
@@ -129,8 +129,8 @@ async def maybe_alert_cutoff(plan) -> None:
         " Overage is enabled, so usage is continuing." if plan.overage_enabled
         else " Further messages are blocked until next month or overage is enabled."
     )
-    from app.domains.agents.graph import _spawn_background
-    _spawn_background(send_credit_alert(
+    from app.domains.agents.background import spawn_background
+    spawn_background(send_credit_alert(
         plan.tenant_id, type="credit_exhausted",
         title="Sovren credits exhausted",
         body=f"Your organization has used 100% of its monthly Sovren credits.{overage_note}",

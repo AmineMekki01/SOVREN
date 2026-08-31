@@ -789,10 +789,10 @@ async def answer_pending_question(
     or persists the next pending question (workflow paused again) -- see
     docs/superpowers/specs/2026-08-10-ask-user-workflow-node-design.md.
     """
+    from app.domains.agents.background import spawn_background
     from app.domains.agents.graph import (
         _create_pending_question_records,
         _persist_workflow_run_result,
-        _spawn_background,
         reset_workflow_usage_context,
         resume_workflow_run,
         set_workflow_usage_context,
@@ -871,7 +871,7 @@ async def answer_pending_question(
         {"node_id": s["node_id"], "label": s["label"], "reason": s["reason"]}
         for s in result.step_trace if s["status"] != "ok"
     ]
-    _spawn_background(_persist_workflow_run_result(agent_slug, workflow_slug, skipped_steps))
+    spawn_background(_persist_workflow_run_result(agent_slug, workflow_slug, skipped_steps))
 
     registry_keys = list(runtime.agent_registry.keys())
     default_agent = registry_keys[0] if registry_keys else ""

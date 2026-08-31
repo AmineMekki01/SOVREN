@@ -12,6 +12,7 @@ from app.domains.agents.graph import (
     make_memory_pre_node,
     make_router_node,
 )
+from app.domains.agents import background as background_module
 from app.domains.agents.registry import AgentSpec
 
 
@@ -130,7 +131,7 @@ async def test_memory_check_node_flags_conflict(monkeypatch):
     async def fake_check(user_msg, draft, memory_ctx, commitment_ctx):
         return True, "called them the wrong name"
 
-    monkeypatch.setattr("app.domains.agents.graph._check_response_consistency", fake_check)
+    monkeypatch.setattr("app.domains.agents.memory_nodes._check_response_consistency", fake_check)
 
     node = make_memory_check_node("chat")
     state = {
@@ -149,7 +150,7 @@ async def test_memory_check_node_no_conflict(monkeypatch):
     async def fake_check(user_msg, draft, memory_ctx, commitment_ctx):
         return False, ""
 
-    monkeypatch.setattr("app.domains.agents.graph._check_response_consistency", fake_check)
+    monkeypatch.setattr("app.domains.agents.memory_nodes._check_response_consistency", fake_check)
 
     node = make_memory_check_node("chat")
     state = {
@@ -163,7 +164,7 @@ async def test_memory_check_node_no_conflict(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_check_response_consistency_skips_without_known_context():
-    from app.domains.agents.graph import _check_response_consistency
+    from app.domains.agents.memory_nodes import _check_response_consistency
 
     conflict, reason = await _check_response_consistency("hi", "hello", "", "")
     assert conflict is False
@@ -175,14 +176,14 @@ async def test_check_response_consistency_handles_markdown_fenced_response(monke
     """Test that the consistency check can handle markdown fenced JSON responses."""
     from unittest.mock import AsyncMock, MagicMock
 
-    from app.domains.agents.graph import _check_response_consistency
+    from app.domains.agents.memory_nodes import _check_response_consistency
 
     mock_response = MagicMock()
     mock_response.content = '```json\n{"conflict": true, "reason": "Said a different name"}\n```'
     mock_llm = AsyncMock()
     mock_llm.ainvoke = AsyncMock(return_value=mock_response)
-    monkeypatch.setattr("app.domains.agents.graph.get_chat_model", lambda *a, **kw: mock_llm)
-    monkeypatch.setattr("app.domains.agents.graph.resolve_internal_model", AsyncMock(return_value="test-model"))
+    monkeypatch.setattr("app.domains.agents.memory_nodes.get_chat_model", lambda *a, **kw: mock_llm)
+    monkeypatch.setattr("app.domains.agents.memory_nodes.resolve_internal_model", AsyncMock(return_value="test-model"))
 
     conflict, reason = await _check_response_consistency(
         "what's my name?", "Hi Bob!", "User's name is Amine.", "",
@@ -359,7 +360,7 @@ async def test_post_processing_supersedes_old_fact(monkeypatch, session_factory,
     not merged by string length via the embedding-similarity path."""
     from unittest.mock import AsyncMock, MagicMock
 
-    from app.domains.agents.graph import _run_memory_post_processing
+    from app.domains.agents.memory_nodes import _run_memory_post_processing
     from app.models.agent_memory import AgentMemory
     from app.domains.agents.services.memory import create_memory
 
@@ -407,7 +408,7 @@ async def test_post_processing_attaches_background_llm_calls_to_conversation_tra
     trace that the trace-viewer endpoint then refuses to serve."""
     from unittest.mock import AsyncMock, MagicMock
 
-    from app.domains.agents.graph import _run_memory_post_processing
+    from app.domains.agents.memory_nodes import _run_memory_post_processing
     from app.core.tracing import llm_callbacks
 
     monkeypatch.setattr("app.db.session.async_session_factory", session_factory)
@@ -516,7 +517,7 @@ async def test_memory_check_node_skips_llm_call_when_memory_disabled(monkeypatch
         called = True
         return True, "should not be reached"
 
-    monkeypatch.setattr("app.domains.agents.graph._check_response_consistency", fake_check)
+    monkeypatch.setattr("app.domains.agents.memory_nodes._check_response_consistency", fake_check)
 
     node = make_memory_check_node("chat", memory_enabled=False)
     state = {
@@ -532,9 +533,8 @@ async def test_memory_check_node_skips_llm_call_when_memory_disabled(monkeypatch
 
 @pytest.mark.asyncio
 async def test_memory_post_node_spawns_nothing_when_disabled():
-    from app.domains.agents import graph as graph_module
 
-    before = len(graph_module._BACKGROUND_TASKS)
+    before = len(background_module._BACKGROUND_TASKS)
     node = make_memory_post_node("chat", memory_enabled=False)
     state = {
         "messages": [HumanMessage(content="hi"), AIMessage(content="hello")],
@@ -544,4 +544,4 @@ async def test_memory_post_node_spawns_nothing_when_disabled():
     result = await node(state)
 
     assert result == {}
-    assert len(graph_module._BACKGROUND_TASKS) == before
+    assert len(background_module._BACKGROUND_TASKS) == before

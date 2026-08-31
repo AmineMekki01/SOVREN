@@ -20,6 +20,7 @@ from langchain_core.tools import StructuredTool
 from langgraph.graph import END, START, StateGraph
 from pydantic import create_model, Field as PydanticField
 
+from app.domains.agents.background import spawn_background
 from app.domains.agents.catalogue import (
     DEFAULT_MODEL,
     get_entry,
@@ -32,6 +33,11 @@ from app.domains.agents.context import (
     trim_history,
 )
 from app.domains.agents.llm import get_chat_model, resolve_agent_model, resolve_internal_model
+from app.domains.agents.memory_nodes import (
+    make_memory_check_node,
+    make_memory_post_node,
+    make_memory_pre_node,
+)
 from app.domains.agents.registry import AgentSpec
 from app.domains.agents.state import AgentState
 from app.domains.agents.services.sandbox_client import (
@@ -104,7 +110,6 @@ CHAT_SYSTEM_PROMPT = (
     "needed. Be genuine, thoughtful, and helpful."
 )
 
-_BACKGROUND_TASKS: set[asyncio.Task] = set()
 _workflow_usage_context: ContextVar[dict | None] = ContextVar("workflow_usage_context", default=None)
 
 
@@ -142,7 +147,7 @@ def make_workflow_tool(
                 {"node_id": s["node_id"], "label": s["label"], "reason": s["reason"]}
                 for s in result.step_trace if s["status"] != "ok"
             ]
-            _spawn_background(_persist_workflow_run_result(agent_slug, workflow_row["slug"], skipped_steps))
+            spawn_background(_persist_workflow_run_result(agent_slug, workflow_row["slug"], skipped_steps))
         artifact = {
             "workflow_slug": workflow_row["slug"],
             "workflow_name": workflow_row.get("name") or workflow_row["slug"],
@@ -182,7 +187,7 @@ def _extract_and_record_tokens(
             return
         user_id = state.get("user_id")
         conv_id = state.get("conversation_id")
-        _spawn_background(
+        spawn_background(
             _record_token_usage(
                 user_id=user_id,
                 agent_slug=agent_slug,
@@ -228,7 +233,7 @@ def _record_usage_from_context(response, model_name: str) -> None:
         output_tokens = usage.get("output_tokens", 0)
         if input_tokens == 0 and output_tokens == 0:
             return
-        _spawn_background(
+        spawn_background(
             _record_token_usage(
                 user_id=ctx["user_id"],
                 agent_slug=ctx["agent_slug"],
@@ -1189,7 +1194,7 @@ async def _create_pending_question_records(
 async def _persist_workflow_run_result(agent_slug: str, workflow_slug: str, skipped_steps: list[dict]) -> None:
     """Record the outcome of a workflow run for the "last run" admin panel.
 
-    Fire-and-forget (see _spawn_background) -- never raises, never blocks
+    Fire-and-forget (see spawn_background) -- never raises, never blocks
     the chat response. workflow_slug alone (+ tenant) already identifies a
     single row, since slugs are tenant-unique; agent_slug is only used for
     the debug log below.
@@ -1221,386 +1226,6 @@ async def _persist_workflow_run_result(agent_slug: str, workflow_slug: str, skip
             await session.commit()
     except Exception:
         logger.debug("Failed to persist workflow run result for agent=%s", agent_slug, exc_info=True)
-
-
-def _spawn_background(coro) -> None:
-    task = asyncio.create_task(coro)
-    _BACKGROUND_TASKS.add(task)
-    task.add_done_callback(_BACKGROUND_TASKS.discard)
-
-
-def _last_message_by(state: AgentState, predicate) -> str:
-    for m in reversed(state["messages"]):
-        if predicate(m):
-            return as_text(getattr(m, "content", ""))
-    return ""
-
-
-def _is_human(m) -> bool:
-    return getattr(m, "type", None) == "human" or getattr(m, "role", None) == "user"
-
-
-def _is_ai(m) -> bool:
-    return getattr(m, "type", None) in ("ai", "assistant")
-
-
-async def _reinforce_memory_access(agent_slug: str, memory_ids: list[str]) -> None:
-    """Bump access_count/last_accessed_at for memories that were retrieved and used.
-
-    Fire-and-forget - this is reinforcement bookkeeping, not needed for the response.
-    """
-    if not memory_ids:
-        return
-    from app.db.session import tenant_scoped_session
-    from app.domains.agents.services.memory import update_memory_access
-
-    try:
-        async with tenant_scoped_session() as session:
-            for memory_id in memory_ids:
-                await update_memory_access(session, memory_id)
-            await session.commit()
-    except Exception:
-        logger.debug("Memory access reinforcement failed for agent=%s", agent_slug, exc_info=True)
-
-
-def make_memory_pre_node(agent_slug: str, memory_enabled: bool = True):
-    """Build a pre-agent node that retrieves memories, open commitments,
-    and a check for whether the user is asking to recall a specific past
-    exchange, and injects them into state.
-
-    Args:
-        agent_slug: The agent slug
-        memory_enabled: Whether memory retrieval is enabled
-
-    Returns:
-        A pre-agent node function that retrieves memory context and injects it into state
-    """
-    async def node(state: AgentState) -> dict:
-        user_id = state.get("user_id")
-        if not user_id:
-            return {"memory_pipeline_enabled": True}
-
-        _started_at = time.perf_counter()
-
-        from app.db.session import tenant_scoped_session
-        from app.domains.agents.services.memory import (
-            format_commitments_context,
-            format_memory_context,
-            format_recall_context,
-            get_recent_commitments,
-            hydrate_source_exchange,
-            is_recall_query,
-            retrieve_memories,
-        )
-
-        last_user_msg = _last_message_by(state, _is_human)
-
-        memory_context = ""
-        commitment_context = ""
-        recall_context = ""
-        retrieved_memories: list = []
-        recall_flag = False
-
-        async def _fetch_db_context() -> None:
-            nonlocal memory_context, commitment_context, retrieved_memories
-            memories = []
-            async with tenant_scoped_session() as session:
-                if memory_enabled:
-                    memories = await retrieve_memories(
-                        session, user_id, agent_slug, last_user_msg, limit=5
-                    )
-                    commitments = await get_recent_commitments(session, user_id, agent_slug, limit=3)
-
-                    commitment_ids = {c.id for c in commitments}
-                    memories = [m for m in memories if m.id not in commitment_ids]
-                    retrieved_memories = memories
-
-                    memory_context = format_memory_context(memories)
-                    commitment_context = format_commitments_context(commitments)
-
-            if memories:
-                _spawn_background(
-                    _reinforce_memory_access(agent_slug, [str(m.id) for m in memories])
-                )
-
-        async def _fetch_recall_flag() -> None:
-            nonlocal recall_flag
-            if memory_enabled:
-                recall_flag = await is_recall_query(last_user_msg)
-
-        try:
-            await asyncio.gather(_fetch_db_context(), _fetch_recall_flag())
-
-            if memory_enabled and recall_flag:
-                hydratable = [m for m in retrieved_memories if m.source_message_id][:2]
-                if hydratable:
-                    async with tenant_scoped_session() as session:
-                        exchanges = []
-                        for memory in hydratable:
-                            exchange = await hydrate_source_exchange(session, memory)
-                            if exchange:
-                                exchanges.append(exchange)
-                        recall_context = format_recall_context(exchanges)
-        except Exception:
-            logger.warning("Memory pre-node failed", exc_info=True)
-        finally:
-            logger.info(
-                "memory_timing",
-                extra={"node": "pre", "agent": agent_slug, "ms": round((time.perf_counter() - _started_at) * 1000, 1)},
-            )
-
-        return {
-            "memory_context": memory_context,
-            "commitment_context": commitment_context,
-            "recall_context": recall_context,
-            "memory_pipeline_enabled": True,
-        }
-
-    node.__name__ = f"memory_pre_{agent_slug}"
-    return node
-
-
-async def _run_memory_post_processing(
-    agent_slug: str,
-    user_id: str,
-    conversation_id: str | None,
-    last_user_msg: str,
-    last_agent_msg: str,
-    agent_message_id: str | None = None,
-    memory_enabled: bool = True,
-    trace_id: str | None = None,
-) -> None:
-    """Extract memories from the exchange and persist them.
-
-    Args:
-        agent_slug: The agent slug
-        user_id: The user ID
-        conversation_id: The conversation ID
-        last_user_msg: The last user message
-        last_agent_msg: The last agent message
-        agent_message_id: The agent message ID
-        memory_enabled: Whether memory retrieval is enabled
-        trace_id: This turn's Langfuse trace id, if tracing is enabled. This
-            runs as a detached background task, so it can't rely on the
-            graph invocation's own callback propagation - it attaches its own
-            LLM calls to the same known trace id instead (see
-            app.core.tracing.set_trace_handler), so they show up as part of
-            the conversation's trace rather than a separate untagged one.
-
-    Returns:
-        None
-    """
-    import uuid
-
-    from app.core.tracing import new_langfuse_handler, reset_trace_handler, set_trace_handler
-    from app.db.session import tenant_scoped_session
-    from app.models.agent_memory import AgentMemory
-    from app.domains.agents.services.memory import (
-        consolidate_and_store_memory,
-        create_memory,
-        extract_memories,
-        get_memories,
-        get_recent_commitments,
-    )
-
-    _started_at = time.perf_counter()
-    handler_token = None
-    if trace_id:
-        handler_token = set_trace_handler(new_langfuse_handler(trace_id=trace_id))
-    try:
-        async with tenant_scoped_session() as session:
-            if memory_enabled:
-                existing = await get_memories(session, user_id, agent_slug, limit=20)
-                open_commitments = await get_recent_commitments(session, user_id, agent_slug, limit=10)
-                extraction = await extract_memories(last_user_msg, last_agent_msg, existing, open_commitments)
-
-                for mem in extraction["memories"]:
-                    supersedes_id = mem.get("supersedes_id")
-                    if supersedes_id:
-                        old = await session.get(AgentMemory, uuid.UUID(supersedes_id))
-                        if old and str(old.user_id) == str(user_id) and old.agent_slug == agent_slug:
-                            old.status = "superseded"
-                        await create_memory(
-                            session,
-                            user_id=user_id,
-                            agent_slug=agent_slug,
-                            category=mem["category"],
-                            content=mem["content"],
-                            importance=mem["importance"],
-                            tags=mem.get("tags", []),
-                            conversation_id=conversation_id,
-                            source_message_id=agent_message_id,
-                        )
-                    else:
-                        await consolidate_and_store_memory(
-                            session,
-                            user_id=user_id,
-                            agent_slug=agent_slug,
-                            category=mem["category"],
-                            content=mem["content"],
-                            importance=mem["importance"],
-                            tags=mem.get("tags", []),
-                            conversation_id=conversation_id,
-                            source_message_id=agent_message_id,
-                        )
-
-                for commitment_id in extraction["resolved_commitment_ids"]:
-                    commitment = await session.get(AgentMemory, uuid.UUID(commitment_id))
-                    if commitment:
-                        commitment.status = "resolved"
-
-            await session.commit()
-    except Exception:
-        logger.warning("Memory post-processing failed for agent=%s", agent_slug, exc_info=True)
-    finally:
-        if handler_token is not None:
-            reset_trace_handler(handler_token)
-        logger.info(
-            "memory_timing",
-            extra={"node": "post", "agent": agent_slug, "ms": round((time.perf_counter() - _started_at) * 1000, 1)},
-        )
-
-
-def make_memory_post_node(agent_slug: str, memory_enabled: bool = True):
-    """Build a post-agent node that kicks off memory extraction in the background. The extraction runs in the background and doesn't block the response.
-
-    Args:
-        agent_slug: The agent slug
-        memory_enabled: Whether memory retrieval is enabled
-
-    Returns:
-        The post-agent node
-    """
-    async def node(state: AgentState) -> dict:
-        user_id = state.get("user_id")
-        conversation_id = state.get("conversation_id")
-        if not user_id or not memory_enabled:
-            return {}
-
-        last_user_msg = _last_message_by(state, _is_human)
-        last_agent_msg = _last_message_by(state, _is_ai)
-
-        if not last_user_msg or not last_agent_msg:
-            return {}
-
-        agent_message_id = state.get("agent_message_id")
-        trace_id = state.get("trace_id")
-        _spawn_background(
-            _run_memory_post_processing(
-                agent_slug, user_id, conversation_id, last_user_msg, last_agent_msg, agent_message_id,
-                memory_enabled=memory_enabled, trace_id=trace_id,
-            )
-        )
-        return {}
-
-    node.__name__ = f"memory_post_{agent_slug}"
-    return node
-
-
-async def _check_response_consistency(
-    user_msg: str, draft_response: str, memory_context: str, commitment_context: str
-) -> tuple[bool, str]:
-    """Self check: does the draft reply contradict what the agent already knows
-    about this user, or a commitment it already made? This is the actual "conscience" step:
-    a second pass that can catch the agent contradicting itself, distinct from memory
-    retrieval which just supplies context.
-
-    Args:
-        user_msg: The user's latest message
-        draft_response: The draft response to check
-        memory_context: The memory context
-        commitment_context: The commitment context
-    
-    Returns:
-        A tuple of (conflict, reason) where conflict is a boolean indicating if there's a contradiction
-        and reason is a string explaining the contradiction
-    """
-    known = "\n\n".join(c for c in (memory_context, commitment_context) if c)
-    if not known or not draft_response:
-        return False, ""
-
-    prompt = (
-        "You are a consistency checker for an AI assistant. Below is what the assistant "
-        "knows/remembers about this user, and a draft reply it is about to send.\n\n"
-        f"{known}\n\n"
-        f"User's latest message: {user_msg[:500]}\n"
-        f"Draft reply: {draft_response[:1000]}\n\n"
-        "Does the draft reply CLEARLY contradict a remembered fact/preference (wrong name, "
-        "ignoring a stated preference, contradicting something the user was told before), or "
-        "break a prior commitment? Only flag concrete, unambiguous contradictions - never "
-        "flag stylistic choices, missing details, or plausible interpretations.\n\n"
-        'Return ONLY JSON: {"conflict": true|false, "reason": "..."}'
-    )
-    try:
-        llm = get_chat_model(await resolve_internal_model(), temperature=0.0)
-        response = await llm.ainvoke([SystemMessage(content=prompt)])
-        text = as_text(getattr(response, "content", response)).strip()
-        parsed = json.loads(strip_json_fence(text))
-        return bool(parsed.get("conflict")), str(parsed.get("reason", ""))
-    except Exception:
-        # warning, not debug: same silent-swallow pattern that hid the
-        # markdown-fence bug in extract_memories().
-        logger.warning("Memory consistency check failed", exc_info=True)
-        return False, ""
-
-
-def make_memory_check_node(agent_slug: str, memory_enabled: bool = True):
-    """Build a pre-send self-check node: does the draft response conflict with what the
-    agent knows about this user or has already promised them? It runs inline (blocking)
-    because it can revise the response before it's sent.
-
-    Args:
-        agent_slug: The agent slug for logging
-        memory_enabled: Whether memory is enabled for this agent
-    
-    Returns:
-        A node function that can be added to the graph
-    """
-    async def node(state: AgentState) -> dict:
-        _started_at = time.perf_counter()
-        try:
-            if not memory_enabled:
-                return {"_needs_revision": False}
-
-            if state.get("_memory_revised"):
-                return {"_needs_revision": False}
-
-            memory_context = state.get("memory_context") or ""
-            commitment_context = state.get("commitment_context") or ""
-            if not memory_context and not commitment_context:
-                return {"_needs_revision": False}
-
-            last_user_msg = _last_message_by(state, _is_human)
-            last_agent_msg = _last_message_by(state, _is_ai)
-            if not last_agent_msg:
-                return {"_needs_revision": False}
-
-            conflict, reason = await _check_response_consistency(
-                last_user_msg, last_agent_msg, memory_context, commitment_context
-            )
-            if not conflict:
-                return {"_needs_revision": False}
-
-            logger.info("Memory check flagged agent=%s reason=%s", agent_slug, reason)
-            return {
-                "messages": [SystemMessage(
-                    content=(
-                        f"Self-check: your last draft may conflict with what you know about this user "
-                        f"({reason}). Revise your answer so it's consistent - correct yourself naturally, "
-                        "don't call attention to the fact that you're self-correcting."
-                    )
-                )],
-                "_needs_revision": True,
-                "_memory_revised": True,
-            }
-        finally:
-            logger.info(
-                "memory_timing",
-                extra={"node": "check", "agent": agent_slug, "ms": round((time.perf_counter() - _started_at) * 1000, 1)},
-            )
-
-    node.__name__ = f"memory_check_{agent_slug}"
-    return node
 
 
 def _build_standard_agent_node(
@@ -2379,7 +2004,7 @@ def make_tools_node(
                 logger.warning("Injection heuristic matched in web_search output: %r", matched)
                 score_injection_heuristic(trace_id, tool_name="web_search", matched_pattern=matched)
             if parsed.get("billable"):
-                _spawn_background(_record_tool_usage(
+                spawn_background(_record_tool_usage(
                     user_id=state.get("user_id"),
                     agent_slug=current_agent,
                     tool_name="web_search",
