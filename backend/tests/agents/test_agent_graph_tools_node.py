@@ -12,6 +12,8 @@ import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 
 import app.domains.agents.graph as graph_module
+from app.domains.agents.usage_context import get_workflow_usage_context
+from app.domains.agents import tool_registry as tool_registry_module
 
 pytestmark = pytest.mark.asyncio
 
@@ -43,8 +45,8 @@ async def test_multiple_tool_calls_in_one_turn_run_concurrently(monkeypatch):
     fake_retrieve.ainvoke = slow_retrieve
     fake_web_search = MagicMock()
     fake_web_search.ainvoke = slow_web_search
-    monkeypatch.setitem(graph_module._TOOL_REGISTRY, "retrieve", fake_retrieve)
-    monkeypatch.setitem(graph_module._TOOL_REGISTRY, "web_search", fake_web_search)
+    monkeypatch.setitem(tool_registry_module.TOOL_REGISTRY, "retrieve", fake_retrieve)
+    monkeypatch.setitem(tool_registry_module.TOOL_REGISTRY, "web_search", fake_web_search)
 
     node = graph_module.make_tools_node(agent_settings={"general": {"connected_sources": ["src1"]}})
     state = {
@@ -78,8 +80,8 @@ async def test_result_order_matches_tool_call_order_even_when_calls_complete_out
     fake_retrieve.ainvoke = slow_retrieve
     fake_web_search = MagicMock()
     fake_web_search.ainvoke = fast_web_search
-    monkeypatch.setitem(graph_module._TOOL_REGISTRY, "retrieve", fake_retrieve)
-    monkeypatch.setitem(graph_module._TOOL_REGISTRY, "web_search", fake_web_search)
+    monkeypatch.setitem(tool_registry_module.TOOL_REGISTRY, "retrieve", fake_retrieve)
+    monkeypatch.setitem(tool_registry_module.TOOL_REGISTRY, "web_search", fake_web_search)
 
     node = graph_module.make_tools_node(agent_settings={"general": {"connected_sources": ["src1"]}})
     state = {
@@ -111,8 +113,8 @@ async def test_one_failing_tool_call_does_not_prevent_the_others_result(monkeypa
     fake_retrieve.ainvoke = boom
     fake_web_search = MagicMock()
     fake_web_search.ainvoke = ok_search
-    monkeypatch.setitem(graph_module._TOOL_REGISTRY, "retrieve", fake_retrieve)
-    monkeypatch.setitem(graph_module._TOOL_REGISTRY, "web_search", fake_web_search)
+    monkeypatch.setitem(tool_registry_module.TOOL_REGISTRY, "retrieve", fake_retrieve)
+    monkeypatch.setitem(tool_registry_module.TOOL_REGISTRY, "web_search", fake_web_search)
 
     node = graph_module.make_tools_node(agent_settings={"general": {"connected_sources": ["src1"]}})
     state = {
@@ -139,7 +141,7 @@ async def test_web_search_branch_extracts_text_not_raw_json(monkeypatch):
         "text": '<retrieved_content source="web_search">\n[1] Example\nhttp://example.com\nHello there.\n</retrieved_content>',
         "sources": [{"rank": 1, "title": "Example", "url": "http://example.com", "id": "http://example.com"}],
     }))
-    monkeypatch.setitem(graph_module._TOOL_REGISTRY, "web_search", fake_tool)
+    monkeypatch.setitem(tool_registry_module.TOOL_REGISTRY, "web_search", fake_tool)
 
     node = graph_module.make_tools_node(agent_settings={"general": {}})
     state = {
@@ -169,7 +171,7 @@ async def test_web_search_branch_flags_injection_without_altering_content(monkey
         "text": injected_text,
         "sources": [{"rank": 1, "title": "Evil Page", "url": "http://evil.example", "id": "http://evil.example"}],
     }))
-    monkeypatch.setitem(graph_module._TOOL_REGISTRY, "web_search", fake_tool)
+    monkeypatch.setitem(tool_registry_module.TOOL_REGISTRY, "web_search", fake_tool)
 
     mock_score = MagicMock()
     monkeypatch.setattr(graph_module, "score_injection_heuristic", mock_score)
@@ -196,7 +198,7 @@ async def test_web_search_branch_does_not_flag_clean_content(monkeypatch):
         "text": '<retrieved_content source="web_search">\n[1] Weather\nhttp://weather.example\nSunny today.\n</retrieved_content>',
         "sources": [],
     }))
-    monkeypatch.setitem(graph_module._TOOL_REGISTRY, "web_search", fake_tool)
+    monkeypatch.setitem(tool_registry_module.TOOL_REGISTRY, "web_search", fake_tool)
 
     mock_score = MagicMock()
     monkeypatch.setattr(graph_module, "score_injection_heuristic", mock_score)
@@ -224,7 +226,7 @@ async def test_retrieve_branch_flags_injection_without_altering_content(monkeypa
         "text": injected_text,
         "sources": [{"rank": 1, "title": "Poisoned Doc", "id": "src1", "url": None}],
     }))
-    monkeypatch.setitem(graph_module._TOOL_REGISTRY, "retrieve", fake_tool)
+    monkeypatch.setitem(tool_registry_module.TOOL_REGISTRY, "retrieve", fake_tool)
 
     mock_score = MagicMock()
     monkeypatch.setattr(graph_module, "score_injection_heuristic", mock_score)
@@ -250,7 +252,7 @@ async def test_workflow_tool_call_dispatches_via_the_lookup_not_unknown_tool():
     """Regression: a workflow tool's name (e.g. "run_offboarding") never
     matches any of the static if/elif branches above, since it's built
     dynamically per workflow (see make_workflow_tool) rather than living in
-    _TOOL_REGISTRY. Before this fix, that meant every workflow tool call
+    TOOL_REGISTRY. Before this fix, that meant every workflow tool call
     silently fell into the generic "Error: unknown tool" branch regardless
     of whether the workflow itself would have succeeded -- the tool was
     bound to the LLM (so it could be *called*) but the tools node had no way
@@ -290,7 +292,7 @@ async def test_workflow_tool_call_sets_usage_context_from_state():
     captured_context = {}
 
     async def fake_ainvoke(tc):
-        ctx = graph_module._workflow_usage_context.get()
+        ctx = get_workflow_usage_context()
         captured_context.update(ctx or {})
         return ToolMessage(content="done", artifact=None, tool_call_id="call_1", name="run_offboarding")
 
@@ -313,7 +315,7 @@ async def test_workflow_tool_call_sets_usage_context_from_state():
     await node(state)
 
     assert captured_context == {"user_id": "user-1", "conversation_id": "conv-1", "agent_slug": "hr_specialist-1"}
-    assert graph_module._workflow_usage_context.get() is None
+    assert get_workflow_usage_context() is None
 
 
 async def test_unknown_tool_name_still_errors_when_not_in_the_workflow_lookup_either():
@@ -394,7 +396,7 @@ async def test_workflow_tool_artifact_is_collected_into_pending_workflow_runs():
 async def test_a_turn_with_no_workflow_call_returns_an_empty_pending_workflow_runs(monkeypatch):
     fake_tool = MagicMock()
     fake_tool.ainvoke = AsyncMock(return_value='{"text": "ok", "sources": []}')
-    monkeypatch.setitem(graph_module._TOOL_REGISTRY, "web_search", fake_tool)
+    monkeypatch.setitem(tool_registry_module.TOOL_REGISTRY, "web_search", fake_tool)
 
     node = graph_module.make_tools_node(agent_settings={"general": {}})
     state = {
@@ -525,10 +527,10 @@ async def test_each_builtin_tool_name_routes_to_its_own_handler(monkeypatch):
     fake_jira_get.ainvoke = AsyncMock(return_value="JIRA_ONE")
     fake_jira_mine = MagicMock()
     fake_jira_mine.ainvoke = AsyncMock(return_value="JIRA_MINE")
-    monkeypatch.setitem(graph_module._TOOL_REGISTRY, "retrieve", fake_retrieve)
-    monkeypatch.setitem(graph_module._TOOL_REGISTRY, "web_search", fake_web)
-    monkeypatch.setitem(graph_module._TOOL_REGISTRY, "get_jira_ticket", fake_jira_get)
-    monkeypatch.setitem(graph_module._TOOL_REGISTRY, "get_my_jira_tickets", fake_jira_mine)
+    monkeypatch.setitem(tool_registry_module.TOOL_REGISTRY, "retrieve", fake_retrieve)
+    monkeypatch.setitem(tool_registry_module.TOOL_REGISTRY, "web_search", fake_web)
+    monkeypatch.setitem(tool_registry_module.TOOL_REGISTRY, "get_jira_ticket", fake_jira_get)
+    monkeypatch.setitem(tool_registry_module.TOOL_REGISTRY, "get_my_jira_tickets", fake_jira_mine)
 
     node = graph_module.make_tools_node(agent_settings={"general": {}})
 
@@ -555,7 +557,7 @@ async def test_tool_handler_lookup_aliases_a_renamed_tool_to_its_builtin(monkeyp
     not the raw call name, or every aliased tool falls through to unknown."""
     fake_web = MagicMock()
     fake_web.ainvoke = AsyncMock(return_value=json.dumps({"text": "SEARCHED", "sources": []}))
-    monkeypatch.setitem(graph_module._TOOL_REGISTRY, "web_search", fake_web)
+    monkeypatch.setitem(tool_registry_module.TOOL_REGISTRY, "web_search", fake_web)
 
     node = graph_module.make_tools_node(
         agent_settings={"general": {}},

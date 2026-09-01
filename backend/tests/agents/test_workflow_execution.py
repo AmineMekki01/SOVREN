@@ -5,6 +5,7 @@ import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from app.domains.agents.catalogue import DEFAULT_MODEL
+from app.domains.agents import usage_context as usage_context_module
 
 
 def _spec(slug: str, tools=None):
@@ -49,7 +50,7 @@ async def test_execute_workflow_runs_a_catalog_tool_node_with_mapped_input():
         },
     }
 
-    with patch.dict("app.domains.agents.graph._TOOL_REGISTRY", {"web_search": fake_tool}):
+    with patch.dict("app.domains.agents.tool_registry.TOOL_REGISTRY", {"web_search": fake_tool}):
         result = await _execute_workflow(workflow_def, "hello", registry, settings_map)
 
     assert result.output == "ok"
@@ -1002,7 +1003,7 @@ async def test_execute_summarize_step_records_token_usage_when_a_workflow_is_run
     record_usage = AsyncMock()
     with patch("app.domains.agents.graph.resolve_internal_model", new=AsyncMock(return_value="test-model")), \
          patch("app.domains.agents.graph.get_chat_model", return_value=mock_llm), \
-         patch.object(graph_module, "_record_token_usage", record_usage):
+         patch.object(usage_context_module, "_record_token_usage", record_usage):
         token = set_workflow_usage_context(user_id="user-1", conversation_id="conv-1", agent_slug="hr")
         try:
             await _execute_summarize_step(node_def, variables)

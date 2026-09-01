@@ -793,8 +793,10 @@ async def answer_pending_question(
     from app.domains.agents.graph import (
         _create_pending_question_records,
         _persist_workflow_run_result,
-        reset_workflow_usage_context,
         resume_workflow_run,
+    )
+    from app.domains.agents.usage_context import (
+        reset_workflow_usage_context,
         set_workflow_usage_context,
     )
     from app.domains.agents.runtime import build_graph_config

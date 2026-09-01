@@ -6,7 +6,6 @@ import re
 import socket
 import time
 import uuid
-from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 from typing import Any, Literal
 from urllib.parse import urlsplit, urlunsplit
@@ -21,6 +20,13 @@ from langgraph.graph import END, START, StateGraph
 from pydantic import create_model, Field as PydanticField
 
 from app.domains.agents.background import spawn_background
+from app.domains.agents.tool_registry import TOOL_REGISTRY
+from app.domains.agents.usage_context import (
+    get_workflow_usage_context,
+    record_usage_from_context,
+    reset_workflow_usage_context,
+    set_workflow_usage_context,
+)
 from app.domains.agents.catalogue import (
     DEFAULT_MODEL,
     get_entry,
@@ -46,10 +52,9 @@ from app.domains.agents.services.sandbox_client import (
     call_sandbox,
     resolve_s3_upload_client,
 )
-from app.domains.agents.tools import detect_prompt_injection, read_skill, retrieve, web_search
+from app.domains.agents.tools import detect_prompt_injection
 from app.domains.agents.tools_snowflake import make_snowflake_definition_tools, make_snowflake_tools
-from app.domains.agents.tools_analysis import execute_code, run_execute_code
-from app.domains.agents.tools_jira import create_jira_ticket, get_jira_ticket, get_my_jira_tickets
+from app.domains.agents.tools_analysis import run_execute_code
 from app.core.tracing import (
     llm_callbacks,
     new_langfuse_handler,
@@ -63,16 +68,6 @@ from app.domains.usage.services.token_tracker import record_usage as _record_tok
 from app.integrations.s3 import presigned_get_url, presigned_put_url
 
 logger = logging.getLogger(__name__)
-
-_TOOL_REGISTRY = {
-    "retrieve": retrieve,
-    "web_search": web_search,
-    "create_jira_ticket": create_jira_ticket,
-    "get_my_jira_tickets": get_my_jira_tickets,
-    "get_jira_ticket": get_jira_ticket,
-    "read_skill": read_skill,
-    "execute_code": execute_code,
-}
 
 _FALLBACK_PROMPT = "You are a helpful assistant for an internal company platform."
 
@@ -110,7 +105,6 @@ CHAT_SYSTEM_PROMPT = (
     "needed. Be genuine, thoughtful, and helpful."
 )
 
-_workflow_usage_context: ContextVar[dict | None] = ContextVar("workflow_usage_context", default=None)
 
 
 def make_workflow_tool(
@@ -120,11 +114,11 @@ def make_workflow_tool(
     settings_map: dict[str, dict],
 ) -> StructuredTool:
     """Build a LangChain tool that runs one workflow. Unlike the static
-    tools in _TOOL_REGISTRY, this is generated dynamically per workflow --
+    tools in TOOL_REGISTRY, this is generated dynamically per workflow --
     its name, description, and argument schema all come from the
     workflow's own stored definition, not a fixed Python function
     signature. `run_` prefixes the tool name so it can never collide with
-    a static _TOOL_REGISTRY entry, since workflow slugs are already
+    a static TOOL_REGISTRY entry, since workflow slugs are already
     unique per agent."""
     definition = _synthesize_input_output_nodes(workflow_row["definition"])
     input_node = next(n for n in definition["nodes"] if n["id"] == "input")
@@ -201,52 +195,6 @@ def _extract_and_record_tokens(
         logger.warning("Could not extract/record token usage", exc_info=True)
 
 
-def set_workflow_usage_context(*, user_id, conversation_id, agent_slug: str) -> Token:
-    """Attach billing context (who/what conversation/which agent) for LLM
-    calls made during a workflow run that fall outside make_agent_node's own
-    tracking -- RAG query expansion and "summarize" steps call the model
-    directly with no AgentState to read user_id/conversation_id from, unlike
-    an agent-type step (which reuses make_agent_node via a nested graph
-    invocation and is already tracked). Returns a reset token."""
-    return _workflow_usage_context.set(
-        {"user_id": user_id, "conversation_id": conversation_id, "agent_slug": agent_slug}
-    )
-
-
-def reset_workflow_usage_context(token: Token) -> None:
-    _workflow_usage_context.reset(token)
-
-
-def _record_usage_from_context(response, model_name: str) -> None:
-    """Fire-and-forget record token usage for an internal LLM call (RAG query
-    expansion, workflow summarize step), using whatever context
-    set_workflow_usage_context() attached for this task. No-op if nothing
-    was attached (e.g. called outside a workflow run)."""
-    ctx = _workflow_usage_context.get()
-    if ctx is None:
-        return
-    try:
-        usage = getattr(response, "usage_metadata", None)
-        if usage is None:
-            return
-        input_tokens = usage.get("input_tokens", 0)
-        output_tokens = usage.get("output_tokens", 0)
-        if input_tokens == 0 and output_tokens == 0:
-            return
-        spawn_background(
-            _record_token_usage(
-                user_id=ctx["user_id"],
-                agent_slug=ctx["agent_slug"],
-                model=model_name,
-                input_tokens=input_tokens,
-                output_tokens=output_tokens,
-                conversation_id=ctx["conversation_id"],
-            )
-        )
-    except Exception:
-        logger.warning("Could not extract/record token usage for internal call", exc_info=True)
-
-
 def get_builtin_chat_spec() -> AgentSpec:
     """Return the hardcoded base AgentSpec for the built-in chat agent."""
     return AgentSpec(
@@ -293,7 +241,7 @@ async def _expand_query(query: str, model: str | None = None) -> str:
         f"User question: {query}\nSearch query:"
     )
     response = await llm.ainvoke([SystemMessage(content=prompt)], config={"callbacks": llm_callbacks()})
-    _record_usage_from_context(response, resolved_model)
+    record_usage_from_context(response, resolved_model)
     expanded = as_text(getattr(response, "content", response)).strip()
     return expanded if expanded else query
 
@@ -669,7 +617,7 @@ async def _execute_agent_step(
     rendered = _build_step_prompt(node_def, variables, step_id)
     logger.info("Workflow step=%s agent=%s prompt_len=%d", step_id, agent_slug, len(rendered))
 
-    usage_ctx = _workflow_usage_context.get()
+    usage_ctx = get_workflow_usage_context()
     result_state = await step_graph.ainvoke(
         {
             "messages": [HumanMessage(content=rendered)],
@@ -761,7 +709,7 @@ async def _execute_summarize_step(node_def: dict, variables: dict) -> dict:
     resolved_model = await resolve_internal_model()
     llm = get_chat_model(resolved_model, temperature=0.3)
     response = await llm.ainvoke([HumanMessage(content=rendered)], config={"callbacks": llm_callbacks()})
-    _record_usage_from_context(response, resolved_model)
+    record_usage_from_context(response, resolved_model)
     return {"output": as_text(getattr(response, "content", response))}
 
 
@@ -891,7 +839,7 @@ async def _execute_tool_step(node_def: dict, variables: dict, settings_map: dict
         )
         tool = next(tool for tool in tools if tool.name == tool_slug)
     else:
-        tool = _TOOL_REGISTRY.get(handler_key)
+        tool = TOOL_REGISTRY.get(handler_key)
         if tool is None:
             raise ValueError(f"Tool handler '{handler_key}' is not registered")
         if tool_slug != handler_key:
@@ -1274,19 +1222,19 @@ def _build_standard_agent_node(
     configured_tools = (settings_map or {}).get(spec.slug, {}).get("tool_definitions", {})
 
     if source_ids:
-        agent_tools.append(_TOOL_REGISTRY["retrieve"])
+        agent_tools.append(TOOL_REGISTRY["retrieve"])
     for t in (spec.tools or []):
         definition = configured_tools.get(t, {})
         handler_key = definition.get("handler_key", t)
-        if handler_key in _TOOL_REGISTRY and handler_key != "retrieve":
-            tool = _TOOL_REGISTRY[handler_key]
+        if handler_key in TOOL_REGISTRY and handler_key != "retrieve":
+            tool = TOOL_REGISTRY[handler_key]
             updates = {"name": t}
             if definition.get("description"):
                 updates["description"] = definition["description"]
             agent_tools.append(tool.model_copy(update=updates))
 
     if skills:
-        agent_tools.append(_TOOL_REGISTRY["read_skill"])
+        agent_tools.append(TOOL_REGISTRY["read_skill"])
 
     for wt in workflow_tools or []:
         agent_tools.append(wt)
@@ -1969,7 +1917,7 @@ def make_tools_node(
             else:
                 expanded_query = await _expand_query(query)
                 logger.info("Expanded query: %r -> %r", query, expanded_query)
-                tool_fn = _TOOL_REGISTRY.get("retrieve")
+                tool_fn = TOOL_REGISTRY.get("retrieve")
                 result = await tool_fn.ainvoke({"query": expanded_query, "sources": resolved_sources})
                 parsed = json.loads(str(result))
 
@@ -1991,7 +1939,7 @@ def make_tools_node(
                 outcome["sources"] = parsed.get("sources", [])
 
         async def _handle_web_search(args: dict, outcome: dict) -> None:
-            tool_fn = _TOOL_REGISTRY.get("web_search")
+            tool_fn = TOOL_REGISTRY.get("web_search")
             result = await tool_fn.ainvoke({
                 "query": args.get("query", ""),
                 "max_results": cfg.get("web_search_max_results", 5),
@@ -2013,7 +1961,7 @@ def make_tools_node(
             outcome["result"] = text
 
         async def _handle_create_jira_ticket(args: dict, outcome: dict) -> None:
-            tool_fn = _TOOL_REGISTRY.get("create_jira_ticket")
+            tool_fn = TOOL_REGISTRY.get("create_jira_ticket")
             result = await tool_fn.ainvoke({
                 "summary": args.get("summary", ""),
                 "description": args.get("description", ""),
@@ -2024,7 +1972,7 @@ def make_tools_node(
             outcome["result"] = str(result)
 
         async def _handle_get_my_jira_tickets(args: dict, outcome: dict) -> None:
-            tool_fn = _TOOL_REGISTRY.get("get_my_jira_tickets")
+            tool_fn = TOOL_REGISTRY.get("get_my_jira_tickets")
             result = await tool_fn.ainvoke({
                 "user_email": state.get("user_email"),
                 "max_results": cfg.get("jira_tickets_limit", 20),
@@ -2032,7 +1980,7 @@ def make_tools_node(
             outcome["result"] = str(result)
 
         async def _handle_get_jira_ticket(args: dict, outcome: dict) -> None:
-            tool_fn = _TOOL_REGISTRY.get("get_jira_ticket")
+            tool_fn = TOOL_REGISTRY.get("get_jira_ticket")
             result = await tool_fn.ainvoke({
                 "ticket_key": args.get("ticket_key", ""),
                 "user_email": state.get("user_email"),

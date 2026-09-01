@@ -1,0 +1,18 @@
+"""The builtin tool objects, keyed by the name the model calls them by.
+
+Its own module because both the graph (agent tool binding, tools node) and the
+workflow engine's tool step read it -- neither can own it without the other
+importing back through it."""
+from app.domains.agents.tools import read_skill, retrieve, web_search
+from app.domains.agents.tools_analysis import execute_code
+from app.domains.agents.tools_jira import create_jira_ticket, get_jira_ticket, get_my_jira_tickets
+
+TOOL_REGISTRY = {
+    "retrieve": retrieve,
+    "web_search": web_search,
+    "create_jira_ticket": create_jira_ticket,
+    "get_my_jira_tickets": get_my_jira_tickets,
+    "get_jira_ticket": get_jira_ticket,
+    "read_skill": read_skill,
+    "execute_code": execute_code,
+}

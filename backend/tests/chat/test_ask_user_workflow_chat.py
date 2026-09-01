@@ -11,6 +11,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from langgraph.checkpoint.memory import MemorySaver
 
 from app.domains.agents import graph as graph_module
+from app.domains.agents.usage_context import get_workflow_usage_context
 from app.domains.agents import llm as llm_module
 from app.domains.agents.registry import AgentSpec
 from app.domains.agents.runtime import AgentRuntime
@@ -294,7 +295,7 @@ async def test_answer_endpoint_sets_usage_context_for_the_resume_call(client, au
     real_resume = graph_module.resume_workflow_run
 
     async def spying_resume(*args, **kwargs):
-        captured_context.update(graph_module._workflow_usage_context.get() or {})
+        captured_context.update(get_workflow_usage_context() or {})
         return await real_resume(*args, **kwargs)
 
     monkeypatch.setattr(graph_module, "resume_workflow_run", spying_resume)
@@ -312,7 +313,7 @@ async def test_answer_endpoint_sets_usage_context_for_the_resume_call(client, au
     assert res.status_code == 200
     assert captured_context["agent_slug"] == "hr-ask-user-test"
     assert str(captured_context["conversation_id"]) == convo["id"]
-    assert graph_module._workflow_usage_context.get() is None
+    assert get_workflow_usage_context() is None
 
 
 async def test_completed_resume_does_not_resurface_the_original_pending_question(client, auth_headers, ask_user_chat_env):

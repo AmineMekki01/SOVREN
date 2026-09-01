@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 import app.domains.agents.graph as graph_module
+from app.domains.agents import usage_context as usage_context_module
 from app.domains.agents.graph import (
     _expand_query,
     reset_workflow_usage_context,
@@ -71,7 +72,7 @@ async def test_expand_query_records_token_usage_when_a_workflow_is_running(monke
         graph_module, "resolve_internal_model", AsyncMock(return_value="mistral-small-2603"),
     )
     record_usage = AsyncMock()
-    monkeypatch.setattr(graph_module, "_record_token_usage", record_usage)
+    monkeypatch.setattr(usage_context_module, "_record_token_usage", record_usage)
 
     token = set_workflow_usage_context(user_id="user-1", conversation_id="conv-1", agent_slug="hr")
     try:
@@ -97,7 +98,7 @@ async def test_expand_query_does_not_record_usage_outside_a_workflow_run(monkeyp
         graph_module, "resolve_internal_model", AsyncMock(return_value="mistral-small-2603"),
     )
     record_usage = AsyncMock()
-    monkeypatch.setattr(graph_module, "_record_token_usage", record_usage)
+    monkeypatch.setattr(usage_context_module, "_record_token_usage", record_usage)
 
     await _expand_query("what is the vacation policy")
     await asyncio.sleep(0)
