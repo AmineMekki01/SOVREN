@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     Attributes:
         app_name: Application name
         environment: Environment (development, staging, production)
+        enable_api_docs: Serve /api/docs and the OpenAPI spec (off by default)
         cors_origins: List of allowed CORS origins
         database_url: PostgreSQL database URL
         database_url_migrations: PostgreSQL database URL for migrations
@@ -32,6 +33,7 @@ class Settings(BaseSettings):
 
     app_name: str = "Sovren"
     environment: str = "development"
+    enable_api_docs: bool = False
     cors_origins: list[str] = [
         "http://localhost:5173",
         "http://localhost:3000",

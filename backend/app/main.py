@@ -102,8 +102,8 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title=settings.app_name,
         version="0.1.0",
-        docs_url="/api/docs",
-        openapi_url="/api/openapi.json",
+        docs_url="/api/docs" if settings.enable_api_docs else None,
+        openapi_url="/api/openapi.json" if settings.enable_api_docs else None,
         lifespan=lifespan,
     )
 
