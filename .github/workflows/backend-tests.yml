@@ -41,6 +41,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
+      JWT_SECRET: ${{ secrets.JWT_SECRET }}
       TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
       REDIS_URL: ${{ secrets.REDIS_URL }}
       FERNET_KEY: ${{ secrets.FERNET_KEY }}
