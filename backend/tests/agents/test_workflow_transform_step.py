@@ -9,7 +9,7 @@ def _transform_node(outputs, output_var="output"):
 
 
 def test_transform_step_extracts_from_multi_node_variables():
-    from app.domains.agents.graph import _execute_transform_step
+    from app.domains.agents.workflows import _execute_transform_step
 
     variables = {
         "input": {"order_id": "42"},
@@ -24,7 +24,7 @@ def test_transform_step_extracts_from_multi_node_variables():
 
 
 def test_transform_step_combines_multiple_outputs():
-    from app.domains.agents.graph import _execute_transform_step
+    from app.domains.agents.workflows import _execute_transform_step
 
     variables = {
         "a": {"output": "hello"},
@@ -42,7 +42,7 @@ def test_transform_step_combines_multiple_outputs():
 
 
 def test_transform_step_partial_failure_does_not_fail_the_step():
-    from app.domains.agents.graph import _execute_transform_step
+    from app.domains.agents.workflows import _execute_transform_step
 
     variables = {"a": {"output": "hello"}}
     node = _transform_node([
@@ -57,7 +57,7 @@ def test_transform_step_partial_failure_does_not_fail_the_step():
 
 
 def test_transform_step_all_outputs_failing_raises():
-    from app.domains.agents.graph import _execute_transform_step
+    from app.domains.agents.workflows import _execute_transform_step
 
     node = _transform_node([{"name": "bad", "path": "[invalid jmespath((("}])
 
@@ -66,7 +66,7 @@ def test_transform_step_all_outputs_failing_raises():
 
 
 def test_transform_step_output_var_falls_back_to_first_output_when_unmatched():
-    from app.domains.agents.graph import _execute_transform_step
+    from app.domains.agents.workflows import _execute_transform_step
 
     node = _transform_node([{"name": "only", "path": "a.output"}], output_var="output")
     step_values = _execute_transform_step(node, {"a": {"output": "hello"}})

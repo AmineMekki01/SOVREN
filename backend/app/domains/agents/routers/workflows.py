@@ -22,7 +22,7 @@ from app.domains.chat.services.credits import (
     check_and_reserve_credit,
     release_tenant_credit_reservation,
 )
-from app.domains.agents.graph import _execute_workflow, _synthesize_input_output_nodes, resume_workflow_run
+from app.domains.agents.workflows import _execute_workflow, _synthesize_input_output_nodes, resume_workflow_run
 from app.domains.agents.runtime import build_graph_config
 from app.models import AgentSettings, AgentWorkflow, AgentWorkflowVersion, ToolDefinition
 from app.domains.agents.schemas.workflows import (

@@ -2,35 +2,35 @@ import pytest
 
 
 def test_ssrf_guard_rejects_non_http_scheme():
-    from app.domains.agents.graph import _check_ssrf_safe
+    from app.domains.agents.workflows import _check_ssrf_safe
 
     with pytest.raises(ValueError, match="scheme"):
         _check_ssrf_safe("ftp://example.com/file")
 
 
 def test_ssrf_guard_rejects_loopback():
-    from app.domains.agents.graph import _check_ssrf_safe
+    from app.domains.agents.workflows import _check_ssrf_safe
 
     with pytest.raises(ValueError, match="disallowed"):
         _check_ssrf_safe("http://127.0.0.1:8000/admin")
 
 
 def test_ssrf_guard_rejects_cloud_metadata_address():
-    from app.domains.agents.graph import _check_ssrf_safe
+    from app.domains.agents.workflows import _check_ssrf_safe
 
     with pytest.raises(ValueError, match="disallowed"):
         _check_ssrf_safe("http://169.254.169.254/latest/meta-data/")
 
 
 def test_ssrf_guard_rejects_private_rfc1918_address():
-    from app.domains.agents.graph import _check_ssrf_safe
+    from app.domains.agents.workflows import _check_ssrf_safe
 
     with pytest.raises(ValueError, match="disallowed"):
         _check_ssrf_safe("http://10.0.0.5/internal")
 
 
 def test_ssrf_guard_allows_a_public_address():
-    from app.domains.agents.graph import _check_ssrf_safe
+    from app.domains.agents.workflows import _check_ssrf_safe
 
     # 93.184.216.34 is example.com's long-standing public IP; resolving a
     # literal IP avoids a real DNS lookup being required for this assertion.
@@ -45,9 +45,9 @@ def test_ssrf_guard_pins_a_hostname_url_to_the_resolved_ip():
     straight past this guard."""
     from unittest.mock import patch
 
-    from app.domains.agents.graph import _check_ssrf_safe
+    from app.domains.agents.workflows import _check_ssrf_safe
 
-    with patch("app.domains.agents.graph.socket.getaddrinfo") as mock_resolve:
+    with patch("app.domains.agents.workflows.socket.getaddrinfo") as mock_resolve:
         mock_resolve.return_value = [(2, 1, 6, "", ("93.184.216.34", 0))]
         pinned = _check_ssrf_safe("https://api.example.com/orders/42?x=1")
 
@@ -58,9 +58,9 @@ def test_ssrf_guard_pins_a_hostname_url_to_the_resolved_ip():
 def test_ssrf_guard_pins_and_preserves_an_explicit_port():
     from unittest.mock import patch
 
-    from app.domains.agents.graph import _check_ssrf_safe
+    from app.domains.agents.workflows import _check_ssrf_safe
 
-    with patch("app.domains.agents.graph.socket.getaddrinfo") as mock_resolve:
+    with patch("app.domains.agents.workflows.socket.getaddrinfo") as mock_resolve:
         mock_resolve.return_value = [(2, 1, 6, "", ("93.184.216.34", 0))]
         pinned = _check_ssrf_safe("https://api.example.com:8443/orders")
 
@@ -109,14 +109,14 @@ def _mock_client_streaming(fake_response):
 
 @pytest.mark.asyncio
 async def test_http_step_renders_url_and_returns_status_body_json():
-    from app.domains.agents.graph import _execute_http_step
+    from app.domains.agents.workflows import _execute_http_step
 
     node = _http_node()
     variables = {"input": {"order_id": "42"}}
 
     mock_client = _mock_client_streaming(_FakeStreamResponse(200, b'{"result": "shipped"}'))
 
-    with patch("app.domains.agents.graph.httpx.AsyncClient", return_value=mock_client):
+    with patch("app.domains.agents.workflows.httpx.AsyncClient", return_value=mock_client):
         step_values = await _execute_http_step(node, variables)
 
     assert step_values["status"] == 200
@@ -128,12 +128,12 @@ async def test_http_step_renders_url_and_returns_status_body_json():
 
 @pytest.mark.asyncio
 async def test_http_step_extracts_declared_outputs_via_jmespath():
-    from app.domains.agents.graph import _execute_http_step
+    from app.domains.agents.workflows import _execute_http_step
 
     node = _http_node(http_config={"outputs": [{"name": "result", "path": "result"}]}, output_var="result")
     mock_client = _mock_client_streaming(_FakeStreamResponse(200, b'{"result": "shipped"}'))
 
-    with patch("app.domains.agents.graph.httpx.AsyncClient", return_value=mock_client):
+    with patch("app.domains.agents.workflows.httpx.AsyncClient", return_value=mock_client):
         step_values = await _execute_http_step(node, {"input": {}})
 
     assert step_values["result"] == "shipped"  # output_var="result" -> primary value keyed under "result"
@@ -142,10 +142,10 @@ async def test_http_step_extracts_declared_outputs_via_jmespath():
 
 @pytest.mark.asyncio
 async def test_http_step_rejects_unsafe_url_before_making_a_request():
-    from app.domains.agents.graph import _execute_http_step
+    from app.domains.agents.workflows import _execute_http_step
 
     node = _http_node(http_config={"url": "http://127.0.0.1/admin"})
-    with patch("app.domains.agents.graph.httpx.AsyncClient") as mock_client_cls:
+    with patch("app.domains.agents.workflows.httpx.AsyncClient") as mock_client_cls:
         with pytest.raises(ValueError, match="disallowed"):
             await _execute_http_step(node, {"input": {}})
         mock_client_cls.assert_not_called()
@@ -153,26 +153,26 @@ async def test_http_step_rejects_unsafe_url_before_making_a_request():
 
 @pytest.mark.asyncio
 async def test_http_step_response_over_size_cap_raises():
-    from app.domains.agents.graph import _execute_http_step, _HTTP_MAX_RESPONSE_BYTES
+    from app.domains.agents.workflows import _execute_http_step, _HTTP_MAX_RESPONSE_BYTES
 
     node = _http_node()
     oversized = b"x" * (_HTTP_MAX_RESPONSE_BYTES + 1)
     mock_client = _mock_client_streaming(_FakeStreamResponse(200, oversized))
 
-    with patch("app.domains.agents.graph.httpx.AsyncClient", return_value=mock_client):
+    with patch("app.domains.agents.workflows.httpx.AsyncClient", return_value=mock_client):
         with pytest.raises(ValueError, match="exceeded"):
             await _execute_http_step(node, {"input": {}})
 
 
 @pytest.mark.asyncio
 async def test_http_step_bearer_auth_injects_header_without_leaking_into_step_values():
-    from app.domains.agents.graph import _execute_http_step
+    from app.domains.agents.workflows import _execute_http_step
 
     node = _http_node(http_config={"auth": {"type": "bearer", "secret_slug": "my-api"}})
     mock_client = _mock_client_streaming(_FakeStreamResponse(200, b'{"ok": true}'))
 
-    with patch("app.domains.agents.graph.httpx.AsyncClient", return_value=mock_client), \
-         patch("app.domains.agents.graph._resolve_http_secret", AsyncMock(return_value={"token": "secret-token-value"})):
+    with patch("app.domains.agents.workflows.httpx.AsyncClient", return_value=mock_client), \
+         patch("app.domains.agents.workflows._resolve_http_secret", AsyncMock(return_value={"token": "secret-token-value"})):
         step_values = await _execute_http_step(node, {"input": {}})
 
     call_kwargs = mock_client.stream.call_args.kwargs
@@ -182,10 +182,10 @@ async def test_http_step_bearer_auth_injects_header_without_leaking_into_step_va
 
 @pytest.mark.asyncio
 async def test_http_step_missing_secret_field_raises_a_clear_error():
-    from app.domains.agents.graph import _execute_http_step
+    from app.domains.agents.workflows import _execute_http_step
 
     node = _http_node(http_config={"auth": {"type": "bearer", "secret_slug": "my-api"}})
-    with patch("app.domains.agents.graph._resolve_http_secret", AsyncMock(return_value={})):
+    with patch("app.domains.agents.workflows._resolve_http_secret", AsyncMock(return_value={})):
         with pytest.raises(ValueError, match="token"):
             await _execute_http_step(node, {"input": {}})
 
@@ -197,14 +197,14 @@ async def test_http_step_connects_to_the_pinned_ip_not_the_original_hostname():
     header and TLS SNI -- not the original hostname URL, which httpx would
     re-resolve independently at connect time (the DNS-rebinding TOCTOU this
     guards against)."""
-    from app.domains.agents.graph import _execute_http_step
+    from app.domains.agents.workflows import _execute_http_step
 
     node = _http_node(http_config={"url": "https://api.example.com/orders/{{input.order_id}}"})
     variables = {"input": {"order_id": "42"}}
     mock_client = _mock_client_streaming(_FakeStreamResponse(200, b'{"ok": true}'))
 
-    with patch("app.domains.agents.graph.socket.getaddrinfo") as mock_resolve, \
-         patch("app.domains.agents.graph.httpx.AsyncClient", return_value=mock_client):
+    with patch("app.domains.agents.workflows.socket.getaddrinfo") as mock_resolve, \
+         patch("app.domains.agents.workflows.httpx.AsyncClient", return_value=mock_client):
         mock_resolve.return_value = [(2, 1, 6, "", ("93.184.216.34", 0))]
         await _execute_http_step(node, variables)
 

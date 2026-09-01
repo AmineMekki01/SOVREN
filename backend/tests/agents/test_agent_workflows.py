@@ -352,7 +352,7 @@ async def test_test_run_executes_the_posted_definition_without_saving_anything(
     from unittest.mock import AsyncMock
 
     async def fake_execute_workflow(workflow_def, user_message, registry, settings_map, input_values=None):
-        from app.domains.agents.graph import WorkflowExecutionResult
+        from app.domains.agents.workflows import WorkflowExecutionResult
 
         return WorkflowExecutionResult(
             status="completed", output="hello back", step_trace=[
@@ -438,7 +438,7 @@ async def test_test_run_does_not_touch_last_run_fields(client, admin_headers, ag
     from unittest.mock import AsyncMock
 
     async def fake_execute_workflow(workflow_def, user_message, registry, settings_map, input_values=None):
-        from app.domains.agents.graph import WorkflowExecutionResult
+        from app.domains.agents.workflows import WorkflowExecutionResult
 
         return WorkflowExecutionResult(
             status="completed", output="ok", step_trace=[
@@ -527,7 +527,7 @@ async def test_test_run_is_rate_limited(client, admin_headers, agent, helper_age
     monkeypatch.setattr(app_settings, "rate_limit_expensive", "2/minute")
 
     async def fake_execute_workflow(workflow_def, user_message, registry, settings_map, input_values=None):
-        from app.domains.agents.graph import WorkflowExecutionResult
+        from app.domains.agents.workflows import WorkflowExecutionResult
 
         return WorkflowExecutionResult(status="completed", output="hello back", step_trace=[])
 

@@ -790,7 +790,7 @@ async def answer_pending_question(
     docs/superpowers/specs/2026-08-10-ask-user-workflow-node-design.md.
     """
     from app.domains.agents.background import spawn_background
-    from app.domains.agents.graph import (
+    from app.domains.agents.workflows import (
         _create_pending_question_records,
         _persist_workflow_run_result,
         resume_workflow_run,

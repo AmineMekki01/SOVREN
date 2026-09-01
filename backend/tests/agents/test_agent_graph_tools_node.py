@@ -14,6 +14,7 @@ from langchain_core.messages import AIMessage, ToolMessage
 import app.domains.agents.graph as graph_module
 from app.domains.agents.usage_context import get_workflow_usage_context
 from app.domains.agents import tool_registry as tool_registry_module
+from app.domains.agents import workflows as workflows_module
 
 pytestmark = pytest.mark.asyncio
 
@@ -433,6 +434,8 @@ async def test_a_paused_workflow_artifact_creates_pending_question_records_inste
             {"message_id": "m1", "pending_question": paused_artifact["pending_question"]},
         )
     )
+    # graph.py's tools node holds its own module-level binding for this, so the
+    # patch has to target the caller's namespace, not workflows'.
     monkeypatch.setattr(graph_module, "_create_pending_question_records", mock_create_records)
 
     node = graph_module.make_tools_node(
@@ -463,6 +466,8 @@ async def test_a_completed_workflow_artifact_is_unaffected_by_the_pause_check(mo
     exactly as before -- status defaults via .get(), never raises, never
     routes through the pending-question path."""
     mock_create_records = AsyncMock()
+    # graph.py's tools node holds its own module-level binding for this, so the
+    # patch has to target the caller's namespace, not workflows'.
     monkeypatch.setattr(graph_module, "_create_pending_question_records", mock_create_records)
 
     artifact = {

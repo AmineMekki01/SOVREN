@@ -18,6 +18,7 @@ from app.domains.agents.runtime import AgentRuntime
 from app.domains.chat.routers import chat as chat_module
 from app.main import app as fastapi_app
 from app.models import AgentSettings, AgentWorkflow
+from app.domains.agents import workflows as workflows_module
 
 pytestmark = pytest.mark.asyncio
 
@@ -89,6 +90,7 @@ async def ask_user_chat_env(monkeypatch, session_factory):
         return ScriptedChatModel(responses=[tool_call_msg, final_msg, final_msg, final_msg])
 
     monkeypatch.setattr(graph_module, "get_chat_model", fake_chat_model)
+    monkeypatch.setattr(workflows_module, "get_chat_model", fake_chat_model)
     monkeypatch.setattr(llm_module, "get_chat_model", fake_chat_model)
 
     from langchain_core.language_models.base import BaseLanguageModel
@@ -292,13 +294,13 @@ async def test_answer_endpoint_sets_usage_context_for_the_resume_call(client, au
     context around resume_workflow_run(), the same way the tools node does
     for a fresh workflow call, or resumed workflows are a free lunch."""
     captured_context = {}
-    real_resume = graph_module.resume_workflow_run
+    real_resume = workflows_module.resume_workflow_run
 
     async def spying_resume(*args, **kwargs):
         captured_context.update(get_workflow_usage_context() or {})
         return await real_resume(*args, **kwargs)
 
-    monkeypatch.setattr(graph_module, "resume_workflow_run", spying_resume)
+    monkeypatch.setattr(workflows_module, "resume_workflow_run", spying_resume)
 
     convo = (await client.post("/api/conversations", headers=auth_headers)).json()
     await client.post(
@@ -456,6 +458,7 @@ async def two_question_chat_env(monkeypatch, session_factory):
         return CapturingScriptedChatModel(responses=[tool_call_msg, final_msg, final_msg, final_msg])
 
     monkeypatch.setattr(graph_module, "get_chat_model", fake_chat_model)
+    monkeypatch.setattr(workflows_module, "get_chat_model", fake_chat_model)
     monkeypatch.setattr(llm_module, "get_chat_model", fake_chat_model)
 
     from langchain_core.language_models.base import BaseLanguageModel

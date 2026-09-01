@@ -29,7 +29,7 @@ def _workflow_row(slug="offboarding"):
 
 
 def test_make_workflow_tool_has_a_run_prefixed_name_and_trigger_description():
-    from app.domains.agents.graph import make_workflow_tool
+    from app.domains.agents.workflows import make_workflow_tool
 
     tool = make_workflow_tool("hr_specialist-1", _workflow_row(), {"helper": _spec("helper")}, {"helper": {}})
 
@@ -38,7 +38,7 @@ def test_make_workflow_tool_has_a_run_prefixed_name_and_trigger_description():
 
 
 def test_make_workflow_tool_args_schema_matches_input_schema():
-    from app.domains.agents.graph import make_workflow_tool
+    from app.domains.agents.workflows import make_workflow_tool
 
     tool = make_workflow_tool("hr_specialist-1", _workflow_row(), {"helper": _spec("helper")}, {"helper": {}})
 
@@ -49,12 +49,12 @@ def test_make_workflow_tool_args_schema_matches_input_schema():
 
 @pytest.mark.asyncio
 async def test_make_workflow_tool_invocation_calls_execute_workflow_with_extracted_args():
-    from app.domains.agents.graph import make_workflow_tool
+    from app.domains.agents.workflows import make_workflow_tool
 
     tool = make_workflow_tool("hr_specialist-1", _workflow_row(), {"helper": _spec("helper")}, {"helper": {}})
 
     with patch("app.domains.agents.graph.build_graph") as mock_build, \
-         patch("app.domains.agents.graph._persist_workflow_run_result", AsyncMock()):
+         patch("app.domains.agents.workflows._persist_workflow_run_result", AsyncMock()):
         mock_graph = AsyncMock()
         mock_graph.ainvoke.return_value = {"response_text": "done"}
         mock_build.return_value = mock_graph
@@ -73,13 +73,13 @@ async def test_make_workflow_tool_returns_content_and_artifact(monkeypatch):
     trace is what ends up in chat as Message.workflow_runs. Calling
     .coroutine directly bypasses BaseTool's tool_call_id handling entirely,
     getting the raw (content, artifact) tuple _run itself produces."""
-    from app.domains.agents.graph import make_workflow_tool
+    from app.domains.agents.workflows import make_workflow_tool
 
     tool = make_workflow_tool("hr_specialist-1", _workflow_row(), {"helper": _spec("helper")}, {"helper": {}})
     assert tool.response_format == "content_and_artifact"
 
     with patch("app.domains.agents.graph.build_graph") as mock_build, \
-         patch("app.domains.agents.graph._persist_workflow_run_result", AsyncMock()):
+         patch("app.domains.agents.workflows._persist_workflow_run_result", AsyncMock()):
         mock_graph = AsyncMock()
         mock_graph.ainvoke.return_value = {"response_text": "done"}
         mock_build.return_value = mock_graph
@@ -106,12 +106,12 @@ async def test_ainvoke_without_a_tool_call_dict_silently_drops_the_artifact(monk
     tools-node dispatch site (graph.py's make_tools_node) must invoke with
     the whole normalized tool-call dict, not just its `args` -- see
     test_agent_graph_tools_node.py for that half."""
-    from app.domains.agents.graph import make_workflow_tool
+    from app.domains.agents.workflows import make_workflow_tool
 
     tool = make_workflow_tool("hr_specialist-1", _workflow_row(), {"helper": _spec("helper")}, {"helper": {}})
 
     with patch("app.domains.agents.graph.build_graph") as mock_build, \
-         patch("app.domains.agents.graph._persist_workflow_run_result", AsyncMock()):
+         patch("app.domains.agents.workflows._persist_workflow_run_result", AsyncMock()):
         mock_graph = AsyncMock()
         mock_graph.ainvoke.return_value = {"response_text": "done"}
         mock_build.return_value = mock_graph
