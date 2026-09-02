@@ -709,13 +709,14 @@ async def _stream_final_report(state: dict, config: DeepResearchConfig) -> Async
     )
 
     try:
-        full_response = AIMessage(content="")
+        full_response = None
         async for chunk in model.astream([HumanMessage(content=prompt)]):
+            full_response = chunk if full_response is None else full_response + chunk
             token = as_text(chunk.content)
             if token:
-                full_response = AIMessage(content=(as_text(full_response.content) + token))
                 yield token
-        _dr_record_tokens(full_response, config.agent_slug or "deep_research", config.final_report_model, config.user_id, config.conversation_id)
+        if full_response is not None:
+            _dr_record_tokens(full_response, config.agent_slug or "deep_research", config.final_report_model, config.user_id, config.conversation_id)
     except Exception as e:
         logger.exception("Final report streaming failed")
         yield f"Error generating final report: {e}"

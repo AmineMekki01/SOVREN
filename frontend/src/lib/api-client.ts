@@ -9,8 +9,42 @@ export class ApiError extends Error {
   }
 }
 
+let accessToken: string | null = null;
+
 function getToken(): string | null {
-  return localStorage.getItem("token");
+  return accessToken;
+}
+
+export function setToken(token: string | null): void {
+  accessToken = token;
+}
+
+// A 401 from an endpoint that mints a session means bad credentials, not an
+// expired token; refreshing on it would turn a failed login into a logout.
+const NO_REFRESH_ON_401 = ["/auth/refresh", "/auth/login", "/auth/sso/exchange", "/auth/accept-invite"];
+
+let refreshInFlight: Promise<boolean> | null = null;
+
+/** Trades the refresh cookie for a new access token, coalescing concurrent
+ * callers onto one request. Every refresh in the app must go through here:
+ * the cookie jar is shared by all tabs and both React StrictMode mounts, so
+ * two independent refreshes send the same cookie and the loser arrives one
+ * version stale, which the server reads as a stolen token. */
+async function tryRefresh(): Promise<boolean> {
+  if (!refreshInFlight) {
+    refreshInFlight = fetch("/api/auth/refresh", { method: "POST" })
+      .then(async (res) => {
+        if (!res.ok) return false;
+        const body = await res.json();
+        setToken(body.access_token);
+        return true;
+      })
+      .catch(() => false)
+      .finally(() => {
+        refreshInFlight = null;
+      });
+  }
+  return refreshInFlight;
 }
 
 interface FastApiValidationIssue {
@@ -53,6 +87,10 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
     },
   });
 
+  if (res.status === 401 && !NO_REFRESH_ON_401.some((p) => path.startsWith(p)) && (await tryRefresh())) {
+    return request<T>(path, options);
+  }
+
   if (!res.ok) {
     let message = res.statusText;
     let rawDetail: unknown = message;
@@ -76,7 +114,7 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
   return res.json() as Promise<T>;
 }
 
-export { getToken };
+export { getToken, tryRefresh };
 
 // `Agent` (the lightweight chat-facing agent descriptor) and its listing
 // endpoint are consumed symmetrically by two unrelated domains — the chat

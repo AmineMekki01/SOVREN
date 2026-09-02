@@ -14,6 +14,7 @@ vi.mock("@/lib/i18n", () => ({
 }));
 
 vi.mock("@/lib/api", () => ({
+  setToken: vi.fn(),
   api: {
     updatePreferredLanguage: vi.fn(),
     exportMyData: vi.fn(),

@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
@@ -50,6 +51,23 @@ describe("SSOCallbackPage", () => {
 
     await vi.waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/", { replace: true }));
     expect(useAuth.getState().ssoExchange).toHaveBeenCalledWith("abc123");
+  });
+
+  it("redeems the single-use code once even though StrictMode mounts twice", async () => {
+    // The second redemption of a spent code 401s, which used to surface as a
+    // login failure on top of a session that had actually succeeded.
+    useAuth.setState({ ssoExchange: vi.fn().mockResolvedValue(undefined) });
+
+    render(
+      <StrictMode>
+        <MemoryRouter initialEntries={["/sso/callback?code=once-only"]}>
+          <SSOCallbackPage />
+        </MemoryRouter>
+      </StrictMode>
+    );
+
+    await vi.waitFor(() => expect(mockNavigate).toHaveBeenCalled());
+    expect(useAuth.getState().ssoExchange).toHaveBeenCalledTimes(1);
   });
 
   it("shows an error when exchanging the code fails", async () => {

@@ -65,9 +65,29 @@ class _ConcurrencyLimitedChatModel:
         async with self._semaphore:
             return await self._model.ainvoke(messages, **kwargs)
 
+    def _streaming_model(self) -> Any:
+        """ChatLiteLLM ships `streaming: bool = False` as an explicitly-set
+        pydantic field, and langchain_core reads any explicitly-set False there
+        as a hard opt-out (`_streaming_disabled`), overriding even the
+        `stream=True` that astream() passes itself. astream() then silently
+        falls back to a single blocking ainvoke, so a long generation runs to
+        completion against the non-streaming request timeout instead of
+        arriving token by token. Flipping the flag on a copy restores real
+        streaming without touching the instance that ainvoke, bind_tools and
+        with_structured_output use.
+        """
+        model = self._model
+        inner = getattr(model, "bound", model)
+        if getattr(inner, "streaming", None) is not False:
+            return model
+        streaming_inner = inner.model_copy(update={"streaming": True})
+        if inner is model:
+            return streaming_inner
+        return model.model_copy(update={"bound": streaming_inner})
+
     async def astream(self, messages: Any, **kwargs: Any) -> AsyncIterator[Any]:
         async with self._semaphore:
-            async for chunk in self._model.astream(messages, **kwargs):
+            async for chunk in self._streaming_model().astream(messages, **kwargs):
                 yield chunk
 
     def bind_tools(self, tools: Any, **kwargs: Any) -> "_ConcurrencyLimitedChatModel":

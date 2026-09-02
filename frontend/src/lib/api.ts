@@ -61,7 +61,7 @@ export const api = {
 
 // `ApiError` is used with `instanceof` at call sites, so it must stay a
 // real value export (not `export type`), same for `getToken`.
-export { ApiError, getToken } from "@/lib/api-client";
+export { ApiError, getToken, setToken, tryRefresh } from "@/lib/api-client";
 export type { Agent } from "@/lib/api-client";
 
 export * from "@/pages/admin/agent-templates/api";

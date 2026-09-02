@@ -85,6 +85,18 @@ describe("App", () => {
     expect(screen.getByText("app.loadingWorkspace")).toBeInTheDocument();
   });
 
+  it("does not restore on the SSO callback route", async () => {
+    // restore() would send the previous session's cookie while the callback
+    // redeems its code, and the slower of the two wins the auth state.
+    const restoreSpy = vi.fn().mockResolvedValue(undefined);
+    useAuth.setState({ restore: restoreSpy, loading: true });
+
+    renderAt("/sso-callback?code=abc");
+
+    await waitFor(() => expect(useAuth.getState().loading).toBe(false));
+    expect(restoreSpy).not.toHaveBeenCalled();
+  });
+
   it("calls restore() on mount", async () => {
     const restoreSpy = vi.fn().mockResolvedValue(undefined);
     useAuth.setState({ restore: restoreSpy });
