@@ -1,5 +1,6 @@
 import pytest
 
+from app.core.config import settings as app_settings
 from app.domains.identity.routers import auth as auth_router
 from app.domains.identity.cookies import REFRESH_COOKIE_NAME
 
@@ -36,6 +37,36 @@ async def test_login_sets_an_httponly_refresh_cookie(client, create_test_user):
     assert "httponly" in raw
     assert "samesite=strict" in raw
     assert "path=/api/auth" in raw
+
+
+async def test_the_cookie_is_secure_by_default(client, create_test_user, monkeypatch):
+    """The flag comes from config, not from the request scheme. Deriving it
+    from the scheme fails open: uvicorn only trusts X-Forwarded-Proto from the
+    addresses in --forwarded-allow-ips, so an HTTPS request arriving through a
+    proxy on an unlisted address reads as plain HTTP and silently drops Secure.
+    The test client speaks http, so this passing over http is the whole point.
+    """
+    monkeypatch.setattr(app_settings, "cookie_secure", True)
+    await create_test_user("secure@example.com", "password123")
+
+    res = await client.post(
+        "/api/auth/login", json={"email": "secure@example.com", "password": "password123"}
+    )
+
+    assert "secure" in res.headers["set-cookie"].lower()
+
+
+async def test_the_secure_flag_can_be_turned_off_for_local_http(client, create_test_user):
+    """Browsers refuse a Secure cookie on http://localhost, so development needs
+    the opt-out that docker-compose sets. The autouse fixture already pins it
+    off, which is exactly the development posture under test."""
+    await create_test_user("insecure@example.com", "password123")
+
+    res = await client.post(
+        "/api/auth/login", json={"email": "insecure@example.com", "password": "password123"}
+    )
+
+    assert "secure" not in res.headers["set-cookie"].lower()
 
 
 async def test_the_access_token_is_not_in_the_cookie(client, create_test_user):

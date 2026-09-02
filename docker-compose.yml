@@ -228,6 +228,9 @@ services:
     build: ./backend
     environment:
       ENABLE_API_DOCS: "true"
+      # Local dev is plain HTTP, where a Secure cookie is refused outright.
+      # Production leaves this unset: the default is true.
+      COOKIE_SECURE: "false"
       DATABASE_URL: postgresql+asyncpg://app:app@postgres:5432/app
       QDRANT_URL: http://qdrant:6333
       REDIS_URL: redis://redis:6379/0

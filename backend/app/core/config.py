@@ -34,6 +34,13 @@ class Settings(BaseSettings):
     app_name: str = "Sovren"
     environment: str = "development"
     enable_api_docs: bool = False
+    # On by default so a deploy that never sets it still gets a Secure cookie.
+    # Inferring this from the request scheme instead fails open: uvicorn only
+    # trusts X-Forwarded-Proto from --forwarded-allow-ips, so a proxy on an
+    # unlisted address makes an HTTPS request look like plain HTTP and quietly
+    # drops the flag. Set it false only for local HTTP, where a Secure cookie
+    # would be refused by the browser outright.
+    cookie_secure: bool = True
     cors_origins: list[str] = [
         "http://localhost:5173",
         "http://localhost:3000",

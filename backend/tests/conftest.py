@@ -27,6 +27,21 @@ _REAL_EMAIL_SEND = _email_module._send
 
 
 @pytest.fixture(autouse=True)
+def _cookie_secure_off(monkeypatch):
+    """The test client speaks http, and a Secure cookie is never stored over
+    http, so leaving the production default on would empty the cookie jar and
+    break every test that follows a session across requests. Pinned here rather
+    than inherited from the container's COOKIE_SECURE so the suite behaves the
+    same in CI. The tests that care about the flag set it themselves and read
+    the Set-Cookie header directly.
+    """
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "cookie_secure", False)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _reset_rate_limiter():
     """The limiter's in-memory counters are process-global, so without this a
     test that posts a few times leaves later tests hitting 429."""

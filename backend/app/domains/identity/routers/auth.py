@@ -161,11 +161,7 @@ async def login(
     user.refresh_token_version += 1
     user.refresh_token_rotated_at = datetime.now(UTC)
     await db.commit()
-    set_refresh_cookie(
-        response,
-        create_refresh_token(user.id, user.refresh_token_version),
-        secure=request.url.scheme == "https",
-    )
+    set_refresh_cookie(response, create_refresh_token(user.id, user.refresh_token_version))
     token = create_access_token(user.id, user.role, user.tenant_id)
     return TokenResponse(access_token=token, user=await _user_out(db, user))
 
@@ -331,18 +327,14 @@ async def accept_invite(
     user.refresh_token_version += 1
     user.refresh_token_rotated_at = datetime.now(UTC)
     await db.commit()
-    set_refresh_cookie(
-        response,
-        create_refresh_token(user.id, user.refresh_token_version),
-        secure=request.url.scheme == "https",
-    )
+    set_refresh_cookie(response, create_refresh_token(user.id, user.refresh_token_version))
     token = create_access_token(user.id, user.role, user.tenant_id)
     return TokenResponse(access_token=token, user=await _user_out(db, user))
 
 
 @router.post("/sso/exchange", response_model=TokenResponse)
 async def sso_exchange(
-    request: Request, response: Response, body: SSOExchangeRequest, db: PlatformDb
+    response: Response, body: SSOExchangeRequest, db: PlatformDb
 ) -> TokenResponse:
     """Redeem the one-time code from an SSO callback redirect for the real
     access token -- see sso_callback's docstring for why the redirect never
@@ -367,11 +359,7 @@ async def sso_exchange(
     user.refresh_token_version += 1
     user.refresh_token_rotated_at = datetime.now(UTC)
     await db.commit()
-    set_refresh_cookie(
-        response,
-        create_refresh_token(user.id, user.refresh_token_version),
-        secure=request.url.scheme == "https",
-    )
+    set_refresh_cookie(response, create_refresh_token(user.id, user.refresh_token_version))
     return TokenResponse(access_token=access_token, user=await _user_out(db, user))
 
 
@@ -447,11 +435,7 @@ async def refresh(request: Request, response: Response, db: PlatformDb) -> Token
     user.refresh_token_version += 1
     user.refresh_token_rotated_at = datetime.now(UTC)
     await db.commit()
-    set_refresh_cookie(
-        response,
-        create_refresh_token(user.id, user.refresh_token_version),
-        secure=request.url.scheme == "https",
-    )
+    set_refresh_cookie(response, create_refresh_token(user.id, user.refresh_token_version))
     return TokenResponse(
         access_token=create_access_token(user.id, user.role, user.tenant_id),
         user=await _user_out(db, user),
