@@ -62,6 +62,8 @@ def upgrade() -> None:
         sa.Column("invited_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("invite_accepted_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("tokens_revoked_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("refresh_token_version", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("refresh_token_rotated_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("preferred_language", sa.String(length=5), nullable=False, server_default="fr"),
         sa.Column(
             "created_at",

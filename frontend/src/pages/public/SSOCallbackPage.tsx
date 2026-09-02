@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 
@@ -11,8 +11,13 @@ export default function SSOCallbackPage() {
   const { ssoExchange } = useAuth();
   const { t } = useLang();
   const [error, setError] = useState<string | null>(null);
+  // The code is single-use, so StrictMode's second mount would redeem an
+  // already-spent one and show a login failure over a session that worked.
+  const redeemed = useRef(false);
 
   useEffect(() => {
+    if (redeemed.current) return;
+    redeemed.current = true;
     const code = searchParams.get("code");
     if (!code) {
       setError(t({ fr: "Lien de connexion invalide.", en: "Invalid login link." }));

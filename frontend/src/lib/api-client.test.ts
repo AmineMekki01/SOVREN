@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, request } from "./api-client";
+import { ApiError, request, setToken } from "./api-client";
 
 function mockResponse(overrides: Partial<Response> & { jsonBody?: unknown } = {}): Response {
   const { jsonBody, ...rest } = overrides;
@@ -15,6 +15,7 @@ function mockResponse(overrides: Partial<Response> & { jsonBody?: unknown } = {}
 describe("request", () => {
   beforeEach(() => {
     localStorage.clear();
+    setToken(null);
     vi.stubGlobal("fetch", vi.fn());
   });
 
@@ -22,8 +23,8 @@ describe("request", () => {
     vi.unstubAllGlobals();
   });
 
-  it("adds an Authorization header when a token is stored", async () => {
-    localStorage.setItem("token", "abc123");
+  it("adds an Authorization header when a token is set", async () => {
+    setToken("abc123");
     vi.mocked(fetch).mockResolvedValue(mockResponse({ jsonBody: { ok: true } }));
 
     await request("/ping");
@@ -32,7 +33,7 @@ describe("request", () => {
     expect((options?.headers as Record<string, string>).Authorization).toBe("Bearer abc123");
   });
 
-  it("omits the Authorization header when no token is stored", async () => {
+  it("omits the Authorization header when no token is set", async () => {
     vi.mocked(fetch).mockResolvedValue(mockResponse({ jsonBody: { ok: true } }));
 
     await request("/ping");
@@ -114,5 +115,35 @@ describe("request", () => {
     const result = await request<{ hello: string }>("/ok");
 
     expect(result).toEqual({ hello: "world" });
+  });
+
+  it("keeps the access token out of localStorage", async () => {
+    setToken("in-memory-only");
+    expect(localStorage.getItem("token")).toBeNull();
+  });
+
+  it("refreshes once and retries when a request 401s", async () => {
+    setToken("expired");
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(mockResponse({ ok: false, status: 401, jsonBody: { detail: "expired" } }))
+      .mockResolvedValueOnce(mockResponse({ jsonBody: { access_token: "fresh", user: {} } }))
+      .mockResolvedValueOnce(mockResponse({ jsonBody: { data: "ok" } }));
+
+    await expect(request("/agents")).resolves.toEqual({ data: "ok" });
+
+    const paths = vi.mocked(fetch).mock.calls.map((c) => String(c[0]));
+    expect(paths[1]).toContain("/auth/refresh");
+    const [, retryOptions] = vi.mocked(fetch).mock.calls[2];
+    expect((retryOptions?.headers as Record<string, string>).Authorization).toBe("Bearer fresh");
+  });
+
+  it("does not loop when the refresh itself 401s", async () => {
+    setToken("expired");
+    vi.mocked(fetch).mockResolvedValue(
+      mockResponse({ ok: false, status: 401, statusText: "Unauthorized", jsonBody: { detail: "expired" } })
+    );
+
+    await expect(request("/agents")).rejects.toBeInstanceOf(ApiError);
+    expect(vi.mocked(fetch).mock.calls.length).toBeLessThanOrEqual(2);
   });
 });

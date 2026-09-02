@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-import { api, type AuthResponse, type User } from "@/lib/api";
+import { api, getToken, setToken, tryRefresh, type AuthResponse, type User } from "@/lib/api";
 import i18n from "@/lib/i18n";
 
 interface AuthState {
@@ -19,7 +19,7 @@ interface AuthState {
 }
 
 function applySession(set: (partial: Partial<AuthState>) => void, res: AuthResponse) {
-  localStorage.setItem("token", res.access_token);
+  setToken(res.access_token);
   set({ token: res.access_token, user: res.user });
   if (res.user.preferred_language) {
     void i18n.changeLanguage(res.user.preferred_language);
@@ -28,7 +28,7 @@ function applySession(set: (partial: Partial<AuthState>) => void, res: AuthRespo
 
 export const useAuth = create<AuthState>((set, get) => ({
   user: null,
-  token: localStorage.getItem("token"),
+  token: null,
   loading: true,
   isAdmin: () => get().user?.role === "admin",
   isAIAdmin: () => get().user?.role === "ai_admin",
@@ -52,24 +52,25 @@ export const useAuth = create<AuthState>((set, get) => ({
     } catch {
  
     }
-    localStorage.removeItem("token");
+    setToken(null);
     set({ token: null, user: null });
   },
 
   restore: async () => {
-    const token = localStorage.getItem("token");
-    if (!token) {
-      set({ loading: false });
+    if (!(await tryRefresh())) {
+      setToken(null);
+      set({ user: null, token: null, loading: false });
       return;
     }
+    const access_token = getToken();
     try {
       const user = await api.me();
-      set({ user, token, loading: false });
+      set({ user, token: access_token, loading: false });
       if (user.preferred_language) {
         void i18n.changeLanguage(user.preferred_language);
       }
     } catch {
-      localStorage.removeItem("token");
+      setToken(null);
       set({ user: null, token: null, loading: false });
     }
   },

@@ -7,7 +7,8 @@ from pwdlib import PasswordHash
 from app.core.config import settings
 
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24
+ACCESS_TOKEN_EXPIRE_MINUTES = 15
+REFRESH_TOKEN_EXPIRE_DAYS = 7
 INVITE_TOKEN_EXPIRE_DAYS = 7
 WORKFLOW_TEST_RUN_CONTINUATION_EXPIRE_HOURS = 1
 
@@ -67,6 +68,35 @@ def create_access_token(
     return jwt.encode(payload, settings.jwt_secret, algorithm=ALGORITHM)
 
 
+def create_refresh_token(user_id: uuid.UUID, version: int) -> str:
+    """Mint the long-lived half of the pair.
+
+    Carries no role or tenant claim: it can only be exchanged for an access
+    token, and that exchange re-reads authorization from the database, so a
+    role change lands on the next refresh instead of a week later. `version`
+    is the user's rotation counter, which is what makes a replayed token
+    detectable.
+    """
+    payload = {
+        "sub": str(user_id),
+        "typ": "refresh",
+        "version": version,
+        "exp": datetime.now(UTC) + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS),
+        "iat": datetime.now(UTC),
+    }
+    return jwt.encode(payload, settings.jwt_secret, algorithm=ALGORITHM)
+
+
+def decode_refresh_token(token: str) -> dict:
+    """Raises jwt.PyJWTError unless this is a well-formed, unexpired token
+    that was minted as a refresh token. Both types share a signing secret,
+    so the typ check is the whole boundary between them."""
+    payload = jwt.decode(token, settings.jwt_secret, algorithms=[ALGORITHM])
+    if payload.get("typ") != "refresh":
+        raise jwt.InvalidTokenError("not a refresh token")
+    return payload
+
+
 def token_was_revoked(issued_at: int | None, tokens_revoked_at: datetime | None) -> bool:
     """True if a token predates (or was issued in the same second as) the
     user's last logout, i.e. it must be rejected even though it's not
@@ -103,7 +133,10 @@ def decode_access_token(token: str) -> dict:
     Returns:
         The decoded token payload
     """
-    return jwt.decode(token, settings.jwt_secret, algorithms=[ALGORITHM])
+    payload = jwt.decode(token, settings.jwt_secret, algorithms=[ALGORITHM])
+    if payload.get("typ") == "refresh":
+        raise jwt.InvalidTokenError("refresh token is not valid for access")
+    return payload
 
 
 def create_invite_token(user_id: uuid.UUID) -> str:

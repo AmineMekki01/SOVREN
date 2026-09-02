@@ -72,6 +72,13 @@ export default function App() {
   const location = useLocation();
 
   useEffect(() => {
+    // The SSO callback redeems a one-time code for its own session, so
+    // restoring alongside it races two logins: restore sends the previous
+    // session's cookie, and whichever finishes last wins the auth state.
+    if (location.pathname === "/sso-callback") {
+      useAuth.setState({ loading: false });
+      return;
+    }
     restore();
   }, [restore]);
 

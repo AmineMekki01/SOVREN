@@ -1,3 +1,4 @@
+import logging
 import secrets
 import uuid
 from datetime import UTC, datetime
@@ -8,7 +9,7 @@ from authlib.common.security import generate_token
 from authlib.integrations.httpx_client import AsyncOAuth2Client
 from authlib.jose import jwt as oidc_jwt
 from authlib.oidc.core import CodeIDToken
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 
@@ -17,6 +18,8 @@ from app.core.config import settings as app_settings
 from app.core.rate_limit import limiter
 from app.core.redis_state import pop_exchange_code, pop_sso_state, store_exchange_code, store_sso_state
 from app.core.security import (
+    create_refresh_token,
+    decode_refresh_token,
     create_access_token,
     decode_access_token,
     decode_invite_token,
@@ -28,6 +31,11 @@ from app.models.tenant import Tenant
 from app.models.tenant_sso_config import TenantSSOConfig
 from app.models.user import User
 from app.domains.identity.sso import decrypt_client_secret, fetch_discovery_document
+from app.domains.identity.cookies import (
+    REFRESH_COOKIE_NAME,
+    clear_refresh_cookie,
+    set_refresh_cookie,
+)
 from app.domains.identity.schemas import (
     AcceptInviteRequest,
     LoginRequest,
@@ -46,6 +54,8 @@ from app.domains.identity.schemas import (
 _EXCHANGE_CODE_TTL_SECONDS = 60
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+logger = logging.getLogger(__name__)
 
 # Hashed once at import time (hashing itself is the expensive part) so login
 # has something to run verify_password against when no real user matches
@@ -106,7 +116,9 @@ async def resolve_login_method(
 
 @router.post("/login", response_model=TokenResponse)
 @limiter.limit(lambda: app_settings.rate_limit_login)
-async def login(request: Request, body: LoginRequest, db: PlatformDb) -> TokenResponse:
+async def login(
+    request: Request, response: Response, body: LoginRequest, db: PlatformDb
+) -> TokenResponse:
     """
     Authenticate a user and return an access token.
 
@@ -146,6 +158,14 @@ async def login(request: Request, body: LoginRequest, db: PlatformDb) -> TokenRe
             detail="Invalid email or password",
         )
 
+    user.refresh_token_version += 1
+    user.refresh_token_rotated_at = datetime.now(UTC)
+    await db.commit()
+    set_refresh_cookie(
+        response,
+        create_refresh_token(user.id, user.refresh_token_version),
+        secure=request.url.scheme == "https",
+    )
     token = create_access_token(user.id, user.role, user.tenant_id)
     return TokenResponse(access_token=token, user=await _user_out(db, user))
 
@@ -282,7 +302,9 @@ async def sso_callback(request: Request, tenant_slug: str, state: str, code: str
 
 @router.post("/accept-invite", response_model=TokenResponse)
 @limiter.limit(lambda: app_settings.rate_limit_login)
-async def accept_invite(request: Request, body: AcceptInviteRequest, db: PlatformDb) -> TokenResponse:
+async def accept_invite(
+    request: Request, response: Response, body: AcceptInviteRequest, db: PlatformDb
+) -> TokenResponse:
     """Complete a user invite: verify the invite token, set the real
     password, activate the account, and log the user straight in.
 
@@ -306,12 +328,22 @@ async def accept_invite(request: Request, body: AcceptInviteRequest, db: Platfor
     await db.commit()
     await db.refresh(user)
 
+    user.refresh_token_version += 1
+    user.refresh_token_rotated_at = datetime.now(UTC)
+    await db.commit()
+    set_refresh_cookie(
+        response,
+        create_refresh_token(user.id, user.refresh_token_version),
+        secure=request.url.scheme == "https",
+    )
     token = create_access_token(user.id, user.role, user.tenant_id)
     return TokenResponse(access_token=token, user=await _user_out(db, user))
 
 
 @router.post("/sso/exchange", response_model=TokenResponse)
-async def sso_exchange(body: SSOExchangeRequest, db: PlatformDb) -> TokenResponse:
+async def sso_exchange(
+    request: Request, response: Response, body: SSOExchangeRequest, db: PlatformDb
+) -> TokenResponse:
     """Redeem the one-time code from an SSO callback redirect for the real
     access token -- see sso_callback's docstring for why the redirect never
     carries the token itself. Uses PlatformDb like login: no tenant is in
@@ -332,7 +364,98 @@ async def sso_exchange(body: SSOExchangeRequest, db: PlatformDb) -> TokenRespons
     if token_was_revoked(payload.get("iat"), user.tokens_revoked_at):
         raise HTTPException(status_code=401, detail="Invalid or expired login link")
 
+    user.refresh_token_version += 1
+    user.refresh_token_rotated_at = datetime.now(UTC)
+    await db.commit()
+    set_refresh_cookie(
+        response,
+        create_refresh_token(user.id, user.refresh_token_version),
+        secure=request.url.scheme == "https",
+    )
     return TokenResponse(access_token=access_token, user=await _user_out(db, user))
+
+
+# Long enough to cover two tabs (or a StrictMode double-mount) waking on the
+# same cookie, short enough that a stolen cookie used any later than the
+# rotation it lost to is still caught.
+_ROTATION_GRACE_SECONDS = 15
+
+
+def _within_rotation_grace(version: int, user: User) -> bool:
+    """Whether a cookie exactly one rotation behind lost a race rather than
+    being replayed. Anything further behind is never a race."""
+    rotated_at = user.refresh_token_rotated_at
+    if version != user.refresh_token_version - 1 or rotated_at is None:
+        return False
+    if rotated_at.tzinfo is None:  # SQLite hands back naive datetimes
+        rotated_at = rotated_at.replace(tzinfo=UTC)
+    return (datetime.now(UTC) - rotated_at).total_seconds() < _ROTATION_GRACE_SECONDS
+
+
+@router.post("/refresh", response_model=TokenResponse)
+async def refresh(request: Request, response: Response, db: PlatformDb) -> TokenResponse:
+    """Exchange the refresh cookie for a new access token, rotating the cookie.
+
+    A token whose version is behind the user's counter has already been
+    rotated, so presenting it means a copy survived somewhere. That is treated
+    as theft: every session for the user is revoked via tokens_revoked_at
+    rather than just failing this one request.
+
+    The exception is _ROTATION_GRACE_SECONDS after a rotation. The cookie jar
+    is shared by every tab, so two tabs waking together both send the value
+    they read before either rotation landed, and the loser looks exactly like
+    a replay. Punishing that logs the user out for opening a second tab, so a
+    token one version behind a rotation that just happened is served without
+    rotating again -- the jar already holds the winner's cookie.
+
+    No login rate limit here: this fires on every expired access token, so a
+    login-shaped limit throttles legitimate multi-tab sessions into logouts.
+    It still falls under the global rate_limit_default.
+    """
+    raw = request.cookies.get(REFRESH_COOKIE_NAME)
+    if not raw:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    payload = None
+    try:
+        payload = decode_refresh_token(raw)
+        user = await db.get(User, uuid.UUID(payload["sub"]))
+    except (jwt.PyJWTError, KeyError, ValueError):
+        user = None
+    if user is None or not user.is_active or payload is None:
+        clear_refresh_cookie(response)
+        raise HTTPException(status_code=401, detail="Not authenticated")
+
+    # Ahead of the version check so a cookie from a logged-out session is
+    # simply dead rather than reaching the grace branch below.
+    if token_was_revoked(payload.get("iat"), user.tokens_revoked_at):
+        clear_refresh_cookie(response)
+        raise HTTPException(status_code=401, detail="Not authenticated")
+
+    if payload["version"] != user.refresh_token_version:
+        if _within_rotation_grace(payload["version"], user):
+            return TokenResponse(
+                access_token=create_access_token(user.id, user.role, user.tenant_id),
+                user=await _user_out(db, user),
+            )
+        user.refresh_token_version += 1
+        user.tokens_revoked_at = datetime.now(UTC)
+        await db.commit()
+        clear_refresh_cookie(response)
+        logger.warning("Refresh token replay for user=%s; revoked all sessions", user.id)
+        raise HTTPException(status_code=401, detail="Not authenticated")
+
+    user.refresh_token_version += 1
+    user.refresh_token_rotated_at = datetime.now(UTC)
+    await db.commit()
+    set_refresh_cookie(
+        response,
+        create_refresh_token(user.id, user.refresh_token_version),
+        secure=request.url.scheme == "https",
+    )
+    return TokenResponse(
+        access_token=create_access_token(user.id, user.role, user.tenant_id),
+        user=await _user_out(db, user),
+    )
 
 
 @router.post("/ws-ticket", response_model=WsTicketOut)
@@ -353,7 +476,7 @@ async def create_ws_ticket(user: CurrentUser) -> WsTicketOut:
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-async def logout(user: CurrentUser, db: DbSession) -> None:
+async def logout(response: Response, user: CurrentUser, db: DbSession) -> None:
     """Revoke every access token issued to this user before now, not just
     the one used to call this endpoint. Access tokens are stateless and
     carry no per-token identifier, so a single per-user cutoff (compared
@@ -361,7 +484,9 @@ async def logout(user: CurrentUser, db: DbSession) -> None:
     only way to invalidate them early -- logging out kills every session on
     every device, not just this one."""
     user.tokens_revoked_at = datetime.now(UTC)
+    user.refresh_token_version += 1
     await db.commit()
+    clear_refresh_cookie(response)
 
 
 @router.get("/me", response_model=UserOut)

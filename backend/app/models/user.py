@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import Boolean, ForeignKey, DateTime, String, func
+from sqlalchemy import Boolean, ForeignKey, DateTime, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -41,6 +41,12 @@ class User(Base):
         DateTime(timezone=True), nullable=True
     )
     tokens_revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    refresh_token_version: Mapped[int] = mapped_column(
+        Integer(), nullable=False, server_default="0"
+    )
+    refresh_token_rotated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     preferred_language: Mapped[str] = mapped_column(String(5), nullable=False, server_default="fr")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
