@@ -39,7 +39,7 @@ from app.domains.agents.schemas.settings import (
     ModelOption,
 )
 from app.core.pricing import estimate_message_credits
-from app.domains.chat.services.parsers import parse_upload
+from app.domains.chat.services.parsers import parse_upload, read_capped
 
 router = APIRouter(prefix="/admin/agents", tags=["admin"])
 
@@ -210,12 +210,7 @@ async def parse_legal_config_upload(user: AIAdminUser, file: UploadFile) -> dict
     text -- unlike a chat upload, legal_config never needs the original file
     preserved in S3, since the review pipeline only ever reads the text.
     """
-    content = await file.read()
-    if len(content) > MAX_LEGAL_CONFIG_UPLOAD_BYTES:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail="File exceeds 20 MB limit",
-        )
+    content = await read_capped(file, MAX_LEGAL_CONFIG_UPLOAD_BYTES)
     filename = file.filename or "upload"
     text = await parse_upload(content, file.content_type, filename)
     return {"text": text, "filename": filename}

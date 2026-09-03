@@ -50,5 +50,5 @@ class UploadSettingsUpdate(BaseModel):
     s3_bucket: str = Field(default="", max_length=255)
     s3_base_prefix: str = Field(default="uploads/", max_length=500)
     retention_days: int = Field(default=30, ge=0, le=365)
-    max_file_size_mb: int = Field(default=50, ge=1, le=500)
+    max_file_size_mb: int = Field(default=25, ge=1, le=500)
     encryption: str = Field(default="AES256", pattern="^(AES256|aws:kms)$")

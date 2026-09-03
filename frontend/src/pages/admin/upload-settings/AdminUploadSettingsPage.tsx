@@ -194,7 +194,7 @@ export default function AdminUploadSettings() {
                 value={settings.max_file_size_mb}
                 onChange={(e) =>
                   setSettings((s) =>
-                    s ? { ...s, max_file_size_mb: parseInt(e.target.value, 10) || 50 } : s
+                    s ? { ...s, max_file_size_mb: parseInt(e.target.value, 10) || 25 } : s
                   )
                 }
                 className="w-full rounded-xl border border-line/60 bg-canvas px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50 focus:ring-2 focus:ring-brand/10"

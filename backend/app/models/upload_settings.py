@@ -34,7 +34,7 @@ class UploadSettings(Base):
     )
 
     retention_days: Mapped[int] = mapped_column(nullable=False, server_default="30")
-    max_file_size_mb: Mapped[int] = mapped_column(nullable=False, server_default="50")
+    max_file_size_mb: Mapped[int] = mapped_column(nullable=False, server_default="25")
 
     encryption: Mapped[str] = mapped_column(
         String(20), nullable=False, server_default="AES256"

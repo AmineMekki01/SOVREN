@@ -475,3 +475,43 @@ async def test_parse_image_degrades_gracefully_on_vlm_failure():
         mock_vlm.side_effect = VLMError("boom")
         text = await _parse_image(b"fake-jpeg-bytes", "image/jpeg")
         assert "could not be described" in text
+
+
+async def test_read_capped_rejects_before_buffering_the_whole_upload():
+    """The point of the helper is the 413 firing mid-read, so assert on how
+    much was consumed, not just that it raised."""
+    from fastapi import HTTPException
+
+    from app.domains.chat.services.parsers import read_capped
+
+    consumed = 0
+
+    class _Endless:
+        """A file that never ends -- reading it to completion would hang."""
+
+        async def read(self, size: int = -1) -> bytes:
+            nonlocal consumed
+            consumed += size
+            return b"x" * size
+
+    with pytest.raises(HTTPException) as exc:
+        await read_capped(_Endless(), 4 * 1024 * 1024)
+
+    assert exc.value.status_code == 413
+    assert exc.value.detail == "File exceeds 4 MB limit"
+    assert consumed <= 5 * 1024 * 1024
+
+
+async def test_read_capped_returns_a_file_at_the_limit():
+    from app.domains.chat.services.parsers import read_capped
+
+    payload = b"a" * (2 * 1024 * 1024 + 7)
+
+    class _Buffered:
+        def __init__(self, data: bytes) -> None:
+            self._buf = io.BytesIO(data)
+
+        async def read(self, size: int = -1) -> bytes:
+            return self._buf.read(size)
+
+    assert await read_capped(_Buffered(payload), len(payload)) == payload

@@ -16,6 +16,7 @@ from app.domains.chat.routers.conversations import get_owned_conversation
 from app.api.deps import AIAdminUser, AnalystUser, CurrentUser, DbSession
 from app.domains.connectors.secret_schemas import DEFAULT_S3_REGION
 from app.domains.connectors.service import get_connector_credentials
+from app.domains.chat.services.parsers import read_capped
 from app.models import (
     FeedbackAttachment,
     Message,
@@ -295,13 +296,7 @@ async def upload_feedback_screenshot(
             detail="Upload bucket not configured",
         )
 
-    content = await file.read()
-    max_bytes = settings.max_file_size_mb * 1024 * 1024
-    if len(content) > max_bytes:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=f"File exceeds {settings.max_file_size_mb} MB limit",
-        )
+    content = await read_capped(file, settings.max_file_size_mb * 1024 * 1024)
 
     from sqlalchemy import select as sa_select
     from app.models import Connector

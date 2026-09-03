@@ -14,7 +14,7 @@ from app.core.config import settings as app_settings
 from app.core.rate_limit import limiter
 from app.models import ChatAttachment, Connector, UploadSettings
 from app.domains.chat.schemas import ChatAttachmentOut
-from app.domains.chat.services.parsers import parse_upload
+from app.domains.chat.services.parsers import parse_upload, read_capped
 from app.domains.connectors.service import get_connector_credentials
 from app.integrations.s3 import get_s3_client as _get_s3_client
 
@@ -60,13 +60,7 @@ async def upload_chat_file(
             detail="Upload bucket not configured",
         )
 
-    content = await file.read()
-    max_bytes = settings.max_file_size_mb * 1024 * 1024
-    if len(content) > max_bytes:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=f"File exceeds {settings.max_file_size_mb} MB limit",
-        )
+    content = await read_capped(file, settings.max_file_size_mb * 1024 * 1024)
 
     connector = None
     if settings.s3_connector_id:

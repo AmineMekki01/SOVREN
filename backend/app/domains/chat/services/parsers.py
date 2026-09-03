@@ -7,6 +7,7 @@ from typing import Any
 
 import pymupdf
 import pymupdf4llm
+from fastapi import HTTPException, UploadFile, status
 
 from app.domains.chat.services.vlm_client import VLMError, describe_image
 from app.domains.knowledge.rag import MAX_CHUNK_TOKENS, _get_tokenizer
@@ -21,6 +22,31 @@ MAX_VLM_CALLS_PER_DOCUMENT = 20
 _IMG_DATA_URI_RE = re.compile(r"!\[[^\]]*\]\(data:image/([a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=]+)\)")
 
 _tabular_tokenizer = _get_tokenizer()
+
+
+_UPLOAD_CHUNK_BYTES = 1024 * 1024
+
+
+async def read_capped(file: UploadFile, max_bytes: int) -> bytes:
+    """Read an upload, refusing it the moment it crosses max_bytes instead of
+    after the whole thing is already in memory.
+
+    This bounds memory only. Starlette parses the multipart body -- spooling it
+    to a temp file -- before the handler runs, so an oversized POST has already
+    cost disk and bandwidth by the time this sees its first chunk; the request
+    body limit at the reverse proxy is what bounds those.
+    """
+    chunks: list[bytes] = []
+    total = 0
+    while chunk := await file.read(_UPLOAD_CHUNK_BYTES):
+        total += len(chunk)
+        if total > max_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=f"File exceeds {max_bytes // (1024 * 1024)} MB limit",
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def _token_length(text: str) -> int:

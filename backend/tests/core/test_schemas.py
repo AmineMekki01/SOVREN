@@ -105,7 +105,7 @@ def test_upload_settings_update_partial():
     update = UploadSettingsUpdate(enabled=True)
     assert update.enabled is True
     assert update.retention_days == 30
-    assert update.max_file_size_mb == 50
+    assert update.max_file_size_mb == 25
 
 
 def test_login_request_validation():

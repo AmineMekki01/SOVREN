@@ -319,7 +319,7 @@ def upgrade() -> None:
         sa.Column("s3_bucket", sa.String(length=255), nullable=False, server_default=""),
         sa.Column("s3_base_prefix", sa.String(length=500), nullable=False, server_default="uploads/"),
         sa.Column("retention_days", sa.Integer(), nullable=False, server_default="30"),
-        sa.Column("max_file_size_mb", sa.Integer(), nullable=False, server_default="50"),
+        sa.Column("max_file_size_mb", sa.Integer(), nullable=False, server_default="25"),
         sa.Column("encryption", sa.String(length=20), nullable=False, server_default="AES256"),
         sa.Column(
             "updated_at",
