@@ -65,23 +65,23 @@ async def iter_active_tenant_ids() -> list:
 def tenant_scoped_session():
     """Async context manager yielding a session scoped to the current tenant
     (SET LOCAL ROLE app_rls + app.tenant_id), so RLS applies inside Celery just
-    like in a web request. Requires a tenant in context (set by TenantTask)."""
+    like in a web request. Requires a tenant in context (set by TenantTask).
+
+    Pins the tenant on the session; the scoping itself is emitted per
+    transaction by `_apply_tenant_scope` in db/session.py, whose listener is
+    registered on the Session class and so covers these sessions too."""
     from contextlib import asynccontextmanager
 
-    from sqlalchemy import text
-
     from app.core.tenant_context import get_current_tenant
+    from app.db.session import _TENANT_KEY
 
     @asynccontextmanager
     async def _cm():
         factory = get_celery_session_factory()
         async with factory() as session:
             tid = get_current_tenant()
-            if tid is not None and session.bind.dialect.name == "postgresql":
-                await session.execute(text("SET LOCAL ROLE app_rls"))
-                await session.execute(
-                    text("SELECT set_config('app.tenant_id', :t, true)"), {"t": str(tid)}
-                )
+            if tid is not None:
+                session.info[_TENANT_KEY] = tid
             yield session
 
     return _cm()

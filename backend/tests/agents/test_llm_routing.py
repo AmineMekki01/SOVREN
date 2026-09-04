@@ -202,9 +202,10 @@ def test_non_openai_models_keep_the_caller_requested_temperature():
 
 
 class _NullSession:
-    class bind:
-        class dialect:
-            name = "sqlite"
+    # `info` is all tenant_scoped_session touches; the scoping SQL itself is
+    # emitted by a Session-level after_begin listener that never fires here.
+    def __init__(self):
+        self.info: dict = {}
 
     async def __aenter__(self):
         return self

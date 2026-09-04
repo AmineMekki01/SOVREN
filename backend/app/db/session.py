@@ -19,6 +19,36 @@ engine = create_async_engine(
 async_session_factory = async_sessionmaker(engine, expire_on_commit=False)
 
 
+_TENANT_KEY = "rls_tenant_id"
+
+
+@event.listens_for(Session, "after_begin")
+def _apply_tenant_scope(session: Session, transaction, connection) -> None:
+    """Re-apply the RLS scoping at the start of every transaction the session
+    opens, not just its first one.
+
+    `SET LOCAL ROLE` and `set_config(..., true)` are transaction-scoped, so
+    applying them once when the session opened left every handler that calls
+    `commit()` and keeps querying running the rest of the request as the
+    connection's login role with no `app.tenant_id` -- which owns the tables
+    and, wherever that role is a superuser, bypasses RLS entirely. Inserts
+    still landed correctly (the auto-stamp below reads the ContextVar, not the
+    database), so nothing failed and the tail of the request was silently
+    unscoped. This fires again on the implicit BEGIN after each commit.
+
+    Keyed off `session.info` rather than the ContextVar so that opting in is
+    explicit: `get_platform_db` deliberately runs unscoped and must stay that
+    way even when a tenant happens to be in context.
+    """
+    tenant_id = session.info.get(_TENANT_KEY)
+    if tenant_id is None or connection.dialect.name != "postgresql":
+        return
+    connection.execute(text("SET LOCAL ROLE app_rls"))
+    connection.execute(
+        text("SELECT set_config('app.tenant_id', :tid, true)"), {"tid": str(tenant_id)}
+    )
+
+
 @event.listens_for(Session, "before_flush")
 def _stamp_tenant_id(session: Session, flush_context, instances) -> None:
     """Auto-stamp tenant_id on new tenant-owned rows from the request context,
@@ -54,15 +84,14 @@ async def tenant_scoped_session() -> AsyncGenerator[AsyncSession, None]:
     context at all: no RLS, and no auto-stamp, so every Message insert on it
     failed a NOT NULL constraint. Use this (or get_db, for HTTP) rather than
     the raw session factory anywhere a tenant should be enforced.
+
+    The tenant is pinned here and the scoping itself is emitted per
+    transaction by `_apply_tenant_scope` above, so it survives commits.
     """
     async with async_session_factory() as session:
         tenant_id = get_current_tenant()
-        if tenant_id is not None and session.bind.dialect.name == "postgresql":
-            await session.execute(text("SET LOCAL ROLE app_rls"))
-            await session.execute(
-                text("SELECT set_config('app.tenant_id', :tid, true)"),
-                {"tid": str(tenant_id)},
-            )
+        if tenant_id is not None:
+            session.info[_TENANT_KEY] = tenant_id
         yield session
 
 

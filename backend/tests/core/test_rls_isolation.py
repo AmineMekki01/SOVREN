@@ -140,3 +140,29 @@ async def test_get_tenant_credit_plan_is_rls_protected(pg_engine, pg_session_fac
     finally:
         reset_current_tenant(token)
     assert plan is None
+
+
+async def test_scoping_survives_a_commit(pg_engine, pg_session_factory, monkeypatch):
+    """A handler that commits mid-request keeps its tenant scope afterwards.
+
+    SET LOCAL ROLE and set_config(..., true) are transaction-scoped, so a
+    session that applied them once at open lost them on the first commit and
+    ran the rest of the request as the connection's login role -- which owns
+    the tables and, in the compose/dev setup, bypasses RLS outright. Dozens of
+    handlers commit and then keep querying, so this is the shape that matters,
+    not the single-transaction case the tests above cover.
+    """
+    from app.core.tenant_context import reset_current_tenant, set_current_tenant
+    from app.db.session import tenant_scoped_session
+
+    tid_a, _, _, _ = await _seed_two_tenants(pg_engine)
+
+    monkeypatch.setattr("app.db.session.async_session_factory", pg_session_factory)
+    token = set_current_tenant(tid_a)
+    try:
+        async with tenant_scoped_session() as s:
+            assert await s.scalar(text("SELECT count(*) FROM users")) == 1
+            await s.commit()
+            assert await s.scalar(text("SELECT count(*) FROM users")) == 1
+    finally:
+        reset_current_tenant(token)
