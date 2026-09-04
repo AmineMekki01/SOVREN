@@ -11,6 +11,7 @@ from app.domains.agents.runtime import AgentRuntime
 from app.domains.chat.routers import chat as chat_module
 from app.main import app as fastapi_app
 from app.models import AgentSettings
+from tests.conftest import seed_runtime
 
 pytestmark = pytest.mark.asyncio
 
@@ -60,8 +61,7 @@ async def chat_env(monkeypatch, session_factory):
     }
 
     runtime = AgentRuntime()
-    runtime.agent_registry = agent_registry
-    runtime.graph = graph_module.build_graph(MemorySaver(), agent_registry=agent_registry, agent_settings=agent_settings)
+    seed_runtime(runtime, agent_registry, graph_module.build_graph(MemorySaver(), agent_registry=agent_registry, agent_settings=agent_settings))
     fastapi_app.state.runtime = runtime
     yield runtime
     fastapi_app.state.runtime = None
@@ -126,8 +126,7 @@ async def memory_chat_env(monkeypatch, session_factory):
     }
 
     runtime = AgentRuntime()
-    runtime.agent_registry = agent_registry
-    runtime.graph = graph_module.build_graph(MemorySaver(), agent_registry=agent_registry, agent_settings=agent_settings)
+    seed_runtime(runtime, agent_registry, graph_module.build_graph(MemorySaver(), agent_registry=agent_registry, agent_settings=agent_settings))
     fastapi_app.state.runtime = runtime
     yield runtime
     fastapi_app.state.runtime = None

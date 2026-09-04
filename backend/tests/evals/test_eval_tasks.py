@@ -115,7 +115,7 @@ async def test_run_evaluation_with_tests():
     mock_sf.return_value.__aexit__ = AsyncMock(return_value=None)
 
     mock_runtime = MagicMock()
-    mock_runtime.graph = MagicMock()
+    mock_runtime.for_tenant = AsyncMock(return_value=({}, MagicMock()))
     mock_runtime.refresh_graph = AsyncMock()
     mock_runtime.startup = AsyncMock()
     mock_runtime.shutdown = AsyncMock()
@@ -243,7 +243,7 @@ async def test_run_evaluation_test_exception_handled():
     mock_sf.return_value.__aexit__ = AsyncMock(return_value=None)
 
     mock_runtime = MagicMock()
-    mock_runtime.graph = MagicMock()
+    mock_runtime.for_tenant = AsyncMock(return_value=({}, MagicMock()))
     mock_runtime.refresh_graph = AsyncMock()
     mock_runtime.startup = AsyncMock()
     mock_runtime.shutdown = AsyncMock()

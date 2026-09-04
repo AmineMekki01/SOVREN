@@ -607,10 +607,11 @@ async def chat_stream(
     """
     conversation = await get_owned_conversation(conversation_id, user.id, db)
 
-    registry_keys = list(runtime.agent_registry.keys())
+    agent_registry, tenant_graph = await runtime.for_tenant()
+    registry_keys = list(agent_registry.keys())
     default_agent = registry_keys[0] if registry_keys else ""
     agent = body.agent or default_agent
-    if not agent or agent not in runtime.agent_registry:
+    if not agent or agent not in agent_registry:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Unknown agent '{agent}'",
@@ -619,17 +620,17 @@ async def chat_stream(
     if (
         conversation.entry_agent is None
         and not body.force_agent
-        and body.agent in runtime.agent_registry
+        and body.agent in agent_registry
     ):
         conversation.entry_agent = body.agent
         await db.commit()
 
     entry_agent = conversation.entry_agent or body.agent or default_agent
-    if entry_agent not in runtime.agent_registry:
+    if entry_agent not in agent_registry:
         entry_agent = body.agent or default_agent
     agent = entry_agent
 
-    entry_spec = runtime.agent_registry.get(entry_agent)
+    entry_spec = agent_registry.get(entry_agent)
     is_router_entry = entry_spec is not None and (entry_spec.is_router or entry_spec.is_orchestrator)
     if is_router_entry:
         logger.info("Router mode: entry=%s for conv=%s", entry_agent, conversation_id)
@@ -644,8 +645,8 @@ async def chat_stream(
         )
 
     # a temporary graph with draft overrides when admin enables draft mode
-    graph = runtime.graph
-    draft_registry = runtime.agent_registry
+    graph = tenant_graph
+    draft_registry = agent_registry
     if body.draft and user.role in (UserRole.ADMIN, UserRole.AI_ADMIN) and agent_row:
         from app.domains.agents.runtime import build_graph_config
         registry, settings_map, workflows = await build_graph_config(db, slug=agent)
@@ -875,7 +876,8 @@ async def answer_pending_question(
     ]
     spawn_background(_persist_workflow_run_result(agent_slug, workflow_slug, skipped_steps))
 
-    registry_keys = list(runtime.agent_registry.keys())
+    agent_registry, tenant_graph = await runtime.for_tenant()
+    registry_keys = list(agent_registry.keys())
     default_agent = registry_keys[0] if registry_keys else ""
     agent = agent_slug or default_agent
 
@@ -912,8 +914,8 @@ async def answer_pending_question(
         user_allowed_slugs=user_allowed_slugs,
         user_id=user.id,
         user_email=user.email,
-        graph=runtime.graph,
-        draft_registry=runtime.agent_registry,
+        graph=tenant_graph,
+        draft_registry=agent_registry,
         needs_title=False,
         title_content="",
     )
@@ -977,7 +979,8 @@ async def regenerate_response(
             await db.delete(m)
         await db.commit()
 
-    registry_keys = list(runtime.agent_registry.keys())
+    agent_registry, tenant_graph = await runtime.for_tenant()
+    registry_keys = list(agent_registry.keys())
     default_agent = registry_keys[0] if registry_keys else ""
 
     answering_agent = None
@@ -992,9 +995,9 @@ async def regenerate_response(
             prev_agent = all_messages[i].agent_id
             break
 
-    entry_from_conv = conversation.entry_agent if conversation.entry_agent in runtime.agent_registry else None
+    entry_from_conv = conversation.entry_agent if conversation.entry_agent in agent_registry else None
     agent = entry_from_conv or answering_agent or prev_agent or default_agent
-    if not agent or agent not in runtime.agent_registry:
+    if not agent or agent not in agent_registry:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Unknown agent '{agent}'",
@@ -1043,8 +1046,8 @@ async def regenerate_response(
         user_allowed_slugs=user_allowed_slugs,
         user_id=user.id,
         user_email=user.email,
-        graph=runtime.graph,
-        draft_registry=runtime.agent_registry,
+        graph=tenant_graph,
+        draft_registry=agent_registry,
         needs_title=needs_title,
         title_content=last_user_msg.content,
         input_messages=history_messages,
@@ -1119,7 +1122,8 @@ async def edit_message(
             await db.delete(m)
         await db.commit()
 
-    registry_keys = list(runtime.agent_registry.keys())
+    agent_registry, tenant_graph = await runtime.for_tenant()
+    registry_keys = list(agent_registry.keys())
     default_agent = registry_keys[0] if registry_keys else ""
 
     answering_agent = None
@@ -1134,9 +1138,9 @@ async def edit_message(
             prev_agent = all_messages[i].agent_id
             break
 
-    entry_from_conv = conversation.entry_agent if conversation.entry_agent in runtime.agent_registry else None
+    entry_from_conv = conversation.entry_agent if conversation.entry_agent in agent_registry else None
     agent = entry_from_conv or answering_agent or prev_agent or default_agent
-    if not agent or agent not in runtime.agent_registry:
+    if not agent or agent not in agent_registry:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Unknown agent '{agent}'",
@@ -1185,8 +1189,8 @@ async def edit_message(
         user_allowed_slugs=user_allowed_slugs,
         user_id=user.id,
         user_email=user.email,
-        graph=runtime.graph,
-        draft_registry=runtime.agent_registry,
+        graph=tenant_graph,
+        draft_registry=agent_registry,
         needs_title=needs_title,
         title_content=body.content,
         input_messages=history_messages,

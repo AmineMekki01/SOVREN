@@ -15,7 +15,7 @@ from app.core.config import settings
 from app.core.pricing import credits_to_eur
 from app.main import app as fastapi_app
 from app.models import AgentSettings, TenantCreditPlan, Tenant, TokenUsage
-from tests.conftest import DEFAULT_TEST_TENANT
+from tests.conftest import DEFAULT_TEST_TENANT, seed_runtime
 
 pytestmark = pytest.mark.asyncio
 
@@ -49,8 +49,7 @@ async def credit_chat_env(monkeypatch, session_factory):
     agent_settings = {"hr": {"model": None, "system_prompt": None, "connected_sources": None}}
 
     runtime = AgentRuntime()
-    runtime.agent_registry = agent_registry
-    runtime.graph = graph_module.build_graph(MemorySaver(), agent_registry=agent_registry, agent_settings=agent_settings)
+    seed_runtime(runtime, agent_registry, graph_module.build_graph(MemorySaver(), agent_registry=agent_registry, agent_settings=agent_settings))
     fastapi_app.state.runtime = runtime
     yield session_factory
     fastapi_app.state.runtime = None
@@ -162,7 +161,8 @@ async def test_turn_estimates_correctly_for_auto_mode_on_a_reasoning_capable_mod
     supports_reasoning_effort=True, which the shared fixture's default model
     (mistral-large-2512) isn't -- hence the dedicated model override here."""
     session_factory = credit_chat_env
-    fastapi_app.state.runtime.agent_registry["hr"] = AgentSpec(
+    tenant_registry, _ = fastapi_app.state.runtime._tenant_graphs[DEFAULT_TEST_TENANT]
+    tenant_registry["hr"] = AgentSpec(
         slug="hr", name="HR", description="HR", system_prompt="You are HR.", tools=[],
         default_model="gpt-5.6-luna",
     )

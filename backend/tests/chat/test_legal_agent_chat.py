@@ -7,6 +7,8 @@ import uuid
 from unittest.mock import AsyncMock, patch
 
 import pytest
+
+from tests.conftest import seed_runtime
 from langchain_core.messages import AIMessage
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langgraph.checkpoint.memory import MemorySaver
@@ -75,7 +77,6 @@ async def legal_chat_env(monkeypatch, session_factory):
     }
 
     runtime = AgentRuntime()
-    runtime.agent_registry = agent_registry
     mock_run_review = AsyncMock(return_value=_fake_review())
     # make_agent_node's "legal" branch local-imports run_legal_review at
     # build time, binding the closure to whatever object this patch is
@@ -83,9 +84,9 @@ async def legal_chat_env(monkeypatch, session_factory):
     # never reach the already-built node, so tests must assert against
     # this exact mock instance, not a fresh one of their own.
     with patch("app.domains.agents.legal_review.run_legal_review", mock_run_review):
-        runtime.graph = graph_module.build_graph(
+        seed_runtime(runtime, agent_registry, graph_module.build_graph(
             MemorySaver(), agent_registry=agent_registry, agent_settings=agent_settings,
-        )
+        ))
     fastapi_app.state.runtime = runtime
     yield session_factory, mock_run_review
     fastapi_app.state.runtime = None

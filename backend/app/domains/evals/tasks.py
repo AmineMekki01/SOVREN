@@ -22,7 +22,7 @@ _worker_runtime = None
 async def _get_worker_runtime():
     """Return a singleton AgentRuntime for the Celery worker process."""
     global _worker_runtime
-    if _worker_runtime is None or _worker_runtime.graph is None:
+    if _worker_runtime is None or not _worker_runtime.ready:
         from app.domains.agents.runtime import AgentRuntime
         _worker_runtime = AgentRuntime()
         await _worker_runtime.startup()
@@ -107,7 +107,7 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
             else:
                 runtime = await _get_worker_runtime()
                 await runtime.refresh_graph()
-                graph = runtime.graph
+                _, graph = await runtime.for_tenant()
 
             for test in tests:
                 logger.info("Evaluating test %s for agent %s", test.id, agent.slug)

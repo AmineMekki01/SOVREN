@@ -4,6 +4,8 @@ which agent is thinking, not just 'thinking'."""
 import json
 
 import pytest
+
+from tests.conftest import seed_runtime
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
@@ -175,8 +177,7 @@ async def tool_step_chat_env(monkeypatch, session_factory):
     agent_settings = {"step-test": {"model": None, "system_prompt": None, "connected_sources": None}}
 
     runtime = AgentRuntime()
-    runtime.agent_registry = agent_registry
-    runtime.graph = graph_module.build_graph(MemorySaver(), agent_registry=agent_registry, agent_settings=agent_settings)
+    seed_runtime(runtime, agent_registry, graph_module.build_graph(MemorySaver(), agent_registry=agent_registry, agent_settings=agent_settings))
     fastapi_app.state.runtime = runtime
     yield runtime
     fastapi_app.state.runtime = None
@@ -304,8 +305,7 @@ async def multi_round_tool_step_chat_env(monkeypatch, session_factory):
     agent_settings = {"multi-step-test": {"model": None, "system_prompt": None, "connected_sources": None}}
 
     runtime = AgentRuntime()
-    runtime.agent_registry = agent_registry
-    runtime.graph = graph_module.build_graph(MemorySaver(), agent_registry=agent_registry, agent_settings=agent_settings)
+    seed_runtime(runtime, agent_registry, graph_module.build_graph(MemorySaver(), agent_registry=agent_registry, agent_settings=agent_settings))
     fastapi_app.state.runtime = runtime
     yield runtime
     fastapi_app.state.runtime = None

@@ -3,6 +3,8 @@ which must show up as an SSE 'chart' event and on the persisted Message."""
 from unittest.mock import AsyncMock, patch
 
 import pytest
+
+from tests.conftest import seed_runtime
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
@@ -108,8 +110,7 @@ async def data_analysis_env(monkeypatch, session_factory):
     }
 
     runtime = AgentRuntime()
-    runtime.agent_registry = agent_registry
-    runtime.graph = graph_module.build_graph(MemorySaver(), agent_registry=agent_registry, agent_settings=agent_settings)
+    seed_runtime(runtime, agent_registry, graph_module.build_graph(MemorySaver(), agent_registry=agent_registry, agent_settings=agent_settings))
     fastapi_app.state.runtime = runtime
     yield runtime
     fastapi_app.state.runtime = None
@@ -303,10 +304,9 @@ async def test_prompt_names_the_exact_dataframe_keys(
         "model": None, "system_prompt": None, "connected_sources": None,
         "agent_type": "data_analysis",
     }}
-    fastapi_app.state.runtime.agent_registry = registry
-    fastapi_app.state.runtime.graph = graph_module.build_graph(
+    seed_runtime(fastapi_app.state.runtime, registry, graph_module.build_graph(
         MemorySaver(), agent_registry=registry, agent_settings=settings_map
-    )
+    ))
 
     prompts: list[str] = []
     real_generate = ScriptedChatModel._agenerate

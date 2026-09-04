@@ -166,3 +166,41 @@ async def test_scoping_survives_a_commit(pg_engine, pg_session_factory, monkeypa
             assert await s.scalar(text("SELECT count(*) FROM users")) == 1
     finally:
         reset_current_tenant(token)
+
+
+async def test_agent_graph_is_built_per_tenant(pg_engine, pg_session_factory, monkeypatch):
+    """Two tenants that each own an agent with the same slug get their own
+    registry, not one shared dict in which the later row wins.
+
+    AgentRuntime used to load every tenant's agent_settings through an
+    unscoped session into a single dict keyed by slug alone. Slugs are only
+    unique per tenant (uq_agent_settings_tenant_slug), so Acme's "support" and
+    Guild Labs' "support" collided: one silently replaced the other for both
+    tenants, and any user could name a slug belonging to a tenant that was not
+    theirs.
+    """
+    from app.core.tenant_context import reset_current_tenant, set_current_tenant
+    from app.domains.agents.runtime import AgentRuntime
+
+    tid_a, tid_b, _, _ = await _seed_two_tenants(pg_engine)
+    async with pg_engine.begin() as conn:
+        for tid, prompt in [(tid_a, "I am tenant A's support."), (tid_b, "I am tenant B's support.")]:
+            await conn.execute(text(
+                "INSERT INTO agent_settings(id, tenant_id, slug, name, system_prompt) "
+                "VALUES (gen_random_uuid(), :t, 'support', 'Support', :p)"
+            ), {"t": tid, "p": prompt})
+
+    monkeypatch.setattr("app.db.session.async_session_factory", pg_session_factory)
+    runtime = AgentRuntime()
+
+    prompts = {}
+    for tid in (tid_a, tid_b):
+        token = set_current_tenant(tid)
+        try:
+            registry, _ = await runtime.for_tenant()
+        finally:
+            reset_current_tenant(token)
+        prompts[tid] = registry["support"].system_prompt
+
+    assert prompts[tid_a] == "I am tenant A's support."
+    assert prompts[tid_b] == "I am tenant B's support."

@@ -23,6 +23,20 @@ from app.integrations import email as _email_module
 DEFAULT_TEST_TENANT = __import__("uuid").UUID("00000000-0000-0000-0000-000000000001")
 
 
+def seed_runtime(runtime, agent_registry, graph, tenant_id=DEFAULT_TEST_TENANT):
+    """Install a hand-built registry/graph on an AgentRuntime as if it had
+    compiled them for `tenant_id`.
+
+    In production a runtime compiles each tenant's graph from that tenant's own
+    rows on first use; tests build their registries in memory instead, so they
+    seed the pair directly. Marking the checkpointer ready is what keeps
+    get_runtime from returning 503 without a real Postgres pool.
+    """
+    runtime._checkpointer_ready = True
+    runtime._tenant_graphs[tenant_id] = (agent_registry, graph)
+    return runtime
+
+
 _REAL_EMAIL_SEND = _email_module._send
 
 

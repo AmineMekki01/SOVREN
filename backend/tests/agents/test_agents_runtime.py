@@ -1,16 +1,19 @@
 """Tests for cross-worker agent registry invalidation in AgentRuntime.
 
 The app runs multiple uvicorn worker processes, each with its own AgentRuntime
-instance. refresh_graph() only rebuilds the calling process's local state, so a
-shared redis version counter is used to let every other worker detect the
-change and rebuild on its next request (refresh_if_stale).
+instance holding one compiled graph per tenant. refresh_graph() only drops the
+calling process's cached graphs, so a shared redis version counter lets every
+other worker notice and drop its own on its next request (refresh_if_stale).
 """
 
+import uuid
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from app.domains.agents.runtime import AgentRuntime
+
+_TID = uuid.UUID("00000000-0000-0000-0000-0000000000aa")
 
 pytestmark = pytest.mark.asyncio
 
@@ -26,11 +29,11 @@ def _mock_redis(runtime: AgentRuntime, *, get_return: str | None = None, incr_re
 async def test_refresh_graph_bumps_shared_version(monkeypatch):
     runtime = AgentRuntime()
     fake_redis = _mock_redis(runtime, incr_return=5)
-    monkeypatch.setattr(runtime, "_rebuild", AsyncMock())
+    runtime._tenant_graphs[_TID] = ({}, object())
 
     await runtime.refresh_graph()
 
-    runtime._rebuild.assert_awaited_once()
+    assert runtime._tenant_graphs == {}
     fake_redis.incr.assert_awaited_once()
     assert runtime._registry_version == 5
 
@@ -39,11 +42,11 @@ async def test_refresh_if_stale_rebuilds_when_another_worker_bumped_version(monk
     runtime = AgentRuntime()
     runtime._registry_version = 1
     _mock_redis(runtime, get_return="2")
-    monkeypatch.setattr(runtime, "_rebuild", AsyncMock())
+    runtime._tenant_graphs[_TID] = ({}, object())
 
     await runtime.refresh_if_stale()
 
-    runtime._rebuild.assert_awaited_once()
+    assert runtime._tenant_graphs == {}
     assert runtime._registry_version == 2
 
 
@@ -51,11 +54,11 @@ async def test_refresh_if_stale_noop_when_version_matches(monkeypatch):
     runtime = AgentRuntime()
     runtime._registry_version = 3
     _mock_redis(runtime, get_return="3")
-    monkeypatch.setattr(runtime, "_rebuild", AsyncMock())
+    runtime._tenant_graphs[_TID] = ({}, object())
 
     await runtime.refresh_if_stale()
 
-    runtime._rebuild.assert_not_awaited()
+    assert _TID in runtime._tenant_graphs
     assert runtime._registry_version == 3
 
 
@@ -65,11 +68,11 @@ async def test_refresh_if_stale_swallows_redis_errors(monkeypatch):
     fake_redis = MagicMock()
     fake_redis.get = AsyncMock(side_effect=Exception("redis unreachable"))
     runtime._redis = fake_redis
-    monkeypatch.setattr(runtime, "_rebuild", AsyncMock())
+    runtime._tenant_graphs[_TID] = ({}, object())
 
     await runtime.refresh_if_stale()
 
-    runtime._rebuild.assert_not_awaited()
+    assert _TID in runtime._tenant_graphs
     assert runtime._registry_version == 1
 
 
@@ -78,10 +81,10 @@ async def test_build_graph_config_handles_agent_with_no_llm_model(session_factor
     """Regression: llm_model is nullable with no server_default -- NULL means
     "use the code default" (see app/models/agent_settings.py). build_graph_config
     referenced DEFAULT_MODEL as a fallback without importing it, so ANY agent
-    row with llm_model=None raised NameError inside the loop. _rebuild() and
-    the startup path both swallow that in a bare `except Exception`, so the
-    entire registry silently ended up empty -- every agent invisible to chat,
-    with a 200 OK on publish and no visible error.
+    row with llm_model=None raised NameError inside the loop, and the caller
+    swallowed it in a bare `except Exception`, so the entire registry silently
+    ended up empty -- every agent invisible to chat, with a 200 OK on publish
+    and no visible error.
     """
     from app.domains.agents.catalogue import DEFAULT_MODEL
     from app.domains.agents.runtime import build_graph_config

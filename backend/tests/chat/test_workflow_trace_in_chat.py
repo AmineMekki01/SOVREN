@@ -4,6 +4,8 @@ last_run_skipped_steps summary on AgentWorkflow."""
 from pydantic import PrivateAttr
 
 import pytest
+
+from tests.conftest import seed_runtime
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
@@ -106,10 +108,9 @@ async def workflow_chat_env(monkeypatch, session_factory):
     }]}
 
     runtime = AgentRuntime()
-    runtime.agent_registry = agent_registry
-    runtime.graph = graph_module.build_graph(
+    seed_runtime(runtime, agent_registry, graph_module.build_graph(
         MemorySaver(), agent_registry=agent_registry, agent_settings=agent_settings, workflows=workflows,
-    )
+    ))
     fastapi_app.state.runtime = runtime
     yield runtime
     fastapi_app.state.runtime = None

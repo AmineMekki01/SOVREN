@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import uuid
 from typing import Annotated
@@ -12,7 +13,8 @@ from app.domains.agents.catalogue import DEFAULT_MODEL
 from app.domains.agents.graph import build_graph, get_builtin_chat_spec, CHAT_AGENT_SLUG
 from app.domains.agents.registry import AgentSpec
 from app.core.config import settings
-from app.db.session import async_session_factory
+from app.core.tenant_context import get_current_tenant
+from app.db.session import tenant_scoped_session
 from app.models import AgentSettings, AgentSkill, AgentWorkflow, KnowledgeSource, Skill, ToolDefinition
 
 logger = logging.getLogger(__name__)
@@ -29,15 +31,26 @@ def _is_uuid(value: str) -> bool:
 
 
 class AgentRuntime:
-    """Holds the compiled LangGraph and its checkpointer resources."""
+    """Holds the checkpointer resources and one compiled LangGraph per tenant."""
 
     def __init__(self) -> None:
-        self.graph = None
-        self.agent_registry: dict[str, AgentSpec] = {}
         self._pool: AsyncConnectionPool | None = None
         self._checkpointer = None
+        self._checkpointer_ready = False
         self._registry_version = 0
         self._redis = None
+        # ponytail: one graph per tenant, held for the process's lifetime and
+        # dropped wholesale on a registry bump. Fine at tens-to-hundreds of
+        # tenants; bound it with an LRU if that stops being true.
+        self._tenant_graphs: dict[uuid.UUID, tuple[dict[str, AgentSpec], object]] = {}
+        self._build_lock = asyncio.Lock()
+
+    @property
+    def ready(self) -> bool:
+        """Whether the runtime can serve a request. Graphs are compiled lazily
+        per tenant, so this is about having a usable checkpointer, not about any
+        particular graph existing yet."""
+        return self._checkpointer_ready
 
     def _get_redis(self):
         if self._redis is None:
@@ -114,11 +127,23 @@ class AgentRuntime:
 
         return registry
 
+    async def ensure_checkpointer(self) -> None:
+        """Run the checkpointer's one-time table setup. Idempotent, and retried
+        from get_runtime when it failed at startup (a pod that boots before
+        Postgres is reachable)."""
+        if self._checkpointer_ready or self._pool is None:
+            return
+        await AsyncPostgresSaver(self._pool).setup()
+        self._checkpointer_ready = True
+
     async def startup(self) -> None:
         """
-        Initialize the runtime resources.
+        Open the checkpointer pool and prepare its tables.
 
-        This method should be called once at application startup.
+        Deliberately does not build a graph. A graph needs a tenant's agent
+        settings, and there is no tenant at startup -- building one here from
+        an unscoped session is exactly how every tenant's agents used to end up
+        in a single slug-keyed registry. See for_tenant.
         """
         conninfo = settings.database_url.replace("+asyncpg", "")
         self._pool = AsyncConnectionPool(
@@ -133,23 +158,10 @@ class AgentRuntime:
         )
         await self._pool.open()
         try:
-            checkpointer = AsyncPostgresSaver(self._pool)
-            await checkpointer.setup()
+            await self.ensure_checkpointer()
         except Exception:
             logger.exception("Checkpointer setup failed at startup - will retry on first request")
             return
-
-        agent_registry: dict[str, AgentSpec] = {}
-        agent_settings: dict[str, dict] = {}
-        workflows: dict[str, list[dict]] = {}
-        try:
-            async with async_session_factory() as session:
-                agent_registry, agent_settings, workflows = await build_graph_config(session)
-        except Exception:
-            logger.exception("Failed to load agent settings at startup")
-
-        self.agent_registry = agent_registry
-        self.graph = build_graph(checkpointer, agent_registry=agent_registry, agent_settings=agent_settings, workflows=workflows)
 
         try:
             raw = await self._get_redis().get(_REGISTRY_VERSION_KEY)
@@ -157,30 +169,56 @@ class AgentRuntime:
         except Exception:
             logger.warning("Could not read agent registry version from redis at startup", exc_info=True)
 
-    async def _rebuild(self) -> None:
-        """Rebuild this process's local registry/graph from the DB."""
-        agent_registry: dict[str, AgentSpec] = {}
-        agent_settings: dict[str, dict] = {}
-        workflows: dict[str, list[dict]] = {}
-        try:
-            async with async_session_factory() as session:
-                agent_registry, agent_settings, workflows = await build_graph_config(session)
-        except Exception:
-            logger.exception("Failed to reload agent settings during refresh")
+    async def for_tenant(self) -> tuple[dict[str, AgentSpec], object]:
+        """The (registry, graph) pair for the tenant currently in context,
+        compiled on first use and cached until the registry version moves.
 
-        self.agent_registry = agent_registry
-        checkpointer = AsyncPostgresSaver(self._pool)
-        await checkpointer.setup()
-        self.graph = build_graph(checkpointer, agent_registry=agent_registry, agent_settings=agent_settings, workflows=workflows)
-        logger.info("Agent graph refreshed with settings for %d agents", len(agent_registry))
+        One graph per tenant, never one shared graph: agent slugs are unique
+        only per tenant (uq_agent_settings_tenant_slug), so a single
+        slug-keyed registry built from every tenant's rows lets one tenant's
+        agent silently overwrite another's, and lets a user name a slug that
+        belongs to a tenant that is not theirs.
+        """
+        tenant_id = get_current_tenant()
+        if tenant_id is None:
+            raise RuntimeError(
+                "Agent graph requested with no tenant in context. HTTP requests "
+                "get one from TenantMiddleware, Celery tasks from TenantTask."
+            )
+
+        cached = self._tenant_graphs.get(tenant_id)
+        if cached is not None:
+            return cached
+
+        # ponytail: one lock for all tenants, not one per tenant. Compiling is
+        # rare (first request per tenant after a publish); split it if that
+        # contention ever shows up in a trace.
+        async with self._build_lock:
+            cached = self._tenant_graphs.get(tenant_id)
+            if cached is not None:
+                return cached
+
+            async with tenant_scoped_session() as session:
+                registry, agent_settings, workflows = await build_graph_config(session)
+            graph = build_graph(
+                self.checkpointer,
+                agent_registry=registry,
+                agent_settings=agent_settings,
+                workflows=workflows,
+            )
+            self._tenant_graphs[tenant_id] = (registry, graph)
+            logger.info(
+                "Compiled agent graph for tenant=%s with %d agents", tenant_id, len(registry)
+            )
+            return registry, graph
 
     async def refresh_graph(self) -> None:
         """
-        Rebuild the graph with the latest agent settings from the DB, and bump the
-        shared version so every other worker process notices and rebuilds too on
-        its next request (see refresh_if_stale).
+        Drop this process's cached graphs so they rebuild from current settings,
+        and bump the shared version so every other worker process drops its own
+        on its next request (see refresh_if_stale).
         """
-        await self._rebuild()
+        self._tenant_graphs.clear()
         try:
             self._registry_version = await self._get_redis().incr(_REGISTRY_VERSION_KEY)
         except Exception:
@@ -189,8 +227,8 @@ class AgentRuntime:
     async def refresh_if_stale(self) -> None:
         """
         Cheap per-request check: if another worker process bumped the shared
-        registry version (via refresh_graph), rebuild this process's local
-        registry/graph to match. This is what makes agent create/publish/deploy
+        registry version (via refresh_graph), drop this process's cached graphs
+        so they recompile. This is what makes agent create/publish/deploy
         visible across all uvicorn workers, not just the one that handled the
         mutating request.
         """
@@ -201,7 +239,7 @@ class AgentRuntime:
             return
         remote_version = int(raw) if raw else 0
         if remote_version != self._registry_version:
-            await self._rebuild()
+            self._tenant_graphs.clear()
             self._registry_version = remote_version
 
     async def shutdown(self) -> None:
@@ -437,7 +475,10 @@ async def build_graph_config(
 async def get_runtime(request: Request) -> AgentRuntime:
     """
     Get the agent runtime from the request state.
-    If the graph failed to build at startup but the connection pool is open, attempt a lazy rebuild before returning 503.
+
+    If the checkpointer's setup failed at startup but the pool is open, retry it
+    here rather than serving 503 for the life of the process. The tenant's graph
+    itself is compiled later, by whichever handler calls `for_tenant`.
     """
     runtime = getattr(request.app.state, "runtime", None)
     if runtime is None:
@@ -445,19 +486,19 @@ async def get_runtime(request: Request) -> AgentRuntime:
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Agent runtime is not ready",
         )
-    if runtime.graph is not None and runtime._pool is not None:
-        await runtime.refresh_if_stale()
-    if runtime.graph is None and runtime._pool is not None:
-        logger.warning("Runtime graph is None but pool is open - attempting lazy rebuild")
+    if not runtime.ready and runtime._pool is not None:
+        logger.warning("Checkpointer not ready but pool is open - retrying setup")
         try:
-            await runtime.refresh_graph()
+            await runtime.ensure_checkpointer()
         except Exception:
-            logger.exception("Lazy runtime rebuild failed")
-    if runtime.graph is None:
+            logger.exception("Lazy checkpointer setup failed")
+    if not runtime.ready:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Agent runtime is not ready",
         )
+    if runtime._pool is not None:
+        await runtime.refresh_if_stale()
     return runtime
 
 
