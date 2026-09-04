@@ -273,3 +273,24 @@ def test_tenant_config_defaults():
     from app.core.config import settings
     assert settings.default_tenant_id
     assert settings.database_url_migrations
+
+
+def test_settings_refuses_a_weak_or_missing_jwt_secret():
+    """The signing key for every token in the system is validated at
+    construction, so a bad one stops the process instead of surfacing later.
+
+    Empty and short fail very differently in the wild, which is why both are
+    covered here: PyJWT raises InvalidKeyError on an empty HMAC key, so that
+    case merely 500s the first login; a short key mints and verifies tokens
+    perfectly well (only an InsecureKeyLengthWarning in the log) while being
+    brute-forceable offline from one captured token.
+    """
+    import pytest
+
+    from app.core.config import MIN_JWT_SECRET_LENGTH, Settings
+
+    for bad in ("", "short", "x" * (MIN_JWT_SECRET_LENGTH - 1)):
+        with pytest.raises(ValueError, match="JWT_SECRET must be at least"):
+            Settings(jwt_secret=bad)
+
+    assert Settings(jwt_secret="x" * MIN_JWT_SECRET_LENGTH).jwt_secret

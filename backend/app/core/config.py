@@ -1,4 +1,8 @@
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+MIN_JWT_SECRET_LENGTH = 32
 
 
 class Settings(BaseSettings):
@@ -100,5 +104,22 @@ class Settings(BaseSettings):
     access_request_notify_to: str = ""
 
     frontend_base_url: str = "http://localhost:5173"
+
+    @field_validator("jwt_secret")
+    @classmethod
+    def _reject_weak_jwt_secret(cls, value: str) -> str:
+        """
+        Ensure JWT secret is strong enough to prevent brute-force attacks.
+        
+        Raises:
+            ValueError: If the secret is too short.
+        """
+        if len(value) < MIN_JWT_SECRET_LENGTH:
+            raise ValueError(
+                f"JWT_SECRET must be at least {MIN_JWT_SECRET_LENGTH} characters "
+                f"(got {len(value)}). Generate one with: openssl rand -hex 32"
+            )
+        return value
+
 
 settings = Settings()
