@@ -34,12 +34,7 @@ class Settings(BaseSettings):
     app_name: str = "Sovren"
     environment: str = "development"
     enable_api_docs: bool = False
-    # On by default so a deploy that never sets it still gets a Secure cookie.
-    # Inferring this from the request scheme instead fails open: uvicorn only
-    # trusts X-Forwarded-Proto from --forwarded-allow-ips, so a proxy on an
-    # unlisted address makes an HTTPS request look like plain HTTP and quietly
-    # drops the flag. Set it false only for local HTTP, where a Secure cookie
-    # would be refused by the browser outright.
+    
     cookie_secure: bool = True
     cors_origins: list[str] = [
         "http://localhost:5173",
@@ -51,6 +46,7 @@ class Settings(BaseSettings):
     default_tenant_id: str = "00000000-0000-0000-0000-000000000001"
     qdrant_url: str = "http://localhost:6333"
     sandbox_runner_url: str = "http://sandbox-runner:8100"
+    sandbox_token: str = ""
     redis_url: str = "redis://localhost:6379/0"
     sso_state_ttl_seconds: int = 600
 

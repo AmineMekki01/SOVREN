@@ -27,20 +27,24 @@ but before the workdir is destroyed.
 """
 import asyncio
 import io
+import ipaddress
 import json
 import logging
 import os
+import secrets
 import shutil
+import socket
 import threading
 import time
 import uuid
 from pathlib import Path
+from urllib.parse import urlparse
 
 import docker
 import pandas as pd
 import requests
-from fastapi import FastAPI
-from pydantic import BaseModel
+from fastapi import Depends, FastAPI, Header, HTTPException
+from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
 app = FastAPI(title="sandbox-runner")
@@ -51,7 +55,52 @@ CONTAINER_WORKDIR_ROOT = Path("/workdirs")
 HOST_WORKDIR_ROOT = os.environ["HOST_WORKDIR_ROOT"]
 
 
+MAX_TIMEOUT_SECONDS = int(os.environ.get("SANDBOX_MAX_TIMEOUT_SECONDS", "120"))
+MAX_CONCURRENT_EXECUTIONS = int(os.environ.get("SANDBOX_MAX_CONCURRENT", "4"))
+PIDS_LIMIT = int(os.environ.get("SANDBOX_PIDS_LIMIT", "256"))
+ALLOWED_PRIVATE_FETCH_HOSTS = {
+    h.strip().lower()
+    for h in os.environ.get("SANDBOX_ALLOWED_FETCH_HOSTS", "").split(",")
+    if h.strip()
+}
+
+_execution_slots = asyncio.Semaphore(MAX_CONCURRENT_EXECUTIONS)
+
+
 ROW_CEILING = 200_000
+
+
+async def require_token(x_sandbox_token: str = Header(default="")) -> None:
+    """Gate /execute on a shared secret the backend holds.
+
+    Deliberately not applied to /health, which has to answer an unauthenticated
+    kubelet probe. Compared with compare_digest so a wrong token can't be
+    recovered a byte at a time from response timing.
+    """
+    if not secrets.compare_digest(x_sandbox_token, SANDBOX_TOKEN):
+        raise HTTPException(status_code=401, detail="Invalid or missing sandbox token")
+
+
+def _assert_fetchable(url: str) -> None:
+    """Check if the URL is fetchable. Raises ValueError if not."""
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError(f"sandbox fetch refused: unsupported scheme {parsed.scheme!r}")
+    host = parsed.hostname
+    if not host:
+        raise ValueError("sandbox fetch refused: URL has no host")
+    if host.lower() in ALLOWED_PRIVATE_FETCH_HOSTS:
+        return
+    try:
+        addresses = {info[4][0] for info in socket.getaddrinfo(host, None)}
+    except socket.gaierror as exc:
+        raise ValueError(f"sandbox fetch refused: cannot resolve {host!r}") from exc
+    for address in addresses:
+        ip = ipaddress.ip_address(address)
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+            raise ValueError(
+                f"sandbox fetch refused: {host!r} resolves to non-public address {address}"
+            )
 
 
 class DataframeRef(BaseModel):
@@ -63,7 +112,7 @@ class DataframeRef(BaseModel):
 
 class ExecuteRequest(BaseModel):
     code: str
-    timeout_seconds: int = 30
+    timeout_seconds: int = Field(default=30, ge=1, le=MAX_TIMEOUT_SECONDS)
     dataframe_refs: list[DataframeRef] = []
 
 
@@ -110,8 +159,11 @@ def _resolve_dataframes(refs: list[dict], container_workdir: Path) -> tuple[dict
     truncated: dict[str, bool] = {}
 
     for ref in refs:
+        for key in ("cache_get_url", "source_get_url", "cache_put_url"):
+            _assert_fetchable(ref[key])
+
         target = data_dir / f"{ref['name']}.parquet"
-        cache_resp = requests.get(ref["cache_get_url"], timeout=30)
+        cache_resp = requests.get(ref["cache_get_url"], timeout=30, allow_redirects=False)
         if cache_resp.status_code == 200:
             target.write_bytes(cache_resp.content)
             cached_df = pd.read_parquet(target)
@@ -119,7 +171,7 @@ def _resolve_dataframes(refs: list[dict], container_workdir: Path) -> tuple[dict
             truncated[ref["name"]] = len(cached_df) >= ROW_CEILING
             continue
 
-        source_resp = requests.get(ref["source_get_url"], timeout=60)
+        source_resp = requests.get(ref["source_get_url"], timeout=60, allow_redirects=False)
         source_resp.raise_for_status()
         df = _parse_to_dataframe(ref["name"], source_resp.content)
         original_rows = len(df)
@@ -131,7 +183,7 @@ def _resolve_dataframes(refs: list[dict], container_workdir: Path) -> tuple[dict
         df.to_parquet(buf)
         parquet_bytes = buf.getvalue()
         target.write_bytes(parquet_bytes)
-        requests.put(ref["cache_put_url"], data=parquet_bytes, timeout=60)
+        requests.put(ref["cache_put_url"], data=parquet_bytes, timeout=60, allow_redirects=False)
 
     return row_counts, truncated
 
@@ -159,15 +211,14 @@ def _run_in_container(host_workdir: str, timeout_seconds: int) -> tuple[str, str
         read_only=True,
         volumes={host_workdir: {"bind": "/workspace", "mode": "rw"}},
         tmpfs={"/tmp": ""},
+        pids_limit=PIDS_LIMIT,
+        cap_drop=["ALL"],
+        security_opt=["no-new-privileges"],
     )
     try:
         killed = {"value": False}
 
         def _watchdog():
-            # Must fire strictly before container.wait()'s own timeout below,
-            # or wait() times out and raises first -- losing the more
-            # informative "execution timed out" message to the generic
-            # exception branch instead.
             time.sleep(timeout_seconds)
             try:
                 container.reload()
@@ -199,13 +250,18 @@ def _run_in_container(host_workdir: str, timeout_seconds: int) -> tuple[str, str
             pass
 
 
-@app.post("/execute", response_model=ExecuteResponse)
+@app.post("/execute", response_model=ExecuteResponse, dependencies=[Depends(require_token)])
 async def execute(body: ExecuteRequest) -> ExecuteResponse:
     """Every blocking call below (network I/O, pandas parsing, Docker SDK
     calls) runs in a thread via asyncio.to_thread -- uvicorn runs this
     service with a single worker/event loop, so a synchronous call here
     would freeze /health and every other in-flight request (including a
     second user's concurrent tool call) for the duration of this one."""
+    async with _execution_slots:
+        return await _execute(body)
+
+
+async def _execute(body: ExecuteRequest) -> ExecuteResponse:
     container_workdir, host_workdir = _make_workdir()
     try:
         Path(container_workdir, "script.py").write_text(body.code)

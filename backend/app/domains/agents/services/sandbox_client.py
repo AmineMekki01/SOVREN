@@ -40,6 +40,7 @@ async def call_sandbox(code: str, dataframe_refs: list[dict], timeout_seconds: i
         resp = await client.post(
             f"{settings.sandbox_runner_url}/execute",
             json={"code": code, "dataframe_refs": dataframe_refs, "timeout_seconds": timeout_seconds},
+            headers={"X-Sandbox-Token": settings.sandbox_token},
         )
         resp.raise_for_status()
         return resp.json()

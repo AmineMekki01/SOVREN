@@ -269,6 +269,7 @@ services:
       AWS_REGION: ${AWS_REGION:-us-east-1}
       AWS_ENDPOINT_URL: ${AWS_ENDPOINT_URL:-}
       SEED_USER_EMAIL: ${SEED_USER_EMAIL:-}
+      SANDBOX_TOKEN: "${SANDBOX_TOKEN:?Set SANDBOX_TOKEN in .env (generate with: openssl rand -hex 32)}"
       LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
       LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
       LANGFUSE_HOST: ${LANGFUSE_HOST:-http://langfuse-web:3000}
@@ -333,11 +334,9 @@ services:
   sandbox-runner:
     build: ./sandbox-runner
     environment:
-      # Sibling containers spawned via the mounted socket are scheduled by the
-      # HOST daemon, so bind-mount sources must be host paths, not paths in
-      # this container's own filesystem -- this env var is that host path for
-      # the same directory bind-mounted below as /workdirs.
       HOST_WORKDIR_ROOT: "${PROJECT_ROOT:?Set PROJECT_ROOT in .env to this repo's absolute path on the host}/sandbox-runner/.workdirs"
+      SANDBOX_TOKEN: "${SANDBOX_TOKEN:?Set SANDBOX_TOKEN in .env (generate with: openssl rand -hex 32)}"
+      SANDBOX_ALLOWED_FETCH_HOSTS: ${SANDBOX_ALLOWED_FETCH_HOSTS:-}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./sandbox-runner:/app
