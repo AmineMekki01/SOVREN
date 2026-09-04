@@ -74,7 +74,7 @@ class Settings(BaseSettings):
     llm_timeout: float = 60.0
     llm_max_retries: int = 3
 
-    checkpointer_pool_size: int = 20
+    checkpointer_pool_size: int = 6
     db_pool_size: int = 5
     db_max_overflow: int = 5
 

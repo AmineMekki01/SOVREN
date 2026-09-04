@@ -149,6 +149,7 @@ class AgentRuntime:
         self._pool = AsyncConnectionPool(
             conninfo,
             open=False,
+            min_size=min(4, settings.checkpointer_pool_size),
             max_size=settings.checkpointer_pool_size,
             kwargs={
                 "autocommit": True,
