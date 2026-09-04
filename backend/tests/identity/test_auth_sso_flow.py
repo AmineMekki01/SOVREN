@@ -227,3 +227,65 @@ async def test_sso_callback_is_rate_limited(client, monkeypatch):
         follow_redirects=False,
     )
     assert r.status_code == 429
+
+
+async def test_callback_refuses_an_email_belonging_to_another_tenant(
+    client, session_factory, monkeypatch,
+):
+    """A tenant's IdP must not be able to authenticate another tenant's user.
+
+    The callback resolved the user by email alone, on a PlatformDb session that
+    bypasses RLS, and then minted the token with *that user's* tenant_id rather
+    than the tenant whose IdP just authenticated. Since a tenant admin
+    configures their own issuer_url and client_id, pointing that at an IdP they
+    control and asserting someone else's email was a full account takeover
+    across tenants.
+    """
+    from app.models import Tenant
+    from app.models.user import User
+
+    acme_id = uuid.uuid4()
+    await _seed_tenant_with_sso(session_factory, acme_id)
+
+    victim_tenant_id = uuid.uuid4()
+    async with session_factory() as session:
+        session.add(Tenant(id=victim_tenant_id, slug="guild", name="Guild Labs"))
+        session.add(User(
+            tenant_id=victim_tenant_id, email="ceo@guild.com",
+            password_hash="unused", role="admin", is_active=True,
+        ))
+        await session.commit()
+
+    async def fake_discovery(issuer_url):
+        return DISCOVERY_DOC
+
+    monkeypatch.setattr("app.domains.identity.routers.auth.fetch_discovery_document", fake_discovery)
+
+    from app.core.redis_state import store_sso_state
+    state = "cross-tenant-state"
+    await store_sso_state(state, nonce="n", code_verifier="c", tenant_slug="acme")
+
+    async def fake_fetch_token(self, token_endpoint, authorization_response, code_verifier):
+        return {"id_token": "fake.jwt.token"}
+
+    def fake_jwt_decode(id_token, keys, claims_cls):
+        class FakeClaims(dict):
+            def validate(self, **kw):
+                return None
+
+        return FakeClaims({
+            "iss": "https://idp.example.com", "aud": "client-abc",
+            "nonce": "n", "email": "ceo@guild.com",
+        })
+
+    monkeypatch.setattr("app.domains.identity.routers.auth.AsyncOAuth2Client.fetch_token", fake_fetch_token)
+    monkeypatch.setattr("app.domains.identity.routers.auth.oidc_jwt.decode", fake_jwt_decode)
+    _mock_jwks_fetch(monkeypatch)
+
+    r = await client.get(
+        f"/api/auth/sso/acme/callback?state={state}&code=fake-code",
+        follow_redirects=False,
+    )
+    assert r.status_code in (302, 307)
+    assert "error=" in r.headers["location"], r.headers["location"]
+    assert "/sso-callback?code=" not in r.headers["location"], r.headers["location"]

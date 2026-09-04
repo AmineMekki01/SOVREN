@@ -284,7 +284,9 @@ async def sso_callback(request: Request, tenant_slug: str, state: str, code: str
     if not email:
         return RedirectResponse(f"{login_page}?error=sso_no_email_claim")
 
-    user = await db.scalar(select(User).where(User.email == email.lower()))
+    user = await db.scalar(
+        select(User).where(User.email == email.lower(), User.tenant_id == tenant.id)
+    )
     if user is None or not user.is_active:
         return RedirectResponse(f"{login_page}?error=sso_no_account")
 
