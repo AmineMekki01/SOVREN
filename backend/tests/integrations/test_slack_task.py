@@ -356,3 +356,34 @@ async def test_handle_unknown_user_replies_without_running_agent(session_factory
     async with session_factory() as session:
         links = (await session.scalars(select(SlackConversation))).all()
         assert links == []
+
+
+async def test_handle_denies_a_mentioned_agent_with_no_settings_row(session_factory, monkeypatch):
+    """@mentioning an agent that is in the registry but has no agent_settings
+    row must be refused.
+
+    The guard used to read `agent_row is not None and not agent_visible(...)`,
+    so a slug whose tenant-scoped lookup came back None skipped the check and
+    the agent answered. Only the row carries is_published/visibility, so "no
+    row" cannot mean "permitted" -- see agent_allowed in agents/services/
+    visibility.py. The built-in chat slug stays exempt, which every other test
+    in this file already relies on (none of them seed an AgentSettings row).
+    """
+    monkeypatch.setattr(settings, "fernet_key", Fernet.generate_key().decode())
+    connector_id, _ = await _seed(session_factory)
+    mock_slack = _patch_common(monkeypatch, session_factory)
+
+    async def _registry_with_a_rowless_agent(db):
+        return {
+            "chat": AgentSpec(slug="chat", name="Chat", description=""),
+            "ghost": AgentSpec(slug="ghost", name="Ghost", description="No row backs this."),
+        }, {}, {}
+
+    monkeypatch.setattr(slack_task, "build_graph_config", _registry_with_a_rowless_agent)
+
+    event = {"channel": "C1", "user": "U1", "text": "<@BOT> @ghost what was Q3 revenue?", "ts": "1.1"}
+    await slack_task._handle(str(connector_id), event)
+
+    posted = [c.args[1] for c in mock_slack.post_message.call_args_list]
+    assert any("don't have access to agent" in t for t in posted), posted
+    mock_slack.update_message.assert_not_called()

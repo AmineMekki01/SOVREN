@@ -20,7 +20,7 @@ from app.db.celery_session import run_async, tenant_scoped_session
 from app.domains.agents.content import as_text
 from app.domains.agents.graph import CHAT_AGENT_SLUG, build_graph, clean_citations, extract_mention, get_builtin_chat_spec
 from app.domains.agents.runtime import build_graph_config
-from app.domains.agents.services.visibility import agent_visible
+from app.domains.agents.services.visibility import agent_allowed, agent_visible
 from app.domains.chat.services.titles import generate_title
 from app.domains.connectors.service import decrypt_credentials
 from app.integrations.slack import SlackService
@@ -233,7 +233,7 @@ async def _handle(connector_id: str, event: dict) -> None:
             question = "Hello"
 
         agent_row = await db.scalar(select(AgentSettings).where(AgentSettings.slug == agent_slug))
-        if agent_row is not None and not agent_visible(agent_row, user):
+        if not agent_allowed(agent_row, agent_slug, user):
             await slack.post_message(channel, f"You don't have access to agent `{agent_slug}`.", thread_ts=thread_ts)
             return
 

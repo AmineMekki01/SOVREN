@@ -14,7 +14,7 @@ from app.domains.agents.catalogue import DEFAULT_MODEL
 from app.domains.agents.context import auto_select_mode
 from app.domains.agents.graph import build_graph, clean_citations
 from app.domains.agents.runtime import RuntimeDep
-from app.domains.agents.services.visibility import agent_visible
+from app.domains.agents.services.visibility import agent_allowed, agent_visible
 from app.domains.chat.routers.conversations import get_owned_conversation
 from app.domains.chat.routers.uploads import _sanitize_filename
 from app.domains.chat.services.credits import check_and_reserve_credit, release_tenant_credit_reservation
@@ -638,7 +638,7 @@ async def chat_stream(
         logger.info("Direct mode: entry=%s for conv=%s", entry_agent, conversation_id)
 
     agent_row = await db.scalar(select(AgentSettings).where(AgentSettings.slug == agent))
-    if user.role != UserRole.ADMIN and agent_row and not agent_visible(agent_row, user):
+    if not agent_allowed(agent_row, agent, user):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"You do not have access to agent '{agent}'",
@@ -1005,7 +1005,7 @@ async def regenerate_response(
 
     entry_agent = agent
     agent_row = await db.scalar(select(AgentSettings).where(AgentSettings.slug == agent))
-    if user.role != UserRole.ADMIN and agent_row and not agent_visible(agent_row, user):
+    if not agent_allowed(agent_row, agent, user):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"You do not have access to agent '{agent}'",
@@ -1148,7 +1148,7 @@ async def edit_message(
 
     entry_agent = agent
     agent_row = await db.scalar(select(AgentSettings).where(AgentSettings.slug == agent))
-    if user.role != UserRole.ADMIN and agent_row and not agent_visible(agent_row, user):
+    if not agent_allowed(agent_row, agent, user):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"You do not have access to agent '{agent}'",

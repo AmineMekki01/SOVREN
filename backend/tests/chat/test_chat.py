@@ -11,7 +11,7 @@ from app.domains.agents.runtime import AgentRuntime
 from app.domains.chat.routers import chat as chat_module
 from app.main import app as fastapi_app
 from app.models import AgentSettings
-from tests.conftest import seed_runtime
+from tests.conftest import DEFAULT_TEST_TENANT, seed_runtime
 
 pytestmark = pytest.mark.asyncio
 
@@ -750,3 +750,49 @@ async def test_router_skips_llm_call_when_registry_has_single_candidate(monkeypa
 
     assert result["current_agent"] == CHAT_AGENT_SLUG
     assert called is False
+
+
+async def test_chat_denies_an_agent_in_the_registry_with_no_settings_row(
+    client, auth_headers, chat_env, monkeypatch,
+):
+    """A registry entry with no agent_settings row must be denied, not allowed.
+
+    The visibility guard used to read `agent_row and not agent_visible(...)`,
+    so a slug whose tenant-scoped row lookup came back None skipped the check
+    entirely and the turn ran. The row is the only thing carrying is_published,
+    visibility and allowed_users, so "no row" cannot mean "permitted".
+    """
+    tenant_registry, _ = fastapi_app.state.runtime._tenant_graphs[DEFAULT_TEST_TENANT]
+    tenant_registry["ghost"] = AgentSpec(
+        slug="ghost", name="Ghost", description="No settings row backs this.",
+        system_prompt="You are Ghost.", tools=[],
+    )
+
+    convo = (await client.post("/api/conversations", headers=auth_headers)).json()
+    res = await client.post(
+        f"/api/chat/{convo['id']}/stream",
+        headers=auth_headers,
+        json={"content": "hello", "agent": "ghost"},
+    )
+    assert res.status_code == 403, res.text
+
+
+async def test_chat_still_allows_the_builtin_chat_agent_with_no_settings_row(
+    client, auth_headers, chat_env,
+):
+    """The one legitimate "no row" case: AgentRuntime injects the built-in chat
+    agent into every tenant's registry (get_builtin_chat_spec) without a backing
+    row, so a tenant that never customised it has nothing to look up. Denying on
+    a missing row must not take that path down with it."""
+    from app.domains.agents.graph import CHAT_AGENT_SLUG, get_builtin_chat_spec
+
+    tenant_registry, _ = fastapi_app.state.runtime._tenant_graphs[DEFAULT_TEST_TENANT]
+    tenant_registry[CHAT_AGENT_SLUG] = get_builtin_chat_spec()
+
+    convo = (await client.post("/api/conversations", headers=auth_headers)).json()
+    res = await client.post(
+        f"/api/chat/{convo['id']}/stream",
+        headers=auth_headers,
+        json={"content": "hello", "agent": CHAT_AGENT_SLUG},
+    )
+    assert res.status_code != 403, res.text
