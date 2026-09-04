@@ -1,3 +1,7 @@
+# The 13 services tagged `profiles: [observability]` (tracing + metrics/logs)
+# do not start with a bare `docker compose up`, they are ~70% of this
+# stack's memory and none of the product depends on them. Bring them up with:
+#   docker compose --profile observability up
 services:
   postgres:
     image: postgres:16-alpine
@@ -31,6 +35,7 @@ services:
       - "6379:6379"
 
   clickhouse:
+    profiles: [observability]
     image: clickhouse/clickhouse-server
     environment:
       CLICKHOUSE_DB: default
@@ -49,6 +54,7 @@ services:
       retries: 10
 
   minio:
+    profiles: [observability]
     image: minio/minio
     entrypoint: sh
     command: -c 'mkdir -p /data/langfuse && minio server --address ":9000" --console-address ":9001" /data'
@@ -67,6 +73,7 @@ services:
       retries: 10
 
   langfuse-worker:
+    profiles: [observability]
     image: langfuse/langfuse-worker:3
     environment: &langfuse-env
       DATABASE_URL: postgresql://app:app@postgres:5432/langfuse
@@ -104,6 +111,7 @@ services:
         condition: service_started
 
   langfuse-web:
+    profiles: [observability]
     image: langfuse/langfuse:3
     environment:
       <<: *langfuse-env
@@ -131,6 +139,7 @@ services:
         condition: service_started
 
   postgres-exporter:
+    profiles: [observability]
     image: prometheuscommunity/postgres-exporter:latest
     environment:
       DATA_SOURCE_NAME: "postgresql://app:app@postgres:5432/app?sslmode=disable"
@@ -139,6 +148,7 @@ services:
         condition: service_healthy
 
   redis-exporter:
+    profiles: [observability]
     image: oliver006/redis_exporter:latest
     environment:
       REDIS_ADDR: redis://redis:6379
@@ -146,12 +156,14 @@ services:
       - redis
 
   celery-exporter:
+    profiles: [observability]
     image: danihodovic/celery-exporter:latest
     command: ["--broker-url=redis://redis:6379/0"]
     depends_on:
       - redis
 
   cadvisor:
+    profiles: [observability]
     image: gcr.io/cadvisor/cadvisor:v0.49.1
     ports:
       - "127.0.0.1:8080:8080"
@@ -162,6 +174,7 @@ services:
       - /var/lib/docker/:/var/lib/docker:ro
 
   node-exporter:
+    profiles: [observability]
     image: prom/node-exporter:latest
     pid: host
     volumes:
@@ -175,6 +188,7 @@ services:
       - "--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)"
 
   prometheus:
+    profiles: [observability]
     image: prom/prometheus:latest
     volumes:
       - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
@@ -190,6 +204,7 @@ services:
       - node-exporter
 
   loki:
+    profiles: [observability]
     image: grafana/loki:3.0.0
     command: -config.file=/etc/loki/loki-config.yml
     volumes:
@@ -199,6 +214,7 @@ services:
       - "127.0.0.1:3100:3100"
 
   promtail:
+    profiles: [observability]
     image: grafana/promtail:3.0.0
     command: -config.file=/etc/promtail/promtail-config.yml
     volumes:
@@ -209,6 +225,7 @@ services:
       - loki
 
   grafana:
+    profiles: [observability]
     image: grafana/grafana:latest
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
