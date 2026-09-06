@@ -15,7 +15,7 @@ from app.domains.connectors.secret_schemas import DEFAULT_S3_REGION
 
 logger = logging.getLogger(__name__)
 
-SUPPORTED_EXTENSIONS = (".pdf", ".docx", ".doc", ".txt", ".md", ".csv", ".xlsx")
+SUPPORTED_EXTENSIONS = (".pdf", ".docx", ".doc", ".txt", ".md", ".csv", ".xlsx", ".pptx")
 
 
 def _get_s3_client(credentials: dict[str, Any]):

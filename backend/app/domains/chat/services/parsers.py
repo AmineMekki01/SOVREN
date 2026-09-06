@@ -78,6 +78,8 @@ async def parse_upload(content: bytes, content_type: str | None, filename: str) 
         return await _parse_image(content, image_mime)
     if "word" in ct or fn.endswith(".docx") or fn.endswith(".doc"):
         return _parse_docx(content)
+    if "presentation" in ct or fn.endswith(".pptx"):
+        return _parse_pptx(content)
     if "csv" in ct or fn.endswith(".csv"):
         return _parse_csv(content)
     if "spreadsheet" in ct or "xlsx" in ct or fn.endswith(".xlsx") or fn.endswith(".xls"):
@@ -85,10 +87,12 @@ async def parse_upload(content: bytes, content_type: str | None, filename: str) 
     if ct.startswith("text/") or fn.endswith(".txt") or fn.endswith(".md"):
         return content.decode("utf-8", errors="replace")
 
-    try:
-        return _parse_docx(content)
-    except Exception:
+    if _looks_like_text(content):
         return content.decode("utf-8", errors="replace")
+    raise HTTPException(
+        status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+        detail=f"Unsupported file type: {filename or content_type or 'unknown'}",
+    )
 
 
 async def parse_upload_with_metadata(
@@ -255,6 +259,62 @@ def _render_docx_table(table) -> str:
     return "\n".join(lines)
 
 
+def _looks_like_text(content: bytes) -> bool:
+    """Heuristic to decide whether a byte string is safe to decode as text.
+    Decoding binary content with errors='replace' produces garbage that
+    silently pollutes the RAG index, so the catch-all in parse_upload uses
+    this to reject binary files from unknown formats instead of ingesting
+    them."""
+    sample = content[:4096]
+    if not sample:
+        return True
+    return b"\x00" not in sample and sample.count(b"\x00") == 0
+
+
+def _parse_pptx(content: bytes) -> str:
+    """Extract text from a PPTX file: slide titles, body text, table cells,
+    and speaker notes. Each slide is a section so the LLM can cite which
+    slide a piece of text came from."""
+    try:
+        from pptx import Presentation
+    except ImportError:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="python-pptx is not installed, cannot parse .pptx files",
+        )
+
+    try:
+        prs = Presentation(io.BytesIO(content))
+    except Exception as exc:
+        logger.warning("PPTX open failed: %s", exc)
+        raise
+
+    slides_text: list[str] = []
+    for idx, slide in enumerate(prs.slides, 1):
+        parts: list[str] = []
+        for shape in slide.shapes:
+            if shape.has_text_frame:
+                text = shape.text_frame.text.strip()
+                if text:
+                    parts.append(text)
+            if shape.has_table:
+                table = shape.table
+                rows = [[cell.text.strip() for cell in row.cells] for row in table.rows]
+                rows = [r for r in rows if any(r)]
+                if rows:
+                    lines = ["| " + " | ".join(r) + " |" for r in rows]
+                    lines.insert(1, "| " + " | ".join(["---"] * len(rows[0])) + " |")
+                    parts.append("\n".join(lines))
+        if slide.has_notes_slide:
+            notes = slide.notes_slide.notes_text_frame.text.strip()
+            if notes:
+                parts.append(f"[Notes: {notes}]")
+        if parts:
+            slides_text.append(f"--- Slide {idx} ---\n" + "\n\n".join(parts))
+
+    return "\n\n".join(slides_text)
+
+
 def _detect_file_type(ct: str, fn: str) -> str:
     if "pdf" in ct or fn.endswith(".pdf"):
         return "pdf"
@@ -262,6 +322,8 @@ def _detect_file_type(ct: str, fn: str) -> str:
         return "image"
     if "word" in ct or fn.endswith(".docx") or fn.endswith(".doc"):
         return "docx"
+    if "presentation" in ct or fn.endswith(".pptx"):
+        return "pptx"
     if "csv" in ct or fn.endswith(".csv"):
         return "csv"
     if "spreadsheet" in ct or "xlsx" in ct or fn.endswith(".xlsx") or fn.endswith(".xls"):

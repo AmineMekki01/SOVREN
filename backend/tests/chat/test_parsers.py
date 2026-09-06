@@ -10,9 +10,11 @@ from app.domains.chat.services.parsers import (
     _detect_file_type,
     _format_tabular,
     _format_tabular_batches,
+    _looks_like_text,
     _parse_docx,
     _parse_image,
     _parse_pdf,
+    _parse_pptx,
     _parse_xlsx,
     parse_upload,
     parse_upload_chunks,
@@ -515,3 +517,118 @@ async def test_read_capped_returns_a_file_at_the_limit():
             return self._buf.read(size)
 
     assert await read_capped(_Buffered(payload), len(payload)) == payload
+
+
+def _build_pptx(build) -> bytes:
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    prs = Presentation()
+    build(prs, Inches)
+    buf = io.BytesIO()
+    prs.save(buf)
+    return buf.getvalue()
+
+
+def test_parse_pptx_extracts_slide_text():
+    def build(prs, Inches):
+        slide_layout = prs.slide_layouts[1]  # Title and Content
+        slide = prs.slides.add_slide(slide_layout)
+        slide.shapes.title.text = "Q3 Revenue"
+        slide.placeholders[1].text = "Revenue grew 15% year over year."
+
+    text = _parse_pptx(_build_pptx(build))
+    assert "Q3 Revenue" in text
+    assert "Revenue grew 15% year over year." in text
+    assert "--- Slide 1 ---" in text
+
+
+def test_parse_pptx_extracts_tables():
+    def build(prs, Inches):
+        slide_layout = prs.slide_layouts[5]  # Blank
+        slide = prs.slides.add_slide(slide_layout)
+        table_shape = slide.shapes.add_table(2, 2, Inches(1), Inches(1), Inches(4), Inches(2))
+        table = table_shape.table
+        table.cell(0, 0).text = "Region"
+        table.cell(0, 1).text = "Revenue"
+        table.cell(1, 0).text = "EMEA"
+        table.cell(1, 1).text = "$2.1M"
+
+    text = _parse_pptx(_build_pptx(build))
+    assert "Region" in text
+    assert "Revenue" in text
+    assert "EMEA" in text
+    assert "$2.1M" in text
+
+
+def test_parse_pptx_extracts_speaker_notes():
+    def build(prs, Inches):
+        slide_layout = prs.slide_layouts[1]
+        slide = prs.slides.add_slide(slide_layout)
+        slide.shapes.title.text = "Agenda"
+        slide.placeholders[1].text = "Quick overview of the quarter."
+        slide.notes_slide.notes_text_frame.text = "Remember to mention the new hire."
+
+    text = _parse_pptx(_build_pptx(build))
+    assert "Remember to mention the new hire." in text
+    assert "[Notes:" in text
+
+
+def test_parse_pptx_multiple_slides_numbered():
+    def build(prs, Inches):
+        for i in range(3):
+            layout = prs.slide_layouts[1]
+            slide = prs.slides.add_slide(layout)
+            slide.shapes.title.text = f"Slide {i + 1}"
+            slide.placeholders[1].text = f"Content {i + 1}"
+
+    text = _parse_pptx(_build_pptx(build))
+    assert "--- Slide 1 ---" in text
+    assert "--- Slide 2 ---" in text
+    assert "--- Slide 3 ---" in text
+    assert text.index("Slide 1") < text.index("Slide 2") < text.index("Slide 3")
+
+
+def test_parse_pptx_empty_slides_produces_empty_string():
+    def build(prs, Inches):
+        layout = prs.slide_layouts[6]  # Blank
+        prs.slides.add_slide(layout)
+
+    text = _parse_pptx(_build_pptx(build))
+    assert text == ""
+
+
+async def test_parse_upload_routes_pptx():
+    from unittest.mock import patch
+
+    with patch("app.domains.chat.services.parsers._parse_pptx") as mock_pptx:
+        mock_pptx.return_value = "slide text"
+        text = await parse_upload(b"fake-pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation", "deck.pptx")
+    assert text == "slide text"
+    mock_pptx.assert_called_once_with(b"fake-pptx")
+
+
+def test_detect_file_type_pptx():
+    assert _detect_file_type("application/vnd.openxmlformats-officedocument.presentationml.presentation", "deck.pptx") == "pptx"
+    assert _detect_file_type("", "deck.pptx") == "pptx"
+
+
+def test_looks_like_text_true_for_plain_text():
+    assert _looks_like_text(b"Hello World") is True
+
+
+def test_looks_like_text_true_for_empty():
+    assert _looks_like_text(b"") is True
+
+
+def test_looks_like_text_false_for_binary():
+    assert _looks_like_text(b"\x00\x01\x02PK\x03\x04") is False
+
+
+async def test_parse_upload_rejects_binary_unknown_format():
+    from fastapi import HTTPException
+
+    binary = b"\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c"
+    with pytest.raises(HTTPException) as exc:
+        await parse_upload(binary, "application/octet-stream", "file.bin")
+    assert exc.value.status_code == 415
