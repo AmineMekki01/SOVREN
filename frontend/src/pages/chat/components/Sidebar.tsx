@@ -7,6 +7,7 @@ import AccountMenu from "@/components/AccountMenu";
 import NotificationBell from "@/components/NotificationBell";
 import SovrenMark from "@/components/SovrenMark";
 import type { Conversation, ConversationFolder } from "@/lib/api";
+import { isElectron, openExternal } from "@/lib/electron";
 import { useAuth } from "@/stores/auth";
 import ShareConversationModal from "./ShareConversationModal";
 
@@ -537,13 +538,23 @@ export default function Sidebar({
 
       <div className="flex items-center gap-2 px-3 py-2 border-t border-line">
         {(isAdmin() || isAIAdmin() || isAnalyst()) && (
-          <Link
-            to="/admin"
-            className="flex flex-1 items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-secondary transition hover:bg-hover hover:text-primary"
-          >
-            <Settings className="h-4 w-4 text-tertiary" />
-            {t("chat.sidebar.adminPanel")}
-          </Link>
+          isElectron() ? (
+            <button
+              onClick={() => openExternal(`${window.location.origin}/admin`)}
+              className="flex flex-1 items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-secondary transition hover:bg-hover hover:text-primary"
+            >
+              <Settings className="h-4 w-4 text-tertiary" />
+              {t("chat.sidebar.adminPanel")}
+            </button>
+          ) : (
+            <Link
+              to="/admin"
+              className="flex flex-1 items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-secondary transition hover:bg-hover hover:text-primary"
+            >
+              <Settings className="h-4 w-4 text-tertiary" />
+              {t("chat.sidebar.adminPanel")}
+            </Link>
+          )
         )}
         <Link
           to="/docs/user/getting-started"

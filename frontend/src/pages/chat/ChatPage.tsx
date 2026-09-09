@@ -150,6 +150,15 @@ export default function ChatPage() {
     }
   }, [activeId, navigate, location.pathname]);
 
+  // Electron desktop shell: listen for navigation requests from the tray
+  // menu and overlay wheel (e.g. "New Chat" clears to "/").
+  useEffect(() => {
+    if (!window.electronAPI) return;
+    window.electronAPI.onNavigate((path: string) => {
+      navigate(path);
+    });
+  }, [navigate]);
+
   const openConversation = useCallback(async (id: string) => {
     setActiveId(id);
     setFocusKey((k) => k + 1);
