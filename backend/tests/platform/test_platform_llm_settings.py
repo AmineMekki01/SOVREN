@@ -55,6 +55,8 @@ async def test_staff_gets_defaults_on_first_read(client, staff_headers):
     assert body["internal_model_frontier"] is None
     assert body["eval_judge_model_eu_sovereign"] == "mistral-small-2603"
     assert body["eval_judge_model_frontier"] is None
+    assert body["vision_model_eu_sovereign"] == "mistral-large-2512"
+    assert body["vision_model_frontier"] is None
 
 
 async def test_staff_can_list_models_split_by_profile(client, staff_headers):
@@ -68,6 +70,7 @@ async def test_staff_can_list_models_split_by_profile(client, staff_headers):
 FULL_BODY = {
     "internal_model_eu_sovereign": "mistral-large-2512",
     "eval_judge_model_eu_sovereign": "mistral-small-2603",
+    "vision_model_eu_sovereign": "mistral-large-2512",
 }
 
 
@@ -151,6 +154,37 @@ async def test_eu_sovereign_model_rejected_in_the_eval_judge_frontier_slot(clien
         "/api/platform/llm-settings",
         headers=staff_headers,
         json={**FULL_BODY, "eval_judge_model_frontier": "glm-5.2"},
+    )
+    assert r.status_code == 422
+
+
+async def test_staff_can_update_vision_model_independently(client, staff_headers):
+    """The vision model is a third independent setting: changing it must not
+    touch the internal or eval-judge models."""
+    r = await client.put(
+        "/api/platform/llm-settings",
+        headers=staff_headers,
+        json={
+            **FULL_BODY,
+            "vision_model_eu_sovereign": "glm-5.2",
+            "vision_model_frontier": "gpt-5.6-luna",
+        },
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["vision_model_eu_sovereign"] == "glm-5.2"
+    assert body["vision_model_frontier"] == "gpt-5.6-luna"
+    assert body["internal_model_eu_sovereign"] == "mistral-large-2512"
+    assert body["internal_model_frontier"] is None
+    assert body["eval_judge_model_eu_sovereign"] == "mistral-small-2603"
+    assert body["eval_judge_model_frontier"] is None
+
+
+async def test_frontier_model_rejected_in_the_vision_eu_sovereign_slot(client, staff_headers):
+    r = await client.put(
+        "/api/platform/llm-settings",
+        headers=staff_headers,
+        json={**FULL_BODY, "vision_model_eu_sovereign": "gpt-5.6-luna"},
     )
     assert r.status_code == 422
 

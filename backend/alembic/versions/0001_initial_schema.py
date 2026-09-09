@@ -899,6 +899,13 @@ def upgrade() -> None:
         ),
         sa.Column("eval_judge_model_frontier", sa.String(length=100), nullable=True),
         sa.Column(
+            "vision_model_eu_sovereign",
+            sa.String(length=100),
+            nullable=False,
+            server_default="mistral-large-2512",
+        ),
+        sa.Column("vision_model_frontier", sa.String(length=100), nullable=True),
+        sa.Column(
             "updated_at",
             sa.DateTime(timezone=True),
             server_default=sa.text("now()"),

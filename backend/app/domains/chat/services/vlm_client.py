@@ -1,14 +1,13 @@
 """Vision-language model client for describing images embedded in documents.
 Reuses the existing chat-model infrastructure (get_chat_model) rather than a
-separate HTTP client -- mistral-large-2512 is already fully integrated (same
-credential, same LiteLLM routing, EU-sovereign) and supports vision input."""
+separate HTTP client. The model is resolved per-tenant via resolve_vision_model(),
+so a frontier tenant uses its configured frontier vision model and an EU-sovereign
+tenant uses the sovereign default -- both set from the platform LLM settings page."""
 import base64
 
 from langchain_core.messages import HumanMessage
 
-from app.domains.agents.llm import get_chat_model
-
-VLM_MODEL = "mistral-large-2512"
+from app.domains.agents.llm import get_chat_model, resolve_vision_model
 
 _DESCRIBE_IMAGE_PROMPT = (
     "Describe this image in detail for someone who cannot see it. If it is a "
@@ -34,7 +33,7 @@ async def describe_image(image_bytes: bytes, mime_type: str = "image/png") -> st
         {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{encoded}"}},
     ])
     try:
-        model = get_chat_model(VLM_MODEL)
+        model = get_chat_model(await resolve_vision_model())
         resp = await model.ainvoke([message])
         return resp.content
     except Exception as exc:

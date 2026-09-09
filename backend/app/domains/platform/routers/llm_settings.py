@@ -68,6 +68,9 @@ async def update_platform_llm_settings(
         validate_model_allowed(body.eval_judge_model_eu_sovereign, EU_SOVEREIGN)
         if body.eval_judge_model_frontier:
             validate_model_allowed(body.eval_judge_model_frontier, FRONTIER)
+        validate_model_allowed(body.vision_model_eu_sovereign, EU_SOVEREIGN)
+        if body.vision_model_frontier:
+            validate_model_allowed(body.vision_model_frontier, FRONTIER)
     except SovereigntyViolation as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -76,6 +79,8 @@ async def update_platform_llm_settings(
     row.internal_model_frontier = body.internal_model_frontier
     row.eval_judge_model_eu_sovereign = body.eval_judge_model_eu_sovereign
     row.eval_judge_model_frontier = body.eval_judge_model_frontier
+    row.vision_model_eu_sovereign = body.vision_model_eu_sovereign
+    row.vision_model_frontier = body.vision_model_frontier
     await db.commit()
     await db.refresh(row)
 

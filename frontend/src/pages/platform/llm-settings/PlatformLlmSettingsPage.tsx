@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AlertTriangle, Cpu, FlaskConical, Loader2, Save } from "lucide-react";
+import { AlertTriangle, Cpu, Eye, FlaskConical, Loader2, Save } from "lucide-react";
 import { api, type PlatformModelOption, type PlatformModelOptions } from "@/lib/api";
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
 
@@ -10,6 +10,8 @@ export default function PlatformLlmSettingsPage() {
   const [frontierModel, setFrontierModel] = useState("");
   const [judgeEuSovereignModel, setJudgeEuSovereignModel] = useState("");
   const [judgeFrontierModel, setJudgeFrontierModel] = useState("");
+  const [visionEuSovereignModel, setVisionEuSovereignModel] = useState("");
+  const [visionFrontierModel, setVisionFrontierModel] = useState("");
   const [options, setOptions] = useState<PlatformModelOptions | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -30,6 +32,8 @@ export default function PlatformLlmSettingsPage() {
         setFrontierModel(settings.internal_model_frontier || "");
         setJudgeEuSovereignModel(settings.eval_judge_model_eu_sovereign);
         setJudgeFrontierModel(settings.eval_judge_model_frontier || "");
+        setVisionEuSovereignModel(settings.vision_model_eu_sovereign);
+        setVisionFrontierModel(settings.vision_model_frontier || "");
         setOptions(models);
       } catch (e: any) {
         setLoadError(e.message || t("llmSettings.loadFailed"));
@@ -53,6 +57,8 @@ export default function PlatformLlmSettingsPage() {
         internal_model_frontier: frontierModel || null,
         eval_judge_model_eu_sovereign: judgeEuSovereignModel,
         eval_judge_model_frontier: judgeFrontierModel || null,
+        vision_model_eu_sovereign: visionEuSovereignModel,
+        vision_model_frontier: visionFrontierModel || null,
       });
       setSaved(true);
     } catch (e: any) {
@@ -159,6 +165,51 @@ export default function PlatformLlmSettingsPage() {
           <select
             value={judgeFrontierModel}
             onChange={(e) => setJudgeFrontierModel(e.target.value)}
+            className="w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary"
+          >
+            <option value="">{t("llmSettings.frontierNone")}</option>
+            {options?.frontier.map((m: PlatformModelOption) => (
+              <option key={m.name} value={m.name}>
+                {m.label} ({m.jurisdiction})
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div className="max-w-xl space-y-5 rounded-xl border border-line/60 bg-card p-5">
+        <div className="flex items-center gap-2 text-sm font-semibold text-primary">
+          <Eye className="h-4 w-4 text-tertiary" />
+          {t("llmSettings.visionSectionTitle")}
+        </div>
+        <p className="-mt-3 text-xs text-tertiary">{t("llmSettings.visionSectionHint")}</p>
+
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-primary">
+            {t("llmSettings.euSovereignLabel")}
+          </label>
+          <p className="mb-2 text-xs text-tertiary">{t("llmSettings.visionEuSovereignHint")}</p>
+          <select
+            value={visionEuSovereignModel}
+            onChange={(e) => setVisionEuSovereignModel(e.target.value)}
+            className="w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary"
+          >
+            {options?.eu_sovereign.map((m: PlatformModelOption) => (
+              <option key={m.name} value={m.name}>
+                {m.label} ({m.jurisdiction})
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-primary">
+            {t("llmSettings.frontierLabel")}
+          </label>
+          <p className="mb-2 text-xs text-tertiary">{t("llmSettings.frontierHint")}</p>
+          <select
+            value={visionFrontierModel}
+            onChange={(e) => setVisionFrontierModel(e.target.value)}
             className="w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary"
           >
             <option value="">{t("llmSettings.frontierNone")}</option>

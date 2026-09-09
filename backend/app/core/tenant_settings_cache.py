@@ -85,6 +85,8 @@ class PlatformRuntime:
     internal_model_frontier: str | None = None
     eval_judge_model_eu_sovereign: str = DEFAULT_EVAL_JUDGE_MODEL
     eval_judge_model_frontier: str | None = None
+    vision_model_eu_sovereign: str = DEFAULT_MODEL
+    vision_model_frontier: str | None = None
 
 
 DEFAULT_PLATFORM_RUNTIME = PlatformRuntime()
@@ -113,6 +115,8 @@ async def get_platform_llm_runtime(db: AsyncSession) -> PlatformRuntime:
                     PlatformLLMSettings.internal_model_frontier,
                     PlatformLLMSettings.eval_judge_model_eu_sovereign,
                     PlatformLLMSettings.eval_judge_model_frontier,
+                    PlatformLLMSettings.vision_model_eu_sovereign,
+                    PlatformLLMSettings.vision_model_frontier,
                 )
             )
         ).first()
@@ -127,6 +131,8 @@ async def get_platform_llm_runtime(db: AsyncSession) -> PlatformRuntime:
         internal_model_frontier=row[1],
         eval_judge_model_eu_sovereign=row[2] or DEFAULT_EVAL_JUDGE_MODEL,
         eval_judge_model_frontier=row[3],
+        vision_model_eu_sovereign=row[4] or DEFAULT_MODEL,
+        vision_model_frontier=row[5],
     )
     _platform_cache[:] = [(runtime, now + _TTL_SECONDS)]
     return runtime

@@ -6,6 +6,8 @@ export interface PlatformLLMSettings {
   internal_model_frontier: string | null;
   eval_judge_model_eu_sovereign: string;
   eval_judge_model_frontier: string | null;
+  vision_model_eu_sovereign: string;
+  vision_model_frontier: string | null;
   updated_at: string;
 }
 
@@ -14,6 +16,8 @@ export interface PlatformLLMSettingsUpdate {
   internal_model_frontier?: string | null;
   eval_judge_model_eu_sovereign: string;
   eval_judge_model_frontier?: string | null;
+  vision_model_eu_sovereign: string;
+  vision_model_frontier?: string | null;
 }
 
 export interface PlatformModelOption {

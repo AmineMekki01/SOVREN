@@ -61,6 +61,8 @@ async def test_platform_runtime_reads_configured_models(session_factory):
             PlatformLLMSettings(
                 internal_model_eu_sovereign="glm-5.2",
                 internal_model_frontier="gpt-5.6-luna",
+                vision_model_eu_sovereign="mistral-large-2512",
+                vision_model_frontier="gpt-5.6-luna",
             )
         )
         await session.commit()
@@ -69,6 +71,8 @@ async def test_platform_runtime_reads_configured_models(session_factory):
         runtime = await get_platform_llm_runtime(session)
     assert runtime.internal_model_eu_sovereign == "glm-5.2"
     assert runtime.internal_model_frontier == "gpt-5.6-luna"
+    assert runtime.vision_model_eu_sovereign == "mistral-large-2512"
+    assert runtime.vision_model_frontier == "gpt-5.6-luna"
 
 
 async def test_platform_runtime_is_cached_until_invalidated(session_factory):

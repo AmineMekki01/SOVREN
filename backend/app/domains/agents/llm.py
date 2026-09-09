@@ -190,6 +190,15 @@ async def resolve_eval_judge_model() -> str:
     return await _resolve_platform_model("eval_judge_model_eu_sovereign", "eval_judge_model_frontier")
 
 
+async def resolve_vision_model() -> str:
+    """Which model powers vision-language calls (image description in
+    document ingestion) for the tenant of the current request. Separate
+    from resolve_internal_model because vision requires a vision-capable
+    model, which not all internal models support.
+    """
+    return await _resolve_platform_model("vision_model_eu_sovereign", "vision_model_frontier")
+
+
 async def resolve_agent_model(model_id: str) -> str:
     """`model_id` if it's still permitted under the tenant's *current*
     sovereignty profile, otherwise the cheapest compliant model instead.

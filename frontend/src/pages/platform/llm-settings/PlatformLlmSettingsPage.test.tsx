@@ -21,6 +21,8 @@ function makeSettings(overrides: Partial<PlatformLLMSettings> = {}): PlatformLLM
     internal_model_frontier: null,
     eval_judge_model_eu_sovereign: "glm-5.2",
     eval_judge_model_frontier: null,
+    vision_model_eu_sovereign: "mistral-large-2512",
+    vision_model_frontier: null,
     updated_at: "2026-01-01T00:00:00Z",
     ...overrides,
   };
@@ -62,8 +64,8 @@ describe("PlatformLlmSettingsPage", () => {
   it("selects the loaded eu-sovereign model", async () => {
     render(<PlatformLlmSettings />);
 
-    const select = await screen.findByDisplayValue("Mistral Large (EU jurisdiction)");
-    expect(select).toBeInTheDocument();
+    const selects = await screen.findAllByDisplayValue("Mistral Large (EU jurisdiction)");
+    expect(selects.length).toBeGreaterThanOrEqual(1);
   });
 
   it("selects the loaded eval-judge eu-sovereign model", async () => {
@@ -73,24 +75,24 @@ describe("PlatformLlmSettingsPage", () => {
     expect(select).toBeInTheDocument();
   });
 
-  it("defaults both frontier models to 'none' when unset", async () => {
+  it("defaults all frontier models to 'none' when unset", async () => {
     render(<PlatformLlmSettings />);
 
     const frontierSelects = await screen.findAllByDisplayValue("llmSettings.frontierNone");
-    expect(frontierSelects).toHaveLength(2);
+    expect(frontierSelects).toHaveLength(3);
   });
 
-  it("saves all four fields and shows a success message", async () => {
+  it("saves all six fields and shows a success message", async () => {
     const user = userEvent.setup();
     vi.mocked(api.updatePlatformLlmSettings).mockResolvedValue(makeSettings());
     render(<PlatformLlmSettings />);
 
     await screen.findByText("llmSettings.title");
-    const [internalFrontierSelect, judgeFrontierSelect] = await screen.findAllByDisplayValue(
-      "llmSettings.frontierNone"
-    );
+    const [internalFrontierSelect, judgeFrontierSelect, visionFrontierSelect] =
+      await screen.findAllByDisplayValue("llmSettings.frontierNone");
     await user.selectOptions(internalFrontierSelect, "gpt-5.6-luna");
     await user.selectOptions(judgeFrontierSelect, "gpt-5.6-luna");
+    await user.selectOptions(visionFrontierSelect, "gpt-5.6-luna");
     await user.click(screen.getByText("llmSettings.save"));
 
     await waitFor(() =>
@@ -99,6 +101,8 @@ describe("PlatformLlmSettingsPage", () => {
         internal_model_frontier: "gpt-5.6-luna",
         eval_judge_model_eu_sovereign: "glm-5.2",
         eval_judge_model_frontier: "gpt-5.6-luna",
+        vision_model_eu_sovereign: "mistral-large-2512",
+        vision_model_frontier: "gpt-5.6-luna",
       })
     );
     expect(await screen.findByText("llmSettings.saved")).toBeInTheDocument();

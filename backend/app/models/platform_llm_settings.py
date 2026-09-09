@@ -25,6 +25,11 @@ class PlatformLLMSettings(Base):
     )
     eval_judge_model_frontier: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
+    vision_model_eu_sovereign: Mapped[str] = mapped_column(
+        String(100), nullable=False, server_default="mistral-large-2512"
+    )
+    vision_model_frontier: Mapped[str | None] = mapped_column(String(100), nullable=True)
+
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
