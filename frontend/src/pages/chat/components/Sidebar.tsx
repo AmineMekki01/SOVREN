@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, ChevronRight, Folder, FolderPlus, HelpCircle, MessageSquare, MoreHorizontal, Pencil, Plus, Search, Settings, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Folder, FolderPlus, HelpCircle, MessageSquare, MoreHorizontal, Pencil, Plus, Search, Settings, Share2, Trash2, X } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import AccountMenu from "@/components/AccountMenu";
@@ -8,6 +8,7 @@ import NotificationBell from "@/components/NotificationBell";
 import SovrenMark from "@/components/SovrenMark";
 import type { Conversation, ConversationFolder } from "@/lib/api";
 import { useAuth } from "@/stores/auth";
+import ShareConversationModal from "./ShareConversationModal";
 
 const FOLDER_COLORS = [
   "#ef4444",
@@ -61,6 +62,7 @@ export default function Sidebar({
   const [searching, setSearching] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
+  const [sharing, setSharing] = useState<{ id: string; title: string | null } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -214,6 +216,9 @@ export default function Sidebar({
     >
       <MessageSquare className="h-3.5 w-3.5 shrink-0 text-tertiary" />
       <span className="flex-1 truncate">{c.title ?? t("chat.sidebar.newConversationTitle")}</span>
+      {c.shared_by_user_id && (
+        <Share2 className="h-3 w-3 shrink-0 text-brand" aria-label={t("chat.sidebar.sharedBadge")} />
+      )}
       <div className="relative">
         <button
           onClick={(e) => {
@@ -240,6 +245,17 @@ export default function Sidebar({
             >
               <Pencil className="h-3.5 w-3.5 text-tertiary" />
               {t("chat.sidebar.rename")}
+            </button>
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                setSharing({ id: c.id, title: c.title });
+                setMenuOpen(null);
+              }}
+              className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs text-secondary hover:bg-hover"
+            >
+              <Share2 className="h-3.5 w-3.5 text-tertiary" />
+              {t("chat.sidebar.share")}
             </button>
             <button
               onClick={(e) => {
@@ -541,6 +557,14 @@ export default function Sidebar({
         <NotificationBell category="user" viewAllPath="/notifications" compact />
         <AccountMenu />
       </div>
+      {sharing && (
+        <ShareConversationModal
+          conversationId={sharing.id}
+          conversationTitle={sharing.title}
+          onClose={() => setSharing(null)}
+          onShared={() => setSharing(null)}
+        />
+      )}
     </aside>
   );
 }

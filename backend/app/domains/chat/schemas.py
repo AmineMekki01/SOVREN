@@ -48,6 +48,10 @@ class ConversationOut(BaseModel):
     title: str | None
     folder_id: uuid.UUID | None
     entry_agent: str | None = None
+    shared_from_conversation_id: uuid.UUID | None = None
+    shared_by_user_id: uuid.UUID | None = None
+    shared_at: datetime | None = None
+    shared_base_message_count: int | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -100,6 +104,7 @@ class MessageOut(BaseModel):
 
 class ConversationDetail(ConversationOut):
     messages: list[MessageOut]
+    shared_by_name: str | None = None
 
 
 class AgentOut(BaseModel):
@@ -328,3 +333,33 @@ class ReportExportRequest(BaseModel):
     """
     title: str = Field(min_length=1, max_length=300)
     markdown: str = Field(min_length=1, max_length=500_000)
+
+
+class ShareConversationRequest(BaseModel):
+    """Recipients for a one-shot conversation fork. Each gets an independent
+    copy owned by them; the original is untouched."""
+    recipient_user_ids: list[uuid.UUID] = Field(min_length=1, max_length=50)
+
+
+class ShareableUserOut(BaseModel):
+    """A teammate the current user can share a conversation with. Minimal
+    shape -- just enough for the picker UI, no roles or PII beyond a name."""
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    email: str
+    first_name: str | None
+    last_name: str | None
+
+
+class ConversationShareOut(BaseModel):
+    """One share the current user has sent out: who they shared with, when,
+    and the forked copy's id (so the sharer can open the recipient's view in
+    a read-only fashion later if desired)."""
+    forked_conversation_id: uuid.UUID
+    original_conversation_id: uuid.UUID
+    recipient_user_id: uuid.UUID
+    recipient_email: str
+    recipient_name: str | None
+    title: str | None
+    shared_at: datetime

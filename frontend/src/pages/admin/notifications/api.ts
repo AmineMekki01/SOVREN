@@ -7,6 +7,7 @@ export interface Notification {
   title: string;
   body: string;
   agent_slug: string | null;
+  conversation_id?: string | null;
   read_at: string | null;
   created_at: string;
 }

@@ -101,8 +101,32 @@ def upgrade() -> None:
             server_default=sa.text("now()"),
             nullable=False,
         ),
+        sa.Column(
+            "shared_from_conversation_id",
+            sa.Uuid(),
+            sa.ForeignKey("conversations.id", ondelete="SET NULL"),
+            nullable=True,
+        ),
+        sa.Column(
+            "shared_by_user_id",
+            sa.Uuid(),
+            sa.ForeignKey("users.id", ondelete="SET NULL"),
+            nullable=True,
+        ),
+        sa.Column("shared_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("shared_base_message_count", sa.Integer(), nullable=True),
     )
     op.create_index("ix_conversations_user_id", "conversations", ["user_id"])
+    op.create_index(
+        "ix_conversations_shared_from_conversation_id",
+        "conversations",
+        ["shared_from_conversation_id"],
+    )
+    op.create_index(
+        "ix_conversations_shared_by_user_id",
+        "conversations",
+        ["shared_by_user_id"],
+    )
 
     # messages
     op.create_table(
@@ -547,10 +571,17 @@ def upgrade() -> None:
         sa.Column("agent_slug", sa.String(length=50), nullable=True),
         sa.Column("title", sa.String(length=200), nullable=False),
         sa.Column("body", sa.Text(), nullable=False),
+        sa.Column(
+            "conversation_id",
+            sa.Uuid(),
+            sa.ForeignKey("conversations.id", ondelete="SET NULL"),
+            nullable=True,
+        ),
         sa.Column("read_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
     )
     op.create_index("ix_notifications_tenant_id", "notifications", ["tenant_id"])
+    op.create_index("ix_notifications_conversation_id", "notifications", ["conversation_id"])
     op.create_index("ix_notifications_user_id", "notifications", ["user_id"])
     op.create_index(
         "ix_notifications_user_category_created_at",
@@ -1238,6 +1269,12 @@ def downgrade() -> None:
     op.drop_table("message_feedback")
     op.drop_index("ix_conversations_folder_id", table_name="conversations")
     op.drop_column("conversations", "folder_id")
+    op.drop_index("ix_conversations_shared_by_user_id", table_name="conversations")
+    op.drop_index("ix_conversations_shared_from_conversation_id", table_name="conversations")
+    op.drop_column("conversations", "shared_base_message_count")
+    op.drop_column("conversations", "shared_at")
+    op.drop_column("conversations", "shared_by_user_id")
+    op.drop_column("conversations", "shared_from_conversation_id")
     op.drop_index("ix_conversation_folders_user_id", table_name="conversation_folders")
     op.drop_table("conversation_folders")
     op.drop_index("uq_workflow_paused_runs_conversation", table_name="workflow_paused_runs")
@@ -1246,6 +1283,7 @@ def downgrade() -> None:
     op.drop_index("ix_notifications_user_agent_created_at", table_name="notifications")
     op.drop_index("ix_notifications_user_category_created_at", table_name="notifications")
     op.drop_index("ix_notifications_user_id", table_name="notifications")
+    op.drop_index("ix_notifications_conversation_id", table_name="notifications")
     op.drop_index("ix_notifications_tenant_id", table_name="notifications")
     op.drop_table("notifications")
     op.drop_index("ix_tenant_credit_plans_tenant_id", table_name="tenant_credit_plans")

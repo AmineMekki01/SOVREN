@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import Plot from "react-plotly.js";
 import remarkGfm from "remark-gfm";
-import { Check, ChevronDown, ChevronRight, Download, ExternalLink, ListChecks, Loader2, Paperclip, Pencil, RotateCcw, ThumbsUp, ThumbsDown, ArrowRight, Workflow, X, SendHorizonal } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Download, ExternalLink, ListChecks, Loader2, Paperclip, Pencil, RotateCcw, ThumbsUp, ThumbsDown, ArrowRight, Share2, Workflow, X, SendHorizonal } from "lucide-react";
 
 import type { Agent } from "@/lib/api";
 import type { ContractReview, PendingQuestion, WorkflowRunTrace } from "@/pages/chat/api";
@@ -64,6 +64,9 @@ interface MessageListProps {
   canRegenerate?: boolean;
   canEdit?: boolean;
   isAdmin?: boolean;
+  sharedByMe?: boolean;
+  sharedByName?: string | null;
+  sharedBaseMessageCount?: number | null;
 }
 
 function agentName(agents: Agent[], slug: string | null): string {
@@ -557,6 +560,9 @@ export default function MessageList({
   canRegenerate,
   canEdit,
   isAdmin,
+  sharedByMe,
+  sharedByName,
+  sharedBaseMessageCount,
 }: MessageListProps) {
   const { t } = useTranslation();
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -628,11 +634,34 @@ export default function MessageList({
   return (
     <div className="flex-1 overflow-y-auto">
       <div className="mx-auto max-w-[940px] space-y-7 px-5 py-8 sm:px-8">
+        {sharedByMe && (
+          <div className="flex items-center gap-2 rounded-xl border border-brand/20 bg-brand-soft px-3 py-2 text-xs text-secondary">
+            <Share2 className="h-3.5 w-3.5 shrink-0 text-brand" />
+            <span>
+              {t("chat.messages.sharedBy", { name: sharedByName ?? t("chat.messages.sharedByFallback") })}
+            </span>
+          </div>
+        )}
         {messages.map((m, idx) => {
           const prevAgent = prevAssistantAgents[idx];
           const isHandoff = m.role === "assistant" && !!m.agent_id && prevAgent !== null && prevAgent !== m.agent_id;
+          const isForkPoint =
+            sharedByMe &&
+            sharedBaseMessageCount != null &&
+            sharedBaseMessageCount > 0 &&
+            idx === sharedBaseMessageCount &&
+            idx < messages.length;
           return (
             <div key={m.id} ref={idx === messages.length - 1 ? lastMessageRef : undefined} className="group animate-fade-in-up">
+              {isForkPoint && (
+                <div className="mb-4 flex w-full items-center gap-3">
+                  <div className="h-px flex-1 bg-line" />
+                  <span className="eyebrow flex shrink-0 items-center gap-1.5 text-tertiary">
+                    {t("chat.messages.forkPoint")}
+                  </span>
+                  <div className="h-px flex-1 bg-line" />
+                </div>
+              )}
               {isHandoff && (
                 <div className="mb-4 flex w-full items-center gap-3">
                   <div className="h-px flex-1 bg-line" />

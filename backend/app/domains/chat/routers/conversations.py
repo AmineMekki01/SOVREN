@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DbSession
-from app.models import Conversation, Message
+from app.models import Conversation, Message, User
 from app.domains.chat.schemas import ConversationDetail, ConversationOut, MessageOut, MoveToFolderRequest, RenameConversationRequest
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
@@ -175,9 +175,16 @@ async def get_conversation(
         .options(selectinload(Message.attachments))
     )
     messages = [MessageOut.model_validate(m) for m in result.all()]
+    shared_by_name: str | None = None
+    if conversation.shared_by_user_id is not None:
+        sharer = await db.get(User, conversation.shared_by_user_id)
+        if sharer is not None:
+            parts = [p for p in (sharer.first_name, sharer.last_name) if p]
+            shared_by_name = " ".join(parts) if parts else sharer.email
     return ConversationDetail(
         **ConversationOut.model_validate(conversation).model_dump(),
         messages=messages,
+        shared_by_name=shared_by_name,
     )
 
 

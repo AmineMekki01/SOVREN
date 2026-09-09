@@ -13,8 +13,29 @@ export interface Conversation {
   title: string | null;
   folder_id: string | null;
   entry_agent: string | null;
+  shared_from_conversation_id?: string | null;
+  shared_by_user_id?: string | null;
+  shared_at?: string | null;
+  shared_base_message_count?: number | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface ShareableUser {
+  id: string;
+  email: string;
+  first_name: string | null;
+  last_name: string | null;
+}
+
+export interface ConversationShare {
+  forked_conversation_id: string;
+  original_conversation_id: string;
+  recipient_user_id: string;
+  recipient_email: string;
+  recipient_name: string | null;
+  title: string | null;
+  shared_at: string;
 }
 
 export interface ConversationFolder {
@@ -102,6 +123,7 @@ export interface Message {
 
 export interface ConversationDetail extends Conversation {
   messages: Message[];
+  shared_by_name?: string | null;
 }
 
 export interface AgentMemoryOut {
@@ -161,6 +183,16 @@ export const chatApi = {
       method: "PATCH",
       body: JSON.stringify({ title }),
     }),
+
+  // Conversation sharing (fork a copy into a teammate's account)
+  listShareableUsers: () => request<ShareableUser[]>("/conversations/shareable-users"),
+  shareConversation: (id: string, recipientUserIds: string[]) =>
+    request<ConversationShare[]>(`/conversations/${id}/share`, {
+      method: "POST",
+      body: JSON.stringify({ recipient_user_ids: recipientUserIds }),
+    }),
+  listSharedWithMe: () => request<Conversation[]>("/conversations/shared-with-me"),
+  listSharedByMe: () => request<ConversationShare[]>("/conversations/shared-by-me"),
 
   // Conversation folders
   listConversationFolders: () => request<ConversationFolder[]>("/conversation-folders"),

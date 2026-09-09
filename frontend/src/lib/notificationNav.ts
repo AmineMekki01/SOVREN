@@ -9,6 +9,9 @@ export interface NotificationTarget {
 
 export function getNotificationTarget(n: Notification): NotificationTarget | null {
   if (n.category === "user") {
+    if (n.type === "conversation_shared" && n.conversation_id) {
+      return { pathname: `/${n.conversation_id}` };
+    }
     return n.agent_slug ? { pathname: "/", state: { presetAgentSlug: n.agent_slug } } : null;
   }
   switch (n.type) {

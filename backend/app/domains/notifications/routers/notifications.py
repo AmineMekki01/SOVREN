@@ -93,6 +93,7 @@ class NotificationOut(BaseModel):
     title: str
     body: str
     agent_slug: str | None
+    conversation_id: uuid.UUID | None = None
     read_at: datetime | None
     created_at: datetime
 

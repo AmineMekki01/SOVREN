@@ -141,7 +141,9 @@
       "deleteFolder": "Supprimer le dossier",
       "conversationTitlePlaceholder": "Titre de la conversation…",
       "newConversationTitle": "Nouvelle conversation",
-      "workspaceFallback": "Espace de travail"
+      "workspaceFallback": "Espace de travail",
+      "share": "Partager…",
+      "sharedBadge": "Partagée avec vous"
     },
     "composer": {
       "clearForcedAgent": "Retirer l'agent forcé",
@@ -205,7 +207,10 @@
       "enterToSendEscToCancel": "Entrée pour envoyer · Échap pour annuler",
       "cancel": "Annuler",
       "sendEditedMessage": "Envoyer le message modifié",
-      "draft": "Brouillon"
+      "draft": "Brouillon",
+      "sharedBy": "Partagée avec vous par {{name}} — les messages sous le séparateur sont les vôtres.",
+      "sharedByFallback": "un collègue",
+      "forkPoint": "Vos messages ci-dessous"
     },
     "askUserCard": {
       "placeholder": "Tapez votre réponse...",
@@ -320,6 +325,17 @@
       "capabilityDefaultHint": "Cite ses sources dans chaque réponse",
       "memoryOnHint": "Se souvient de ce que vous lui dites d'une conversation à l'autre",
       "memoryOffHint": "Ne conserve aucune mémoire entre les conversations"
+    },
+    "share": {
+      "title": "Partager la conversation",
+      "description": "Chaque destinataire reçoit sa propre copie de « {{title}} » qu’il peut poursuivre indépendamment.",
+      "searchUsers": "Rechercher des collègues…",
+      "loading": "Chargement des collègues…",
+      "noUsers": "Aucun collègue trouvé.",
+      "cancel": "Annuler",
+      "submit": "Partager{{count, plural, =0{}} one{ (1)} other{ ({{count}})}}",
+      "loadFailed": "Échec du chargement des collègues.",
+      "shareFailed": "Échec du partage de la conversation."
     }
   }
 }

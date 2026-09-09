@@ -68,6 +68,9 @@ export default function ChatPage() {
   const [testDraft, setTestDraft] = useState(false);
   const [feedbackMap, setFeedbackMap] = useState<Record<string, { thumbs_up: boolean }>>({});
   const [showMemoryPanel, setShowMemoryPanel] = useState(false);
+  const [sharedByMe, setSharedByMe] = useState(false);
+  const [sharedByName, setSharedByName] = useState<string | null>(null);
+  const [sharedBaseMessageCount, setSharedBaseMessageCount] = useState<number | null>(null);
   const { send, stop, streaming, regenerate, editMessage, answerPendingQuestion } = useChatStream();
   const dr = useDeepResearchChat();
   // A response is in flight over either the SSE (streaming) or WebSocket
@@ -153,6 +156,9 @@ export default function ChatPage() {
     setMessages([]);
     setFeedbackMap({});
     const detail = await api.getConversation(id);
+    setSharedByMe(detail.shared_by_user_id != null);
+    setSharedByName(detail.shared_by_name ?? null);
+    setSharedBaseMessageCount(detail.shared_base_message_count ?? null);
     setActiveId((current) => {
       if (current === id) {
         setMessages(
@@ -210,6 +216,9 @@ export default function ChatPage() {
     setActiveId(null);
     setMessages([]);
     setFocusKey((k) => k + 1);
+    setSharedByMe(false);
+    setSharedByName(null);
+    setSharedBaseMessageCount(null);
   }
 
   async function handleDelete(id: string) {
@@ -752,6 +761,9 @@ export default function ChatPage() {
               canRegenerate={!isBusy && !!activeId}
               canEdit={!isBusy && !!activeId}
               isAdmin={isAdmin() || isAIAdmin()}
+              sharedByMe={sharedByMe}
+              sharedByName={sharedByName}
+              sharedBaseMessageCount={sharedBaseMessageCount}
               renderAction={(msg) => {
                 if (!activeId || msg.role !== "assistant" || msg.streaming || !msg.agent_id) {
                   return null;

@@ -53,6 +53,7 @@ _docker = docker.from_env()
 HARNESS_IMAGE = "sovren-analysis-harness:latest"
 CONTAINER_WORKDIR_ROOT = Path("/workdirs")
 HOST_WORKDIR_ROOT = os.environ["HOST_WORKDIR_ROOT"]
+SANDBOX_TOKEN = os.environ["SANDBOX_TOKEN"]
 
 
 MAX_TIMEOUT_SECONDS = int(os.environ.get("SANDBOX_MAX_TIMEOUT_SECONDS", "120"))
