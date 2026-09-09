@@ -34,10 +34,18 @@ class TenantScopedQdrant:
             collection_name=collection_name, query_filter=self._merge(query_filter), **kw
         )
 
-    async def search(self, *, collection_name: str, query_filter=None, **kw):
-        return await self._c.search(
-            collection_name=collection_name, query_filter=self._merge(query_filter), **kw
+    async def search(self, *, collection_name: str, query_filter=None, query_vector=None, **kw):
+        """Compatibility shim: the Qdrant client removed .search() in favor of
+        query_points(). Existing callers pass query_vector= and read .score/.id
+        off the returned hits directly; query_points returns QueryResponse.points
+        instead, so unwrap here to keep the call sites unchanged."""
+        resp = await self._c.query_points(
+            collection_name=collection_name,
+            query=query_vector,
+            query_filter=self._merge(query_filter),
+            **kw,
         )
+        return resp.points
 
     async def scroll(self, *, collection_name: str, scroll_filter=None, **kw):
         return await self._c.scroll(

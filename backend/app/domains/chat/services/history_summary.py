@@ -28,9 +28,8 @@ import uuid
 
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 
-from app.domains.agents.catalogue import DEFAULT_MODEL
 from app.domains.agents.content import as_text
-from app.domains.agents.llm import get_chat_model
+from app.domains.agents.llm import get_chat_model, resolve_internal_model
 from app.db.session import tenant_scoped_session
 from app.models import Conversation
 
@@ -66,7 +65,7 @@ def _format(messages: list[BaseMessage]) -> str:
 
 
 async def _summarize(system_prompt: str, body: str) -> str:
-    llm = get_chat_model(DEFAULT_MODEL, temperature=0.0)
+    llm = get_chat_model(await resolve_internal_model(), temperature=0.0)
     response = await llm.ainvoke(
         [SystemMessage(content=system_prompt), HumanMessage(content=body)]
     )

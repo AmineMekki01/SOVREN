@@ -2,9 +2,9 @@ import logging
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from app.domains.agents.catalogue import DEFAULT_MODEL, get_entry, is_available
+from app.domains.agents.catalogue import get_entry, is_available
 from app.domains.agents.content import as_text
-from app.domains.agents.llm import get_chat_model
+from app.domains.agents.llm import get_chat_model, resolve_internal_model
 
 logger = logging.getLogger(__name__)
 
@@ -39,12 +39,13 @@ async def generate_title(first_message: str) -> str:
     Returns:
         str: Generated title
     """
-    entry = get_entry(DEFAULT_MODEL)
+    model_id = await resolve_internal_model()
+    entry = get_entry(model_id)
     if entry is None or not is_available(entry):
         return _truncate(first_message)
 
     try:
-        llm = get_chat_model(DEFAULT_MODEL, temperature=0.2)
+        llm = get_chat_model(model_id, temperature=0.2)
         response = await llm.ainvoke(
             [SystemMessage(content=_TITLE_PROMPT), HumanMessage(content=first_message[:2000])]
         )

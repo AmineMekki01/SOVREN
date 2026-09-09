@@ -427,14 +427,12 @@ async def test_extract_memories_returns_list():
 
 
 @pytest.mark.asyncio
-async def test_extract_memories_uses_the_dedicated_extraction_model():
-    """Memory extraction is deliberately pinned to mistral-small-2603, not
-    DEFAULT_MODEL -- a cheaper, independent choice for this structured
-    fact-pulling task, chosen so it can't silently drift if DEFAULT_MODEL
-    changes for unrelated reasons."""
-    from app.domains.agents.services.memory import _EXTRACTION_MODEL, extract_memories
-
-    assert _EXTRACTION_MODEL == "mistral-small-2603"
+async def test_extract_memories_uses_resolved_internal_model():
+    """Memory extraction uses resolve_internal_model() so a frontier tenant
+    runs extraction on its frontier infra model, not a hardcoded sovereign
+    model. The platform admin picks the right cheap-enough model per profile
+    via the internal_model_* platform settings."""
+    from app.domains.agents.services.memory import extract_memories
 
     mock_response = MagicMock()
     mock_response.content = '{"memories": [], "resolved_commitment_ids": []}'
@@ -442,10 +440,11 @@ async def test_extract_memories_uses_the_dedicated_extraction_model():
     mock_llm.ainvoke = AsyncMock(return_value=mock_response)
     mock_get_chat_model = MagicMock(return_value=mock_llm)
 
-    with patch("app.domains.agents.services.memory.get_chat_model", mock_get_chat_model):
+    with patch("app.domains.agents.services.memory.get_chat_model", mock_get_chat_model), \
+         patch("app.domains.agents.services.memory.resolve_internal_model", AsyncMock(return_value="gpt-5.6-luna")):
         await extract_memories("hi", "hello", [])
 
-    mock_get_chat_model.assert_called_once_with(_EXTRACTION_MODEL, temperature=0.1)
+    mock_get_chat_model.assert_called_once_with("gpt-5.6-luna", temperature=0.1)
 
 
 @pytest.mark.asyncio

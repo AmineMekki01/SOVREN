@@ -1232,11 +1232,10 @@ async def generate_jira_ticket_draft(
         transcript_lines.append(f"{role}: {m.content}")
     transcript = "\n\n".join(transcript_lines)
 
-    from app.domains.agents.catalogue import DEFAULT_MODEL
     from app.domains.agents.content import as_text
-    from app.domains.agents.llm import get_chat_model
+    from app.domains.agents.llm import get_chat_model, resolve_internal_model
 
-    llm = get_chat_model(DEFAULT_MODEL)
+    llm = get_chat_model(await resolve_internal_model())
 
     prompt = f"""
         Based on the following conversation, generate a Jira ticket summary (title) and description.

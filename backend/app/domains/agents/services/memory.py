@@ -19,9 +19,8 @@ from app.domains.knowledge.qdrant_tenant import TENANT_KEY, TenantScopedQdrant
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domains.agents.catalogue import DEFAULT_MODEL
 from app.domains.knowledge.embeddings import EMBED_DIM, EMBED_MODEL, ScalewayEmbeddings
-from app.domains.agents.llm import get_chat_model
+from app.domains.agents.llm import get_chat_model, resolve_internal_model
 from app.core.config import settings
 from app.core.tracing import llm_callbacks
 from app.models.agent_memory import AgentMemory
@@ -37,15 +36,7 @@ _memories_qdrant_scoped: TenantScopedQdrant | None = None
 _embeddings: ScalewayEmbeddings | None = None
 
 MERGE_CANDIDATE_THRESHOLD = 0.75
-MERGE_AUTO_THRESHOLD = 0.93
-
-# Memory extraction is structured fact-pulling from a single exchange, not a
-# task that needs DEFAULT_MODEL's full capability -- mistral-small-2603 is
-# ~3x cheaper (same eu_sovereign tier, same provider/API key) and plenty for
-# this. Deliberately independent from DEFAULT_MODEL so it can't drift if
-# that default ever changes for unrelated reasons.
-_EXTRACTION_MODEL = "mistral-small-2603"
-
+MERGE_AUTO_THRESHOLD = 0.93 
 MEMORY_DECAY_RATE_PER_DAY = 0.01
 MEMORY_DECAY_GRACE_DAYS_PER_ACCESS = 3.0
 
@@ -222,7 +213,7 @@ async def _same_underlying_memory(existing_content: str, new_content: str) -> bo
         "Return ONLY one word: same or different."
     )
     try:
-        llm = get_chat_model(DEFAULT_MODEL, temperature=0.0)
+        llm = get_chat_model(await resolve_internal_model(), temperature=0.0)
         response = await llm.ainvoke(
             [SystemMessage(content=prompt)], config={"callbacks": llm_callbacks()}
         )
@@ -535,7 +526,7 @@ async def is_recall_query(user_message: str) -> bool:
         'Return ONLY JSON: {"is_recall_query": false}'
     )
     try:
-        llm = get_chat_model(DEFAULT_MODEL, temperature=0.0)
+        llm = get_chat_model(await resolve_internal_model(), temperature=0.0)
         response = await llm.ainvoke([SystemMessage(content=prompt)])
         text = as_text(getattr(response, "content", response)).strip()
         parsed = json.loads(strip_json_fence(text))
@@ -594,7 +585,7 @@ async def extract_memories(
         "No other text."
     )
     try:
-        llm = get_chat_model(_EXTRACTION_MODEL, temperature=0.1)
+        llm = get_chat_model(await resolve_internal_model(), temperature=0.1)
         response = await llm.ainvoke(
             [SystemMessage(content=prompt)], config={"callbacks": llm_callbacks()}
         )
