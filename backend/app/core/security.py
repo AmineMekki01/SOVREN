@@ -68,18 +68,21 @@ def create_access_token(
     return jwt.encode(payload, settings.jwt_secret, algorithm=ALGORITHM)
 
 
-def create_refresh_token(user_id: uuid.UUID, version: int) -> str:
+def create_refresh_token(user_id: uuid.UUID, session_id: str, version: int) -> str:
     """Mint the long-lived half of the pair.
 
     Carries no role or tenant claim: it can only be exchanged for an access
     token, and that exchange re-reads authorization from the database, so a
-    role change lands on the next refresh instead of a week later. `version`
-    is the user's rotation counter, which is what makes a replayed token
-    detectable.
+    role change lands on the next refresh instead of a week later. `sid` is
+    the session row this token belongs to, and `version` is that session's
+    rotation counter -- together they make rotation per-session, so a
+    replayed token only kills the one session it was stolen from, not every
+    session the user has on every device.
     """
     payload = {
         "sub": str(user_id),
         "typ": "refresh",
+        "sid": session_id,
         "version": version,
         "exp": datetime.now(UTC) + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS),
         "iat": datetime.now(UTC),

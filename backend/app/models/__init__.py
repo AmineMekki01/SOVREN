@@ -24,6 +24,7 @@ from app.models.message_feedback import MessageFeedback
 from app.models.notification import Notification
 from app.models.platform_llm_settings import PlatformLLMSettings
 from app.models.secret import Secret
+from app.models.session import Session
 from app.models.skill import Skill
 from app.models.slack_conversation import SlackConversation
 from app.models.tenant import Tenant
@@ -62,6 +63,7 @@ __all__ = [
     "Notification",
     "PlatformLLMSettings",
     "Secret",
+    "Session",
     "Skill",
     "SlackConversation",
     "Tenant",

@@ -913,6 +913,18 @@ def upgrade() -> None:
         ),
     )
 
+    # sessions: per-session refresh-token rotation. Not in RLS_TABLES --
+    # the refresh endpoint runs via PlatformDb (no tenant in context).
+    op.create_table(
+        "sessions",
+        sa.Column("id", sa.String(length=64), primary_key=True, nullable=False),
+        sa.Column("user_id", sa.Uuid(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True),
+        sa.Column("refresh_token_version", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("refresh_token_rotated_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.Column("revoked_at", sa.DateTime(timezone=True), nullable=True),
+    )
+
     # token_usage
     op.create_table(
         "token_usage",
@@ -1263,6 +1275,7 @@ def downgrade() -> None:
     op.drop_table("skills")
     op.drop_table("llm_settings")
     op.drop_table("platform_llm_settings")
+    op.drop_table("sessions")
     op.drop_table("token_usage")
     op.drop_table("agent_eval_schedules")
     op.drop_table("agent_eval_results")

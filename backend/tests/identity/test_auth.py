@@ -280,6 +280,74 @@ async def test_logout_requires_auth(client):
     assert res.status_code == 401
 
 
+async def test_second_login_does_not_kill_the_first_session(client, create_test_user):
+    """Per-session refresh tokens: logging in on a second device must not
+    invalidate the refresh cookie on the first. Before per-session rotation,
+    every login bumped a global counter that revoked all prior refresh
+    tokens, so opening the admin console in a system browser (separate cookie
+    jar) logged out the Electron app."""
+    await create_test_user(CREDS["email"], CREDS["password"])
+
+    first_login = await client.post("/api/auth/login", json=CREDS)
+    first_cookie = first_login.cookies.get("sovren_refresh")
+    assert first_cookie
+
+    second_login = await client.post("/api/auth/login", json=CREDS)
+    second_cookie = second_login.cookies.get("sovren_refresh")
+    assert second_cookie
+    assert second_cookie != first_cookie
+
+    refresh_res = await client.post(
+        "/api/auth/refresh",
+        headers={"Cookie": f"sovren_refresh={first_cookie}"},
+    )
+    assert refresh_res.status_code == 200
+    assert refresh_res.json()["access_token"]
+
+
+async def test_replayed_refresh_token_only_kills_its_own_session(
+    client, create_test_user
+):
+    """A replayed refresh token revokes only the session it belongs to, not
+    every session the user has. Two separate logins create two sessions; a
+    replay against the first must leave the second's refresh working."""
+    await create_test_user(CREDS["email"], CREDS["password"])
+
+    first_login = await client.post("/api/auth/login", json=CREDS)
+    first_cookie = first_login.cookies.get("sovren_refresh")
+    assert first_cookie
+
+    second_login = await client.post("/api/auth/login", json=CREDS)
+    second_cookie = second_login.cookies.get("sovren_refresh")
+    assert second_cookie
+
+    rot1 = await client.post(
+        "/api/auth/refresh",
+        headers={"Cookie": f"sovren_refresh={first_cookie}"},
+    )
+    assert rot1.status_code == 200
+    rotated_cookie = rot1.cookies.get("sovren_refresh")
+    assert rotated_cookie
+
+    rot2 = await client.post(
+        "/api/auth/refresh",
+        headers={"Cookie": f"sovren_refresh={rotated_cookie}"},
+    )
+    assert rot2.status_code == 200
+
+    replay = await client.post(
+        "/api/auth/refresh",
+        headers={"Cookie": f"sovren_refresh={first_cookie}"},
+    )
+    assert replay.status_code == 401
+
+    ok = await client.post(
+        "/api/auth/refresh",
+        headers={"Cookie": f"sovren_refresh={second_cookie}"},
+    )
+    assert ok.status_code == 200
+
+
 async def test_login_case_insensitive_email(client, create_test_user):
     await create_test_user("user@example.com", "password123")
     res = await client.post(
