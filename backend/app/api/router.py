@@ -35,6 +35,7 @@ from app.domains.settings.routers.llm import router as admin_llm_settings_router
 from app.domains.identity.routers.admin_sso import router as admin_sso_router
 from app.domains.usage.routers.traces import router as admin_traces_router
 from app.domains.knowledge.router import router as knowledge_sources_router
+from app.domains.knowledge.documents import router as knowledge_documents_router
 from app.domains.chat.routers.feedback import router as feedback_router
 from app.domains.connectors.routers.credentials import router as connector_credentials_router
 from app.domains.connectors.routers.secrets import router as secrets_router
@@ -57,7 +58,7 @@ for _r in (
     admin_usage_router, notifications_router, agent_eval_router, agent_workflows_router, workflow_catalog_router,
     admin_users_router, admin_audit_log_router, admin_status_router,
     admin_upload_settings_router, admin_llm_settings_router, admin_sso_router,
-    admin_traces_router, knowledge_sources_router, feedback_router,
+    admin_traces_router, knowledge_sources_router, knowledge_documents_router, feedback_router,
     connector_credentials_router, secrets_router, connector_browse_router,
     slack_integration_router,
     gateway_router, gateway_mcp_router, gateway_admin_router,

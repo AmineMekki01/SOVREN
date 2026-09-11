@@ -79,7 +79,13 @@ async def _retrieve_and_format(
             f"[{citation_number}] {c.source_title}\nScore: {c.score:.3f}\n{c.text}"
         )
         if citation_number == len(sources) + 1:
-            sources.append({"rank": citation_number, "title": c.source_title, "id": c.source_id, "url": c.source_url})
+            sources.append({
+                "rank": citation_number,
+                "title": c.source_title,
+                "id": c.source_id,
+                "url": c.source_url,
+                "download_url": f"/api/knowledge/documents/{c.source_id}/download",
+            })
     formatted = "\n\n---\n\n".join(lines)
     return _wrap_untrusted(formatted, "knowledge_base"), sources
 

@@ -42,10 +42,15 @@ Response:
 {
   "conversation_id": "abc-123",
   "message_id": "def-456",
-  "content": "The remote work policy allows...",
-  "agent": "hr_specialist-1"
+  "content": "The remote work policy allows...\n\n**Sources:**\n1. [Remote Work Policy.pdf](https://...)",
+  "agent": "hr_specialist-1",
+  "sources": [
+    { "rank": 1, "title": "Remote Work Policy.pdf", "url": "https://s3.../raw", "id": "...", "download_url": "/api/knowledge/documents/.../download" }
+  ]
 }
 ```
+
+Each source carries two links: `url` is the raw object address (often a private S3 path that won't open in a browser), and `download_url` resolves to a short-lived presigned link that actually opens or downloads the file. Call it with the same Bearer key; it returns `{ "url": "...", "filename": "...", "content_type": "..." }` (or `?redirect=1` for a direct 307 to the file).
 
 ### Streaming invocation (SSE)
 

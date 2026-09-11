@@ -176,3 +176,46 @@ async def get_api_key(request: Request) -> AgentApiKey:
 
 
 ApiKeyDep = Annotated[AgentApiKey, Depends(get_api_key)]
+
+
+async def get_user_or_api_key(
+    request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+    db: DbSession,
+) -> User | AgentApiKey:
+    """Accept either a user JWT (chat UI) or a tenant API key (gateway callers).
+
+    The middleware stashes a resolved key in scope state for sovren_sk_ tokens;
+    when it's absent we fall through to the normal JWT path. Used by endpoints
+    both audiences legitimately hit, like document downloads.
+    """
+    api_key = request.scope.get("state", {}).get("api_key")
+    if api_key is not None:
+        return api_key
+
+    if credentials is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Not authenticated",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    try:
+        payload = decode_access_token(credentials.credentials)
+        user_id = uuid.UUID(payload["sub"])
+    except (jwt.PyJWTError, KeyError, ValueError):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    user = await db.get(User, user_id)
+    if user is None or not user.is_active or token_was_revoked(payload.get("iat"), user.tokens_revoked_at):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return user
+
+
+UserOrApiKey = Annotated[User | AgentApiKey, Depends(get_user_or_api_key)]

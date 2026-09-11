@@ -648,6 +648,32 @@ class RAGService:
                 break
         return result
 
+    async def get_document_payload(self, source_id: str) -> dict[str, Any] | None:
+        """Fetch one chunk's payload for a document by its source_id.
+
+        Used to resolve a citation back to its backing object (e.g. s3_bucket
+        + s3_key) for download links. The tenant filter is injected by
+        TenantScopedQdrant, so this can't read another tenant's chunks.
+        """
+        points, _ = await _qdrant_retry(
+            self.qdrant.scroll,
+            collection_name=COLLECTION_NAME,
+            scroll_filter=models.Filter(
+                must=[
+                    models.FieldCondition(
+                        key="source_id",
+                        match=models.MatchValue(value=source_id),
+                    )
+                ]
+            ),
+            limit=1,
+            with_payload=True,
+            with_vectors=False,
+        )
+        if not points:
+            return None
+        return points[0].payload or {}
+
 
 _rag_instance: RAGService | None = None
 

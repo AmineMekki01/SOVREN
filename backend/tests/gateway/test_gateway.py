@@ -1,4 +1,6 @@
 import pytest
+from sqlalchemy import select
+from unittest.mock import AsyncMock, MagicMock
 
 from app.domains.agents.api_keys import generate_api_key, hash_api_key, is_api_key
 
@@ -234,3 +236,144 @@ async def test_mcp_without_key_fails(client):
     )
     assert res.status_code == 400
     assert res.json()["error"]["code"] == -32001
+
+
+async def test_document_download_requires_auth(client):
+    res = await client.get(
+        "/api/knowledge/documents/df15ddd7-11c8-5c9d-bf19-5833f6e933f8/download"
+    )
+    assert res.status_code == 401
+
+
+async def test_document_download_unknown_source_404(client, create_test_user, session_factory):
+    user = await create_test_user(CREDS["email"], CREDS["password"], role="admin")
+    await _ensure_published_agent(session_factory, user.tenant_id)
+    token = await _login(client)
+
+    res = await client.get(
+        "/api/knowledge/documents/00000000-0000-0000-0000-000000000000/download",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert res.status_code == 404
+
+
+async def test_document_download_s3(client, create_test_user, session_factory, monkeypatch):
+    """A source_id resolves to a presigned S3 URL via the download endpoint."""
+    from app.core.encryption import EncryptionService
+    from app.models import AgentSettings, Connector, KnowledgeSource, Secret
+
+    await create_test_user(CREDS["email"], CREDS["password"], role="admin")
+    token = await _login(client)
+
+    async with session_factory() as session:
+        secret = Secret(
+            slug="s3-creds", name="S3 Creds", secret_type="s3",
+            credentials_encrypted=EncryptionService().encrypt('{"access_key":"AKIA","secret_key":"s","region":"eu-west-3"}'),
+        )
+        session.add(secret)
+        await session.flush()
+        connector = Connector(
+            slug="s3-conn", name="S3", connector_type="s3", secret_id=secret.id,
+        )
+        session.add(connector)
+        await session.flush()
+        ks = KnowledgeSource(
+            slug="hr-docs", name="HR Docs", source_type="s3",
+            connector_id=connector.id, status="ready",
+        )
+        session.add(ks)
+        agent = AgentSettings(
+            slug="test-agent", name="Test Agent", is_published=True,
+            connected_sources=["hr-docs"],
+        )
+        session.add(agent)
+        await session.commit()
+        ks_id = str(ks.id)
+
+    fake_rag = MagicMock()
+    fake_rag.get_document_payload = AsyncMock(
+        return_value={
+            "source_type": "s3",
+            "s3_bucket": "test-bucket",
+            "s3_key": "docs/policy.pdf",
+            "file_name": "policy.pdf",
+            "knowledge_source_id": ks_id,
+        }
+    )
+    mock_s3 = MagicMock()
+    mock_s3.generate_presigned_url.return_value = "https://s3.test/presigned?sig=abc"
+    monkeypatch.setattr("app.domains.knowledge.documents.get_rag_service", lambda: fake_rag)
+    monkeypatch.setattr("app.domains.knowledge.documents._get_s3_client", lambda creds: mock_s3)
+
+    res = await client.get(
+        "/api/knowledge/documents/df15ddd7-11c8-5c9d-bf19-5833f6e933f8/download",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["url"] == "https://s3.test/presigned?sig=abc"
+    assert body["filename"] == "policy.pdf"
+    assert body["content_type"] == "application/pdf"
+
+    # presigned call should set inline disposition for pdf
+    call_params = mock_s3.generate_presigned_url.call_args
+    assert "inline" in call_params.kwargs["Params"]["ResponseContentDisposition"]
+
+
+async def test_document_download_wrong_agent_key_404(
+    client, create_test_user, session_factory, monkeypatch
+):
+    """An API key scoped to agent A can't download a doc from agent B's source."""
+    from app.core.encryption import EncryptionService
+    from app.models import AgentSettings, Connector, KnowledgeSource, Secret
+
+    user = await create_test_user(CREDS["email"], CREDS["password"], role="admin")
+    await _ensure_published_agent(session_factory, user.tenant_id, slug="agent-a")
+    await _ensure_published_agent(session_factory, user.tenant_id, slug="agent-b")
+    token = await _login(client)
+
+    created = await client.post(
+        "/api/admin/agent-api-keys",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"agent_slug": "agent-a", "name": "Key for A"},
+    )
+    plaintext = created.json()["key"]
+
+    async with session_factory() as session:
+        secret = Secret(
+            slug="s3-creds", name="S3 Creds", secret_type="s3",
+            credentials_encrypted=EncryptionService().encrypt('{"access_key":"AKIA","secret_key":"s","region":"eu-west-3"}'),
+        )
+        session.add(secret)
+        await session.flush()
+        connector = Connector(slug="s3-conn", name="S3", connector_type="s3", secret_id=secret.id)
+        session.add(connector)
+        await session.flush()
+        ks = KnowledgeSource(
+            slug="hr-docs", name="HR Docs", source_type="s3",
+            connector_id=connector.id, status="ready",
+        )
+        session.add(ks)
+        # agent-b is wired to hr-docs; agent-a is not
+        agent_b = await session.scalar(select(AgentSettings).where(AgentSettings.slug == "agent-b"))
+        agent_b.connected_sources = ["hr-docs"]
+        await session.commit()
+        ks_id = str(ks.id)
+
+    fake_rag = MagicMock()
+    fake_rag.get_document_payload = AsyncMock(
+        return_value={
+            "source_type": "s3",
+            "s3_bucket": "test-bucket",
+            "s3_key": "docs/policy.pdf",
+            "file_name": "policy.pdf",
+            "knowledge_source_id": ks_id,
+        }
+    )
+    monkeypatch.setattr("app.domains.knowledge.documents.get_rag_service", lambda: fake_rag)
+
+    res = await client.get(
+        "/api/knowledge/documents/df15ddd7-11c8-5c9d-bf19-5833f6e933f8/download",
+        headers={"Authorization": f"Bearer {plaintext}"},
+    )
+    assert res.status_code == 404

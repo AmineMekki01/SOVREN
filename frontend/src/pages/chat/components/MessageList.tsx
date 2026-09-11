@@ -12,7 +12,7 @@ import type { StepPayload as StepEntry } from "@/pages/chat/hooks/useChatStream"
 import i18n from "@/lib/i18n";
 import WorkflowStepTraceCard from "@/pages/admin/agents/WorkflowStepTraceCard";
 import Tag from "@/components/ui/Tag";
-import { dedupeSources, linkifyCitations, stripTrailingSourcesBlock, type SourceInfo } from "@/pages/chat/citations";
+import { dedupeSources, linkifyCitations, openSourceDocument, stripTrailingSourcesBlock, type SourceInfo } from "@/pages/chat/citations";
 import { downloadReportAsDocx, downloadReportAsHtml, buildExportMarkdown } from "@/pages/chat/reportExport";
 import AskUserCard from "./AskUserCard";
 import ContractReviewReport from "./ContractReviewReport";
@@ -378,17 +378,25 @@ function AssistantMessage({
                 const className = `flex flex-col gap-1 border px-3 py-2 transition ${
                   isHighlighted ? "border-brand bg-brand-soft" : "border-line bg-soft hover:border-brand/50"
                 }`;
-                return s.url ? (
+                const href = s.download_url ?? s.url;
+                const onClick = s.download_url
+                  ? (e: React.MouseEvent) => {
+                      e.preventDefault();
+                      void openSourceDocument(s.download_url!);
+                    }
+                  : undefined;
+                return href ? (
                   <a
                     key={s.id}
                     ref={(el) => {
                       if (el) sourceItemRefs.current.set(s.rank, el);
                       else sourceItemRefs.current.delete(s.rank);
                     }}
-                    href={s.url}
+                    href={href}
+                    onClick={onClick}
                     target="_blank"
                     rel="noopener noreferrer"
-                    title={s.url}
+                    title={s.url ?? href}
                     className={className}
                   >
                     {inner}

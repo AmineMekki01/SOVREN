@@ -13,6 +13,7 @@ class SourceOut(BaseModel):
     title: str
     url: str | None = None
     id: str | None = None
+    download_url: str | None = None
 
 
 class InvokeResponse(BaseModel):

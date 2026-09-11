@@ -2,6 +2,7 @@
 server that exposes the same agent as a tool for Claude Desktop / Cursor."""
 import json
 import logging
+import re
 import uuid
 
 from fastapi import APIRouter, HTTPException, Request, status
@@ -75,8 +76,10 @@ async def invoke_agent(
         message=body.message,
         user_id=api_key.created_by,
     )
+    response_content = content
     if sources:
-        content += _render_sources_markdown(sources)
+        response_content = _strip_trailing_sources_block(content, True)
+        response_content += _render_sources_markdown(sources, base_url=str(request.base_url))
 
     message_id = uuid.uuid4()
     await _persist_assistant_message(conversation.id, message_id, slug, content, db, citations=sources)
@@ -84,7 +87,7 @@ async def invoke_agent(
     return InvokeResponse(
         conversation_id=conversation.id,
         message_id=message_id,
-        content=content,
+        content=response_content,
         agent=slug,
         sources=[_source_out(s) for s in sources],
     )
@@ -397,15 +400,44 @@ async def _run_agent_collect(
     return assistant_text, sources
 
 
-def _render_sources_markdown(sources: list[dict]) -> str:
+def _strip_trailing_sources_block(content: str, has_sources: bool) -> str:
+    """Remove the agent's own trailing "Sources" footer when we have structured
+    sources to show instead -- otherwise API consumers see the citation list
+    twice (once unlinked, once linked). Mirrors the frontend's
+    stripTrailingSourcesBlock."""
+    if not has_sources:
+        return content
+    lines = content.split("\n")
+    i = len(lines) - 1
+    while i >= 0 and not lines[i].strip():
+        i -= 1
+    citation_lines = 0
+    while i >= 0 and re.match(r"^\[\d+\]", lines[i].strip()):
+        citation_lines += 1
+        i -= 1
+    if citation_lines == 0:
+        return content
+    while i >= 0 and not lines[i].strip():
+        i -= 1
+    if i >= 0 and re.match(r"^(#{1,6}\s*)?(\*\*)?sources:?(\*\*)?$", lines[i].strip(), re.IGNORECASE):
+        return "\n".join(lines[:i]).rstrip()
+    return content
+
+
+def _render_sources_markdown(sources: list[dict], base_url: str = "") -> str:
     """Append a Sources section with clickable markdown links. The agent's own
     citation footer references [n] but has no URL, so API clients that only
-    render `content` would otherwise get no way through to the document."""
+    render `content` would otherwise get no way through to the document.
+    download_url (platform-resolved, presigned) is preferred over the raw
+    source_url since S3 objects don't render directly."""
+    base = base_url.rstrip("/")
     lines = []
     for s in sources:
         rank = s.get("rank") or len(lines) + 1
         title = s.get("title") or "Source"
-        url = s.get("url")
+        url = s.get("download_url") or s.get("url")
+        if url and url.startswith("/") and base:
+            url = base + url
         lines.append(f"{rank}. [{title}]({url})" if url else f"{rank}. {title}")
     return "\n\n**Sources:**\n" + "\n".join(lines)
 
@@ -416,4 +448,5 @@ def _source_out(s: dict) -> SourceOut:
         title=s.get("title") or "Source",
         url=s.get("url"),
         id=str(s.get("id")) if s.get("id") is not None else None,
+        download_url=s.get("download_url"),
     )

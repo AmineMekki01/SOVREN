@@ -1,8 +1,16 @@
+import { request } from "@/lib/api-client";
+
 export interface SourceInfo {
   rank: number;
   title: string;
   id: string;
   url: string | null;
+  download_url?: string | null;
+}
+
+export async function openSourceDocument(downloadUrl: string): Promise<void> {
+  const data = await request<{ url: string }>(downloadUrl.replace(/^\/api/, ""));
+  window.open(data.url, "_blank", "noopener,noreferrer");
 }
 
 export function linkifyCitations(

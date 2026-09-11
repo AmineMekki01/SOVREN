@@ -21,6 +21,7 @@ from app.domains.gateway.routers.gateway import (
     _persist_user_message,
     _render_sources_markdown,
     _run_agent_collect,
+    _strip_trailing_sources_block,
 )
 from app.models import AgentSettings, AgentApiKey
 
@@ -105,14 +106,16 @@ async def _handle_tool_call(api_key: AgentApiKey, params: dict, db: DbSession, r
         message=message,
         user_id=api_key.created_by,
     )
+    response_content = content
     if sources:
-        content += _render_sources_markdown(sources)
+        response_content = _strip_trailing_sources_block(content, True)
+        response_content += _render_sources_markdown(sources, base_url=str(request.base_url))
 
     message_id = uuid.uuid4()
     await _persist_assistant_message(conversation.id, message_id, api_key.agent_slug, content, db, citations=sources)
 
     return _result(None, {
-        "content": [{"type": "text", "text": content}],
+        "content": [{"type": "text", "text": response_content}],
         "isError": False,
     })
 

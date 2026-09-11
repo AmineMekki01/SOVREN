@@ -42,10 +42,15 @@ Réponse :
 {
   "conversation_id": "abc-123",
   "message_id": "def-456",
-  "content": "La politique de télétravail autorise...",
-  "agent": "hr_specialist-1"
+  "content": "La politique de télétravail autorise...\n\n**Sources:**\n1. [Politique de télétravail.pdf](https://...)",
+  "agent": "hr_specialist-1",
+  "sources": [
+    { "rank": 1, "title": "Politique de télétravail.pdf", "url": "https://s3.../brut", "id": "...", "download_url": "/api/knowledge/documents/.../download" }
+  ]
 }
 ```
+
+Chaque source porte deux liens : `url` est l'adresse brute de l'objet (souvent un chemin S3 privé qui ne s'ouvre pas dans un navigateur), et `download_url` se résout en un lien présigné à courte durée qui ouvre ou télécharge réellement le fichier. Appelez-le avec la même clé Bearer ; il renvoie `{ "url": "...", "filename": "...", "content_type": "..." }` (ou `?redirect=1` pour un 307 direct vers le fichier).
 
 ### Invocation streaming (SSE)
 
