@@ -19,6 +19,7 @@ from app.domains.gateway.routers.gateway import (
     _ensure_conversation,
     _persist_assistant_message,
     _persist_user_message,
+    _render_sources_markdown,
     _run_agent_collect,
 )
 from app.models import AgentSettings, AgentApiKey
@@ -97,16 +98,18 @@ async def _handle_tool_call(api_key: AgentApiKey, params: dict, db: DbSession, r
     if api_key.agent_slug not in agent_registry:
         return _error_response(None, -32602, f"Agent '{api_key.agent_slug}' not in runtime")
 
-    content = await _run_agent_collect(
+    content, sources = await _run_agent_collect(
         graph=tenant_graph,
         conversation_id=conversation.id,
         agent_slug=api_key.agent_slug,
         message=message,
         user_id=api_key.created_by,
     )
+    if sources:
+        content += _render_sources_markdown(sources)
 
     message_id = uuid.uuid4()
-    await _persist_assistant_message(conversation.id, message_id, api_key.agent_slug, content, db)
+    await _persist_assistant_message(conversation.id, message_id, api_key.agent_slug, content, db, citations=sources)
 
     return _result(None, {
         "content": [{"type": "text", "text": content}],

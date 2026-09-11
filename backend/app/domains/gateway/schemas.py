@@ -8,11 +8,19 @@ class InvokeRequest(BaseModel):
     conversation_id: uuid.UUID | None = None
 
 
+class SourceOut(BaseModel):
+    rank: int
+    title: str
+    url: str | None = None
+    id: str | None = None
+
+
 class InvokeResponse(BaseModel):
     conversation_id: uuid.UUID
     message_id: uuid.UUID
     content: str
     agent: str
+    sources: list[SourceOut] = []
 
 
 class AgentInfo(BaseModel):

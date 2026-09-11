@@ -13,7 +13,7 @@ from app.api.deps import ApiKeyDep, DbSession
 from app.domains.agents.content import as_text
 from app.domains.agents.graph import clean_citations
 from app.domains.agents.runtime import get_runtime
-from app.domains.gateway.schemas import AgentInfo, InvokeRequest, InvokeResponse
+from app.domains.gateway.schemas import AgentInfo, InvokeRequest, InvokeResponse, SourceOut
 from app.models import AgentSettings, Conversation, Message
 
 logger = logging.getLogger(__name__)
@@ -68,22 +68,25 @@ async def invoke_agent(
     if slug not in agent_registry:
         raise HTTPException(status_code=404, detail=f"Agent '{slug}' not in runtime")
 
-    content = await _run_agent_collect(
+    content, sources = await _run_agent_collect(
         graph=tenant_graph,
         conversation_id=conversation.id,
         agent_slug=slug,
         message=body.message,
         user_id=api_key.created_by,
     )
+    if sources:
+        content += _render_sources_markdown(sources)
 
     message_id = uuid.uuid4()
-    await _persist_assistant_message(conversation.id, message_id, slug, content, db)
+    await _persist_assistant_message(conversation.id, message_id, slug, content, db, citations=sources)
 
     return InvokeResponse(
         conversation_id=conversation.id,
         message_id=message_id,
         content=content,
         agent=slug,
+        sources=[_source_out(s) for s in sources],
     )
 
 
@@ -114,6 +117,7 @@ async def stream_agent(
     async def event_generator():
         content_parts: list[str] = []
         assistant_text = ""
+        sources: list[dict] = []
         try:
             config = {"configurable": {"thread_id": str(conversation_id)}}
             input_state = _build_input_state(
@@ -138,7 +142,8 @@ async def stream_agent(
                     output = event.get("data", {}).get("output", {})
                     if isinstance(output, dict):
                         if output.get("sources"):
-                            yield {"event": "sources", "data": json.dumps({"sources": output["sources"]})}
+                            sources = output["sources"]
+                            yield {"event": "sources", "data": json.dumps({"sources": sources})}
                         if output.get("response_text"):
                             assistant_text = clean_citations(as_text(output["response_text"]))
                         if not assistant_text:
@@ -152,18 +157,20 @@ async def stream_agent(
 
             # Fall back to the final graph state if no text was captured
             # during streaming (some agents emit the response only there).
-            if not assistant_text:
+            final_values: dict = {}
+            if not assistant_text or not sources:
                 try:
                     final_state = await tenant_graph.aget_state(config)
                     final_values = final_state.values if final_state else {}
                 except Exception:
                     final_values = {}
-                if isinstance(final_values, dict):
+            if isinstance(final_values, dict):
+                if not assistant_text:
                     state_text = final_values.get("response_text")
                     if state_text:
                         assistant_text = clean_citations(as_text(state_text))
                 if not assistant_text:
-                    final_messages = final_values.get("messages", []) if isinstance(final_values, dict) else []
+                    final_messages = final_values.get("messages", [])
                     for m in reversed(final_messages):
                         msg_type = getattr(m, "type", None) if not isinstance(m, dict) else m.get("type")
                         if msg_type in ("ai", "assistant"):
@@ -171,12 +178,14 @@ async def stream_agent(
                             if text:
                                 assistant_text = clean_citations(text)
                                 break
+                if not sources and isinstance(final_values.get("sources"), list):
+                    sources = final_values["sources"]
 
             # If we got streamed tokens but no final text, use the joined tokens.
             if not assistant_text and content_parts:
                 assistant_text = clean_citations("".join(content_parts))
 
-            await _persist_assistant_message(conversation_id, uuid.UUID(message_id), slug, assistant_text, db)
+            await _persist_assistant_message(conversation_id, uuid.UUID(message_id), slug, assistant_text, db, citations=sources)
 
             yield {
                 "event": "done",
@@ -184,6 +193,7 @@ async def stream_agent(
                     "conversation_id": str(conversation_id),
                     "message_id": message_id,
                     "agent": slug,
+                    "sources": sources,
                 }),
             }
         except Exception as exc:
@@ -222,11 +232,13 @@ async def _persist_user_message(conversation_id: uuid.UUID, content: str, db: Db
 
 
 async def _persist_assistant_message(
-    conversation_id: uuid.UUID, message_id: uuid.UUID, agent_slug: str, content: str, db: DbSession
+    conversation_id: uuid.UUID, message_id: uuid.UUID, agent_slug: str, content: str, db: DbSession,
+    citations: list[dict] | None = None,
 ) -> None:
     db.add(Message(
         id=message_id, conversation_id=conversation_id,
         role="assistant", content=content, agent_id=agent_slug,
+        citations=citations or None,
     ))
     await db.commit()
 
@@ -315,8 +327,8 @@ def _chunk_text(chunk) -> str:
 
 async def _run_agent_collect(
     *, graph, conversation_id: uuid.UUID, agent_slug: str, message: str, user_id: uuid.UUID
-) -> str:
-    """Run the agent graph and collect the full response text.
+) -> tuple[str, list[dict]]:
+    """Run the agent graph and collect the response text plus cited sources.
 
     Mirrors the chat endpoint's collection strategy: capture response_text
     and AI messages from on_chain_end events during streaming, then fall
@@ -335,10 +347,13 @@ async def _run_agent_collect(
     )
 
     assistant_text = ""
+    sources: list[dict] = []
     async for event in graph.astream_events(input_state, config, version="v2"):
         if event.get("event") == "on_chain_end":
             output = event.get("data", {}).get("output", {})
             if isinstance(output, dict):
+                if output.get("sources"):
+                    sources = output["sources"]
                 if output.get("response_text"):
                     assistant_text = clean_citations(as_text(output["response_text"]))
                 if not assistant_text:
@@ -350,24 +365,55 @@ async def _run_agent_collect(
                                 assistant_text = clean_citations(text)
                                 break
 
-    if not assistant_text:
+    final_values: dict = {}
+    if not assistant_text or not sources:
         try:
             final_state = await graph.aget_state(config)
             final_values = final_state.values if final_state else {}
         except Exception:
             final_values = {}
-        if isinstance(final_values, dict):
-            state_text = final_values.get("response_text")
-            if state_text:
-                assistant_text = clean_citations(as_text(state_text))
-        if not assistant_text:
-            final_messages = final_values.get("messages", []) if isinstance(final_values, dict) else []
-            for m in reversed(final_messages):
-                msg_type = getattr(m, "type", None) if not isinstance(m, dict) else m.get("type")
-                if msg_type in ("ai", "assistant"):
-                    text = _chunk_text(m)
-                    if text:
-                        assistant_text = clean_citations(text)
-                        break
+    if not isinstance(final_values, dict):
+        final_values = {}
 
-    return assistant_text
+    if not assistant_text:
+        state_text = final_values.get("response_text")
+        if state_text:
+            assistant_text = clean_citations(as_text(state_text))
+    if not assistant_text:
+        final_messages = final_values.get("messages", [])
+        for m in reversed(final_messages):
+            msg_type = getattr(m, "type", None) if not isinstance(m, dict) else m.get("type")
+            if msg_type in ("ai", "assistant"):
+                text = _chunk_text(m)
+                if text:
+                    assistant_text = clean_citations(text)
+                    break
+
+    if not sources:
+        state_sources = final_values.get("sources")
+        if isinstance(state_sources, list):
+            sources = state_sources
+
+    return assistant_text, sources
+
+
+def _render_sources_markdown(sources: list[dict]) -> str:
+    """Append a Sources section with clickable markdown links. The agent's own
+    citation footer references [n] but has no URL, so API clients that only
+    render `content` would otherwise get no way through to the document."""
+    lines = []
+    for s in sources:
+        rank = s.get("rank") or len(lines) + 1
+        title = s.get("title") or "Source"
+        url = s.get("url")
+        lines.append(f"{rank}. [{title}]({url})" if url else f"{rank}. {title}")
+    return "\n\n**Sources:**\n" + "\n".join(lines)
+
+
+def _source_out(s: dict) -> SourceOut:
+    return SourceOut(
+        rank=s.get("rank") or 0,
+        title=s.get("title") or "Source",
+        url=s.get("url"),
+        id=str(s.get("id")) if s.get("id") is not None else None,
+    )
