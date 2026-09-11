@@ -60,7 +60,7 @@ async def list_conversations(
     """
     stmt = (
         select(Conversation)
-        .where(Conversation.user_id == user.id)
+        .where(Conversation.user_id == user.id, Conversation.channel == "chat")
         .order_by(Conversation.updated_at.desc())
     )
     if unfiled:
@@ -98,6 +98,7 @@ async def search_conversations(
         select(Conversation)
         .where(
             Conversation.user_id == user.id,
+            Conversation.channel == "chat",
             Conversation.title.ilike(pattern),
         )
     )
@@ -107,6 +108,7 @@ async def search_conversations(
         .join(Message, Message.conversation_id == Conversation.id)
         .where(
             Conversation.user_id == user.id,
+            Conversation.channel == "chat",
             Message.content.ilike(pattern),
         )
         .distinct()

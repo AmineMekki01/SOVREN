@@ -244,7 +244,7 @@ async def _handle(connector_id: str, event: dict) -> None:
             )
         )
         if link is None:
-            conversation = Conversation(user_id=user.id, entry_agent=agent_slug)
+            conversation = Conversation(user_id=user.id, entry_agent=agent_slug, channel="slack")
             db.add(conversation)
             await db.flush()
             db.add(SlackConversation(channel_id=channel, thread_ts=thread_ts, conversation_id=conversation.id))

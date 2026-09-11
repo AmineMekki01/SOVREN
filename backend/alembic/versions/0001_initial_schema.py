@@ -86,6 +86,7 @@ def upgrade() -> None:
         ),
         sa.Column("title", sa.String(length=255), nullable=True),
         sa.Column("entry_agent", sa.String(length=50), nullable=True),
+        sa.Column("channel", sa.String(length=20), nullable=False, server_default="chat"),
         sa.Column("history_summary", sa.Text(), nullable=True),
         sa.Column("history_summary_message_count", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("history_summary_fold_count", sa.Integer(), nullable=False, server_default="0"),

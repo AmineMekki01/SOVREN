@@ -31,6 +31,7 @@ class Conversation(Base):
     )
     title: Mapped[str | None] = mapped_column(String(255), nullable=True)
     entry_agent: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    channel: Mapped[str] = mapped_column(String(20), nullable=False, server_default="chat")
 
     history_summary: Mapped[str | None] = mapped_column(Text(), nullable=True)
     history_summary_message_count: Mapped[int] = mapped_column(

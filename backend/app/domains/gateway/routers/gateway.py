@@ -217,7 +217,7 @@ async def _ensure_conversation(
             raise HTTPException(status_code=404, detail="Conversation not found")
         return conv
 
-    conv = Conversation(user_id=api_key.created_by)
+    conv = Conversation(user_id=api_key.created_by, channel="api")
     db.add(conv)
     await db.commit()
     await db.refresh(conv)
