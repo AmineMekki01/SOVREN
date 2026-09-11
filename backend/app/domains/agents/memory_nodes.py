@@ -70,7 +70,7 @@ def make_memory_pre_node(agent_slug: str, memory_enabled: bool = True):
     """
     async def node(state: AgentState) -> dict:
         user_id = state.get("user_id")
-        if not user_id:
+        if not user_id or state.get("memory_disabled"):
             return {"memory_pipeline_enabled": True}
 
         _started_at = time.perf_counter()
@@ -267,7 +267,7 @@ def make_memory_post_node(agent_slug: str, memory_enabled: bool = True):
     async def node(state: AgentState) -> dict:
         user_id = state.get("user_id")
         conversation_id = state.get("conversation_id")
-        if not user_id or not memory_enabled:
+        if not user_id or not memory_enabled or state.get("memory_disabled"):
             return {}
 
         last_user_msg = _last_message_by(state, _is_human)

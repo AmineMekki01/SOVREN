@@ -1,5 +1,6 @@
 from app.models.access_request import AccessRequest
 from app.models.audit_log import AuditLog
+from app.models.agent_api_key import AgentApiKey
 from app.models.agent_eval_run import AgentEvalRun
 from app.models.agent_eval_schedule import AgentEvalSchedule
 from app.models.agent_eval_result import AgentEvalResult
@@ -38,6 +39,7 @@ from app.models.workflow_paused_run import WorkflowPausedRun
 
 __all__ = [
     "AccessRequest",
+    "AgentApiKey",
     "AuditLog",
     "AgentEvalRun",
     "AgentEvalSchedule",

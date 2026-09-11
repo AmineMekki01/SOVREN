@@ -3,12 +3,13 @@ from collections.abc import AsyncIterator
 from typing import Annotated
 
 import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import decode_access_token, token_was_revoked
 from app.db.session import get_db, get_platform_db
+from app.models.agent_api_key import AgentApiKey
 from app.models.user import User, UserRole
 
 _bearer = HTTPBearer(auto_error=False)
@@ -155,3 +156,23 @@ async def require_platform_staff(user: CurrentUser) -> User:
 PlatformStaff = Annotated[User, Depends(require_platform_staff)]
 DbSession = Annotated[AsyncSession, Depends(get_db)]
 PlatformDb = Annotated[AsyncSession, Depends(get_platform_db)]
+
+
+async def get_api_key(request: Request) -> AgentApiKey:
+    """Validate the bearer API key and return the key record.
+
+    The middleware already looked up the key and stored it in scope state;
+    this dependency just reads it back. If the key wasn't found (or the
+    request used a JWT instead), reject with 401.
+    """
+    key = request.scope.get("state", {}).get("api_key")
+    if key is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Valid API key required",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return key
+
+
+ApiKeyDep = Annotated[AgentApiKey, Depends(get_api_key)]

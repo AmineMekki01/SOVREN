@@ -40,6 +40,9 @@ from app.domains.connectors.routers.credentials import router as connector_crede
 from app.domains.connectors.routers.secrets import router as secrets_router
 from app.domains.connectors.routers.browse import router as connector_browse_router
 from app.domains.integrations.routers.slack import router as slack_integration_router
+from app.domains.gateway.routers.gateway import router as gateway_router
+from app.domains.gateway.routers.mcp import router as gateway_mcp_router
+from app.domains.gateway.routers.admin import router as gateway_admin_router
 
 api_router = APIRouter()
 for _r in (
@@ -57,5 +60,6 @@ for _r in (
     admin_traces_router, knowledge_sources_router, feedback_router,
     connector_credentials_router, secrets_router, connector_browse_router,
     slack_integration_router,
+    gateway_router, gateway_mcp_router, gateway_admin_router,
 ):
     api_router.include_router(_r)

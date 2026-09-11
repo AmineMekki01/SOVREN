@@ -73,6 +73,7 @@
     "workflows": "Workflows",
     "llmModels": "LLM Models",
     "secrets": "Secrets",
+    "apiKeys": "API Keys",
     "connectors": "Connectors",
     "knowledgeSources": "Knowledge Sources",
     "uploadSettings": "Upload Settings",

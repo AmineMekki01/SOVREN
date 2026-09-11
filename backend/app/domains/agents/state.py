@@ -33,6 +33,7 @@ class AgentState(TypedDict):
     commitment_context: str | None
     recall_context: str | None
     memory_pipeline_enabled: bool | None
+    memory_disabled: bool | None
     _needs_revision: bool | None
     _memory_revised: bool | None
     pending_attachments: list[dict] | None

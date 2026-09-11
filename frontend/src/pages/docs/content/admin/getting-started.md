@@ -12,6 +12,7 @@ This guide walks through setting up the platform, from an empty tenant to a work
 8. **[Agents](/docs/admin/agents)**: create the agent itself. Pick a model, write its system prompt, attach the knowledge sources, tools, and workflow from the steps above, then publish it. Or skip straight to a working agent with **[Agent Templates](/docs/admin/agent-templates)**, a ready-made configuration for common roles that you can adjust afterward.
 9. **[Users and Single Sign-On](/docs/admin/users-and-sso)**: invite your team and, if needed, configure SSO so they can log in with your identity provider.
 10. **[Upload Settings](/docs/admin/upload-settings)**: turn on file uploads in chat and pick where uploaded files are stored.
+11. **[Agent API Keys](/docs/admin/api-keys)** (optional): expose a published agent to external systems (Slack bot, CI pipeline, MCP client) via a per-agent API key.
 
 These steps do not have to happen in this exact order, except one hard dependency: a **Secret** must exist before you can create a **Connector** of that type, and a **Connector** must exist before you can create a **Knowledge Source** or a Snowflake **Tool** that uses it.
 

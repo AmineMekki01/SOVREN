@@ -4,6 +4,7 @@
 import { coreApi } from "@/lib/api-client";
 import { agentTemplatesApi } from "@/pages/admin/agent-templates/api";
 import { agentsApi } from "@/pages/admin/agents/api";
+import { agentApiKeysApi } from "@/pages/admin/api-keys/api";
 import { analyticsApi } from "@/pages/admin/analytics/api";
 import { auditLogApi } from "@/pages/admin/audit-log/api";
 import { connectorsApi } from "@/pages/admin/connectors/api";
@@ -33,6 +34,7 @@ export const api = {
   ...coreApi,
   ...agentTemplatesApi,
   ...agentsApi,
+  ...agentApiKeysApi,
   ...analyticsApi,
   ...auditLogApi,
   ...connectorsApi,
@@ -66,6 +68,7 @@ export type { Agent } from "@/lib/api-client";
 
 export * from "@/pages/admin/agent-templates/api";
 export * from "@/pages/admin/agents/api";
+export * from "@/pages/admin/api-keys/api";
 export * from "@/pages/admin/analytics/api";
 export * from "@/pages/admin/audit-log/api";
 export * from "@/pages/admin/connectors/api";

@@ -1,6 +1,6 @@
 import { Link, Navigate, Outlet, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Bell, Bot, BookOpen, ChevronRight, Cpu, Flag, HardDrive, HelpCircle, History, KeyRound, Lock, MessageSquare, Plug, ShieldCheck, Store, Wrench, GitBranch, BarChart3, Activity, Sparkles, TrendingUp, Users } from "lucide-react";
+import { Bell, Bot, BookOpen, ChevronRight, Cpu, Flag, HardDrive, HelpCircle, History, KeyRound, Lock, MessageSquare, Plug, ShieldCheck, Store, Wrench, GitBranch, BarChart3, Activity, Sparkles, TrendingUp, Users, Webhook } from "lucide-react";
 import AccountMenu from "@/components/AccountMenu";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import NotificationBell from "@/components/NotificationBell";
@@ -30,6 +30,7 @@ const navGroups = [
     labelKey: "adminNav.groupIntegrations",
     items: [
       { to: "/admin/secrets", labelKey: "adminNav.secrets", icon: KeyRound },
+      { to: "/admin/api-keys", labelKey: "adminNav.apiKeys", icon: Webhook },
       { to: "/admin/connectors", labelKey: "adminNav.connectors", icon: Plug },
       { to: "/admin/knowledge-sources", labelKey: "adminNav.knowledgeSources", icon: BookOpen },
       { to: "/admin/upload-settings", labelKey: "adminNav.uploadSettings", icon: HardDrive },

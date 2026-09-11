@@ -24,6 +24,7 @@ import AdminSso from "@/pages/admin/sso/AdminSsoPage";
 import AdminKnowledgeSources from "@/pages/admin/knowledge-sources/AdminKnowledgeSourcesPage";
 import AdminLLMModels from "@/pages/admin/llm-models/AdminLLMModelsPage";
 import AdminSecrets from "@/pages/admin/secrets/AdminSecretsPage";
+import AdminApiKeys from "@/pages/admin/api-keys/AdminApiKeysPage";
 import AdminTools from "@/pages/admin/tools/AdminToolsPage";
 import AdminWorkflows from "@/pages/admin/workflows/AdminWorkflowsPage";
 import AdminWorkflowEditor from "@/pages/admin/workflows/AdminWorkflowEditorPage"
@@ -142,6 +143,7 @@ export default function App() {
         <Route path="knowledge-sources" element={<AdminKnowledgeSources />} />
         <Route path="llm-models" element={<AdminLLMModels />} />
         <Route path="secrets" element={<AdminSecrets />} />
+        <Route path="api-keys" element={<AdminApiKeys />} />
         <Route path="connectors" element={<AdminConnectors />} />
         <Route path="system-status" element={<AdminHealth />} />
         <Route path="support" element={<AdminSupport />} />

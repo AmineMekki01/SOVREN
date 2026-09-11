@@ -925,6 +925,22 @@ def upgrade() -> None:
         sa.Column("revoked_at", sa.DateTime(timezone=True), nullable=True),
     )
 
+    # agent_api_keys: per-agent API keys for machine-to-machine invocation.
+    # Not in RLS_TABLES -- middleware looks up the key via PlatformDb.
+    op.create_table(
+        "agent_api_keys",
+        sa.Column("id", sa.Uuid(), primary_key=True, nullable=False),
+        sa.Column("tenant_id", sa.Uuid(), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True),
+        sa.Column("agent_slug", sa.String(length=50), nullable=False),
+        sa.Column("key_hash", sa.String(length=64), nullable=False),
+        sa.Column("name", sa.String(length=100), nullable=False),
+        sa.Column("created_by", sa.Uuid(), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.Column("last_used_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("revoked_at", sa.DateTime(timezone=True), nullable=True),
+    )
+    op.create_index("ix_agent_api_keys_key_hash", "agent_api_keys", ["key_hash"], unique=True)
+
     # token_usage
     op.create_table(
         "token_usage",
@@ -1276,6 +1292,8 @@ def downgrade() -> None:
     op.drop_table("llm_settings")
     op.drop_table("platform_llm_settings")
     op.drop_table("sessions")
+    op.drop_index("ix_agent_api_keys_key_hash", table_name="agent_api_keys")
+    op.drop_table("agent_api_keys")
     op.drop_table("token_usage")
     op.drop_table("agent_eval_schedules")
     op.drop_table("agent_eval_results")

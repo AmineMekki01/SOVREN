@@ -12,6 +12,7 @@ Ce guide explique comment configurer la plateforme, depuis un tenant vide jusqu'
 8. **[Agents](/docs/admin/agents)** : créez l'agent lui-même. Choisissez un modèle, écrivez son prompt système, attachez les sources de connaissances, outils et workflow des étapes précédentes, puis publiez-le. Ou passez directement à un agent fonctionnel avec **[Modèles d'agents](/docs/admin/agent-templates)**, une configuration prête à l'emploi pour les rôles courants que vous pouvez ajuster ensuite.
 9. **[Utilisateurs et authentification unique](/docs/admin/users-and-sso)** : invitez votre équipe et, si besoin, configurez le SSO pour qu'ils puissent se connecter avec votre fournisseur d'identité.
 10. **[Paramètres de téléversement](/docs/admin/upload-settings)** : activez les téléversements de fichiers dans le chat et choisissez où les fichiers téléversés sont stockés.
+11. **[Clés API d'agents](/docs/admin/api-keys)** (optionnel) : exposez un agent publié à des systèmes externes (bot Slack, pipeline CI, client MCP) via une clé API par agent.
 
 Ces étapes n'ont pas besoin de se dérouler exactement dans cet ordre, sauf une dépendance stricte : un **Secret** doit exister avant de pouvoir créer un **Connecteur** de ce type, et un **Connecteur** doit exister avant de pouvoir créer une **Source de connaissances** ou un **Outil** Snowflake qui l'utilise.
 

@@ -1,0 +1,373 @@
+"""Gateway endpoints: invoke a platform agent via API key, and an MCP
+server that exposes the same agent as a tool for Claude Desktop / Cursor."""
+import json
+import logging
+import uuid
+
+from fastapi import APIRouter, HTTPException, Request, status
+from langchain_core.messages import HumanMessage
+from sqlalchemy import func, select, update
+from sse_starlette.sse import EventSourceResponse
+
+from app.api.deps import ApiKeyDep, DbSession
+from app.domains.agents.content import as_text
+from app.domains.agents.graph import clean_citations
+from app.domains.agents.runtime import get_runtime
+from app.domains.gateway.schemas import AgentInfo, InvokeRequest, InvokeResponse
+from app.models import AgentSettings, Conversation, Message
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/gateway", tags=["gateway"])
+
+
+async def _validate_agent(api_key: ApiKeyDep, agent_slug: str, db: DbSession) -> AgentSettings:
+    """Confirm the API key's agent exists, is published, and the key is
+    scoped to it. Returns the agent row."""
+    if api_key.agent_slug != agent_slug:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"This API key is scoped to agent '{api_key.agent_slug}', not '{agent_slug}'",
+        )
+    row = await db.scalar(select(AgentSettings).where(AgentSettings.slug == agent_slug))
+    if row is None or not row.is_published:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Agent '{agent_slug}' not found or not published",
+        )
+    return row
+
+
+@router.get("/agents", response_model=list[AgentInfo])
+async def list_agents(api_key: ApiKeyDep, db: DbSession) -> list[AgentInfo]:
+    """List the agent(s) this API key can invoke."""
+    row = await db.scalar(select(AgentSettings).where(AgentSettings.slug == api_key.agent_slug))
+    if row is None:
+        return []
+    return [AgentInfo(slug=row.slug, name=row.name, description=row.description)]
+
+
+@router.post("/agents/{slug}/invoke", response_model=InvokeResponse)
+async def invoke_agent(
+    slug: str,
+    body: InvokeRequest,
+    api_key: ApiKeyDep,
+    db: DbSession,
+    request: Request,
+) -> InvokeResponse:
+    """Invoke an agent and return the full response (non-streaming)."""
+    await _validate_agent(api_key, slug, db)
+    if api_key.created_by is None:
+        raise HTTPException(status_code=403, detail="API key has no associated user")
+
+    conversation = await _ensure_conversation(body.conversation_id, api_key, db)
+    await _persist_user_message(conversation.id, body.message, db)
+
+    runtime = await get_runtime(request)
+    agent_registry, tenant_graph = await runtime.for_tenant()
+    if slug not in agent_registry:
+        raise HTTPException(status_code=404, detail=f"Agent '{slug}' not in runtime")
+
+    content = await _run_agent_collect(
+        graph=tenant_graph,
+        conversation_id=conversation.id,
+        agent_slug=slug,
+        message=body.message,
+        user_id=api_key.created_by,
+    )
+
+    message_id = uuid.uuid4()
+    await _persist_assistant_message(conversation.id, message_id, slug, content, db)
+
+    return InvokeResponse(
+        conversation_id=conversation.id,
+        message_id=message_id,
+        content=content,
+        agent=slug,
+    )
+
+
+@router.post("/agents/{slug}/stream")
+async def stream_agent(
+    slug: str,
+    body: InvokeRequest,
+    api_key: ApiKeyDep,
+    db: DbSession,
+    request: Request,
+):
+    """Invoke an agent and stream the response via SSE."""
+    await _validate_agent(api_key, slug, db)
+    if api_key.created_by is None:
+        raise HTTPException(status_code=403, detail="API key has no associated user")
+
+    conversation = await _ensure_conversation(body.conversation_id, api_key, db)
+    await _persist_user_message(conversation.id, body.message, db)
+
+    runtime = await get_runtime(request)
+    agent_registry, tenant_graph = await runtime.for_tenant()
+    if slug not in agent_registry:
+        raise HTTPException(status_code=404, detail=f"Agent '{slug}' not in runtime")
+
+    conversation_id = conversation.id
+    message_id = str(uuid.uuid4())
+
+    async def event_generator():
+        content_parts: list[str] = []
+        assistant_text = ""
+        try:
+            config = {"configurable": {"thread_id": str(conversation_id)}}
+            input_state = _build_input_state(
+                conversation_id=conversation_id,
+                agent_slug=slug,
+                message=body.message,
+                user_id=api_key.created_by,
+                message_id=message_id,
+            )
+
+            async for event in tenant_graph.astream_events(input_state, config, version="v2"):
+                kind = event.get("event")
+
+                if kind == "on_chat_model_stream":
+                    chunk = event.get("data", {}).get("chunk")
+                    text = _extract_token(chunk)
+                    if text:
+                        content_parts.append(text)
+                        yield {"event": "token", "data": json.dumps({"delta": text})}
+
+                elif kind == "on_chain_end":
+                    output = event.get("data", {}).get("output", {})
+                    if isinstance(output, dict):
+                        if output.get("sources"):
+                            yield {"event": "sources", "data": json.dumps({"sources": output["sources"]})}
+                        if output.get("response_text"):
+                            assistant_text = clean_citations(as_text(output["response_text"]))
+                        if not assistant_text:
+                            for msg in reversed(output.get("messages", [])):
+                                msg_type = getattr(msg, "type", None) if not isinstance(msg, dict) else msg.get("type")
+                                if msg_type in ("ai", "assistant"):
+                                    text = _chunk_text(msg)
+                                    if text:
+                                        assistant_text = clean_citations(text)
+                                        break
+
+            # Fall back to the final graph state if no text was captured
+            # during streaming (some agents emit the response only there).
+            if not assistant_text:
+                try:
+                    final_state = await tenant_graph.aget_state(config)
+                    final_values = final_state.values if final_state else {}
+                except Exception:
+                    final_values = {}
+                if isinstance(final_values, dict):
+                    state_text = final_values.get("response_text")
+                    if state_text:
+                        assistant_text = clean_citations(as_text(state_text))
+                if not assistant_text:
+                    final_messages = final_values.get("messages", []) if isinstance(final_values, dict) else []
+                    for m in reversed(final_messages):
+                        msg_type = getattr(m, "type", None) if not isinstance(m, dict) else m.get("type")
+                        if msg_type in ("ai", "assistant"):
+                            text = _chunk_text(m)
+                            if text:
+                                assistant_text = clean_citations(text)
+                                break
+
+            # If we got streamed tokens but no final text, use the joined tokens.
+            if not assistant_text and content_parts:
+                assistant_text = clean_citations("".join(content_parts))
+
+            await _persist_assistant_message(conversation_id, uuid.UUID(message_id), slug, assistant_text, db)
+
+            yield {
+                "event": "done",
+                "data": json.dumps({
+                    "conversation_id": str(conversation_id),
+                    "message_id": message_id,
+                    "agent": slug,
+                }),
+            }
+        except Exception as exc:
+            logger.exception("Gateway stream failed for agent=%s", slug)
+            yield {"event": "error", "data": json.dumps({"detail": str(exc)})}
+
+    return EventSourceResponse(event_generator())
+
+
+async def _ensure_conversation(
+    conversation_id: uuid.UUID | None, api_key: ApiKeyDep, db: DbSession
+) -> Conversation:
+    """Reuse an existing conversation or create a new one owned by the
+    API key's creator."""
+    if conversation_id is not None:
+        conv = await db.get(Conversation, conversation_id)
+        if conv is None:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        return conv
+
+    conv = Conversation(user_id=api_key.created_by)
+    db.add(conv)
+    await db.commit()
+    await db.refresh(conv)
+    return conv
+
+
+async def _persist_user_message(conversation_id: uuid.UUID, content: str, db: DbSession) -> None:
+    db.add(Message(conversation_id=conversation_id, role="user", content=content))
+    await db.execute(
+        update(Conversation)
+        .where(Conversation.id == conversation_id)
+        .values(updated_at=func.now())
+    )
+    await db.commit()
+
+
+async def _persist_assistant_message(
+    conversation_id: uuid.UUID, message_id: uuid.UUID, agent_slug: str, content: str, db: DbSession
+) -> None:
+    db.add(Message(
+        id=message_id, conversation_id=conversation_id,
+        role="assistant", content=content, agent_id=agent_slug,
+    ))
+    await db.commit()
+
+
+def _build_input_state(
+    *,
+    conversation_id: uuid.UUID,
+    agent_slug: str,
+    message: str,
+    user_id: uuid.UUID,
+    message_id: str,
+) -> dict:
+    return {
+        "messages": [HumanMessage(content=message)],
+        "current_agent": agent_slug,
+        "orchestrator_agent": agent_slug,
+        "forced_agent": agent_slug,
+        "mode": "auto",
+        "step_count": 0,
+        "reflection_done": False,
+        "_needs_rethink": False,
+        "_needs_revision": False,
+        "_memory_revised": False,
+        "sources": [],
+        "source_offset": 0,
+        "user_allowed_slugs": [agent_slug],
+        "user_id": str(user_id),
+        "user_email": "",
+        "conversation_id": str(conversation_id),
+        "agent_message_id": message_id,
+        "trace_id": message_id.replace("-", ""),
+        "memory_disabled": True,
+        "pending_attachments": None,
+        "pending_contract_review": None,
+        "pending_new_question": None,
+        "pending_charts": None,
+        "pending_workflow_runs": None,
+    }
+
+
+def _extract_token(chunk) -> str:
+    """Pull text from a LangChain streaming chunk, handling both AIMessageChunk
+    and raw string payloads."""
+    if chunk is None:
+        return ""
+    if isinstance(chunk, str):
+        return chunk
+    return _chunk_text(chunk)
+
+
+def _chunk_text(chunk) -> str:
+    """Extract plain text from a message chunk (mirrors chat.py's helper)."""
+    if isinstance(chunk, dict):
+        content = chunk.get("content", "")
+        if not content and "data" in chunk and isinstance(chunk["data"], dict):
+            content = chunk["data"].get("content", "")
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            return "".join(
+                part.get("text", "")
+                for part in content
+                if isinstance(part, dict) and part.get("type") == "text"
+            )
+        return ""
+
+    content = getattr(chunk, "content", None)
+    if content is None:
+        content = getattr(chunk, "text", None)
+    if content is None:
+        content = getattr(chunk, "data", None)
+        if isinstance(content, dict):
+            content = content.get("content", "")
+    if content is None:
+        content = ""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "".join(
+            part.get("text", "")
+            for part in content
+            if isinstance(part, dict) and part.get("type") == "text"
+        )
+    return ""
+
+
+async def _run_agent_collect(
+    *, graph, conversation_id: uuid.UUID, agent_slug: str, message: str, user_id: uuid.UUID
+) -> str:
+    """Run the agent graph and collect the full response text.
+
+    Mirrors the chat endpoint's collection strategy: capture response_text
+    and AI messages from on_chain_end events during streaming, then fall
+    back to the final graph state. Some agents never emit on_chat_model_stream
+    tokens (e.g. deep-research subgraphs), so relying on tokens alone returns
+    empty content.
+    """
+    message_id = str(uuid.uuid4())
+    config = {"configurable": {"thread_id": str(conversation_id)}}
+    input_state = _build_input_state(
+        conversation_id=conversation_id,
+        agent_slug=agent_slug,
+        message=message,
+        user_id=user_id,
+        message_id=message_id,
+    )
+
+    assistant_text = ""
+    async for event in graph.astream_events(input_state, config, version="v2"):
+        if event.get("event") == "on_chain_end":
+            output = event.get("data", {}).get("output", {})
+            if isinstance(output, dict):
+                if output.get("response_text"):
+                    assistant_text = clean_citations(as_text(output["response_text"]))
+                if not assistant_text:
+                    for msg in reversed(output.get("messages", [])):
+                        msg_type = getattr(msg, "type", None) if not isinstance(msg, dict) else msg.get("type")
+                        if msg_type in ("ai", "assistant"):
+                            text = _chunk_text(msg)
+                            if text:
+                                assistant_text = clean_citations(text)
+                                break
+
+    if not assistant_text:
+        try:
+            final_state = await graph.aget_state(config)
+            final_values = final_state.values if final_state else {}
+        except Exception:
+            final_values = {}
+        if isinstance(final_values, dict):
+            state_text = final_values.get("response_text")
+            if state_text:
+                assistant_text = clean_citations(as_text(state_text))
+        if not assistant_text:
+            final_messages = final_values.get("messages", []) if isinstance(final_values, dict) else []
+            for m in reversed(final_messages):
+                msg_type = getattr(m, "type", None) if not isinstance(m, dict) else m.get("type")
+                if msg_type in ("ai", "assistant"):
+                    text = _chunk_text(m)
+                    if text:
+                        assistant_text = clean_citations(text)
+                        break
+
+    return assistant_text
