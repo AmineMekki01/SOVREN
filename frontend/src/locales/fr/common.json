@@ -163,6 +163,9 @@
     },
     "messages": {
       "assistantFallback": "Assistant",
+      "reasoningTrace": "Trace de raisonnement",
+      "thinking": "Réflexion",
+      "thoughtFor": "Réflexion pendant {{duration}}",
       "jumpToSource": "Aller à la source [{{rank}}]",
       "stepRouting": "Routage…",
       "stepClarifying": "Analyse de la demande…",

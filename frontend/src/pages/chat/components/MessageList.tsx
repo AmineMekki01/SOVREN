@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import Plot from "react-plotly.js";
 import remarkGfm from "remark-gfm";
-import { Check, ChevronDown, ChevronRight, Download, ExternalLink, ListChecks, Loader2, Paperclip, Pencil, RotateCcw, ThumbsUp, ThumbsDown, ArrowRight, Share2, Workflow, X, SendHorizonal } from "lucide-react";
+import { ChevronDown, ChevronRight, Download, ExternalLink, Paperclip, Pencil, RotateCcw, ThumbsUp, ThumbsDown, ArrowRight, Share2, Workflow, X, SendHorizonal, Sparkles } from "lucide-react";
 
 import type { Agent } from "@/lib/api";
 import type { ContractReview, PendingQuestion, WorkflowRunTrace } from "@/pages/chat/api";
@@ -155,6 +155,76 @@ function stepEntryLabel(
   return running ? `${base}…` : base;
 }
 
+function ReasoningTrace({
+  steps,
+  t,
+  streaming,
+}: {
+  steps: StepEntry[];
+  t: (key: string, opts?: Record<string, unknown>) => string;
+  streaming: boolean;
+}) {
+  const [expanded, setExpanded] = useState(true);
+  const startedAtRef = useRef<number | null>(null);
+  const [elapsedMs, setElapsedMs] = useState(0);
+
+  useEffect(() => {
+    if (!streaming) {
+      if (startedAtRef.current !== null) setElapsedMs(Date.now() - startedAtRef.current);
+      return;
+    }
+    startedAtRef.current ??= Date.now();
+    const tick = () => setElapsedMs(Date.now() - (startedAtRef.current ?? Date.now()));
+    tick();
+    const interval = window.setInterval(tick, 100);
+    return () => window.clearInterval(interval);
+  }, [streaming]);
+
+  const displayTime = elapsedMs > 0 ? `${(elapsedMs / 1000).toFixed(1)}s` : (streaming ? "0.0s" : "—");
+
+  const heading = streaming
+    ? t("chat.messages.thinking")
+    : t("chat.messages.thoughtFor", { duration: displayTime });
+
+  return (
+    <section className="mb-4 text-secondary" aria-label={t("chat.messages.reasoningTrace")}>
+      <div className="flex items-center justify-between gap-4 px-5 pt-5 sm:px-8 sm:pt-7">
+        <button
+          type="button"
+          onClick={() => setExpanded((value) => !value)}
+          className="flex min-w-0 items-center gap-3 text-left"
+          aria-expanded={expanded}
+        >
+          <Sparkles className="h-4 w-4 shrink-0 text-secondary" />
+          <span className="text-sm font-medium text-secondary">{heading}</span>
+          {streaming && <span className="tabular-nums text-sm text-tertiary">{displayTime}</span>}
+          {expanded ? <ChevronDown className="h-3.5 w-3.5 text-tertiary" /> : <ChevronRight className="h-3.5 w-3.5 text-tertiary" />}
+        </button>
+      </div>
+      {expanded && (
+        <>
+          <div className="px-5 pb-6 pt-5 sm:px-8 sm:pb-8 sm:pt-6">
+            <div className="ml-[7px] mt-1 border-l border-line pb-1 pl-4 pt-1 sm:pl-5">
+              <ol className="list-none space-y-2.5">
+                {steps.map((step, i) => {
+                  const current = streaming && i === steps.length - 1;
+                  return (
+                    <li key={`${step.step}-${i}`} className="relative flex gap-2.5 leading-[1.6] motion-safe:animate-fade-in-up">
+                      <span className="shrink-0 font-mono text-sm leading-relaxed tabular-nums text-tertiary">{String(i + 1).padStart(2, "0")}</span>
+                      {current && <span className="absolute -left-[1.2rem] top-[0.7rem] h-1.5 w-1.5 rounded-full bg-brand animate-pulse" />}
+                      <span className="max-w-3xl whitespace-normal break-words text-sm leading-relaxed text-primary">{stepEntryLabel(step, t, current)}</span>
+                    </li>
+                  );
+                })}
+              </ol>
+            </div>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
 
 function AssistantMessage({
   m,
@@ -187,17 +257,6 @@ function AssistantMessage({
   const [showModal, setShowModal] = useState(false);
   const [modalInitialUp, setModalInitialUp] = useState(true);
   const [sourcesExpanded, setSourcesExpanded] = useState(false);
-  const [stepsExpanded, setStepsExpanded] = useState(false);
-  const [expandedStepRows, setExpandedStepRows] = useState<Set<number>>(new Set());
-
-  function toggleStepRow(i: number) {
-    setExpandedStepRows((prev) => {
-      const next = new Set(prev);
-      if (next.has(i)) next.delete(i);
-      else next.add(i);
-      return next;
-    });
-  }
   const [workflowRunsExpanded, setWorkflowRunsExpanded] = useState<Record<string, boolean>>({});
   const [downloadMenuOpen, setDownloadMenuOpen] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
@@ -253,38 +312,12 @@ function AssistantMessage({
           : "prose-chat text-sm leading-relaxed text-primary"
       }
     >
-      {/* Above the answer, where the live step list already sits while
-          streaming -- so the steps stay put when the turn finishes instead
-          of jumping below the answer and its sources. */}
-      {!m.streaming && (m.stepsHistory?.length ?? 0) > 0 && (
-        <div className="mb-3">
-          <button
-            onClick={() => setStepsExpanded((v) => !v)}
-            className="flex items-center gap-1.5 border border-line bg-soft px-2.5 py-1.5 text-[11px] font-medium text-secondary transition hover:text-primary"
-          >
-            <ListChecks className="h-3.5 w-3.5" />
-            {t("chat.messages.stepsCompleted", { count: m.stepsHistory!.length })}
-            {stepsExpanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-          </button>
-          {stepsExpanded && (
-            <div className="mt-2 flex flex-col gap-1">
-              {m.stepsHistory!.map((s, i) => {
-                const expanded = expandedStepRows.has(i);
-                return (
-                  <button
-                    type="button"
-                    key={i}
-                    onClick={() => toggleStepRow(i)}
-                    className="inline-flex max-w-full items-center gap-1.5 border border-line bg-soft px-2.5 py-1 text-left text-[11px] font-medium text-tertiary"
-                  >
-                    <Check className="h-3 w-3 shrink-0" />
-                    <span className={expanded ? "whitespace-normal break-words" : "min-w-0 truncate"}>{stepEntryLabel(s, t)}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
+      {((m.stepsHistory?.length ?? 0) > 0 || (m.streaming && m.step)) && (
+        <ReasoningTrace
+          steps={m.stepsHistory?.length ? m.stepsHistory : [{ step: m.step!, tool: m.stepTool, detail: m.stepDetail }]}
+          t={t}
+          streaming={!!m.streaming}
+        />
       )}
       {!contentDuplicatesPendingQuestion && !contentDuplicatesContractReview && (
       <ReactMarkdown
@@ -327,29 +360,8 @@ function AssistantMessage({
           },
         }}
       >
-        {processed || (m.streaming ? "…" : "")}
+        {processed}
       </ReactMarkdown>
-      )}
-      {m.streaming && (
-        <div className="ml-1 mt-1 flex flex-col gap-1">
-          {(m.stepsHistory?.length ? m.stepsHistory : m.step ? [{ step: m.step, tool: m.stepTool, detail: m.stepDetail }] : []).map((s, i, arr) => {
-            const isCurrent = i === arr.length - 1;
-            const expanded = expandedStepRows.has(i);
-            return (
-              <button
-                type="button"
-                key={i}
-                onClick={() => toggleStepRow(i)}
-                className={`inline-flex max-w-full items-center gap-1.5 border px-2.5 py-1 text-left text-[11px] font-medium ${
-                  isCurrent ? "border-brand-border bg-brand-soft text-brand" : "border-line bg-soft text-tertiary"
-                }`}
-              >
-                {isCurrent ? <Loader2 className="h-3 w-3 shrink-0 animate-spin" /> : <Check className="h-3 w-3 shrink-0" />}
-                <span className={expanded ? "whitespace-normal break-words" : "min-w-0 truncate"}>{stepEntryLabel(s, t, isCurrent)}</span>
-              </button>
-            );
-          })}
-        </div>
       )}
       {dedupedSources.length > 0 && (
         <div className="mt-4 border-t border-line pt-3">

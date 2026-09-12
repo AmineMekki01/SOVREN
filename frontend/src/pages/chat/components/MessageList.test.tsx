@@ -278,8 +278,7 @@ describe("MessageList", () => {
     expect(screen.getByText("chat.messages.stepToolSnowflakeDescribeTable…")).toBeInTheDocument();
   });
 
-  it("hides the step history once streaming ends, behind a collapsed disclosure", async () => {
-    const user = userEvent.setup();
+  it("keeps the full reasoning trace visible once streaming ends", () => {
     const messages: DisplayMessage[] = [
       {
         id: "m1", role: "assistant", content: "Done.", agent_id: null, streaming: false,
@@ -291,14 +290,11 @@ describe("MessageList", () => {
     ];
     renderList({ messages });
 
-    expect(screen.queryByText("chat.messages.stepToolWebSearch")).not.toBeInTheDocument();
-    const disclosure = screen.getByText("chat.messages.stepsCompleted");
-    await user.click(disclosure);
+    expect(screen.getByLabelText("chat.messages.reasoningTrace")).toBeInTheDocument();
     expect(screen.getByText("chat.messages.stepToolWebSearch")).toBeInTheDocument();
   });
 
   it("does not end a finished step in an ellipsis, which reads as cut-off text", async () => {
-    const user = userEvent.setup();
     const messages: DisplayMessage[] = [
       {
         id: "m1", role: "assistant", content: "Done.", agent_id: null, streaming: false,
@@ -306,8 +302,6 @@ describe("MessageList", () => {
       },
     ];
     renderList({ messages });
-    await user.click(screen.getByText("chat.messages.stepsCompleted"));
-
     expect(screen.getByText("chat.messages.stepToolExecuteCode")).toBeInTheDocument();
     expect(screen.queryByText("chat.messages.stepToolExecuteCode…")).not.toBeInTheDocument();
   });
@@ -321,14 +315,13 @@ describe("MessageList", () => {
     ];
     const { container } = renderList({ messages });
 
-    const disclosure = screen.getByText("chat.messages.stepsCompleted");
+    const disclosure = screen.getByLabelText("chat.messages.reasoningTrace");
     const answer = screen.getByText("The final answer.");
     expect(disclosure.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(container).toBeTruthy();
   });
 
-  it("clicking a truncated step row expands it to show the full text", async () => {
-    const user = userEvent.setup();
+  it("keeps long completed step descriptions readable", () => {
     const messages: DisplayMessage[] = [
       {
         id: "m1", role: "assistant", content: "Done.", agent_id: null, streaming: false,
@@ -338,13 +331,7 @@ describe("MessageList", () => {
       },
     ];
     renderList({ messages });
-    await user.click(screen.getByText("chat.messages.stepsCompleted"));
-
     const label = screen.getByText("chat.messages.stepToolExecuteCode");
-    expect(label.className).toContain("truncate");
-
-    await user.click(label.closest("button")!);
-    expect(label.className).not.toContain("truncate");
     expect(label.className).toContain("whitespace-normal");
   });
 
