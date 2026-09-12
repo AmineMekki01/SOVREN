@@ -198,6 +198,8 @@
       "hideSources_other": "Hide {{count}} sources",
       "thumbsUp": "Thumbs up",
       "thumbsDown": "Thumbs down",
+      "copyMessage": "Copy message",
+      "copiedMessage": "Message copied",
       "regenerateResponse": "Regenerate response",
       "viewTrace": "View trace",
       "downloadReport": "Download report",

@@ -198,6 +198,8 @@
       "hideSources_other": "Masquer {{count}} sources",
       "thumbsUp": "Pouce levé",
       "thumbsDown": "Pouce baissé",
+      "copyMessage": "Copier le message",
+      "copiedMessage": "Message copié",
       "regenerateResponse": "Régénérer la réponse",
       "viewTrace": "Voir la trace",
       "downloadReport": "Télécharger le rapport",

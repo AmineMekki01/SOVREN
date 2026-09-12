@@ -603,6 +603,24 @@ describe("MessageList", () => {
     expect(screen.getByRole("button", { name: "Create ticket" })).toBeInTheDocument();
   });
 
+  it("copies an assistant message and shows a copied state", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    renderList({
+      messages: [{ id: "m1", serverId: "s1", role: "assistant", content: "Answer to copy", agent_id: "hr" }],
+      conversationId: "conv-1",
+    });
+
+    await user.click(screen.getByTitle("chat.messages.copyMessage"));
+
+    expect(writeText).toHaveBeenCalledWith("Answer to copy");
+    expect(screen.getByTitle("chat.messages.copiedMessage")).toBeInTheDocument();
+  });
+
   it("shows the download-report button only for a deep-research agent's message", () => {
     const messages: DisplayMessage[] = [
       { id: "m1", serverId: "s1", role: "assistant", content: "# Report\n\nBody.", agent_id: "deep-research-1" },

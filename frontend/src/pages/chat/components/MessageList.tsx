@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import Plot from "react-plotly.js";
 import remarkGfm from "remark-gfm";
-import { ChevronDown, ChevronRight, Download, ExternalLink, Paperclip, Pencil, RotateCcw, ThumbsUp, ThumbsDown, ArrowRight, Share2, Workflow, X, SendHorizonal, Sparkles } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Paperclip, Pencil, RotateCcw, ThumbsUp, ThumbsDown, ArrowRight, Share2, Workflow, X, SendHorizonal, Sparkles } from "lucide-react";
 
 import type { Agent } from "@/lib/api";
 import type { ContractReview, PendingQuestion, WorkflowRunTrace } from "@/pages/chat/api";
@@ -256,6 +256,7 @@ function AssistantMessage({
   const [highlightedRank, setHighlightedRank] = useState<number | null>(null);
   const [showModal, setShowModal] = useState(false);
   const [modalInitialUp, setModalInitialUp] = useState(true);
+  const [messageCopied, setMessageCopied] = useState(false);
   const [sourcesExpanded, setSourcesExpanded] = useState(false);
   const [workflowRunsExpanded, setWorkflowRunsExpanded] = useState<Record<string, boolean>>({});
   const [downloadMenuOpen, setDownloadMenuOpen] = useState(false);
@@ -298,6 +299,28 @@ function AssistantMessage({
   const processed = linkifyCitations(trimmedContent, rankMap);
   const contentDuplicatesPendingQuestion = !!m.pending_question;
   const contentDuplicatesContractReview = !!m.contract_review;
+
+  async function copyMessage() {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(trimmedContent);
+      } else {
+        const textarea = document.createElement("textarea");
+        textarea.value = trimmedContent;
+        textarea.setAttribute("readonly", "");
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand("copy");
+        textarea.remove();
+      }
+      setMessageCopied(true);
+      window.setTimeout(() => setMessageCopied(false), 1400);
+    } catch {
+      // Clipboard access can be unavailable in embedded or restricted browsers.
+    }
+  }
 
   return (
     <div
@@ -474,6 +497,14 @@ function AssistantMessage({
       )}
       {!m.streaming && conversationId && (
         <div className="mt-2 flex items-center gap-2">
+          <button
+            onClick={() => void copyMessage()}
+            className={`p-1.5 transition ${messageCopied ? "text-success" : "text-tertiary opacity-40 hover:bg-hover hover:text-secondary hover:opacity-100"}`}
+            title={t(messageCopied ? "chat.messages.copiedMessage" : "chat.messages.copyMessage")}
+            aria-label={t(messageCopied ? "chat.messages.copiedMessage" : "chat.messages.copyMessage")}
+          >
+            {messageCopied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+          </button>
           <button
             onClick={() => {
               setModalInitialUp(true);
