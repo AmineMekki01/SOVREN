@@ -181,7 +181,7 @@
     "colDeep": "Approfondi",
     "creditsShort": "cr",
     "yourModelsTitle": "Vos points de terminaison de modèles",
-    "yourModelsHint": "Connectez un point de terminaison compatible OpenAI exploité par votre organisation. Sovren l'appelle depuis son serveur : il doit donc être accessible en HTTPS public. Les modèles accessibles uniquement sur un réseau privé ou un ordinateur portable nécessitent une passerelle client, pas encore disponible. Le point de terminaison reçoit les prompts des agents qui utilisent ses modèles.",
+    "yourModelsHint": "Connectez un point de terminaison compatible OpenAI exploité par votre organisation. Il doit utiliser HTTPS public sur le port 443. Votre organisation est responsable de sa région d'hébergement et de sa conformité. Le point de terminaison reçoit les prompts des agents qui utilisent ses modèles.",
     "connectionsLoadFailed": "Impossible de charger les points de terminaison",
     "connectionSaveFailed": "Impossible d'enregistrer le point de terminaison",
     "connectionTestFailed": "Impossible de tester le point de terminaison",

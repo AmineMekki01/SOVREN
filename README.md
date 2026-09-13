@@ -102,6 +102,6 @@ Internal AI platform for company use. A chat interface backed by LangGraph agent
 - **Memory:** a single switch per agent (see Architecture above).
 - **Knowledge sources:** synced document sets stored in Qdrant, scoped to specific agents.
 - **Connectors:** saved, encrypted credentials for Notion, Google Drive, S3 and Jira.
-- **Customer model endpoints:** tenant admins can connect a customer-operated OpenAI-compatible endpoint over public HTTPS with an API key, test it, and add its models to agent settings. See the [LLM Models admin guide](/docs/admin/llm-models).
+- **Customer model endpoints:** tenant admins can connect a customer-operated OpenAI-compatible endpoint over public HTTPS with an API key, test it, and add its models to agent settings. Calls are restricted to HTTPS port 443. Before each outbound request, the backend resolves the configured hostname, rejects any private, loopback, link-local, or otherwise non-public answer, and pins the socket to the validated IP while preserving TLS hostname verification. Production networking should also deny outbound access to private and cloud-metadata address ranges as defense in depth. See the [LLM Models admin guide](/docs/admin/llm-models).
 - **Context modes:** chat supports `quick`, `mid`, and `deep` modes, adjusting how much is retrieved and how large the token budget is.
 - **Agent versioning:** agents are edited as a draft and published; every published version is kept and can be restored.

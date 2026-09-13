@@ -15,11 +15,13 @@ Click **Save Settings** to apply changes.
 
 ## Your model endpoints
 
-Tenant admins can connect a model endpoint operated by their organization. It must expose the OpenAI-compatible API, be reachable by Sovren over public HTTPS, and resolve only to public IP addresses. Enter the endpoint's `/v1` URL and its API key; the key is encrypted when stored. The endpoint receives prompts sent to agents using its models.
+Tenant admins can connect a model endpoint operated by their organization. It must expose the OpenAI-compatible API, be reachable by Sovren over public HTTPS on port 443, and resolve only to public IP addresses. Enter the endpoint's `/v1` URL and its API key; the key is encrypted when stored. The endpoint receives prompts sent to agents using its models.
 
 After saving, click **Test** to check the connection and list the model IDs reported by the endpoint. Select a model, give it a display name and context window, then click **Add model**. It will appear in the model picker when you create or edit an agent. Use **Test** again to refresh the endpoint's model list, or delete the connection to remove its models from agent settings.
 
 Private-network and laptop-only endpoints cannot be reached by the hosted Sovren service. They need a customer-managed public gateway or HTTPS proxy.
+
+Customer-managed models are an explicit tenant choice outside Sovren's hosted-model sovereignty catalogue. The customer is responsible for the endpoint's hosting region, data processing terms, and regulatory compliance.
 
 ## Guide tab
 

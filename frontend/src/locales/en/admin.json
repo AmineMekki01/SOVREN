@@ -181,7 +181,7 @@
     "colDeep": "Deep",
     "creditsShort": "cr",
     "yourModelsTitle": "Your model endpoints",
-    "yourModelsHint": "Connect an OpenAI-compatible model endpoint that your organization operates. Sovren calls it from the server, so it must be reachable over public HTTPS. Private network and laptop-only endpoints need a customer gateway, which is not available yet. The endpoint receives prompts sent to agents using its models.",
+    "yourModelsHint": "Connect an OpenAI-compatible endpoint that your organization operates. It must use public HTTPS on port 443. Your organization is responsible for its hosting region and compliance. The endpoint receives prompts sent to agents using its models.",
     "connectionsLoadFailed": "Could not load model endpoints",
     "connectionSaveFailed": "Could not save the endpoint",
     "connectionTestFailed": "Could not test the endpoint",

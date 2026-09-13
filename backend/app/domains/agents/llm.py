@@ -2,14 +2,36 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from typing import Any
+from urllib.parse import urlsplit
 
+import httpx
 from langchain_core.language_models import BaseChatModel
 from langchain_litellm import ChatLiteLLM
+from openai import AsyncOpenAI
+from pydantic import PrivateAttr
 
-from app.domains.agents.catalogue import CATALOGUE, FRONTIER, cheapest_model_id, get_entry, is_model_allowed
 from app.core.config import settings
+from app.core.public_https import PublicHTTPSAsyncTransport
+from app.domains.agents.catalogue import CATALOGUE, FRONTIER, cheapest_model_id, get_entry, is_model_allowed
 
 logger = logging.getLogger(__name__)
+
+
+class _CustomerChatLiteLLM(ChatLiteLLM):
+    """Keep the secured client out of serializable model parameters and traces."""
+
+    _secure_client: AsyncOpenAI = PrivateAttr()
+
+    def __init__(self, *, secure_client: AsyncOpenAI, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._secure_client = secure_client
+
+    async def acompletion_with_retry(self, run_manager: Any = None, **kwargs: Any) -> Any:
+        return await super().acompletion_with_retry(
+            run_manager=run_manager,
+            client=self._secure_client,
+            **kwargs,
+        )
 
 
 class _TenantLocalChatModel:
@@ -39,7 +61,7 @@ class _TenantLocalChatModel:
             model = model.with_structured_output(schema, **schema_options)
         return model
 
-    async def _build(self) -> Any:
+    async def _build(self) -> tuple[Any, AsyncOpenAI]:
         from sqlalchemy import select
 
         from app.core.tenant_context import get_current_tenant
@@ -77,7 +99,22 @@ class _TenantLocalChatModel:
         api_key = decrypt_credentials(encrypted_key).get("api_key", "")
         if not api_key:
             raise ValueError("The customer model connection has no API key. Update the connection credentials.")
-        model = ChatLiteLLM(
+        hostname = urlsplit(base_url).hostname
+        if hostname is None:
+            raise ValueError("The customer model connection has an invalid endpoint URL.")
+        http_client = httpx.AsyncClient(
+            timeout=httpx.Timeout(settings.llm_timeout, connect=min(settings.llm_timeout, 10)),
+            follow_redirects=False,
+            transport=PublicHTTPSAsyncTransport(hostname),
+        )
+        openai_client = AsyncOpenAI(
+            api_key=api_key,
+            base_url=base_url,
+            http_client=http_client,
+            max_retries=0,
+        )
+        model = _CustomerChatLiteLLM(
+            secure_client=openai_client,
             model=f"openai/{external_model_id}",
             api_base=base_url,
             api_key=api_key,
@@ -86,14 +123,22 @@ class _TenantLocalChatModel:
             max_retries=settings.llm_max_retries,
         )
         model = self._apply_bindings(model)
-        return _ConcurrencyLimitedChatModel(model, _api_semaphore, self._model_id)
+        return _ConcurrencyLimitedChatModel(model, _api_semaphore, self._model_id), openai_client
 
     async def ainvoke(self, messages: Any, **kwargs: Any) -> Any:
-        return await (await self._build()).ainvoke(messages, **kwargs)
+        model, client = await self._build()
+        try:
+            return await model.ainvoke(messages, **kwargs)
+        finally:
+            await client.close()
 
     async def astream(self, messages: Any, **kwargs: Any) -> AsyncIterator[Any]:
-        async for chunk in (await self._build()).astream(messages, **kwargs):
-            yield chunk
+        model, client = await self._build()
+        try:
+            async for chunk in model.astream(messages, **kwargs):
+                yield chunk
+        finally:
+            await client.close()
 
 def _register_scaleway_tool_support() -> None:
     """Tell LiteLLM that Scaleway models accept `tools`."""

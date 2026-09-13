@@ -1,4 +1,5 @@
 import uuid
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -81,6 +82,128 @@ def test_local_model_forwards_tool_and_structured_output_arguments_correctly():
     assert proxy._apply_bindings(model) is model
     assert model.bound_tools == (tools, {"tool_choice": "auto"})
     assert model.structured_output == (schema, {"include_raw": True})
+
+
+@pytest.mark.asyncio
+async def test_customer_model_closes_its_pinned_http_client(monkeypatch):
+    from app.domains.agents.llm import _TenantLocalChatModel
+
+    class RecordingModel:
+        async def ainvoke(self, messages, **kwargs):
+            return "answer"
+
+    class RecordingClient:
+        def __init__(self):
+            self.closed = False
+
+        async def close(self):
+            self.closed = True
+
+    client = RecordingClient()
+    proxy = _TenantLocalChatModel("local:00000000-0000-0000-0000-000000000001", 0.3)
+    monkeypatch.setattr(proxy, "_build", AsyncMock(return_value=(RecordingModel(), client)))
+
+    assert await proxy.ainvoke([]) == "answer"
+    assert client.closed is True
+
+
+@pytest.mark.asyncio
+async def test_customer_model_runtime_uses_public_ip_pinning(monkeypatch):
+    from app.core.public_https import PublicHTTPSAsyncTransport
+    from app.domains.agents.llm import _TenantLocalChatModel
+
+    tenant_id = uuid.uuid4()
+    model_row = SimpleNamespace(external_model_id="customer-model", supports_tools=True)
+    connection = SimpleNamespace(
+        api_key_encrypted="encrypted",
+        base_url="https://models.example.com/v1",
+    )
+
+    class Result:
+        def first(self):
+            return model_row, connection
+
+    class Session:
+        async def execute(self, query):
+            return Result()
+
+    class SessionContext:
+        async def __aenter__(self):
+            return Session()
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return None
+
+    monkeypatch.setattr("app.core.tenant_context.get_current_tenant", lambda: tenant_id)
+    monkeypatch.setattr("app.db.session.tenant_scoped_session", SessionContext)
+    monkeypatch.setattr(
+        "app.domains.connectors.service.decrypt_credentials",
+        lambda encrypted: {"api_key": "secret"},
+    )
+    monkeypatch.setattr(
+        "app.domains.settings.routers.llm_connections.validate_endpoint",
+        AsyncMock(return_value="https://models.example.com/v1"),
+    )
+
+    proxy = _TenantLocalChatModel(f"local:{uuid.uuid4()}", 0.3)
+    model, client = await proxy._build()
+    try:
+        assert isinstance(client._client._transport, PublicHTTPSAsyncTransport)
+        assert client.max_retries == 0
+        assert "client" not in model._model.model_kwargs
+        assert model._model._secure_client is client
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_customer_chat_model_forces_calls_through_its_private_client():
+    import httpx
+    from langchain_core.messages import HumanMessage
+    from openai import AsyncOpenAI
+
+    from app.domains.agents.llm import _CustomerChatLiteLLM
+
+    seen: list[str] = []
+
+    async def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        return httpx.Response(
+            200,
+            json={
+                "id": "response-id",
+                "object": "chat.completion",
+                "created": 1,
+                "model": "customer-model",
+                "choices": [{
+                    "index": 0,
+                    "message": {"role": "assistant", "content": "secured"},
+                    "finish_reason": "stop",
+                }],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+            },
+        )
+
+    http_client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+    client = AsyncOpenAI(
+        api_key="secret",
+        base_url="https://models.example.com/v1",
+        http_client=http_client,
+        max_retries=0,
+    )
+    model = _CustomerChatLiteLLM(
+        secure_client=client,
+        model="openai/customer-model",
+        api_base="https://models.example.com/v1",
+        api_key="secret",
+    )
+    try:
+        response = await model.ainvoke([HumanMessage(content="hello")])
+    finally:
+        await client.close()
+
+    assert response.content == "secured"
+    assert seen == ["https://models.example.com/v1/chat/completions"]
 
 
 def test_temperature_is_passed_through():

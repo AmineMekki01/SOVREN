@@ -3,6 +3,7 @@ import uuid
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 pytestmark = pytest.mark.pg
 
@@ -108,8 +109,8 @@ async def test_customer_llm_connections_are_rls_protected(pg_engine):
     connection_id, model_id = uuid.uuid4(), uuid.uuid4()
     async with pg_engine.begin() as conn:
         await conn.execute(text(
-            "INSERT INTO llm_connections(id, tenant_id, name, base_url) "
-            "VALUES (:id, :tenant, 'private-model', 'https://models.example.com/v1')"
+            "INSERT INTO llm_connections(id, tenant_id, name, base_url, api_key_encrypted) "
+            "VALUES (:id, :tenant, 'private-model', 'https://models.example.com/v1', 'encrypted')"
         ), {"id": connection_id, "tenant": tid_a})
         await conn.execute(text(
             "INSERT INTO llm_connection_models(id, tenant_id, connection_id, external_model_id, label) "
@@ -127,6 +128,24 @@ async def test_customer_llm_connections_are_rls_protected(pg_engine):
         await conn.execute(text("SELECT set_config('app.tenant_id', :tenant, false)"), {"tenant": str(tid_a)})
         assert (await conn.execute(text("SELECT count(*) FROM llm_connections"))).scalar() == 1
         assert (await conn.execute(text("SELECT count(*) FROM llm_connection_models"))).scalar() == 1
+
+
+async def test_customer_model_cannot_reference_another_tenants_connection(pg_engine):
+    """The composite FK prevents cross-tenant links even outside RLS-scoped code."""
+    tid_a, tid_b, _, _ = await _seed_two_tenants(pg_engine)
+    connection_id = uuid.uuid4()
+    async with pg_engine.begin() as conn:
+        await conn.execute(text(
+            "INSERT INTO llm_connections(id, tenant_id, name, base_url, api_key_encrypted) "
+            "VALUES (:id, :tenant, 'private-model', 'https://models.example.com/v1', 'encrypted')"
+        ), {"id": connection_id, "tenant": tid_a})
+        with pytest.raises(IntegrityError):
+            async with conn.begin_nested():
+                await conn.execute(text(
+                    "INSERT INTO llm_connection_models"
+                    "(id, tenant_id, connection_id, external_model_id, label) "
+                    "VALUES (gen_random_uuid(), :tenant, :connection, 'model', 'Model')"
+                ), {"tenant": tid_b, "connection": connection_id})
 
 
 async def test_unscoped_query_sees_nothing(pg_engine):

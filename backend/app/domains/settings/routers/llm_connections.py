@@ -1,7 +1,4 @@
 """Tenant-admin API for customer-managed OpenAI-compatible LLM endpoints."""
-import asyncio
-import ipaddress
-import socket
 import uuid
 from urllib.parse import urlsplit
 
@@ -12,6 +9,11 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import AIAdminUser, DbSession
+from app.core.public_https import (
+    PublicHTTPSAsyncTransport,
+    UnsafeEndpointError,
+    resolve_public_addresses,
+)
 from app.core.tenant_context import get_current_tenant
 from app.domains.connectors.service import decrypt_credentials, encrypt_credentials
 from app.domains.usage.services.audit import record_audit
@@ -113,13 +115,12 @@ async def validate_endpoint(base_url: str) -> str:
         raise HTTPException(status_code=422, detail="The endpoint URL has an invalid port.") from None
     if parsed.scheme != "https":
         raise HTTPException(status_code=422, detail="Use an HTTPS endpoint URL without embedded credentials or query parameters.")
+    if port not in (None, 443):
+        raise HTTPException(status_code=422, detail="Customer model endpoints must use HTTPS on port 443.")
     try:
-        records = await asyncio.to_thread(socket.getaddrinfo, parsed.hostname, port or 443, type=socket.SOCK_STREAM)
-        addresses = {ipaddress.ip_address(record[4][0]) for record in records}
-    except (OSError, ValueError):
-        raise HTTPException(status_code=422, detail="The endpoint hostname could not be resolved.") from None
-    if not addresses or any(not address.is_global for address in addresses):
-        raise HTTPException(status_code=422, detail="The endpoint must resolve only to public IP addresses.")
+        await resolve_public_addresses(parsed.hostname, 443)
+    except UnsafeEndpointError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
     return parsed.geturl()
 
 
@@ -134,11 +135,17 @@ def _api_key(connection: LLMConnection) -> str:
 
 async def _fetch_models(base_url: str, api_key: str) -> list[str]:
     base_url = await validate_endpoint(base_url)
+    hostname = urlsplit(base_url).hostname
+    assert hostname is not None
     headers = {"Authorization": f"Bearer {api_key}"}
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(8, connect=3), follow_redirects=False, trust_env=False) as client:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(8, connect=3),
+            follow_redirects=False,
+            transport=PublicHTTPSAsyncTransport(hostname),
+        ) as client:
             response = await client.get(f"{base_url}/models", headers=headers)
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, UnsafeEndpointError) as exc:
         raise HTTPException(status_code=502, detail=f"Could not reach the model endpoint: {type(exc).__name__}.") from exc
     if response.is_redirect:
         raise HTTPException(status_code=422, detail="The model endpoint redirected the request; redirects are not allowed.")

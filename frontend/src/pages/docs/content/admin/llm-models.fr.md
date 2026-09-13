@@ -15,11 +15,13 @@ Cliquez sur **Enregistrer les paramètres** pour appliquer les changements.
 
 ## Vos points de terminaison de modèles
 
-Les administrateurs du tenant peuvent connecter un point de terminaison de modèle géré par leur organisation. Il doit exposer l'API compatible OpenAI, être accessible par Sovren en HTTPS public et ne résoudre que vers des adresses IP publiques. Saisissez l'URL `/v1` et la clé API ; celle-ci est chiffrée lors de son stockage. Le point de terminaison reçoit les prompts envoyés aux agents qui utilisent ses modèles.
+Les administrateurs du tenant peuvent connecter un point de terminaison de modèle géré par leur organisation. Il doit exposer l'API compatible OpenAI, être accessible par Sovren en HTTPS public sur le port 443 et ne résoudre que vers des adresses IP publiques. Saisissez l'URL `/v1` et la clé API ; celle-ci est chiffrée lors de son stockage. Le point de terminaison reçoit les prompts envoyés aux agents qui utilisent ses modèles.
 
 Après l'enregistrement, cliquez sur **Tester** pour vérifier la connexion et afficher les ID de modèles renvoyés par le point de terminaison. Choisissez un modèle, indiquez son nom affiché et sa fenêtre de contexte, puis cliquez sur **Ajouter le modèle**. Il apparaîtra dans le sélecteur de modèles lors de la création ou de la modification d'un agent. Utilisez de nouveau **Tester** pour actualiser la liste, ou supprimez la connexion pour retirer ses modèles des paramètres des agents.
 
 Le service Sovren hébergé ne peut pas accéder aux points de terminaison sur un réseau privé ou un ordinateur portable. Ils nécessitent une passerelle publique ou un proxy HTTPS géré par le client.
+
+Les modèles gérés par le client constituent un choix explicite du tenant, en dehors du catalogue de souveraineté des modèles hébergés par Sovren. Le client est responsable de la région d'hébergement du point de terminaison, des conditions de traitement des données et de la conformité réglementaire.
 
 ## Onglet Guide
 
