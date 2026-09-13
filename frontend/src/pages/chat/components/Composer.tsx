@@ -103,10 +103,10 @@ export default function Composer({
   }
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const picked = e.target.files;
-    if (!picked || picked.length === 0) return;
-    setFiles((prev) => [...prev, ...Array.from(picked)]);
-    if (fileInputRef.current) fileInputRef.current.value = "";
+    const picked = Array.from(e.currentTarget.files ?? []);
+    if (picked.length === 0) return;
+    setFiles((prev) => [...prev, ...picked]);
+    e.currentTarget.value = "";
   }
 
   function removeFile(index: number) {

@@ -148,6 +148,28 @@ describe("Composer", () => {
     expect(screen.getByText("b.txt")).toBeInTheDocument();
   });
 
+  it("keeps a file selected after the user writes a prompt first", async () => {
+    const user = userEvent.setup();
+    const onSend = vi.fn();
+    const { container } = render(<Composer {...defaultProps()} onSend={onSend} />);
+    const prompt =
+      "Generate a detailed analysis of this, including graphs and a comprehensive diagnostic of all fields, with clear findings";
+    const file = new File(["region,revenue\nEU,120"], "analysis.csv", {
+      type: "text/csv",
+    });
+
+    await user.type(screen.getByRole("textbox"), prompt);
+    await user.upload(
+      container.querySelector<HTMLInputElement>('input[type="file"]')!,
+      file,
+    );
+
+    expect(screen.getByText("analysis.csv")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "chat.composer.sendMessage" }));
+    expect(onSend).toHaveBeenCalledWith(prompt, null, [file]);
+  });
+
   it("hides the attach button when the active agent does not allow uploads", () => {
     render(
       <Composer
