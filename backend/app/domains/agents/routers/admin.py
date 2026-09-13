@@ -21,11 +21,12 @@ from app.domains.agents.catalogue import (
     models_for_profile,
     validate_model_allowed,
 )
+from app.domains.settings.routers.llm_connections import parse_local_model_key
 from app.domains.agents.services.sovereignty import agent_sovereignty_status
 from app.api.deps import AIAdminUser, AnalystUser, DbSession
 from app.core.config import settings
 from app.domains.agents.singleton_agents import SINGLETON_AGENT_SLUGS
-from app.models import AgentSettings, AgentSkill, AgentVersion, AgentWorkflow, Connector, LLMSettings, Skill, UploadSettings
+from app.models import AgentSettings, AgentSkill, AgentVersion, AgentWorkflow, Connector, LLMSettings, LLMConnection, LLMConnectionModel, Skill, UploadSettings
 from app.domains.usage.services.audit import record_audit
 from app.domains.evals.runner import get_latest_eval_status, snapshot_agent_config
 from app.domains.agents.schemas.settings import (
@@ -137,6 +138,20 @@ async def _enforce_sovereignty(
     profile = getattr(llm_settings, "sovereignty_profile", None) or "eu_sovereign"
     include_sovereign = getattr(llm_settings, "include_sovereign_models", False)
     for candidate in candidates:
+        local_id = parse_local_model_key(candidate)
+        if local_id is not None:
+            local_model = await db.scalar(
+                select(LLMConnectionModel)
+                .join(LLMConnection, LLMConnection.id == LLMConnectionModel.connection_id)
+                .where(
+                    LLMConnectionModel.id == local_id,
+                    LLMConnectionModel.enabled.is_(True),
+                    LLMConnection.enabled.is_(True),
+                )
+            )
+            if local_model is None:
+                raise HTTPException(status_code=422, detail="The selected customer-hosted model is unavailable.")
+            continue
         try:
             validate_model_allowed(candidate, profile, include_sovereign)
         except SovereigntyViolation as exc:
@@ -197,6 +212,22 @@ async def list_models(user: AIAdminUser, db: DbSession, all: bool = False) -> li
         )
         for e in entries
     ]
+
+    local_rows = (await db.execute(
+        select(LLMConnectionModel, LLMConnection)
+        .join(LLMConnection, LLMConnection.id == LLMConnectionModel.connection_id)
+        .where(LLMConnectionModel.enabled.is_(True), LLMConnection.enabled.is_(True))
+        .order_by(LLMConnection.name, LLMConnectionModel.label)
+    )).all()
+    options.extend(
+        ModelOption(
+            name=f"local:{model.id}", provider=f"Your model · {connection.name}",
+            label=model.label, jurisdiction="Customer-hosted (tenant-declared)",
+            context_window=model.context_window, max_output_tokens=model.context_window,
+            selectable=True, cost_estimate=None,
+        )
+        for model, connection in local_rows
+    )
 
 
     return options
@@ -911,5 +942,3 @@ async def get_agent_version(
         created_by=vdata["created_by"],
         created_at=vdata["created_at"],
     )
-
-

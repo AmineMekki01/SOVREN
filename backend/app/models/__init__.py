@@ -20,6 +20,7 @@ from app.models.feedback_attachment import FeedbackAttachment
 from app.models.issue_report import IssueReport
 from app.models.knowledge_source import KnowledgeSource
 from app.models.llm_settings import LLMSettings
+from app.models.llm_connection import LLMConnection, LLMConnectionModel
 from app.models.message import Message
 from app.models.message_feedback import MessageFeedback
 from app.models.notification import Notification
@@ -60,6 +61,8 @@ __all__ = [
     "IssueReport",
     "KnowledgeSource",
     "LLMSettings",
+    "LLMConnection",
+    "LLMConnectionModel",
     "Message",
     "MessageFeedback",
     "Notification",

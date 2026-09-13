@@ -102,6 +102,33 @@ async def test_tenant_sso_config_is_rls_protected(pg_engine):
         assert count == 1
 
 
+async def test_customer_llm_connections_are_rls_protected(pg_engine):
+    """Customer endpoints and model IDs must remain invisible across tenants."""
+    tid_a, tid_b, _, _ = await _seed_two_tenants(pg_engine)
+    connection_id, model_id = uuid.uuid4(), uuid.uuid4()
+    async with pg_engine.begin() as conn:
+        await conn.execute(text(
+            "INSERT INTO llm_connections(id, tenant_id, name, base_url) "
+            "VALUES (:id, :tenant, 'private-model', 'https://models.example.com/v1')"
+        ), {"id": connection_id, "tenant": tid_a})
+        await conn.execute(text(
+            "INSERT INTO llm_connection_models(id, tenant_id, connection_id, external_model_id, label) "
+            "VALUES (:id, :tenant, :connection, 'qwen-local', 'Qwen Local')"
+        ), {"id": model_id, "tenant": tid_a, "connection": connection_id})
+
+    async with pg_engine.connect() as conn:
+        await conn.execute(text("SET ROLE app_rls"))
+        await conn.execute(text("SELECT set_config('app.tenant_id', :tenant, false)"), {"tenant": str(tid_b)})
+        assert (await conn.execute(text("SELECT count(*) FROM llm_connections"))).scalar() == 0
+        assert (await conn.execute(text("SELECT count(*) FROM llm_connection_models"))).scalar() == 0
+
+    async with pg_engine.connect() as conn:
+        await conn.execute(text("SET ROLE app_rls"))
+        await conn.execute(text("SELECT set_config('app.tenant_id', :tenant, false)"), {"tenant": str(tid_a)})
+        assert (await conn.execute(text("SELECT count(*) FROM llm_connections"))).scalar() == 1
+        assert (await conn.execute(text("SELECT count(*) FROM llm_connection_models"))).scalar() == 1
+
+
 async def test_unscoped_query_sees_nothing(pg_engine):
     """With no app.tenant_id set, app_rls sees zero rows (fail-closed)."""
     tid_a, _, uid_a, _ = await _seed_two_tenants(pg_engine)

@@ -53,6 +53,36 @@ def test_bind_tools_is_available():
     assert hasattr(m, "bind_tools")
 
 
+def test_local_model_forwards_tool_and_structured_output_arguments_correctly():
+    from app.domains.agents.llm import _TenantLocalChatModel
+
+    class RecordingModel:
+        def __init__(self):
+            self.bound_tools = None
+            self.structured_output = None
+
+        def bind_tools(self, tools, **kwargs):
+            self.bound_tools = (tools, kwargs)
+            return self
+
+        def with_structured_output(self, schema, **kwargs):
+            self.structured_output = (schema, kwargs)
+            return self
+
+    tools = [object(), object()]
+    schema = {"type": "object"}
+    model = RecordingModel()
+    proxy = (
+        _TenantLocalChatModel("local:00000000-0000-0000-0000-000000000001", 0.3)
+        .bind_tools(tools, tool_choice="auto")
+        .with_structured_output(schema, include_raw=True)
+    )
+
+    assert proxy._apply_bindings(model) is model
+    assert model.bound_tools == (tools, {"tool_choice": "auto"})
+    assert model.structured_output == (schema, {"include_raw": True})
+
+
 def test_temperature_is_passed_through():
     m = _unwrap(get_chat_model("glm-5.2", temperature=0.0))
     assert m.temperature == 0.0
@@ -348,6 +378,35 @@ async def test_resolve_agent_model_respects_include_sovereign_opt_in(monkeypatch
         monkeypatch, tenant_id=uuid.uuid4(), tenant_profile="frontier_eu_resident", include_sovereign=True,
     )
     assert await resolve_agent_model("glm-5.2") == "glm-5.2"
+
+
+@pytest.mark.asyncio
+async def test_resolve_agent_model_keeps_an_enabled_tenant_local_model(monkeypatch):
+    class _LocalSession(_NullSession):
+        async def scalar(self, query):
+            return uuid.uuid4()
+
+    _patch_resolve_agent_model(monkeypatch, tenant_id=uuid.uuid4(), tenant_profile="frontier_eu_resident")
+    monkeypatch.setattr("app.db.session.tenant_scoped_session", _LocalSession)
+    local_model_id = f"local:{uuid.uuid4()}"
+
+    resolved = await resolve_agent_model(local_model_id)
+    assert resolved == local_model_id
+
+
+@pytest.mark.asyncio
+async def test_resolve_agent_model_falls_back_when_tenant_local_model_is_disabled(monkeypatch):
+    from app.domains.agents.catalogue import cheapest_model_id
+
+    class _LocalSession(_NullSession):
+        async def scalar(self, query):
+            return None
+
+    _patch_resolve_agent_model(monkeypatch, tenant_id=uuid.uuid4(), tenant_profile="frontier_eu_resident")
+    monkeypatch.setattr("app.db.session.tenant_scoped_session", _LocalSession)
+    local_model_id = f"local:{uuid.uuid4()}"
+
+    assert await resolve_agent_model(local_model_id) == cheapest_model_id("frontier_eu_resident")
 
 
 @pytest.mark.asyncio

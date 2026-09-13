@@ -9,6 +9,11 @@ vi.mock("@/lib/api", () => ({
     getLLMSettings: vi.fn(),
     updateLLMSettings: vi.fn(),
     listModels: vi.fn(),
+    listLLMConnections: vi.fn(),
+    createLLMConnection: vi.fn(),
+    testLLMConnection: vi.fn(),
+    addLLMConnectionModel: vi.fn(),
+    deleteLLMConnection: vi.fn(),
   },
 }));
 
@@ -50,6 +55,7 @@ describe("AdminLLMModelsPage", () => {
     vi.clearAllMocks();
     vi.mocked(api.getLLMSettings).mockResolvedValue(makeSettings());
     vi.mocked(api.listModels).mockResolvedValue([makeModel()]);
+    vi.mocked(api.listLLMConnections).mockResolvedValue([]);
   });
 
   it("shows a loading state before settings resolve", () => {

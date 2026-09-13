@@ -10,12 +10,13 @@ RLS_TABLES = [
     "secrets", "knowledge_sources", "token_usage", "upload_settings", "tool_definitions",
     "llm_settings", "issue_reports", "audit_logs", "slack_conversations", "workflow_paused_runs",
     "tenant_credit_plans", "notifications", "tenant_sso_config",
+    "llm_connections", "llm_connection_models",
 ]
 
 _PREDICATE = "tenant_id = current_setting('app.tenant_id', true)::uuid"
 
 
-def apply_statements() -> list[str]:
+def apply_statements(tables: list[str] | None = None) -> list[str]:
     """Ordered SQL to create the app_rls role and enable RLS + policies."""
     stmts = [
         "DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='app_rls') "
@@ -26,7 +27,7 @@ def apply_statements() -> list[str]:
         "ALTER DEFAULT PRIVILEGES IN SCHEMA public "
         "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app_rls;",
     ]
-    for t in RLS_TABLES:
+    for t in (RLS_TABLES if tables is None else tables):
         stmts.append(f"ALTER TABLE {t} ENABLE ROW LEVEL SECURITY;")
         stmts.append(f"ALTER TABLE {t} FORCE ROW LEVEL SECURITY;")
         stmts.append(
@@ -36,10 +37,10 @@ def apply_statements() -> list[str]:
     return stmts
 
 
-def remove_statements() -> list[str]:
+def remove_statements(tables: list[str] | None = None) -> list[str]:
     """Ordered SQL to reverse apply_statements (migration downgrade)."""
     stmts: list[str] = []
-    for t in RLS_TABLES:
+    for t in (RLS_TABLES if tables is None else tables):
         stmts.append(f"DROP POLICY IF EXISTS tenant_isolation ON {t};")
         stmts.append(f"ALTER TABLE {t} NO FORCE ROW LEVEL SECURITY;")
         stmts.append(f"ALTER TABLE {t} DISABLE ROW LEVEL SECURITY;")
@@ -54,11 +55,11 @@ def remove_statements() -> list[str]:
     return stmts
 
 
-def apply_rls(execute: Callable[[str], object]) -> None:
-    for stmt in apply_statements():
+def apply_rls(execute: Callable[[str], object], tables: list[str] | None = None) -> None:
+    for stmt in apply_statements(tables):
         execute(stmt)
 
 
-def remove_rls(execute: Callable[[str], object]) -> None:
-    for stmt in remove_statements():
+def remove_rls(execute: Callable[[str], object], tables: list[str] | None = None) -> None:
+    for stmt in remove_statements(tables):
         execute(stmt)

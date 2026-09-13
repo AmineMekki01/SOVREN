@@ -14,7 +14,7 @@ import sqlalchemy as sa
 from alembic import op
 
 from app.core.config import settings
-from app.db.rls import apply_rls, remove_rls
+from app.db.rls import RLS_TABLES, apply_rls, remove_rls
 
 revision: str = "0001"
 down_revision: Union[str, None] = None
@@ -1214,6 +1214,39 @@ def upgrade() -> None:
         ),
     )
 
+    # ===== customer-managed model endpoints =====
+    op.create_table(
+        "llm_connections",
+        sa.Column("id", sa.Uuid(), primary_key=True, nullable=False),
+        sa.Column("tenant_id", sa.Uuid(), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("name", sa.String(length=100), nullable=False),
+        sa.Column("base_url", sa.String(length=500), nullable=False),
+        sa.Column("api_key_encrypted", sa.Text(), nullable=False, server_default=""),
+        sa.Column("enabled", sa.Boolean(), nullable=False, server_default=sa.true()),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
+        sa.UniqueConstraint("tenant_id", "name", name="uq_llm_connection_tenant_name"),
+    )
+    op.create_index("ix_llm_connections_tenant_id", "llm_connections", ["tenant_id"])
+    op.create_table(
+        "llm_connection_models",
+        sa.Column("id", sa.Uuid(), primary_key=True, nullable=False),
+        sa.Column("tenant_id", sa.Uuid(), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("connection_id", sa.Uuid(), sa.ForeignKey("llm_connections.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("external_model_id", sa.String(length=200), nullable=False),
+        sa.Column("label", sa.String(length=120), nullable=False),
+        sa.Column("context_window", sa.Integer(), nullable=False, server_default="32768"),
+        sa.Column("supports_tools", sa.Boolean(), nullable=False, server_default=sa.true()),
+        sa.Column("enabled", sa.Boolean(), nullable=False, server_default=sa.true()),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
+        sa.UniqueConstraint(
+            "tenant_id", "connection_id", "external_model_id",
+            name="uq_llm_connection_model_external",
+        ),
+    )
+    op.create_index("ix_llm_connection_models_tenant_id", "llm_connection_models", ["tenant_id"])
+    op.create_index("ix_llm_connection_models_connection_id", "llm_connection_models", ["connection_id"])
+
     # ===== Row-Level Security =====
     apply_rls(op.execute)
 
@@ -1233,6 +1266,10 @@ def downgrade() -> None:
 
     # ===== undo Row-Level Security =====
     remove_rls(op.execute)
+
+    # ===== undo customer-managed model endpoints =====
+    op.drop_table("llm_connection_models")
+    op.drop_table("llm_connections")
 
     # ===== undo slack_conversations =====
     op.drop_index("ix_slack_conversations_tenant_id", table_name="slack_conversations")
@@ -1362,4 +1399,3 @@ def downgrade() -> None:
     op.drop_table("conversations")
     op.drop_index("ix_users_email", table_name="users")
     op.drop_table("users")
-

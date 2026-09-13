@@ -11,6 +11,90 @@ from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
+
+class _TenantLocalChatModel:
+    """Lazy model proxy whose endpoint and credential are resolved under RLS."""
+
+    def __init__(self, model_id: str, temperature: float, tools: Any = None, structured: tuple | None = None):
+        self._model_id = model_id
+        self._temperature = temperature
+        self._tools = tools
+        self._structured = structured
+
+    def bind_tools(self, tools: Any, **kwargs: Any) -> "_TenantLocalChatModel":
+        return _TenantLocalChatModel(self._model_id, self._temperature, (tools, kwargs), self._structured)
+
+    def with_structured_output(self, schema: Any, **kwargs: Any) -> "_TenantLocalChatModel":
+        return _TenantLocalChatModel(self._model_id, self._temperature, self._tools, (schema, kwargs))
+
+    def get_num_tokens(self, text: str) -> int:
+        return max(1, len(text) // 3)
+
+    def _apply_bindings(self, model: Any) -> Any:
+        if self._tools:
+            tools, tool_options = self._tools
+            model = model.bind_tools(tools, **tool_options)
+        if self._structured:
+            schema, schema_options = self._structured
+            model = model.with_structured_output(schema, **schema_options)
+        return model
+
+    async def _build(self) -> Any:
+        from sqlalchemy import select
+
+        from app.core.tenant_context import get_current_tenant
+        from app.db.session import tenant_scoped_session
+        from app.domains.connectors.service import decrypt_credentials
+        from app.domains.settings.routers.llm_connections import parse_local_model_key, validate_endpoint
+        from app.models import LLMConnection, LLMConnectionModel
+
+        model_uuid = parse_local_model_key(self._model_id)
+        tenant_id = get_current_tenant()
+        if model_uuid is None or tenant_id is None:
+            raise ValueError("The selected customer model is unavailable outside its tenant context.")
+        async with tenant_scoped_session() as session:
+            result = await session.execute(
+                select(LLMConnectionModel, LLMConnection)
+                .join(LLMConnection, LLMConnection.id == LLMConnectionModel.connection_id)
+                .where(LLMConnectionModel.id == model_uuid,
+                       LLMConnectionModel.tenant_id == tenant_id,
+                       LLMConnectionModel.enabled.is_(True),
+                       LLMConnection.enabled.is_(True))
+            )
+            row = result.first()
+            if row is None:
+                raise ValueError("The selected customer model is disabled or no longer available.")
+            model_row, connection = row
+            encrypted_key = connection.api_key_encrypted
+            base_url = connection.base_url
+            external_model_id = model_row.external_model_id
+            supports_tools = model_row.supports_tools
+        if not encrypted_key:
+            raise ValueError("The customer model connection has no API key. Update the connection credentials.")
+        if self._tools and not supports_tools:
+            raise ValueError("This customer-hosted model is not configured to support agent tools.")
+        base_url = await validate_endpoint(base_url)
+        api_key = decrypt_credentials(encrypted_key).get("api_key", "")
+        if not api_key:
+            raise ValueError("The customer model connection has no API key. Update the connection credentials.")
+        model = ChatLiteLLM(
+            model=f"openai/{external_model_id}",
+            api_base=base_url,
+            api_key=api_key,
+            temperature=self._temperature,
+            request_timeout=settings.llm_timeout,
+            max_retries=settings.llm_max_retries,
+        )
+        model = self._apply_bindings(model)
+        return _ConcurrencyLimitedChatModel(model, _api_semaphore, self._model_id)
+
+    async def ainvoke(self, messages: Any, **kwargs: Any) -> Any:
+        return await (await self._build()).ainvoke(messages, **kwargs)
+
+    async def astream(self, messages: Any, **kwargs: Any) -> AsyncIterator[Any]:
+        async for chunk in (await self._build()).astream(messages, **kwargs):
+            yield chunk
+
 def _register_scaleway_tool_support() -> None:
     """Tell LiteLLM that Scaleway models accept `tools`."""
     import litellm
@@ -125,6 +209,8 @@ def get_chat_model(
     Raises:
         ValueError: If the model is not in the catalogue
     """
+    if model.startswith("local:"):
+        return _TenantLocalChatModel(model, temperature)  # type: ignore[return-value]
     entry = get_entry(model)
     if entry is None:
         raise ValueError(
@@ -212,15 +298,32 @@ async def resolve_agent_model(model_id: str) -> str:
     from app.core.tenant_context import get_current_tenant
     from app.core.tenant_settings_cache import get_tenant_runtime
     from app.db.session import tenant_scoped_session
+    from app.domains.settings.routers.llm_connections import parse_local_model_key
+    from app.models import LLMConnection, LLMConnectionModel
+    from sqlalchemy import select
 
     tenant_id = get_current_tenant()
     if tenant_id is None:
         return model_id
 
+    local_model_id = parse_local_model_key(model_id)
     async with tenant_scoped_session() as session:
         runtime = await get_tenant_runtime(session, tenant_id)
+        if local_model_id is not None:
+            local_model = await session.scalar(
+                select(LLMConnectionModel.id)
+                .join(LLMConnection, LLMConnection.id == LLMConnectionModel.connection_id)
+                .where(
+                    LLMConnectionModel.id == local_model_id,
+                    LLMConnectionModel.tenant_id == tenant_id,
+                    LLMConnectionModel.enabled.is_(True),
+                    LLMConnection.enabled.is_(True),
+                )
+            )
+            if local_model is not None:
+                return model_id
 
-    if is_model_allowed(model_id, runtime.sovereignty_profile, runtime.include_sovereign_models):
+    if local_model_id is None and is_model_allowed(model_id, runtime.sovereignty_profile, runtime.include_sovereign_models):
         return model_id
 
     fallback = cheapest_model_id(runtime.sovereignty_profile)

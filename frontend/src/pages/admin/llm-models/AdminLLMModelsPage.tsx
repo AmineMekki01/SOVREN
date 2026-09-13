@@ -6,6 +6,7 @@ import { api, type LLMSettings, type ModelOption, type SovereigntyProfile, type 
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
 import Segmented from "@/components/ui/Segmented";
 import { Table, THead, TH, TRow, TCell } from "@/components/ui/Table";
+import LLMConnectionsPanel from "./LLMConnectionsPanel";
 
 
 function getSovereigntyOptions(t: TFunction): {
@@ -230,6 +231,15 @@ export default function AdminLLMModels() {
           onChange={(v) => setTab(v as "settings" | "guide")}
         />
       </div>
+
+      {tab === "settings" && (
+        <LLMConnectionsPanel
+          t={t}
+          onModelsChanged={() => {
+            void api.listModels({ all: true }).then(setModels);
+          }}
+        />
+      )}
 
       {tab === "guide" ? (
         <ModelGuide models={models} t={t} />

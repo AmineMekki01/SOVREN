@@ -26,7 +26,7 @@ from app.domains.agents.content import as_text
 from app.domains.agents.context import (
     auto_select_mode,
     get_mode_profile,
-    resolve_context_window,
+    resolve_runtime_context_window,
     trim_history,
 )
 from app.domains.agents.llm import get_chat_model, resolve_agent_model, resolve_internal_model
@@ -222,7 +222,6 @@ def _build_standard_agent_node(
     llm = get_chat_model(model or spec.default_model)
     prompt = system_prompt or spec.system_prompt or _FALLBACK_PROMPT
     model_name = model or spec.default_model
-    context_window = resolve_context_window(model_name)
 
     agent_tools = []
     configured_tools = (settings_map or {}).get(spec.slug, {}).get("tool_definitions", {})
@@ -352,7 +351,7 @@ def _build_standard_agent_node(
         effective_llm = llm
         effective_tools_llm = llm_with_tools
         effective_model_name = model_name
-        effective_window = context_window
+        effective_window = await resolve_runtime_context_window(model_name)
 
         compliant_model_name = await resolve_agent_model(effective_model_name)
         if compliant_model_name != effective_model_name:
@@ -361,7 +360,7 @@ def _build_standard_agent_node(
             effective_tools_llm = (
                 effective_llm.bind_tools(agent_tools) if agent_tools else effective_llm
             )
-            effective_window = resolve_context_window(effective_model_name)
+            effective_window = await resolve_runtime_context_window(effective_model_name)
 
         system_msg = SystemMessage(content=dynamic_prompt)
         system_tokens = effective_llm.get_num_tokens(system_msg.content or "")

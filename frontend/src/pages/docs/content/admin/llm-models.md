@@ -13,6 +13,14 @@ This page controls tenant-wide model policy: which models are allowed at all, an
 
 Click **Save Settings** to apply changes.
 
+## Your model endpoints
+
+Tenant admins can connect a model endpoint operated by their organization. It must expose the OpenAI-compatible API, be reachable by Sovren over public HTTPS, and resolve only to public IP addresses. Enter the endpoint's `/v1` URL and its API key; the key is encrypted when stored. The endpoint receives prompts sent to agents using its models.
+
+After saving, click **Test** to check the connection and list the model IDs reported by the endpoint. Select a model, give it a display name and context window, then click **Add model**. It will appear in the model picker when you create or edit an agent. Use **Test** again to refresh the endpoint's model list, or delete the connection to remove its models from agent settings.
+
+Private-network and laptop-only endpoints cannot be reached by the hosted Sovren service. They need a customer-managed public gateway or HTTPS proxy.
+
 ## Guide tab
 
 A read-only reference table of every model available to the tenant: jurisdiction, context window, max output, and credit cost at each reasoning depth (Quick, Mid, Deep; see the [User Guide](/docs/user/getting-started) for what those mean in chat). A checkbox toggles whether web-search cost is included in the displayed cost columns. Models the current sovereignty profile excludes are shown dimmed with a "Not Selectable" badge, rather than hidden. This helps you see what changing the profile would unlock.

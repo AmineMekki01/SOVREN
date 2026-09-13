@@ -13,6 +13,14 @@ Cette page contrôle la politique de modèles à l'échelle du tenant : quels mo
 
 Cliquez sur **Enregistrer les paramètres** pour appliquer les changements.
 
+## Vos points de terminaison de modèles
+
+Les administrateurs du tenant peuvent connecter un point de terminaison de modèle géré par leur organisation. Il doit exposer l'API compatible OpenAI, être accessible par Sovren en HTTPS public et ne résoudre que vers des adresses IP publiques. Saisissez l'URL `/v1` et la clé API ; celle-ci est chiffrée lors de son stockage. Le point de terminaison reçoit les prompts envoyés aux agents qui utilisent ses modèles.
+
+Après l'enregistrement, cliquez sur **Tester** pour vérifier la connexion et afficher les ID de modèles renvoyés par le point de terminaison. Choisissez un modèle, indiquez son nom affiché et sa fenêtre de contexte, puis cliquez sur **Ajouter le modèle**. Il apparaîtra dans le sélecteur de modèles lors de la création ou de la modification d'un agent. Utilisez de nouveau **Tester** pour actualiser la liste, ou supprimez la connexion pour retirer ses modèles des paramètres des agents.
+
+Le service Sovren hébergé ne peut pas accéder aux points de terminaison sur un réseau privé ou un ordinateur portable. Ils nécessitent une passerelle publique ou un proxy HTTPS géré par le client.
+
 ## Onglet Guide
 
 Un tableau de référence en lecture seule de chaque modèle disponible pour le tenant : juridiction, fenêtre de contexte, sortie maximale, et coût en crédits à chaque profondeur de raisonnement (Rapide, Intermédiaire, Approfondi ; voir le [Guide utilisateur](/docs/user/getting-started) pour ce que cela signifie dans le chat). Une case à cocher permet d'inclure ou non le coût de recherche web dans les colonnes de coût affichées. Les modèles exclus par le profil de souveraineté actuel sont affichés grisés avec un badge « Non sélectionnable », plutôt que masqués. Cela permet de voir ce que changer de profil débloquerait.

@@ -27,10 +27,49 @@ def resolve_context_window(model_name: str) -> int:
     Raises:
         ValueError: If the model is not in the catalogue.
     """
+    if model_name.startswith("local:"):
+        return 32_768
     entry = get_entry(model_name)
     if entry is not None:
         return entry.context_window
     raise ValueError(f"Unknown model '{model_name}' — no context window configured")
+
+
+async def resolve_runtime_context_window(model_name: str) -> int:
+    """Resolve the tenant-configured window for a customer-hosted model."""
+    if not model_name.startswith("local:"):
+        return resolve_context_window(model_name)
+
+    import uuid
+
+    from sqlalchemy import select
+
+    from app.core.tenant_context import get_current_tenant
+    from app.db.session import tenant_scoped_session
+    from app.models import LLMConnection, LLMConnectionModel
+
+    tenant_id = get_current_tenant()
+    try:
+        model_id = uuid.UUID(model_name.removeprefix("local:"))
+    except ValueError as exc:
+        raise ValueError(f"Unknown model '{model_name}' — invalid customer model id") from exc
+    if tenant_id is None:
+        raise ValueError("Customer-hosted models require an active tenant context")
+    async with tenant_scoped_session() as session:
+        result = await session.execute(
+            select(LLMConnectionModel.context_window)
+            .join(LLMConnection, LLMConnection.id == LLMConnectionModel.connection_id)
+            .where(
+                LLMConnectionModel.id == model_id,
+                LLMConnectionModel.tenant_id == tenant_id,
+                LLMConnectionModel.enabled.is_(True),
+                LLMConnection.enabled.is_(True),
+            )
+        )
+        context_window = result.scalar_one_or_none()
+    if context_window is None:
+        raise ValueError("The selected customer-hosted model is disabled or unavailable")
+    return context_window
 
 
 @dataclass(frozen=True)

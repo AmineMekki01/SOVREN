@@ -11,7 +11,7 @@ Internal AI platform for company use. A chat interface backed by LangGraph agent
 - **Agent engine:** LangGraph with PostgreSQL checkpointing
 - **Vector store:** Qdrant (dense + keyword search combined, then reranked)
 - **Task queue:** Celery with Redis
-- **LLMs:** OpenAI models, plus optional local models through Ollama
+- **LLMs:** OpenAI models plus tenant-configured, OpenAI-compatible customer endpoints
 - **Infra:** Docker Compose
 
 ## Architecture
@@ -56,7 +56,6 @@ Internal AI platform for company use. A chat interface backed by LangGraph agent
 | `postgres` | Primary database | 5433 |
 | `qdrant` | Vector database | 6333 |
 | `redis` | Celery broker/cache | 6379 |
-| `ollama` | Optional local LLM runtime | 11434 |
 | `backend` | FastAPI app | 8000 |
 | `frontend` | Vite dev server | 5173 |
 | `celery-worker` | Background task worker | - |
@@ -79,12 +78,13 @@ Internal AI platform for company use. A chat interface backed by LangGraph agent
    ```bash
    docker compose exec backend uv run alembic upgrade head
    ```
-   If migrations were already applied before a schema change landed, `upgrade head` does nothing (Alembic thinks the single migration is already done). Reset with:
+   This pre-launch development repo intentionally keeps one baseline migration, `backend/alembic/versions/0001_initial_schema.py`, and edits it in place. If your local database already applied the baseline before a schema change, `upgrade head` does not re-run it. To rebuild a disposable dev database, reset it with:
    ```bash
    docker compose exec backend uv run alembic downgrade base
    docker compose exec backend uv run alembic upgrade head
    docker compose restart backend
    ```
+   **Downgrading drops the application tables and their data.** If your dev database already has the customer-model tables from the short-lived `0002` migration and only its Alembic revision marker is stale, do not downgrade: after confirming those tables exist, run `docker compose exec backend uv run alembic stamp --purge 0001` to update the marker without changing the schema or data.
 
 4. **Seed demo data (optional, first time only):**
    ```bash
@@ -102,5 +102,6 @@ Internal AI platform for company use. A chat interface backed by LangGraph agent
 - **Memory:** a single switch per agent (see Architecture above).
 - **Knowledge sources:** synced document sets stored in Qdrant, scoped to specific agents.
 - **Connectors:** saved, encrypted credentials for Notion, Google Drive, S3 and Jira.
+- **Customer model endpoints:** tenant admins can connect a customer-operated OpenAI-compatible endpoint over public HTTPS with an API key, test it, and add its models to agent settings. See the [LLM Models admin guide](/docs/admin/llm-models).
 - **Context modes:** chat supports `quick`, `mid`, and `deep` modes, adjusting how much is retrieved and how large the token budget is.
 - **Agent versioning:** agents are edited as a draft and published; every published version is kept and can be restored.
