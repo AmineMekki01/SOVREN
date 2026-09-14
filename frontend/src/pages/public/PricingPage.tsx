@@ -1,5 +1,15 @@
 import { Link } from "react-router-dom";
-import { ArrowRight, CheckCircle2, Coins, Lock, MessageSquare, Search, ShieldCheck, Unlock } from "lucide-react";
+import {
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  Coins,
+  Cpu,
+  Gauge,
+  Search,
+  Server,
+  ShieldCheck,
+} from "lucide-react";
 
 import MarketingLayout from "@/pages/public/MarketingChrome";
 import { useLang } from "@/lib/i18n";
@@ -32,69 +42,92 @@ function IconBadge({ icon: Icon }: { icon: typeof Coins }) {
 export default function PricingPage() {
   const { t } = useLang();
 
-  const consumers = [
+  const enterpriseFeatures = [
+    t({
+      fr: "Création, publication et exécution d'agents pour toute l'organisation",
+      en: "Build, publish, and run agents across the organization",
+    }),
+    t({
+      fr: "Utilisateurs sans tarification par siège, avec rôles et journal d'audit",
+      en: "Users without per-seat pricing, with roles and an audit log",
+    }),
+    t({
+      fr: "Authentification d'entreprise, sources de connaissances et workflows",
+      en: "Enterprise authentication, knowledge sources, and workflows",
+    }),
+    t({
+      fr: "Cloud mutualisé géré par Sovren et hébergé en France",
+      en: "Sovren-managed shared cloud hosted in France",
+    }),
+    t({
+      fr: "Connexion sécurisée à vos propres modèles via une API HTTPS publique",
+      en: "Secure connection to your own models through a public HTTPS API",
+    }),
+  ];
+
+  const creditRules = [
     {
-      icon: MessageSquare,
-      title: t({ fr: "Messages", en: "Messages" }),
+      icon: Coins,
+      title: t({ fr: "Modèles gérés par Sovren", en: "Sovren-managed models" }),
       body: t({
-        fr: "Chaque message consomme des crédits selon le coût réel du modèle utilisé, pas un forfait fixe par message. Un modèle économique coûte une fraction d'un modèle frontier pour la même conversation.",
-        en: "Each message spends credits based on the real cost of the model used, not a flat per-message fee. An economy model costs a fraction of a frontier model for the same conversation.",
+        fr: "Les crédits suivent l'usage réel du modèle : tokens d'entrée, tokens de sortie et modèle sélectionné. Un modèle moins coûteux utilise moins de crédits.",
+        en: "Credits follow actual model usage: input tokens, output tokens, and the selected model. A lower-cost model uses fewer credits.",
       }),
     },
     {
       icon: Search,
-      title: t({ fr: "Recherche web", en: "Web search" }),
+      title: t({ fr: "Outils et services payants", en: "Paid tools and services" }),
       body: t({
-        fr: "Un coût fixe et faible par recherche, quel que soit le modèle. C'est ce que notre fournisseur nous facture, répercuté sans marge cachée.",
-        en: "A small, flat cost per search, regardless of model. That's what our search provider actually charges us, passed through with no hidden markup.",
+        fr: "La recherche web, l'OCR, l'exécution de code, les embeddings et les autres services facturés par un fournisseur utilisent également des crédits.",
+        en: "Web search, OCR, code execution, embeddings, and other provider-billed services also use credits.",
       }),
     },
     {
-      icon: ShieldCheck,
-      title: t({ fr: "Tout le reste : gratuit", en: "Everything else: free" }),
+      icon: Cpu,
+      title: t({ fr: "Vos propres modèles", en: "Your own models" }),
       body: t({
-        fr: "Naviguer, configurer des agents, consulter l'historique et gérer des utilisateurs ne consomment pas non plus de crédits.",
-        en: "Browsing, configuring agents, viewing history, and managing users don't spend credits either.",
+        fr: "Les tokens d'un modèle connecté et payé directement par votre entreprise ne consomment aucun crédit Sovren. Les outils payants fournis par Sovren restent facturés à l'usage.",
+        en: "Tokens from a model connected and paid for directly by your company use no Sovren credits. Sovren-provided paid tools remain usage-billed.",
       }),
     },
   ];
 
-  const budgetSteps = [
-    { eur: 150, credits: "15 000" },
-    { eur: 300, credits: "30 000" },
-    { eur: 600, credits: "60 000" },
+  const dedicatedFeatures = [
+    t({ fr: "Infrastructure réservée à une seule entreprise", en: "Infrastructure reserved for one company" }),
+    t({
+      fr: "Déploiement dans un environnement Sovren dédié ou dans votre cloud/VPC",
+      en: "Deployment in a dedicated Sovren environment or in your cloud/VPC",
+    }),
+    t({ fr: "Réseaux privés vers vos modèles et vos données", en: "Private networking to your models and data" }),
+    t({
+      fr: "Capacité, rétention, support et engagements de service sur mesure",
+      en: "Custom capacity, retention, support, and service commitments",
+    }),
   ];
-
-  const sovereigntyRanges = [
-    { tier: t({ fr: "Souverain UE", en: "EU-Sovereign" }), min: 7, max: 77 },
-    { tier: t({ fr: "Frontier", en: "Frontier" }), min: 52, max: 515 },
-  ];
-  const rangeScaleMax = Math.max(...sovereigntyRanges.map((r) => r.max));
 
   return (
     <MarketingLayout>
-      {/* ── Hero ── */}
       <Section className="!pt-16 sm:!pt-24">
         <div className="sov-reveal max-w-3xl">
-          <p className="sov-mark">{t({ fr: "Tarification", en: "Pricing" })}</p>
+          <p className="sov-mark">{t({ fr: "Tarification entreprise", en: "Enterprise pricing" })}</p>
           <h1 className="font-display mt-5 text-[2.5rem] leading-[1.08] tracking-tight text-primary sm:text-[3.25rem]">
             {t({
-              fr: "Vous payez ce que le modèle consomme réellement. Rien d'autre.",
-              en: "You pay for what the model actually uses. Nothing else.",
+              fr: "Une plateforme pour toute l'entreprise. Un usage qui évolue avec vous.",
+              en: "One platform for the whole company. Usage that scales with you.",
             })}
           </h1>
-          <p className="sov-muted mt-7 max-w-xl text-base leading-relaxed sm:text-lg">
+          <p className="sov-muted mt-7 max-w-2xl text-base leading-relaxed sm:text-lg">
             {t({
-              fr: "Un abonnement du montant de votre choix, à partir de 150 € par mois. Aucun siège, aucun forfait par utilisateur.",
-              en: "A subscription set to whatever amount you choose, starting from €150 a month. No seats, no per-user fees.",
+              fr: "Enterprise Cloud démarre à 2 000 € par mois et par organisation, avec 150 € d'usage IA inclus. Aucun tarif par utilisateur.",
+              en: "Enterprise Cloud starts at €2,000 per month, per organization, with €150 of AI usage included. No per-user pricing.",
             })}
           </p>
 
           <div className="mt-8 flex flex-wrap items-center gap-2.5">
             {[
+              t({ fr: "15 000 crédits inclus", en: "15,000 credits included" }),
               t({ fr: "0,01 € = 1 crédit", en: "€0.01 = 1 credit" }),
-              t({ fr: "À partir de 150 €/mois", en: "From €150/month" }),
-              t({ fr: "Sans frais cachés", en: "No hidden fees" }),
+              t({ fr: "Dépassement plafonné", en: "Capped overage" }),
             ].map((chip) => (
               <span
                 key={chip}
@@ -110,191 +143,223 @@ export default function PricingPage() {
               to="/request-access"
               className="group inline-flex items-center gap-2 rounded-full bg-brand px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
             >
-              {t({ fr: "Demander un accès", en: "Request access" })}
+              {t({ fr: "Parler à Sovren", en: "Talk to Sovren" })}
               <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
             </Link>
           </div>
         </div>
       </Section>
 
-      {/* ── What spends credits ── */}
       <Section>
         <SectionHead
-          mark={t({ fr: "Ce qui consomme des crédits", en: "What spends credits" })}
-          title={t({ fr: "Trois choses. Rien de plus.", en: "Three things. Nothing more." })}
-        />
-        <div className="mt-10 grid gap-6 sm:grid-cols-3">
-          {consumers.map((c) => (
-            <div key={c.title} className="sov-card rounded-2xl p-6">
-              <IconBadge icon={c.icon} />
-              <h3 className="font-display mt-5 text-lg leading-snug text-primary">{c.title}</h3>
-              <p className="sov-muted mt-2 text-sm leading-relaxed">{c.body}</p>
-            </div>
-          ))}
-        </div>
-      </Section>
-
-      {/* ── Choose your budget ── */}
-      <Section>
-        <SectionHead
-          mark={t({ fr: "Votre offre", en: "Your plan" })}
-          title={t({
-            fr: "Le montant mensuel de votre choix, à partir de 150 €.",
-            en: "Any monthly amount you choose, starting at €150.",
-          })}
+          mark="Enterprise Cloud"
+          title={t({ fr: "Un abonnement pour toute l'organisation.", en: "One subscription for the organization." })}
           body={t({
-            fr: "Pas de paliers imposés à comparer. Dites-nous combien vous voulez dépenser chaque mois, et nous fixons votre allocation de crédits en conséquence, au même taux de 0,01 € par crédit, que vous dépensiez 150 € ou 5 000 €.",
-            en: "No fixed tiers to compare. Tell us what you want to spend each month and we set your credit allowance to match, at the same €0.01-per-credit rate whether you spend €150 or €5,000.",
+            fr: "La plateforme et l'usage sont séparés : votre abonnement couvre le produit, la sécurité et l'exploitation ; les crédits couvrent les services IA consommés.",
+            en: "Platform and usage are separated: your subscription covers the product, security, and operations; credits cover the AI services you consume.",
           })}
         />
 
-        <div className="mt-10 grid gap-5 sm:grid-cols-3">
-          {budgetSteps.map((s, i) => (
-            <div
-              key={s.eur}
-              className="sov-card rounded-2xl p-7"
-              style={i === 0 ? { borderColor: "var(--sov-seal)", boxShadow: "0 1px 40px var(--sov-wash)" } : undefined}
+        <div className="sov-card mt-10 grid overflow-hidden rounded-2xl lg:grid-cols-[0.9fr_1.1fr]">
+          <div className="p-7 sm:p-9" style={{ background: "var(--sov-wash)" }}>
+            <p className="sov-mark sov-seal-text">Enterprise Cloud</p>
+            <div className="mt-5 flex items-end gap-2">
+              <span className="font-display text-4xl text-primary">
+                {t({ fr: "2 000 €", en: "€2,000" })}
+              </span>
+              <span className="sov-muted pb-1 text-sm">/{t({ fr: "mois", en: "month" })}</span>
+            </div>
+            <p className="sov-muted mt-2 text-sm">
+              {t({ fr: "À partir de · hors TVA · par organisation", en: "Starting price · excluding tax · per organization" })}
+            </p>
+
+            <div className="sov-rule mt-7 pt-6">
+              <p className="text-sm font-medium text-primary">
+                {t({ fr: "150 € / 15 000 crédits inclus chaque mois", en: "€150 / 15,000 credits included each month" })}
+              </p>
+              <p className="sov-muted mt-2 text-sm leading-relaxed">
+                {t({
+                  fr: "Engagement annuel, avec facturation mensuelle, trimestrielle ou annuelle. Contrats américains à partir de 2 250 $ par mois.",
+                  en: "Annual agreement with monthly, quarterly, or annual invoicing. US contracts start at $2,250 per month.",
+                })}
+              </p>
+            </div>
+
+            <Link
+              to="/request-access"
+              className="group mt-7 inline-flex items-center gap-2 rounded-full bg-brand px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
             >
-              {i === 0 && (
-                <span
-                  className="font-mark inline-block rounded-full px-2.5 py-1 text-[10px] uppercase tracking-[0.16em]"
-                  style={{ background: "var(--sov-seal-soft)", color: "var(--sov-seal)" }}
-                >
-                  {t({ fr: "Point de départ", en: "Starting point" })}
-                </span>
-              )}
-              <p className="font-display mt-4 text-3xl text-primary">
-                <span>€{s.eur}</span>
-                <span className="sov-muted text-base">/{t({ fr: "mois", en: "mo" })}</span>
-              </p>
-              <p className="sov-muted mt-2 text-sm">
-                {t({ fr: `→ ${s.credits} crédits/mois`, en: `→ ${s.credits} credits/mo` })}
-              </p>
-            </div>
-          ))}
-        </div>
-        <p className="sov-muted mt-5 text-sm">
-          {t({
-            fr: "…ou tout montant entre ces paliers, ou au-dessus. Le prix suit exactement ce que vous choisissez.",
-            en: "…or anything in between, or above. The price follows exactly what you choose.",
-          })}
-        </p>
-      </Section>
-
-      {/* ── Overage ── */}
-      <Section>
-        <SectionHead
-          mark={t({ fr: "Dépassement", en: "Running over" })}
-          title={t({
-            fr: "Vous décidez ce qui se passe une fois le plafond atteint.",
-            en: "You decide what happens once you hit your cap.",
-          })}
-        />
-        <div className="mt-10 grid gap-6 sm:grid-cols-2">
-          <div className="sov-card rounded-2xl p-7">
-            <IconBadge icon={Lock} />
-            <h3 className="font-display mt-5 text-xl leading-snug text-primary">
-              {t({ fr: "Dépassement désactivé par défaut", en: "Overage off by default" })}
-            </h3>
-            <p className="sov-muted mt-2.5 text-sm leading-relaxed">
-              {t({
-                fr: "Une fois vos crédits mensuels épuisés, les nouveaux messages sont mis en pause jusqu'au renouvellement, ou jusqu'à ce que vous augmentiez votre plan. Vous ne payez jamais un centime de plus que ce à quoi vous avez souscrit.",
-                en: "Once your monthly credits run out, new messages pause until renewal, or until you raise your plan. You're never billed a cent more than you signed up for.",
-              })}
-            </p>
+              {t({ fr: "Demander une proposition", en: "Request a proposal" })}
+              <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+            </Link>
           </div>
-          <div className="sov-card rounded-2xl p-7">
-            <IconBadge icon={Unlock} />
-            <h3 className="font-display mt-5 text-xl leading-snug text-primary">
-              {t({ fr: "Dépassement activé quand vous le souhaitez", en: "Overage on, whenever you want" })}
-            </h3>
-            <p className="sov-muted mt-2.5 text-sm leading-relaxed">
-              {t({
-                fr: "Continuez à travailler au-delà de vos crédits mensuels. L'usage supplémentaire est suivi en temps réel et facturé en fin de mois, exactement au même taux de 0,01 € par crédit que votre plan. Aucun tarif de pénalité.",
-                en: "Keep working past your monthly credits. Extra usage is tracked in real time and billed at the end of the month, at the exact same €0.01-per-credit rate as your plan. No penalty pricing.",
-              })}
-            </p>
-          </div>
-        </div>
 
-        <div className="sov-card-quiet mt-6 flex items-start gap-3 rounded-2xl p-5">
-          <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-brand" />
-          <p className="text-sm leading-relaxed text-primary">
-            {t({
-              fr: "Sans frais cachés : le dépassement coûte exactement ce que votre plan coûte déjà, par crédit. Ce que vous voyez est ce que vous payez.",
-              en: "No hidden fees: overage costs exactly what your plan already costs, per credit. What you see is what you pay.",
-            })}
-          </p>
+          <div className="p-7 sm:p-9">
+            <h3 className="font-display text-xl text-primary">
+              {t({ fr: "Inclus dans Enterprise Cloud", en: "Included with Enterprise Cloud" })}
+            </h3>
+            <ul className="mt-6 space-y-4">
+              {enterpriseFeatures.map((feature) => (
+                <li key={feature} className="flex items-start gap-3 text-sm leading-relaxed text-primary">
+                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-brand" aria-hidden="true" />
+                  <span>{feature}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
         </div>
       </Section>
 
-      {/* ── Illustrative cost by sovereignty tier ── */}
       <Section>
         <SectionHead
-          mark={t({ fr: "À titre indicatif", en: "For illustration" })}
-          title={t({
-            fr: "Crédits pour 100 messages, par niveau de souveraineté.",
-            en: "Credits per 100 messages, by sovereignty tier.",
-          })}
+          mark={t({ fr: "Crédits et usage", en: "Credits and usage" })}
+          title={t({ fr: "Vous payez l'IA utilisée, avec une limite choisie.", en: "Pay for the AI you use, with a limit you choose." })}
           body={t({
-            fr: "Chaque niveau va de son modèle le moins cher au plus cher : les modèles souverains UE restent économiques d'un bout à l'autre, tandis que les modèles frontier couvrent un éventail plus large. Le coût réel dans cette fourchette dépend aussi du mode de réponse (rapide, équilibré, approfondi) et de la configuration de chaque agent, visible en temps réel dans votre tableau de bord.",
-            en: "Each tier spans its cheapest to priciest model: EU-Sovereign stays economical end to end, while Frontier covers a much wider range. Where you land in that range also depends on response mode (quick, balanced, deep) and how each agent is configured, visible in real time on your usage dashboard.",
+            fr: "Les crédits sont une unité de facturation commune aux modèles et outils payants. Ils ne représentent pas un nombre fixe de messages.",
+            en: "Credits are one billing unit across paid models and tools. They do not represent a fixed number of messages.",
           })}
         />
 
-        <div className="mt-10 space-y-6">
-          {sovereigntyRanges.map((r) => (
-            <div key={r.tier}>
-              <div className="mb-1.5 flex items-baseline justify-between gap-4">
-                <span className="text-sm text-primary">{r.tier}</span>
-                <span className="font-mark tabular-nums sov-muted text-xs">
-                  ~{r.min}–{r.max} {t({ fr: "crédits", en: "credits" })}
-                </span>
-              </div>
-              <div className="h-2 w-full overflow-hidden rounded-full" style={{ background: "var(--sov-line)" }}>
-                <div
-                  className="h-full rounded-full bg-brand"
-                  style={{
-                    marginLeft: `${(r.min / rangeScaleMax) * 100}%`,
-                    width: `${Math.max(((r.max - r.min) / rangeScaleMax) * 100, 3)}%`,
-                  }}
-                />
-              </div>
-            </div>
+        <div className="mt-10 grid gap-6 md:grid-cols-3">
+          {creditRules.map((rule) => (
+            <article key={rule.title} className="sov-card rounded-2xl p-6">
+              <IconBadge icon={rule.icon} />
+              <h3 className="font-display mt-5 text-lg leading-snug text-primary">{rule.title}</h3>
+              <p className="sov-muted mt-2 text-sm leading-relaxed">{rule.body}</p>
+            </article>
           ))}
         </div>
       </Section>
 
-      {/* ── Close ── */}
+      <Section>
+        <SectionHead
+          mark={t({ fr: "Exemple mensuel", en: "Monthly example" })}
+          title={t({ fr: "Une facture lisible, même quand l'usage augmente.", en: "A clear invoice, even as usage grows." })}
+          body={t({
+            fr: "Voici le calcul pour une organisation qui utilise 1 000 € de services IA Sovren pendant le mois.",
+            en: "Here is the calculation for an organization that uses €1,000 of Sovren AI services during the month.",
+          })}
+        />
+
+        <div className="mt-10 grid gap-6 lg:grid-cols-[1fr_0.8fr]">
+          <div className="sov-card overflow-hidden rounded-2xl">
+            <dl className="p-7 sm:p-8">
+              <div className="flex items-center justify-between gap-6 py-3 first:pt-0">
+                <dt className="sov-muted text-sm">Enterprise Cloud</dt>
+                <dd className="font-mark text-sm tabular-nums text-primary">
+                  {t({ fr: "2 000 €", en: "€2,000" })}
+                </dd>
+              </div>
+              <div className="sov-rule flex items-center justify-between gap-6 py-3">
+                <dt className="sov-muted text-sm">{t({ fr: "Usage IA inclus", en: "Included AI usage" })}</dt>
+                <dd className="font-mark text-sm tabular-nums text-primary">
+                  {t({ fr: "150 €", en: "€150" })}
+                </dd>
+              </div>
+              <div className="sov-rule flex items-center justify-between gap-6 py-3">
+                <dt className="sov-muted text-sm">{t({ fr: "Usage supplémentaire facturé", en: "Additional usage billed" })}</dt>
+                <dd className="font-mark text-sm tabular-nums text-primary">
+                  {t({ fr: "850 €", en: "€850" })}
+                </dd>
+              </div>
+              <div className="sov-rule mt-2 flex items-end justify-between gap-6 pt-5">
+                <dt className="font-medium text-primary">{t({ fr: "Total mensuel", en: "Monthly total" })}</dt>
+                <dd className="font-display text-3xl tabular-nums text-primary">
+                  {t({ fr: "2 850 €", en: "€2,850" })}
+                </dd>
+              </div>
+            </dl>
+            <p className="sov-card-quiet sov-muted border-x-0 border-b-0 px-7 py-4 text-xs leading-relaxed sm:px-8">
+              {t({
+                fr: "Exemple hors TVA. Le montant réel dépend du modèle, des tokens, des outils utilisés et de votre plafond mensuel.",
+                en: "Example excludes tax. The actual amount depends on the model, tokens, tools used, and your monthly cap.",
+              })}
+            </p>
+          </div>
+
+          <div className="sov-card rounded-2xl p-7 sm:p-8">
+            <IconBadge icon={Gauge} />
+            <h3 className="font-display mt-5 text-xl leading-snug text-primary">
+              {t({ fr: "Le dépassement reste sous votre contrôle", en: "Overage stays under your control" })}
+            </h3>
+            <p className="sov-muted mt-3 text-sm leading-relaxed">
+              {t({
+                fr: "Le dépassement est désactivé par défaut. Une fois activé, vous définissez un plafond mensuel et recevez des alertes à 50 %, 80 % et 100 %. Au plafond, les nouveaux travaux payants sont mis en pause.",
+                en: "Overage is off by default. Once enabled, you set a monthly cap and receive alerts at 50%, 80%, and 100%. At the cap, new paid work pauses.",
+              })}
+            </p>
+            <div className="sov-card-quiet mt-5 flex items-start gap-3 rounded-xl p-4">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-brand" />
+              <p className="text-sm leading-relaxed text-primary">
+                {t({
+                  fr: "Le dépassement reste au même taux de 0,01 € par crédit. Aucun tarif de pénalité.",
+                  en: "Overage stays at the same €0.01-per-credit rate. No penalty rate.",
+                })}
+              </p>
+            </div>
+          </div>
+        </div>
+      </Section>
+
+      <Section>
+        <div className="sov-card grid overflow-hidden rounded-2xl lg:grid-cols-[0.75fr_1.25fr]">
+          <div className="p-7 sm:p-9" style={{ background: "var(--sov-wash)" }}>
+            <IconBadge icon={Server} />
+            <p className="sov-mark sov-seal-text mt-6">
+              {t({ fr: "Déploiement dédié", en: "Dedicated deployment" })}
+            </p>
+            <h2 className="font-display mt-4 text-3xl leading-[1.15] text-primary">
+              {t({ fr: "Disponible sur devis.", en: "Available by custom quote." })}
+            </h2>
+            <p className="sov-muted mt-4 text-sm leading-relaxed">
+              {t({
+                fr: "Pour les entreprises qui ne peuvent pas utiliser notre cloud mutualisé. Le prix dépend de l'infrastructure, du réseau privé, du support et des engagements demandés.",
+                en: "For organizations that cannot use our shared cloud. Pricing depends on the required infrastructure, private networking, support, and service commitments.",
+              })}
+            </p>
+          </div>
+
+          <div className="p-7 sm:p-9">
+            <ul className="space-y-4">
+              {dedicatedFeatures.map((feature) => (
+                <li key={feature} className="flex items-start gap-3 text-sm leading-relaxed text-primary">
+                  <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-brand" aria-hidden="true" />
+                  <span>{feature}</span>
+                </li>
+              ))}
+            </ul>
+            <Link
+              to="/request-access"
+              className="sov-card mt-7 inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm text-primary transition-colors hover:border-brand-border hover:bg-brand-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            >
+              {t({ fr: "Évaluer un déploiement dédié", en: "Discuss a dedicated deployment" })}
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
+        </div>
+      </Section>
+
       <Section className="!pb-4">
         <div
           className="sov-card rounded-2xl px-8 py-14 text-center sm:px-12"
           style={{ background: "linear-gradient(180deg, var(--sov-wash), transparent), var(--sov-surface)" }}
         >
           <h2 className="font-display mx-auto max-w-2xl text-3xl leading-[1.15] text-primary sm:text-4xl">
-            {t({ fr: "Vous voyez votre solde avant d'en manquer.", en: "You see your balance before you run out." })}
+            {t({ fr: "Construisons votre premier cas d'usage.", en: "Let’s scope your first use case." })}
           </h2>
           <p className="sov-muted mx-auto mt-4 max-w-xl text-sm leading-relaxed">
             {t({
-              fr: "Chaque organisation dispose d'un tableau de bord de crédits en temps réel et d'alertes configurables avant l'épuisement.",
-              en: "Every organisation gets a real-time credit dashboard and configurable alerts before running out.",
+              fr: "Nous cadrons les agents, les sources de données, les modèles, le volume attendu et les exigences de déploiement avant de vous proposer un contrat.",
+              en: "We scope the agents, data sources, models, expected volume, and deployment requirements before proposing a contract.",
             })}
           </p>
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-            <Link
-              to="/request-access"
-              className="group inline-flex items-center gap-2 rounded-full bg-brand px-6 py-3 text-sm font-medium text-white transition-colors hover:bg-brand-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-            >
-              {t({ fr: "Demander un accès", en: "Request access" })}
-              <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
-            </Link>
-            <Link
-              to="/home"
-              className="sov-card rounded-full px-5 py-2.5 text-sm text-primary transition-colors hover:border-brand-border hover:bg-brand-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-            >
-              {t({ fr: "Retour à l'accueil", en: "Back to home" })}
-            </Link>
-          </div>
+          <Link
+            to="/request-access"
+            className="group mt-8 inline-flex items-center gap-2 rounded-full bg-brand px-6 py-3 text-sm font-medium text-white transition-colors hover:bg-brand-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+          >
+            {t({ fr: "Demander une proposition", en: "Request a proposal" })}
+            <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+          </Link>
         </div>
       </Section>
     </MarketingLayout>

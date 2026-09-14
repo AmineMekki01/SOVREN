@@ -17,7 +17,7 @@ describe("PricingPage", () => {
     });
   });
 
-  it("renders the headline, credit-tier examples, and the request-access CTA", () => {
+  it("renders the enterprise offer, included usage, and proposal CTA", () => {
     render(
       <MemoryRouter>
         <PricingPage />
@@ -25,26 +25,55 @@ describe("PricingPage", () => {
     );
 
     expect(
-      screen.getByText("You pay for what the model actually uses. Nothing else.")
+      screen.getByText("One platform for the whole company. Usage that scales with you.")
     ).toBeInTheDocument();
-    expect(screen.getByText("EU-Sovereign")).toBeInTheDocument();
-    expect(screen.getByText("Frontier")).toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: /Request access/ })[0]).toHaveAttribute(
+    expect(screen.getAllByText("€2,000")).toHaveLength(2);
+    expect(screen.getByText("€150 / 15,000 credits included each month")).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: /Request a proposal/ })[0]).toHaveAttribute(
       "href",
       "/request-access"
     );
   });
 
-  it("shows the flexible-budget ladder starting at €150 and the overage comparison", () => {
+  it("shows metered overage, customer models, and the dedicated option", () => {
     render(
       <MemoryRouter>
         <PricingPage />
       </MemoryRouter>
     );
 
-    expect(screen.getByText("€150")).toBeInTheDocument();
-    expect(screen.getByText("Starting point")).toBeInTheDocument();
-    expect(screen.getByText("Overage off by default")).toBeInTheDocument();
-    expect(screen.getByText("Overage on, whenever you want")).toBeInTheDocument();
+    expect(screen.getByText("Your own models")).toBeInTheDocument();
+    expect(screen.getByText("Additional usage billed")).toBeInTheDocument();
+    expect(screen.getByText("Overage stays under your control")).toBeInTheDocument();
+    expect(screen.getByText("Available by custom quote.")).toBeInTheDocument();
+    expect(screen.queryByText("Starting point")).not.toBeInTheDocument();
+  });
+
+  it("renders the complete pricing offer in French", () => {
+    vi.mocked(useLang).mockReturnValue({
+      lang: "fr",
+      setLang: vi.fn(),
+      t: ((pair: Record<"fr" | "en", unknown>) => pair.fr) as ReturnType<typeof useLang>["t"],
+    });
+
+    render(
+      <MemoryRouter>
+        <PricingPage />
+      </MemoryRouter>
+    );
+
+    expect(
+      screen.getByText("Une plateforme pour toute l'entreprise. Un usage qui évolue avec vous.")
+    ).toBeInTheDocument();
+    expect(screen.getAllByText("2 000 €")).toHaveLength(2);
+    expect(screen.getByText("2 850 €")).toBeInTheDocument();
+    expect(screen.getByText("150 € / 15 000 crédits inclus chaque mois")).toBeInTheDocument();
+    expect(screen.getByText("Usage supplémentaire facturé")).toBeInTheDocument();
+    expect(screen.getByText("Vos propres modèles")).toBeInTheDocument();
+    expect(screen.getByText("Disponible sur devis.")).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: /Demander une proposition/ })[0]).toHaveAttribute(
+      "href",
+      "/request-access"
+    );
   });
 });
