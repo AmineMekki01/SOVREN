@@ -1,10 +1,6 @@
 """Tests for the transactional email service (app.integrations.email)."""
 
-import pytest
-
 from app.integrations import email
-
-pytestmark = pytest.mark.asyncio
 
 
 async def test_send_user_invite_calls_send_with_the_invite_link(monkeypatch):

@@ -31,8 +31,6 @@ def _build_docx(build) -> bytes:
     doc.save(buf)
     return buf.getvalue()
 
-pytestmark = pytest.mark.asyncio
-
 
 async def test_parse_txt():
     text = await parse_upload(b"Hello World", "text/plain", "test.txt")

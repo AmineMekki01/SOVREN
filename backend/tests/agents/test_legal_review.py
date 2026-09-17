@@ -11,8 +11,6 @@ from app.domains.agents.legal_review import (
     run_legal_review,
 )
 
-pytestmark = pytest.mark.asyncio
-
 
 def test_clause_finding_requires_valid_verdict():
     with pytest.raises(ValueError):

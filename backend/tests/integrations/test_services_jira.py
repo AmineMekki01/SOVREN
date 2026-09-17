@@ -8,8 +8,6 @@ import pytest
 
 from app.integrations.jira import JiraService, adf_to_text, get_jira_service_from_connector
 
-pytestmark = pytest.mark.asyncio
-
 
 async def test_jira_request_uses_an_explicit_timeout_not_httpxs_5s_default():
     """httpx's own default (5s connect/read/write/pool) is too tight for Jira

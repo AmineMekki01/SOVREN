@@ -2,11 +2,7 @@
 no real sandbox-runner needed."""
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import pytest
-
 from app.domains.agents.services.sandbox_client import build_dataframe_refs, call_sandbox
-
-pytestmark = pytest.mark.asyncio
 
 
 async def test_call_sandbox_returns_parsed_response():

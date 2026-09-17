@@ -1,8 +1,10 @@
 """Tests for RAG service – mocked Qdrant/OpenAI to avoid external deps."""
 
-import pytest
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import app.domains.knowledge.rag as rag_module
+import app.main as main_module
 from app.domains.knowledge.rag import (
     COLLECTION_NAME,
     DENSE_DIM,
@@ -11,8 +13,6 @@ from app.domains.knowledge.rag import (
     _extract_source_url,
     _merge_small_chunks,
 )
-
-pytestmark = pytest.mark.asyncio
 
 
 def test_extract_source_url_found():
@@ -471,3 +471,39 @@ async def test_rag_get_source_metadata_paginates_using_qdrant_point_id_offset():
         second_call_offset = client.scroll.call_args_list[1].kwargs["offset"]
         assert first_call_offset is None
         assert second_call_offset == "point-id-cursor-123"
+
+
+async def test_lifespan_recreates_rag_service_after_shutdown(monkeypatch):
+    runtime = MagicMock()
+    runtime.startup = AsyncMock()
+    runtime.shutdown = AsyncMock()
+    ensure_collection = AsyncMock()
+    close = AsyncMock()
+
+    monkeypatch.setattr(main_module, "_check_model_credentials", lambda: None)
+    monkeypatch.setattr(main_module, "AgentRuntime", lambda: runtime)
+    monkeypatch.setattr(rag_module.RAGService, "ensure_collection", ensure_collection)
+    monkeypatch.setattr(rag_module.RAGService, "close", close)
+    monkeypatch.setattr(
+        "app.domains.agents.services.memory.ensure_memories_collection", AsyncMock()
+    )
+    monkeypatch.setattr(
+        "app.domains.usage.services.langfuse_admin.sync_model_pricing", lambda: None
+    )
+
+    app = SimpleNamespace(state=SimpleNamespace())
+    with patch("app.domains.knowledge.rag.AsyncQdrantClient"), \
+         patch("app.domains.knowledge.rag.ScalewayEmbeddings"), \
+         patch("app.domains.knowledge.rag.tiktoken.get_encoding", return_value=MagicMock()):
+        rag_module._reset_rag_service()
+        try:
+            async with main_module.lifespan(app):
+                first = app.state.rag
+            async with main_module.lifespan(app):
+                second = app.state.rag
+        finally:
+            rag_module._reset_rag_service()
+
+    assert second is not first
+    assert close.await_count == 2
+    assert runtime.shutdown.await_count == 2

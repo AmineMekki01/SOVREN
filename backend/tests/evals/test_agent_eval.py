@@ -94,7 +94,7 @@ async def test_create_eval_run(client, admin_headers, session_factory, monkeypat
     agent = await _seed_agent(session_factory)
     ts = await _seed_test_set(session_factory, agent)
 
-    async def fake_delay(*args, **kwargs):
+    def fake_delay(*args, **kwargs):
         pass
     monkeypatch.setattr("app.domains.evals.tasks.execute_eval_run.delay", fake_delay)
 
@@ -114,7 +114,7 @@ async def test_create_eval_run_is_rate_limited(client, admin_headers, session_fa
     agent = await _seed_agent(session_factory)
     ts = await _seed_test_set(session_factory, agent)
 
-    async def fake_delay(*args, **kwargs):
+    def fake_delay(*args, **kwargs):
         pass
     monkeypatch.setattr("app.domains.evals.tasks.execute_eval_run.delay", fake_delay)
 
@@ -344,7 +344,7 @@ async def test_delete_eval_test_not_found(client, admin_headers, session_factory
 async def test_create_eval_run_invalid_test_set_ids(client, admin_headers, session_factory, monkeypatch):
     await _seed_agent(session_factory)
 
-    async def fake_delay(*_args, **_kwargs):
+    def fake_delay(*_args, **_kwargs):
         pass
     monkeypatch.setattr("app.domains.evals.tasks.execute_eval_run.delay", fake_delay)
 

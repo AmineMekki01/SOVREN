@@ -2,7 +2,7 @@
 __pycache__/
 *.py[codz]
 *$py.class
-/docs/
+/docs/*
 
 backend/scripts/
 sandbox-runner/.workdirs/

@@ -2,8 +2,6 @@
 
 import uuid
 
-import pytest
-
 from app.models import (
     AgentSettings,
     Conversation,
@@ -13,8 +11,6 @@ from app.models import (
     User,
     UserRole,
 )
-
-pytestmark = pytest.mark.asyncio
 
 
 async def test_conversation_defaults(session_factory):

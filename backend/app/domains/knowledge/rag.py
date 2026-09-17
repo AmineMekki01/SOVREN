@@ -686,7 +686,8 @@ def get_rag_service() -> RAGService:
     return _rag_instance
 
 
-def _reset_rag_service() -> None:
-    """Clear the singleton instance. Intended for test isolation only."""
+def _reset_rag_service(instance: RAGService | None = None) -> None:
+    """Clear the singleton when no instance is specified or it is still current."""
     global _rag_instance
-    _rag_instance = None
+    if instance is None or _rag_instance is instance:
+        _rag_instance = None

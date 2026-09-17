@@ -4,8 +4,6 @@ import json
 
 import pytest
 
-pytestmark = pytest.mark.asyncio
-
 
 async def test_retrieve_tool(monkeypatch):
     from app.domains.agents import tools
@@ -201,7 +199,15 @@ async def test_retrieve_and_format_wraps_chunks_as_untrusted_content(monkeypatch
 
     assert text.startswith('<retrieved_content source="knowledge_base">')
     assert "Vacation policy is 25 days." in text
-    assert sources == [{"rank": 1, "title": "Doc 1", "id": "src1", "url": None}]
+    assert sources == [
+        {
+            "rank": 1,
+            "title": "Doc 1",
+            "id": "src1",
+            "url": None,
+            "download_url": "/api/knowledge/documents/src1/download",
+        }
+    ]
 
 
 async def test_retrieve_and_format_deduplicates_source_citations(monkeypatch):
@@ -222,7 +228,15 @@ async def test_retrieve_and_format_deduplicates_source_citations(monkeypatch):
 
     assert "[1] Doc 1" in text
     assert text.count("[1] Doc 1") == 2
-    assert sources == [{"rank": 1, "title": "Doc 1", "id": "src1", "url": None}]
+    assert sources == [
+        {
+            "rank": 1,
+            "title": "Doc 1",
+            "id": "src1",
+            "url": None,
+            "download_url": "/api/knowledge/documents/src1/download",
+        }
+    ]
 
 
 @pytest.mark.parametrize(

@@ -13,7 +13,7 @@ from app.core.config import settings
 from app.core.logging import configure_logging, get_logger
 from app.core.rate_limit import limiter
 from app.core.tenant_middleware import TenantMiddleware
-from app.domains.knowledge.rag import get_rag_service
+from app.domains.knowledge.rag import _reset_rag_service, get_rag_service
 
 configure_logging()
 logger = get_logger(__name__)
@@ -92,9 +92,14 @@ async def lifespan(app: FastAPI):
     except Exception:
         logger.exception("Langfuse model pricing sync failed at startup")
 
-    yield
-    await runtime.shutdown()
-    await rag.close()
+    try:
+        yield
+    finally:
+        try:
+            await runtime.shutdown()
+        finally:
+            await rag.close()
+            _reset_rag_service(rag)
 
 
 def create_app() -> FastAPI:

@@ -21,8 +21,6 @@ from app.domains.chat.routers.chat import _describe_tool_call, _step_payload_for
 from app.main import app as fastapi_app
 from app.models import AgentSettings
 
-pytestmark = pytest.mark.asyncio
-
 
 def test_describe_tool_call_extracts_search_query():
     assert _describe_tool_call("web_search", {"query": "vendor liability caps"}) == "vendor liability caps"

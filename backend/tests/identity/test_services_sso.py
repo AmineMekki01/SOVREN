@@ -1,10 +1,7 @@
 """Tests for app.domains.identity.sso for encryption helpers and OIDC discovery."""
 import httpx
-import pytest
 
 from app.domains.identity import sso
-
-pytestmark = pytest.mark.asyncio
 
 
 async def _no_sleep(*_a, **_kw):
