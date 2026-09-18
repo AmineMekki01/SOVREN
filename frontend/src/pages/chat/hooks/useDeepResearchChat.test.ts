@@ -137,10 +137,19 @@ describe("useDeepResearchChat", () => {
     const ws = MockWebSocket.instances[0];
 
     act(() => {
-      ws.emit({ type: "error", detail: "Budget exceeded" });
+      ws.emit({
+        type: "error",
+        detail: "Budget exceeded",
+        code: "credit_exhausted",
+        retryable: false,
+      });
     });
 
-    expect(onError).toHaveBeenCalledWith("Budget exceeded");
+    expect(onError).toHaveBeenCalledWith({
+      detail: "Budget exceeded",
+      code: "credit_exhausted",
+      retryable: false,
+    });
     expect(result.current.streaming).toBe(false);
   });
 
@@ -193,7 +202,11 @@ describe("useDeepResearchChat", () => {
     });
 
     expect(MockWebSocket.instances).toHaveLength(0);
-    expect(onError).toHaveBeenCalledWith("Could not start deep research: failed to authenticate.");
+    expect(onError).toHaveBeenCalledWith({
+      detail: "Could not start deep research: failed to authenticate.",
+      code: "authentication_required",
+      retryable: false,
+    });
     expect(result.current.streaming).toBe(false);
   });
 });

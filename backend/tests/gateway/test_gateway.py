@@ -236,6 +236,10 @@ async def test_mcp_without_key_fails(client):
     )
     assert res.status_code == 400
     assert res.json()["error"]["code"] == -32001
+    assert res.json()["error"]["data"] == {
+        "code": "authentication_required",
+        "retryable": False,
+    }
 
 
 async def test_document_download_requires_auth(client):

@@ -354,7 +354,8 @@ async def test_chat_stream_persists_rate_limit_error(client, auth_headers, chat_
     )
     assert res.status_code == 200
     assert "event: error" in res.text
-    assert "temporarily overloaded" in res.text
+    assert '"code": "provider_unavailable"' in res.text
+    assert '"retryable": true' in res.text
 
     async with session_factory() as session:
         result = await session.execute(
@@ -364,7 +365,7 @@ async def test_chat_stream_persists_rate_limit_error(client, auth_headers, chat_
         )
         msg = result.scalar_one()
         assert msg.status == "error"
-        assert msg.error_category == "rate_limit"
+        assert msg.error_category == "provider_unavailable"
         assert msg.trace_url == f"http://localhost:3000/trace/{msg.id.hex}"
 
 
@@ -407,7 +408,7 @@ async def test_chat_stream_persists_timeout_error(client, auth_headers, chat_env
         )
         msg = result.scalar_one()
         assert msg.status == "error"
-        assert msg.error_category == "timeout"
+        assert msg.error_category == "run_timed_out"
 
 
 async def test_chat_stream_persists_authentication_error(client, auth_headers, chat_env, monkeypatch, session_factory):
@@ -451,7 +452,7 @@ async def test_chat_stream_persists_authentication_error(client, auth_headers, c
         )
         msg = result.scalar_one()
         assert msg.status == "error"
-        assert msg.error_category == "authentication"
+        assert msg.error_category == "provider_unavailable"
 
 
 async def test_chat_stream_persists_unknown_error(client, auth_headers, chat_env, monkeypatch, session_factory):
@@ -487,7 +488,7 @@ async def test_chat_stream_persists_unknown_error(client, auth_headers, chat_env
         )
         msg = result.scalar_one()
         assert msg.status == "error"
-        assert msg.error_category == "unknown"
+        assert msg.error_category == "internal_error"
 
 
 async def test_regenerate_excludes_error_messages_from_llm_context(client, auth_headers, chat_env, monkeypatch, session_factory):
@@ -505,7 +506,7 @@ async def test_regenerate_excludes_error_messages_from_llm_context(client, auth_
         ))
         session.add(Message(
             id=uuid_mod.uuid4(), conversation_id=uuid_mod.UUID(convo["id"]), role="assistant",
-            content=error_content, status="error", error_category="unknown", agent_id="hr",
+            content=error_content, status="error", error_category="internal_error", agent_id="hr",
         ))
         session.add(Message(
             id=uuid_mod.uuid4(), conversation_id=uuid_mod.UUID(convo["id"]), role="user",

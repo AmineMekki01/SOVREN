@@ -119,8 +119,11 @@ async def validate_endpoint(base_url: str) -> str:
         raise HTTPException(status_code=422, detail="Customer model endpoints must use HTTPS on port 443.")
     try:
         await resolve_public_addresses(parsed.hostname, 443)
-    except UnsafeEndpointError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from None
+    except UnsafeEndpointError:
+        raise HTTPException(
+            status_code=422,
+            detail="The endpoint must resolve only to public network addresses.",
+        ) from None
     return parsed.geturl()
 
 

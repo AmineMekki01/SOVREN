@@ -41,6 +41,7 @@ from app.domains.agents.content import as_text
 from app.domains.agents.llm import get_chat_model
 from app.domains.agents.tools import web_search
 from app.core.tracing import trace_config
+from app.core.errors import classify_exception
 from app.domains.usage.services.token_tracker import record_usage as _record_token_usage
 
 logger = logging.getLogger(__name__)
@@ -754,7 +755,7 @@ async def run_deep_research(
             {"type": "progress", "step": "compressing"}
             {"type": "progress", "step": "writing_report"}
             {"type": "report", "content": "final report text"}
-            {"type": "error", "detail": "..."}
+            {"type": "error", "detail": "...", "code": "...", "retryable": false}
     """
     graph = build_deep_research_graph(config, checkpointer=checkpointer)
     graph_config = {"configurable": {"thread_id": thread_id}}
@@ -864,4 +865,4 @@ async def run_deep_research(
 
     except Exception as e:
         logger.exception("Deep research failed")
-        yield {"type": "error", "detail": str(e)}
+        yield {"type": "error", **classify_exception(e).payload()}

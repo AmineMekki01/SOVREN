@@ -20,7 +20,7 @@ async def _check_db() -> dict:
         return {"status": "ok"}
     except Exception as exc:
         logger.warning("DB health check failed: %s", exc)
-        return {"status": "error", "detail": str(exc)}
+        return {"status": "error", "detail": "Database unavailable"}
 
 
 async def _check_qdrant() -> dict:
@@ -32,7 +32,7 @@ async def _check_qdrant() -> dict:
         return {"status": "ok", "collections": len(collections.collections)}
     except Exception as exc:
         logger.warning("Qdrant health check failed: %s", exc)
-        return {"status": "error", "detail": str(exc)}
+        return {"status": "error", "detail": "Knowledge service unavailable"}
 
 
 async def _check_redis() -> dict:
@@ -47,7 +47,7 @@ async def _check_redis() -> dict:
         return {"status": "error", "detail": "Redis returned False for ping"}
     except Exception as exc:
         logger.warning("Redis health check failed: %s", exc)
-        return {"status": "error", "detail": str(exc)}
+        return {"status": "error", "detail": "Cache service unavailable"}
 
 
 @router.get("/health")

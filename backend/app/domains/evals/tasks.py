@@ -13,6 +13,7 @@ from app.models import (
 )
 from app.domains.agents.llm import resolve_eval_judge_model
 from app.domains.evals.runner import hash_agent_config, run_single_test, snapshot_agent_config
+from app.core.errors import ErrorCode, classify_exception
 from app.core.tenant_task import TenantTask
 
 logger = logging.getLogger(__name__)
@@ -49,6 +50,7 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
             if agent is None:
                 logger.error("Agent %s not found for eval run %s", run.agent_id, run_id)
                 run.status = "failed"
+                run.error_code = ErrorCode.AGENT_UNAVAILABLE.value
                 run.completed_at = datetime.now(timezone.utc)
                 await db.commit()
                 return
@@ -61,6 +63,7 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
                 agent.slug, agent.is_published, use_draft,
             )
             run.status = "running"
+            run.error_code = None
             run.started_at = datetime.now(timezone.utc)
             run.config_source = "draft" if use_draft else "published"
             run.config_hash = hash_agent_config(
@@ -89,6 +92,7 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
 
             if not tests:
                 run.status = "completed"
+                run.error_code = None
                 run.completed_at = datetime.now(timezone.utc)
                 await db.commit()
                 return
@@ -159,6 +163,7 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
 
             await db.commit()
             run.status = "completed"
+            run.error_code = None
             run.completed_at = datetime.now(timezone.utc)
             await db.commit()
 
@@ -166,12 +171,13 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
             if agent_after:
                 logger.info("Agent %s is_published=%s after eval run", agent_after.slug, agent_after.is_published)
 
-    except Exception:
+    except Exception as exc:
         logger.exception("Eval run %s failed", run_id)
         async with tenant_scoped_session() as db:
             run = await db.get(AgentEvalRun, uuid.UUID(run_id))
             if run:
                 run.status = "failed"
+                run.error_code = classify_exception(exc).code.value
                 run.completed_at = datetime.now(timezone.utc)
                 await db.commit()
 

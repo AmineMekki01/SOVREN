@@ -108,7 +108,8 @@ describe("MessageList", () => {
         content: "The AI service is temporarily overloaded. Please try again in a moment.",
         agent_id: "hr",
         status: "error",
-        error_category: "rate_limit",
+        error_category: "provider_unavailable",
+        error_retryable: true,
       },
     ];
     renderList({ messages });

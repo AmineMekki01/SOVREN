@@ -63,6 +63,7 @@ class AgentEvalRunOut(BaseModel):
     agent_id: uuid.UUID
     name: str
     status: str
+    error_code: str | None = None
     thresholds: dict[str, float]
     config_source: str = "published"
     agent_version_id: uuid.UUID | None = None

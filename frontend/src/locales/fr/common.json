@@ -219,6 +219,28 @@
       "sharedByFallback": "un collègue",
       "forkPoint": "Vos messages ci-dessous"
     },
+    "errors": {
+      "authentication_required": "Votre session a expiré. Reconnectez-vous pour continuer.",
+      "permission_denied": "Vous n’avez pas l’autorisation d’effectuer cette action.",
+      "tenant_context_missing": "Le contexte de votre organisation est absent. Reconnectez-vous ou contactez un administrateur.",
+      "agent_unavailable": "Cet agent est indisponible. Demandez à un administrateur de vérifier sa configuration.",
+      "knowledge_no_match": "Aucune information pertinente n’a été trouvée dans les sources de connaissances connectées.",
+      "knowledge_unavailable": "Le service de connaissances est temporairement indisponible. Réessayez.",
+      "provider_unavailable": "Le service d’IA est temporairement indisponible. Réessayez.",
+      "provider_configuration": "Le service d’IA n’est pas configuré correctement. Contactez un administrateur.",
+      "credit_exhausted": "Votre organisation n’a plus de crédits. Contactez un administrateur.",
+      "run_cancelled": "L’exécution a été annulée.",
+      "run_timed_out": "L’exécution a pris trop de temps. Réessayez.",
+      "tool_approval_required": "Cet outil nécessite une approbation avant son exécution.",
+      "tool_failed": "Un outil n’a pas pu terminer la demande. Réessayez.",
+      "invalid_request": "La demande n’a pas pu être traitée. Vérifiez-la et réessayez.",
+      "internal_error": "Une erreur s’est produite. Réessayez.",
+      "actionReauthenticate": "Connexion requise",
+      "actionPermission": "Accès supplémentaire requis",
+      "actionRetry": "Vous pouvez réessayer cette demande",
+      "actionConfiguration": "Configuration ou intervention d’un administrateur requise",
+      "actionReview": "Vérifiez la demande avant de continuer"
+    },
     "askUserCard": {
       "placeholder": "Tapez votre réponse...",
       "send": "Envoyer",

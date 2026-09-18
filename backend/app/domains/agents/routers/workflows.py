@@ -2,6 +2,7 @@
 version lifecycle per workflow, mirroring the AgentSettings draft-publish
 pattern in routers/admin.py."""
 
+import logging
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -38,8 +39,10 @@ from app.domains.agents.schemas.workflows import (
     WorkflowTestRunRequest,
     WorkflowTestRunResult,
 )
+
 from app.domains.agents.workflow_validation import MAX_WORKFLOWS_PER_AGENT, validate_workflow_definition
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin/agents", tags=["admin"])
 catalog_router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -247,7 +250,8 @@ async def save_agent_workflow_draft(
     try:
         validate_workflow_definition(body.definition, accessible_agent_slugs=accessible, accessible_tool_slugs=accessible_tools)
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        logger.warning("Rejected workflow definition: %s", exc)
+        raise HTTPException(status_code=422, detail="The workflow definition is invalid.") from exc
     assigned_agent_slugs = _validate_assigned_agents(body.assigned_agent_slugs, accessible)
 
     row = await _get_row(db, agent_slug, workflow_slug)
@@ -313,7 +317,8 @@ async def publish_agent_workflow(
         try:
             validate_workflow_definition(definition, accessible_agent_slugs=accessible, accessible_tool_slugs=accessible_tools)
         except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+            logger.warning("Rejected workflow draft: %s", exc)
+            raise HTTPException(status_code=422, detail="The workflow definition is invalid.") from exc
 
         row.name = draft["name"]
         row.description = draft["description"]
@@ -392,7 +397,8 @@ async def test_run_agent_workflow(
     try:
         validate_workflow_definition(body.definition, accessible_agent_slugs=accessible, accessible_tool_slugs=accessible_tools)
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        logger.warning("Rejected workflow test definition: %s", exc)
+        raise HTTPException(status_code=422, detail="The workflow definition is invalid.") from exc
 
     registry, settings_map, _ = await build_graph_config(db)
     result = await _execute_workflow(
@@ -457,7 +463,8 @@ async def continue_test_run_agent_workflow(
     try:
         validate_workflow_definition(body.definition, accessible_agent_slugs=accessible, accessible_tool_slugs=accessible_tools)
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        logger.warning("Rejected workflow resume definition: %s", exc)
+        raise HTTPException(status_code=422, detail="The workflow definition is invalid.") from exc
 
     registry, settings_map, _ = await build_graph_config(db)
     paused_state = _TestRunPausedState(

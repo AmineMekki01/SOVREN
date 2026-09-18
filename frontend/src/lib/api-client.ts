@@ -1,11 +1,15 @@
 export class ApiError extends Error {
   status: number;
   detail: unknown;
+  code?: string;
+  retryable: boolean;
 
-  constructor(status: number, message: string, detail?: unknown) {
+  constructor(status: number, message: string, detail?: unknown, code?: string, retryable = false) {
     super(message);
     this.status = status;
     this.detail = detail !== undefined ? detail : message;
+    this.code = code;
+    this.retryable = retryable;
   }
 }
 
@@ -94,10 +98,16 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
   if (!res.ok) {
     let message = res.statusText;
     let rawDetail: unknown = message;
+    let code: string | undefined;
+    let retryable = res.status >= 500;
     try {
       const body = await res.json();
-      rawDetail = body.detail;
-      if (typeof body.detail === "string") {
+      code = typeof body.code === "string" ? body.code : undefined;
+      retryable = typeof body.retryable === "boolean" ? body.retryable : retryable;
+      rawDetail = body.context !== undefined ? body.context : body.detail;
+      if (Array.isArray(body.issues) && body.issues.every(isValidationIssue)) {
+        message = describeValidationErrors(body.issues);
+      } else if (typeof body.detail === "string") {
         message = body.detail;
       } else if (Array.isArray(body.detail) && body.detail.every(isValidationIssue)) {
         message = describeValidationErrors(body.detail);
@@ -107,7 +117,7 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
     } catch {
       // keep statusText
     }
-    throw new ApiError(res.status, message, rawDetail);
+    throw new ApiError(res.status, message, rawDetail, code, retryable);
   }
 
   if (res.status === 204) return undefined as T;

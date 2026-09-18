@@ -40,6 +40,8 @@ async def test_run_evaluation_agent_not_found():
         await _run_evaluation(str(run_id), None)
 
         mock_session.commit.assert_called()
+        assert mock_run.status == "failed"
+        assert mock_run.error_code == "agent_unavailable"
 
 
 async def test_run_evaluation_no_tests():

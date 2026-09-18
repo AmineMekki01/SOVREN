@@ -219,6 +219,28 @@
       "sharedByFallback": "a teammate",
       "forkPoint": "Your messages below"
     },
+    "errors": {
+      "authentication_required": "Your session has expired. Sign in again to continue.",
+      "permission_denied": "You do not have permission to perform this action.",
+      "tenant_context_missing": "Your organization context is missing. Sign in again or contact an administrator.",
+      "agent_unavailable": "This agent is unavailable. Ask an administrator to check its configuration.",
+      "knowledge_no_match": "No relevant information was found in the connected knowledge sources.",
+      "knowledge_unavailable": "The knowledge service is temporarily unavailable. Please try again.",
+      "provider_unavailable": "The AI service is temporarily unavailable. Please try again.",
+      "provider_configuration": "The AI service is not configured correctly. Please contact an administrator.",
+      "credit_exhausted": "Your organization has no remaining credits. Contact an administrator.",
+      "run_cancelled": "The run was cancelled.",
+      "run_timed_out": "The run took too long. Please try again.",
+      "tool_approval_required": "This tool requires approval before it can run.",
+      "tool_failed": "A tool could not complete the request. Please try again.",
+      "invalid_request": "The request could not be processed. Check it and try again.",
+      "internal_error": "Something went wrong. Please try again.",
+      "actionReauthenticate": "Sign-in required",
+      "actionPermission": "Additional access required",
+      "actionRetry": "You can retry this request",
+      "actionConfiguration": "Configuration or administrator action required",
+      "actionReview": "Review the request before continuing"
+    },
     "askUserCard": {
       "placeholder": "Type your answer...",
       "send": "Send",

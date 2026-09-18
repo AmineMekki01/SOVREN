@@ -115,7 +115,11 @@ describe("useChatStream", () => {
       ok: false,
       status: 500,
       body: null,
-      json: vi.fn().mockResolvedValue({ detail: "Internal error" }),
+      json: vi.fn().mockResolvedValue({
+        detail: "Internal error",
+        code: "internal_error",
+        retryable: true,
+      }),
     } as unknown as Response);
     const { result } = renderHook(() => useChatStream());
     const onError = vi.fn();
@@ -124,13 +128,20 @@ describe("useChatStream", () => {
       await result.current.send("conv-1", "hi", "hr", false, "auto", { onToken: vi.fn(), onError });
     });
 
-    expect(onError).toHaveBeenCalledWith("Internal error");
+    expect(onError).toHaveBeenCalledWith({
+      detail: "Internal error",
+      code: "internal_error",
+      retryable: true,
+    });
     expect(result.current.streaming).toBe(false);
   });
 
   it("dispatches an error event from the stream", async () => {
     vi.mocked(fetch).mockResolvedValue(
-      sseResponse([{ event: "error", data: { detail: "Model overloaded" } }])
+      sseResponse([{
+        event: "error",
+        data: { detail: "Model overloaded", code: "provider_unavailable", retryable: true },
+      }])
     );
     const { result } = renderHook(() => useChatStream());
     const onError = vi.fn();
@@ -139,7 +150,11 @@ describe("useChatStream", () => {
       await result.current.send("conv-1", "hi", "hr", false, "auto", { onToken: vi.fn(), onError });
     });
 
-    expect(onError).toHaveBeenCalledWith("Model overloaded");
+    expect(onError).toHaveBeenCalledWith({
+      detail: "Model overloaded",
+      code: "provider_unavailable",
+      retryable: true,
+    });
   });
 
   it("stop() aborts an in-flight request", async () => {

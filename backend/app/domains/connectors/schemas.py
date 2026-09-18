@@ -108,6 +108,8 @@ class ConnectorTestResult(BaseModel):
     checks required fields are present, this actually calls the provider."""
     ok: bool
     detail: str | None = None
+    code: str | None = None
+    retryable: bool | None = None
 
 
 class NotionResource(BaseModel):

@@ -1,10 +1,13 @@
 """Connector management API (admin-only). Connectors reference a Secret for
 credentials - see app/api/secrets.py."""
 
+import logging
+
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 
 from app.api.deps import AIAdminUser, DbSession
+from app.core.errors import ErrorCode, classify_exception, public_error
 from app.models import Connector, KnowledgeSource, Secret, UploadSettings
 from app.domains.connectors.schemas import (
     ConnectorCreate,
@@ -15,6 +18,7 @@ from app.domains.connectors.schemas import (
 )
 from app.domains.usage.services.audit import record_audit
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin/connectors", tags=["admin"])
 
 
@@ -100,7 +104,10 @@ async def update_connector(
         try:
             _validate_connector_config(conn.connector_type, body.config)
         except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+            logger.warning("Rejected connector configuration: %s", exc)
+            raise HTTPException(
+                status_code=422, detail="The connector configuration is invalid."
+            ) from exc
         conn.config = body.config
 
     await db.commit()
@@ -188,13 +195,38 @@ async def _run_connector_test(conn: Connector) -> ConnectorTestResult:
         else:
             return ConnectorTestResult(ok=False, detail=f"Unsupported connector type '{conn.connector_type}'")
     except HTTPException as exc:
-        return ConnectorTestResult(ok=False, detail=str(exc.detail))
-    except Exception as exc:
-        return ConnectorTestResult(ok=False, detail=str(exc)[:500])
+        error = classify_exception(exc)
+        return ConnectorTestResult(
+            ok=False,
+            detail=error.detail,
+            code=error.code.value,
+            retryable=error.retryable,
+        )
+    except ValueError as exc:
+        logger.warning("Connector credential test rejected for %s: %s", conn.slug, exc)
+        error = public_error(
+            ErrorCode.INVALID_REQUEST,
+            detail="The connector is not fully configured.",
+        )
+        return ConnectorTestResult(
+            ok=False,
+            detail=error.detail,
+            code=error.code.value,
+            retryable=error.retryable,
+        )
+    except Exception:
+        logger.exception("Connector credential test failed for %s", conn.slug)
+        error = public_error(ErrorCode.PROVIDER_UNAVAILABLE)
+        return ConnectorTestResult(
+            ok=False,
+            detail=error.detail,
+            code=error.code.value,
+            retryable=error.retryable,
+        )
     return ConnectorTestResult(ok=True)
 
 
-@router.post("/{slug}/test", response_model=ConnectorTestResult)
+@router.post("/{slug}/test", response_model=ConnectorTestResult, response_model_exclude_none=True)
 async def test_connector(slug: str, user: AIAdminUser, db: DbSession) -> ConnectorTestResult:
     """Live-test a connector's credentials with one real authenticated call.
 

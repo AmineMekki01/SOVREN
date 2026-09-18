@@ -766,6 +766,7 @@ def upgrade() -> None:
             nullable=False,
             server_default="pending",
         ),
+        sa.Column("error_code", sa.String(length=50), nullable=True),
         sa.Column("thresholds", sa.JSON(), nullable=True),
         sa.Column("started_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("completed_at", sa.DateTime(timezone=True), nullable=True),

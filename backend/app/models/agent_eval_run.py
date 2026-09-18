@@ -25,6 +25,7 @@ class AgentEvalRun(Base):
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="pending")
+    error_code: Mapped[str | None] = mapped_column(String(50), nullable=True)
     thresholds: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     config_source: Mapped[str] = mapped_column(String(20), nullable=False, server_default="published")
     config_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)

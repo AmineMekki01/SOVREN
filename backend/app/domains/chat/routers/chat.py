@@ -25,6 +25,7 @@ from app.models import AgentSettings, ChatAttachment, Conversation, Message, Use
 from app.domains.chat.schemas import AgentOut, ChatRequest, EditMessageRequest, JiraTicketDraft, JiraTicketCreateRequest, JiraTicketOut, PendingQuestionAnswerRequest, RegenerateRequest, ReportExportRequest
 from app.integrations.jira import get_first_jira_connector, get_jira_service_from_connector
 from app.core.config import settings as app_settings
+from app.core.errors import ErrorCode, classify_exception
 from app.core.rate_limit import limiter
 from app.core.tracing import new_langfuse_handler, trace_config, trace_url_from_id
 from app.domains.chat.services.titles import generate_title
@@ -304,6 +305,7 @@ def _make_stream_response(
                     session.add(Message(
                         id=uuid.UUID(message_id), conversation_id=conversation_id,
                         role="assistant", content=blocked_text, agent_id=agent, status="blocked",
+                        error_category=ErrorCode.CREDIT_EXHAUSTED.value,
                     ))
                     await session.commit()
                 yield {"event": "done", "data": json.dumps({"message_id": message_id, "title": None})}
@@ -529,23 +531,7 @@ def _make_stream_response(
                 logger.exception("Persistence failed for conv=%s", conversation_id)
         except Exception as exc:
             logger.exception("Chat stream failed for conversation %s", conversation_id)
-            detail = "Something went wrong. Please try again."
-            category = "unknown"
-            try:
-                import litellm
-                if isinstance(exc, litellm.exceptions.RateLimitError):
-                    detail = "The AI service is temporarily overloaded. Please try again in a moment."
-                    category = "rate_limit"
-                elif isinstance(exc, (litellm.exceptions.Timeout, litellm.exceptions.ServiceUnavailableError, litellm.exceptions.APIConnectionError)):
-                    detail = "The AI service took too long to respond. Please try again."
-                    category = "timeout"
-                elif isinstance(exc, litellm.exceptions.AuthenticationError):
-                    # A rotated/expired key fails deterministically -- telling the
-                    # user to retry would just have them hit this again.
-                    detail = "The AI service is not configured correctly. Please contact an administrator."
-                    category = "authentication"
-            except Exception:
-                pass
+            error = classify_exception(exc)
 
             try:
                 trace_url = trace_url_from_id(trace_id) if langfuse_handler is not None else None
@@ -555,10 +541,10 @@ def _make_stream_response(
                             id=uuid.UUID(message_id),
                             conversation_id=conversation_id,
                             role="assistant",
-                            content=detail,
+                            content=error.detail,
                             agent_id=routed_agent,
                             status="error",
-                            error_category=category,
+                            error_category=error.code.value,
                             trace_url=trace_url,
                         )
                     )
@@ -568,7 +554,7 @@ def _make_stream_response(
 
             yield {
                 "event": "error",
-                "data": json.dumps({"detail": detail}),
+                "data": json.dumps(error.payload()),
             }
         finally:
             if reserved_credit_eur is not None:
@@ -1330,7 +1316,7 @@ async def create_jira_ticket(
         logger.warning("Jira create rejected: %s", exc)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(exc),
+            detail="Jira rejected the ticket fields. Check the project key and issue type.",
         )
     except Exception:
         logger.exception("Failed to create Jira ticket")

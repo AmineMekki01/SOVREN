@@ -1,4 +1,6 @@
 """Platform LLM settings router."""
+import logging
+
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 
@@ -13,6 +15,7 @@ from app.domains.platform.schemas import (
 )
 from app.models import PlatformLLMSettings
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/platform/llm-settings", tags=["platform"])
 
 
@@ -72,7 +75,11 @@ async def update_platform_llm_settings(
         if body.vision_model_frontier:
             validate_model_allowed(body.vision_model_frontier, FRONTIER)
     except SovereigntyViolation as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        logger.warning("Rejected platform model configuration: %s", exc)
+        raise HTTPException(
+            status_code=422,
+            detail="The selected model does not satisfy the required sovereignty profile.",
+        ) from exc
 
     row = await _get_or_create(db)
     row.internal_model_eu_sovereign = body.internal_model_eu_sovereign

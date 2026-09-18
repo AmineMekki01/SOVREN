@@ -5,12 +5,14 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
+from fastapi import HTTPException
 from langchain_core.language_models import BaseChatModel
 from langchain_litellm import ChatLiteLLM
 from openai import AsyncOpenAI
 from pydantic import PrivateAttr
 
 from app.core.config import settings
+from app.core.errors import AppError, ErrorCode
 from app.core.public_https import PublicHTTPSAsyncTransport
 from app.domains.agents.catalogue import CATALOGUE, FRONTIER, cheapest_model_id, get_entry, is_model_allowed
 
@@ -72,8 +74,10 @@ class _TenantLocalChatModel:
 
         model_uuid = parse_local_model_key(self._model_id)
         tenant_id = get_current_tenant()
-        if model_uuid is None or tenant_id is None:
-            raise ValueError("The selected customer model is unavailable outside its tenant context.")
+        if tenant_id is None:
+            raise AppError(ErrorCode.TENANT_CONTEXT_MISSING)
+        if model_uuid is None:
+            raise AppError(ErrorCode.AGENT_UNAVAILABLE)
         async with tenant_scoped_session() as session:
             result = await session.execute(
                 select(LLMConnectionModel, LLMConnection)
@@ -85,23 +89,46 @@ class _TenantLocalChatModel:
             )
             row = result.first()
             if row is None:
-                raise ValueError("The selected customer model is disabled or no longer available.")
+                raise AppError(ErrorCode.AGENT_UNAVAILABLE)
             model_row, connection = row
             encrypted_key = connection.api_key_encrypted
             base_url = connection.base_url
             external_model_id = model_row.external_model_id
             supports_tools = model_row.supports_tools
         if not encrypted_key:
-            raise ValueError("The customer model connection has no API key. Update the connection credentials.")
+            raise AppError(
+                ErrorCode.PROVIDER_UNAVAILABLE,
+                detail="The AI service is not configured correctly. Please contact an administrator.",
+                retryable=False,
+            )
         if self._tools and not supports_tools:
-            raise ValueError("This customer-hosted model is not configured to support agent tools.")
-        base_url = await validate_endpoint(base_url)
+            raise AppError(
+                ErrorCode.AGENT_UNAVAILABLE,
+                detail="This agent requires a model that supports tools.",
+                retryable=False,
+            )
+        try:
+            base_url = await validate_endpoint(base_url)
+        except HTTPException as exc:
+            raise AppError(
+                ErrorCode.PROVIDER_UNAVAILABLE,
+                detail="The configured AI endpoint is unavailable. Please contact an administrator.",
+                retryable=False,
+            ) from exc
         api_key = decrypt_credentials(encrypted_key).get("api_key", "")
         if not api_key:
-            raise ValueError("The customer model connection has no API key. Update the connection credentials.")
+            raise AppError(
+                ErrorCode.PROVIDER_UNAVAILABLE,
+                detail="The AI service is not configured correctly. Please contact an administrator.",
+                retryable=False,
+            )
         hostname = urlsplit(base_url).hostname
         if hostname is None:
-            raise ValueError("The customer model connection has an invalid endpoint URL.")
+            raise AppError(
+                ErrorCode.PROVIDER_UNAVAILABLE,
+                detail="The configured AI endpoint is unavailable. Please contact an administrator.",
+                retryable=False,
+            )
         http_client = httpx.AsyncClient(
             timeout=httpx.Timeout(settings.llm_timeout, connect=min(settings.llm_timeout, 10)),
             follow_redirects=False,

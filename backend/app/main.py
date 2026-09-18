@@ -1,15 +1,17 @@
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from prometheus_fastapi_instrumentator import Instrumentator
-from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 
 from app.domains.agents.runtime import AgentRuntime
 from app.api.router import api_router
 from app.core.config import settings
+from app.core.errors import ErrorCode, AppError, classify_exception, public_error
 from app.core.logging import configure_logging, get_logger
 from app.core.rate_limit import limiter
 from app.core.tenant_middleware import TenantMiddleware
@@ -17,6 +19,56 @@ from app.domains.knowledge.rag import _reset_rag_service, get_rag_service
 
 configure_logging()
 logger = get_logger(__name__)
+
+
+async def _app_error_handler(_request: Request, exc: AppError) -> JSONResponse:
+    error = exc.public
+    return JSONResponse(error.payload(), status_code=error.status_code)
+
+
+async def _http_error_handler(_request: Request, exc: HTTPException) -> JSONResponse:
+    error = classify_exception(exc)
+    payload: dict = error.payload()
+    if isinstance(exc.detail, dict):
+        message = exc.detail.get("message")
+        if isinstance(message, str):
+            error = public_error(
+                error.code,
+                detail=message,
+                retryable=error.retryable,
+                status_code=error.status_code,
+            )
+            payload = error.payload()
+        payload["context"] = exc.detail
+    return JSONResponse(payload, status_code=error.status_code, headers=exc.headers)
+
+
+async def _validation_error_handler(_request: Request, exc: RequestValidationError) -> JSONResponse:
+    error = public_error(ErrorCode.INVALID_REQUEST, status_code=422)
+    issues = [
+        {"loc": issue.get("loc", ()), "msg": issue.get("msg", "Invalid value"), "type": issue.get("type")}
+        for issue in exc.errors()
+    ]
+    return JSONResponse(
+        {**error.payload(), "issues": issues},
+        status_code=error.status_code,
+    )
+
+
+async def _rate_limit_error_handler(_request: Request, _exc: RateLimitExceeded) -> JSONResponse:
+    error = public_error(
+        ErrorCode.INVALID_REQUEST,
+        detail="Too many requests. Please try again shortly.",
+        retryable=True,
+        status_code=429,
+    )
+    return JSONResponse(error.payload(), status_code=error.status_code)
+
+
+async def _unexpected_error_handler(_request: Request, exc: Exception) -> JSONResponse:
+    logger.exception("Unhandled request error", exc_info=exc)
+    error = public_error(ErrorCode.INTERNAL_ERROR)
+    return JSONResponse(error.payload(), status_code=error.status_code)
 
 
 def _check_model_credentials() -> None:
@@ -113,7 +165,11 @@ def create_app() -> FastAPI:
     )
 
     app.state.limiter = limiter
-    app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+    app.add_exception_handler(AppError, _app_error_handler)
+    app.add_exception_handler(HTTPException, _http_error_handler)
+    app.add_exception_handler(RequestValidationError, _validation_error_handler)
+    app.add_exception_handler(RateLimitExceeded, _rate_limit_error_handler)
+    app.add_exception_handler(Exception, _unexpected_error_handler)
 
     app.add_middleware(
         CORSMiddleware,

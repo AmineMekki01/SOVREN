@@ -11,6 +11,7 @@ from sqlalchemy import func, select, update
 from sse_starlette.sse import EventSourceResponse
 
 from app.api.deps import ApiKeyDep, DbSession
+from app.core.errors import AppError, ErrorCode, classify_exception
 from app.domains.agents.content import as_text
 from app.domains.agents.graph import clean_citations
 from app.domains.agents.runtime import get_runtime
@@ -26,15 +27,16 @@ async def _validate_agent(api_key: ApiKeyDep, agent_slug: str, db: DbSession) ->
     """Confirm the API key's agent exists, is published, and the key is
     scoped to it. Returns the agent row."""
     if api_key.agent_slug != agent_slug:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
+        raise AppError(
+            ErrorCode.PERMISSION_DENIED,
             detail=f"This API key is scoped to agent '{api_key.agent_slug}', not '{agent_slug}'",
         )
     row = await db.scalar(select(AgentSettings).where(AgentSettings.slug == agent_slug))
     if row is None or not row.is_published:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
+        raise AppError(
+            ErrorCode.AGENT_UNAVAILABLE,
             detail=f"Agent '{agent_slug}' not found or not published",
+            status_code=status.HTTP_404_NOT_FOUND,
         )
     return row
 
@@ -59,7 +61,7 @@ async def invoke_agent(
     """Invoke an agent and return the full response (non-streaming)."""
     await _validate_agent(api_key, slug, db)
     if api_key.created_by is None:
-        raise HTTPException(status_code=403, detail="API key has no associated user")
+        raise AppError(ErrorCode.PERMISSION_DENIED, detail="API key has no associated user")
 
     conversation = await _ensure_conversation(body.conversation_id, api_key, db)
     await _persist_user_message(conversation.id, body.message, db)
@@ -67,7 +69,7 @@ async def invoke_agent(
     runtime = await get_runtime(request)
     agent_registry, tenant_graph = await runtime.for_tenant()
     if slug not in agent_registry:
-        raise HTTPException(status_code=404, detail=f"Agent '{slug}' not in runtime")
+        raise AppError(ErrorCode.AGENT_UNAVAILABLE)
 
     content, sources = await _run_agent_collect(
         graph=tenant_graph,
@@ -104,7 +106,7 @@ async def stream_agent(
     """Invoke an agent and stream the response via SSE."""
     await _validate_agent(api_key, slug, db)
     if api_key.created_by is None:
-        raise HTTPException(status_code=403, detail="API key has no associated user")
+        raise AppError(ErrorCode.PERMISSION_DENIED, detail="API key has no associated user")
 
     conversation = await _ensure_conversation(body.conversation_id, api_key, db)
     await _persist_user_message(conversation.id, body.message, db)
@@ -112,7 +114,7 @@ async def stream_agent(
     runtime = await get_runtime(request)
     agent_registry, tenant_graph = await runtime.for_tenant()
     if slug not in agent_registry:
-        raise HTTPException(status_code=404, detail=f"Agent '{slug}' not in runtime")
+        raise AppError(ErrorCode.AGENT_UNAVAILABLE)
 
     conversation_id = conversation.id
     message_id = str(uuid.uuid4())
@@ -201,7 +203,20 @@ async def stream_agent(
             }
         except Exception as exc:
             logger.exception("Gateway stream failed for agent=%s", slug)
-            yield {"event": "error", "data": json.dumps({"detail": str(exc)})}
+            error = classify_exception(exc)
+            try:
+                await _persist_assistant_message(
+                    conversation_id,
+                    uuid.UUID(message_id),
+                    slug,
+                    error.detail,
+                    db,
+                    status="error",
+                    error_code=error.code.value,
+                )
+            except Exception:
+                logger.exception("Failed to persist gateway error for agent=%s", slug)
+            yield {"event": "error", "data": json.dumps(error.payload())}
 
     return EventSourceResponse(event_generator())
 
@@ -237,11 +252,15 @@ async def _persist_user_message(conversation_id: uuid.UUID, content: str, db: Db
 async def _persist_assistant_message(
     conversation_id: uuid.UUID, message_id: uuid.UUID, agent_slug: str, content: str, db: DbSession,
     citations: list[dict] | None = None,
+    status: str = "success",
+    error_code: str | None = None,
 ) -> None:
     db.add(Message(
         id=message_id, conversation_id=conversation_id,
         role="assistant", content=content, agent_id=agent_slug,
         citations=citations or None,
+        status=status,
+        error_category=error_code,
     ))
     await db.commit()
 

@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 
 import { getToken } from "@/lib/api";
+import { connectionError, normalizePublicError, type PublicErrorPayload } from "@/lib/errors";
 import type { ContractReview, NewPendingQuestionPayload, WorkflowRunTrace } from "@/pages/chat/api";
 
 export interface SourceInfo {
@@ -29,7 +30,7 @@ export interface StreamCallbacks {
     has_trace?: boolean; workflow_runs?: WorkflowRunTrace[];
     new_pending_question?: NewPendingQuestionPayload;
   }) => void;
-  onError?: (detail: string) => void;
+  onError?: (error: PublicErrorPayload) => void;
 }
 
 async function _parseSSEStream(
@@ -38,13 +39,17 @@ async function _parseSSEStream(
   setStreaming: (v: boolean) => void,
 ) {
   if (!res.ok || !res.body) {
-    let detail = `Request failed (${res.status})`;
+    let error: PublicErrorPayload = {
+      detail: `Request failed (${res.status})`,
+      code: res.status === 401 ? "authentication_required" : "internal_error",
+      retryable: res.status >= 500,
+    };
     try {
       const body = await res.json();
-      if (typeof body.detail === "string") detail = body.detail;
+      error = normalizePublicError(body, error);
     } catch {
     }
-    callbacks.onError?.(detail);
+    callbacks.onError?.(error);
     setStreaming(false);
     return;
   }
@@ -86,7 +91,7 @@ async function _parseSSEStream(
             callbacks.onDone?.(payload);
             setStreaming(false);
           }
-          else if (event === "error") callbacks.onError?.(payload.detail);
+          else if (event === "error") callbacks.onError?.(normalizePublicError(payload));
         } catch (e) {
           console.error("[SSE] JSON parse error:", e, "data=", data);
         }
@@ -94,7 +99,7 @@ async function _parseSSEStream(
     }
   } catch (err) {
     if ((err as Error).name !== "AbortError") {
-      callbacks.onError?.("Connection lost while streaming.");
+      callbacks.onError?.(connectionError);
     }
   } finally {
     setStreaming(false);
@@ -151,7 +156,7 @@ export function useChatStream() {
         await _parseSSEStream(res, callbacks, setStreaming);
       } catch (err) {
         if ((err as Error).name !== "AbortError") {
-          callbacks.onError?.("Connection lost while streaming.");
+          callbacks.onError?.(connectionError);
         }
       } finally {
         setStreaming(false);
@@ -188,7 +193,7 @@ export function useChatStream() {
         await _parseSSEStream(res, callbacks, setStreaming);
       } catch (err) {
         if ((err as Error).name !== "AbortError") {
-          callbacks.onError?.("Connection lost while streaming.");
+          callbacks.onError?.(connectionError);
         }
       } finally {
         setStreaming(false);
@@ -227,7 +232,7 @@ export function useChatStream() {
         await _parseSSEStream(res, callbacks, setStreaming);
       } catch (err) {
         if ((err as Error).name !== "AbortError") {
-          callbacks.onError?.("Connection lost while streaming.");
+          callbacks.onError?.(connectionError);
         }
       } finally {
         setStreaming(false);
@@ -264,7 +269,7 @@ export function useChatStream() {
         await _parseSSEStream(res, callbacks, setStreaming);
       } catch (err) {
         if ((err as Error).name !== "AbortError") {
-          callbacks.onError?.("Connection lost while streaming.");
+          callbacks.onError?.(connectionError);
         }
       } finally {
         setStreaming(false);

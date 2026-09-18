@@ -16,6 +16,7 @@ from app.domains.agents.deep_research import DeepResearchConfig, run_deep_resear
 from app.domains.agents.runtime import AgentRuntime
 from app.domains.agents.services.visibility import agent_visible
 from app.core.config import settings
+from app.core.errors import ErrorCode, PublicError, classify_exception, public_error
 from app.core.pricing import estimate_message_cost_usd, usd_cost_to_billed_eur
 from app.core.rate_limit import check_rate_limit
 from app.core.redis_state import pop_exchange_code
@@ -33,6 +34,30 @@ from app.models.user import User
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["chat-ws"])
+
+
+async def _send_error(
+    websocket: WebSocket,
+    code: ErrorCode,
+    *,
+    detail: str | None = None,
+    retryable: bool | None = None,
+) -> None:
+    error = public_error(code, detail=detail, retryable=retryable)
+    await websocket.send_text(json.dumps({"type": "error", **error.payload()}))
+
+
+def _event_error(event: dict) -> PublicError:
+    """Accept only a known code before trusting an internal event's safe text."""
+    try:
+        code = ErrorCode(event["code"])
+    except (KeyError, TypeError, ValueError):
+        return public_error(ErrorCode.INTERNAL_ERROR)
+    return public_error(
+        code,
+        detail=event.get("detail"),
+        retryable=event.get("retryable"),
+    )
 
 
 def _estimate_deep_research_cost_usd(dr_config: DeepResearchConfig) -> float:
@@ -102,16 +127,16 @@ async def chat_ws(websocket: WebSocket, conversation_id: uuid.UUID):
             {"type": "token", "delta": "final report text"}
             {"type": "sources", "sources": [...]}
             {"type": "done", "message_id": "...", "has_trace": true}
-            {"type": "error", "detail": "..."}
+            {"type": "error", "detail": "...", "code": "...", "retryable": false}
     """
     auth = await _authenticate_ws(websocket)
     if auth is None:
-        await websocket.close(code=4001, reason="Not authenticated")
+        await websocket.close(code=4001, reason=ErrorCode.AUTHENTICATION_REQUIRED.value)
         return
     user, tenant_id = auth
 
     if not check_rate_limit(f"user:{user.id}", settings.rate_limit_actions):
-        await websocket.close(code=4008, reason="Rate limit exceeded")
+        await websocket.close(code=4008, reason=ErrorCode.INVALID_REQUEST.value)
         return
 
     await websocket.accept()
@@ -134,16 +159,18 @@ async def chat_ws(websocket: WebSocket, conversation_id: uuid.UUID):
             elif msg_type == "clarification_response":
                 await _handle_clarification_response(websocket, data, user, conversation_id)
             else:
-                await websocket.send_text(json.dumps({
-                    "type": "error",
-                    "detail": f"Unknown message type: {msg_type}",
-                }))
+                await _send_error(
+                    websocket,
+                    ErrorCode.INVALID_REQUEST,
+                    detail=f"Unknown message type: {msg_type}",
+                )
     except WebSocketDisconnect:
         logger.info("WebSocket disconnected for conv=%s", conversation_id)
     except Exception as e:
         logger.exception("WebSocket error for conv=%s", conversation_id)
         try:
-            await websocket.send_text(json.dumps({"type": "error", "detail": str(e)}))
+            error = classify_exception(e)
+            await websocket.send_text(json.dumps({"type": "error", **error.payload()}))
         except Exception:
             pass
     finally:
@@ -162,17 +189,20 @@ async def _handle_message(
     agent_slug = data.get("agent", "")
 
     if not content or not agent_slug:
-        await websocket.send_text(json.dumps({
-            "type": "error",
-            "detail": "Missing 'content' or 'agent' field",
-        }))
+        await _send_error(
+            websocket,
+            ErrorCode.INVALID_REQUEST,
+            detail="Missing 'content' or 'agent' field",
+        )
         return
 
     if not check_rate_limit(f"user:{user.id}", settings.rate_limit_chat):
-        await websocket.send_text(json.dumps({
-            "type": "error",
-            "detail": "Rate limit exceeded. Please slow down.",
-        }))
+        await _send_error(
+            websocket,
+            ErrorCode.INVALID_REQUEST,
+            detail="Rate limit exceeded. Please slow down.",
+            retryable=True,
+        )
         return
 
     async with tenant_scoped_session() as db:
@@ -184,34 +214,37 @@ async def _handle_message(
             )
         )
         if conv is None:
-            await websocket.send_text(json.dumps({
-                "type": "error",
-                "detail": "Conversation not found",
-            }))
+            await _send_error(
+                websocket, ErrorCode.INVALID_REQUEST, detail="Conversation not found"
+            )
             return
 
         agent_row = await db.scalar(
             select(AgentSettings).where(AgentSettings.slug == agent_slug)
         )
         if agent_row is None:
-            await websocket.send_text(json.dumps({
-                "type": "error",
-                "detail": f"Agent '{agent_slug}' not found",
-            }))
+            await _send_error(
+                websocket,
+                ErrorCode.AGENT_UNAVAILABLE,
+                detail=f"Agent '{agent_slug}' not found",
+                retryable=False,
+            )
             return
 
         if not agent_visible(agent_row, user):
-            await websocket.send_text(json.dumps({
-                "type": "error",
-                "detail": f"You do not have access to agent '{agent_slug}'",
-            }))
+            await _send_error(
+                websocket,
+                ErrorCode.PERMISSION_DENIED,
+                detail=f"You do not have access to agent '{agent_slug}'",
+            )
             return
 
         if agent_row.agent_type != "deep_research":
-            await websocket.send_text(json.dumps({
-                "type": "error",
-                "detail": "WebSocket chat is only for deep research agents. Use the SSE endpoint for standard agents.",
-            }))
+            await _send_error(
+                websocket,
+                ErrorCode.INVALID_REQUEST,
+                detail="WebSocket chat is only for deep research agents. Use the SSE endpoint for standard agents.",
+            )
             return
 
         msg = Message(
@@ -245,7 +278,19 @@ async def _handle_message(
         )
         credit_check = await check_and_reserve_credit(tenant_id, estimate_eur)
         if credit_check.hard_blocked:
-            await websocket.send_text(json.dumps({"type": "error", "detail": CREDIT_BLOCKED_MESSAGE}))
+            db.add(Message(
+                conversation_id=conversation_id,
+                role="assistant",
+                content=CREDIT_BLOCKED_MESSAGE,
+                agent_id=agent_slug,
+                agent_type="deep_research",
+                status="blocked",
+                error_category=ErrorCode.CREDIT_EXHAUSTED.value,
+            ))
+            await db.commit()
+            await _send_error(
+                websocket, ErrorCode.CREDIT_EXHAUSTED, detail=CREDIT_BLOCKED_MESSAGE
+            )
             return
         reserved_credit_eur = credit_check.reserved_eur
 
@@ -327,9 +372,22 @@ async def _handle_message(
                     report_text = event.get("content", "")
 
                 elif evt_type == "error":
+                    error = _event_error(event)
+                    db.add(Message(
+                        id=uuid.UUID(message_id),
+                        conversation_id=conversation_id,
+                        role="assistant",
+                        content=error.detail,
+                        agent_id=agent_slug,
+                        agent_type="deep_research",
+                        status="error",
+                        error_category=error.code.value,
+                        trace_url=trace_url,
+                    ))
+                    await db.commit()
                     await websocket.send_text(json.dumps({
                         "type": "error",
-                        "detail": event.get("detail", "Unknown error"),
+                        **error.payload(),
                     }))
                     return
 
@@ -389,10 +447,11 @@ async def _handle_clarification_response(
     agent_slug = data.get("agent", "")
 
     if not answer:
-        await websocket.send_text(json.dumps({
-            "type": "error",
-            "detail": "Missing 'content' in clarification response",
-        }))
+        await _send_error(
+            websocket,
+            ErrorCode.INVALID_REQUEST,
+            detail="Missing 'content' in clarification response",
+        )
         return
 
     async with tenant_scoped_session() as db:
@@ -403,10 +462,9 @@ async def _handle_clarification_response(
             )
         )
         if conv is None:
-            await websocket.send_text(json.dumps({
-                "type": "error",
-                "detail": "Conversation not found",
-            }))
+            await _send_error(
+                websocket, ErrorCode.INVALID_REQUEST, detail="Conversation not found"
+            )
             return
 
         # Save user's clarification answer
@@ -423,10 +481,12 @@ async def _handle_clarification_response(
             select(AgentSettings).where(AgentSettings.slug == agent_slug)
         )
         if agent_row is None:
-            await websocket.send_text(json.dumps({
-                "type": "error",
-                "detail": f"Agent '{agent_slug}' not found",
-            }))
+            await _send_error(
+                websocket,
+                ErrorCode.AGENT_UNAVAILABLE,
+                detail=f"Agent '{agent_slug}' not found",
+                retryable=False,
+            )
             return
 
         from sqlalchemy import select as sa_select, desc
@@ -460,7 +520,19 @@ async def _handle_clarification_response(
         )
         credit_check = await check_and_reserve_credit(tenant_id, estimate_eur)
         if credit_check.hard_blocked:
-            await websocket.send_text(json.dumps({"type": "error", "detail": CREDIT_BLOCKED_MESSAGE}))
+            db.add(Message(
+                conversation_id=conversation_id,
+                role="assistant",
+                content=CREDIT_BLOCKED_MESSAGE,
+                agent_id=agent_slug,
+                agent_type="deep_research",
+                status="blocked",
+                error_category=ErrorCode.CREDIT_EXHAUSTED.value,
+            ))
+            await db.commit()
+            await _send_error(
+                websocket, ErrorCode.CREDIT_EXHAUSTED, detail=CREDIT_BLOCKED_MESSAGE
+            )
             return
         reserved_credit_eur = credit_check.reserved_eur
 
@@ -513,9 +585,22 @@ async def _handle_clarification_response(
                 elif evt_type == "report":
                     report_text = event.get("content", "")
                 elif evt_type == "error":
+                    error = _event_error(event)
+                    db.add(Message(
+                        id=uuid.UUID(message_id),
+                        conversation_id=conversation_id,
+                        role="assistant",
+                        content=error.detail,
+                        agent_id=agent_slug,
+                        agent_type="deep_research",
+                        status="error",
+                        error_category=error.code.value,
+                        trace_url=trace_url,
+                    ))
+                    await db.commit()
                     await websocket.send_text(json.dumps({
                         "type": "error",
-                        "detail": event.get("detail", "Unknown error"),
+                        **error.payload(),
                     }))
                     return
 

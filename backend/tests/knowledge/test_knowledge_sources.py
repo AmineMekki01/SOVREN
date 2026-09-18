@@ -152,7 +152,8 @@ async def test_create_ks_rejects_a_non_string_bucket(client, admin_headers, monk
         },
     )
     assert res.status_code == 422
-    assert "bucket" in res.text
+    assert res.json()["code"] == "invalid_request"
+    assert "bucket" in str(res.json()["issues"])
 
 
 async def test_create_ks_without_config_still_succeeds(client, admin_headers, monkeypatch):
@@ -467,7 +468,11 @@ async def test_update_knowledge_source_rejects_a_non_string_bucket(client, admin
         json={"config": {"bucket": ["not", "a", "string"]}},
     )
     assert res.status_code == 422
-    assert "bucket" in res.text
+    assert res.json() == {
+        "detail": "The knowledge source configuration is invalid.",
+        "code": "invalid_request",
+        "retryable": False,
+    }
 
 
 # ---------------------------------------------------------------------------

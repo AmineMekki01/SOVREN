@@ -62,6 +62,10 @@ class FakeWebSocket:
         self.sent.append(json.loads(text))
 
 
+def _error_frame(detail: str, code: str, *, retryable: bool = False) -> dict:
+    return {"type": "error", "detail": detail, "code": code, "retryable": retryable}
+
+
 async def _seed_user(session_factory, email="ws@example.com"):
     async with session_factory() as s:
         user = User(email=email, password_hash=hash_password("x"))
@@ -108,7 +112,7 @@ def _make_user_obj(role="user", email="x@example.com"):
 async def test_chat_ws_closes_when_unauthenticated():
     ws = FakeWebSocket(ticket=None)
     await chat_ws.chat_ws(ws, uuid.uuid4())
-    assert ws.closed == (4001, "Not authenticated")
+    assert ws.closed == (4001, "authentication_required")
     assert ws.accepted is False
 
 
@@ -121,7 +125,7 @@ async def test_chat_ws_closes_when_rate_limited(session_factory, monkeypatch):
 
     ws = FakeWebSocket(ticket=ticket)
     await chat_ws.chat_ws(ws, uuid.uuid4())
-    assert ws.closed == (4008, "Rate limit exceeded")
+    assert ws.closed == (4008, "invalid_request")
     assert ws.accepted is False
 
 
@@ -136,7 +140,9 @@ async def test_chat_ws_unknown_message_type_sends_error(session_factory, monkeyp
     await chat_ws.chat_ws(ws, uuid.uuid4())
 
     assert ws.accepted is True
-    assert ws.sent == [{"type": "error", "detail": "Unknown message type: bogus"}]
+    assert ws.sent == [
+        _error_frame("Unknown message type: bogus", "invalid_request")
+    ]
 
 
 async def test_chat_ws_dispatches_message_type(session_factory, monkeypatch):
@@ -194,7 +200,11 @@ async def test_chat_ws_handler_exception_sends_error_frame(session_factory, monk
     ws = FakeWebSocket(ticket=ticket, messages=[{"type": "message"}])
     await chat_ws.chat_ws(ws, uuid.uuid4())
 
-    assert ws.sent == [{"type": "error", "detail": "kaboom"}]
+    assert ws.sent == [
+        _error_frame(
+            "Something went wrong. Please try again.", "internal_error", retryable=True
+        )
+    ]
 
 
 async def test_chat_ws_client_disconnect_is_handled_gracefully(session_factory, monkeypatch):
@@ -227,7 +237,9 @@ async def test_handle_message_missing_fields(session_factory, monkeypatch):
     user = await _seed_user(session_factory)
     ws = FakeWebSocket()
     await chat_ws._handle_message(ws, {"content": "", "agent": ""}, user, uuid.uuid4())
-    assert ws.sent == [{"type": "error", "detail": "Missing 'content' or 'agent' field"}]
+    assert ws.sent == [
+        _error_frame("Missing 'content' or 'agent' field", "invalid_request")
+    ]
 
 
 async def test_handle_message_rate_limited(session_factory, monkeypatch):
@@ -236,7 +248,11 @@ async def test_handle_message_rate_limited(session_factory, monkeypatch):
     user = await _seed_user(session_factory)
     ws = FakeWebSocket()
     await chat_ws._handle_message(ws, {"content": "hi", "agent": "researcher"}, user, uuid.uuid4())
-    assert ws.sent == [{"type": "error", "detail": "Rate limit exceeded. Please slow down."}]
+    assert ws.sent == [
+        _error_frame(
+            "Rate limit exceeded. Please slow down.", "invalid_request", retryable=True
+        )
+    ]
 
 
 async def test_handle_message_conversation_not_found(session_factory, monkeypatch):
@@ -247,7 +263,7 @@ async def test_handle_message_conversation_not_found(session_factory, monkeypatc
     user = await _seed_user(session_factory)
     ws = FakeWebSocket()
     await chat_ws._handle_message(ws, {"content": "hi", "agent": "researcher"}, user, uuid.uuid4())
-    assert ws.sent == [{"type": "error", "detail": "Conversation not found"}]
+    assert ws.sent == [_error_frame("Conversation not found", "invalid_request")]
 
 
 async def test_handle_message_agent_not_found(session_factory, monkeypatch):
@@ -259,7 +275,7 @@ async def test_handle_message_agent_not_found(session_factory, monkeypatch):
     conv = await _seed_conversation(session_factory, user)
     ws = FakeWebSocket()
     await chat_ws._handle_message(ws, {"content": "hi", "agent": "nope"}, user, conv.id)
-    assert ws.sent == [{"type": "error", "detail": "Agent 'nope' not found"}]
+    assert ws.sent == [_error_frame("Agent 'nope' not found", "agent_unavailable")]
 
 
 async def test_handle_message_agent_not_visible(session_factory, monkeypatch):
@@ -272,7 +288,9 @@ async def test_handle_message_agent_not_visible(session_factory, monkeypatch):
     await _seed_agent(session_factory, slug="researcher", is_published=False)
     ws = FakeWebSocket()
     await chat_ws._handle_message(ws, {"content": "hi", "agent": "researcher"}, user, conv.id)
-    assert ws.sent == [{"type": "error", "detail": "You do not have access to agent 'researcher'"}]
+    assert ws.sent == [
+        _error_frame("You do not have access to agent 'researcher'", "permission_denied")
+    ]
 
 
 async def test_handle_message_wrong_agent_type(session_factory, monkeypatch):
@@ -289,6 +307,8 @@ async def test_handle_message_wrong_agent_type(session_factory, monkeypatch):
         {
             "type": "error",
             "detail": "WebSocket chat is only for deep research agents. Use the SSE endpoint for standard agents.",
+            "code": "invalid_request",
+            "retryable": False,
         }
     ]
 
@@ -456,7 +476,9 @@ async def test_handle_message_error_event_stops_and_sends_error(session_factory,
 
     types = [m["type"] for m in ws.sent]
     assert types == ["step", "error"]
-    assert ws.sent[-1]["detail"] == "boom"
+    assert ws.sent[-1] == _error_frame(
+        "Something went wrong. Please try again.", "internal_error", retryable=True
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -469,7 +491,9 @@ async def test_handle_clarification_response_missing_content(session_factory, mo
     user = await _seed_user(session_factory)
     ws = FakeWebSocket()
     await chat_ws._handle_clarification_response(ws, {"content": ""}, user, uuid.uuid4())
-    assert ws.sent == [{"type": "error", "detail": "Missing 'content' in clarification response"}]
+    assert ws.sent == [
+        _error_frame("Missing 'content' in clarification response", "invalid_request")
+    ]
 
 
 async def test_handle_clarification_response_agent_not_found(session_factory, monkeypatch):
@@ -480,7 +504,7 @@ async def test_handle_clarification_response_agent_not_found(session_factory, mo
     conv = await _seed_conversation(session_factory, user)
     ws = FakeWebSocket()
     await chat_ws._handle_clarification_response(ws, {"content": "yes", "agent": "nope"}, user, conv.id)
-    assert ws.sent == [{"type": "error", "detail": "Agent 'nope' not found"}]
+    assert ws.sent == [_error_frame("Agent 'nope' not found", "agent_unavailable")]
 
 
 async def test_handle_clarification_response_full_flow(session_factory, monkeypatch):
@@ -536,7 +560,11 @@ async def test_handle_clarification_response_error_event(session_factory, monkey
     ws = FakeWebSocket()
 
     await chat_ws._handle_clarification_response(ws, {"content": "the answer", "agent": "researcher"}, user, conv.id)
-    assert ws.sent == [{"type": "error", "detail": "resume failed"}]
+    assert ws.sent == [
+        _error_frame(
+            "Something went wrong. Please try again.", "internal_error", retryable=True
+        )
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -579,7 +607,9 @@ async def test_handle_message_blocked_when_credits_exhausted(session_factory, mo
 
     await chat_ws._handle_message(ws, {"content": "hi", "agent": "researcher"}, user, conv.id)
 
-    assert ws.sent == [{"type": "error", "detail": credits_module.BLOCKED_MESSAGE}]
+    assert ws.sent == [
+        _error_frame(credits_module.BLOCKED_MESSAGE, "credit_exhausted")
+    ]
 
 
 async def test_handle_clarification_response_blocked_when_credits_exhausted(session_factory, monkeypatch):
@@ -606,7 +636,9 @@ async def test_handle_clarification_response_blocked_when_credits_exhausted(sess
     ws = FakeWebSocket()
     await chat_ws._handle_clarification_response(ws, {"content": "the answer", "agent": "researcher"}, user, conv.id)
 
-    assert ws.sent == [{"type": "error", "detail": credits_module.BLOCKED_MESSAGE}]
+    assert ws.sent == [
+        _error_frame(credits_module.BLOCKED_MESSAGE, "credit_exhausted")
+    ]
 
 
 async def test_handle_message_proceeds_and_releases_reservation_when_under_cap(session_factory, monkeypatch):

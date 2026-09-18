@@ -441,7 +441,7 @@ async def test_error_rate_counts_failed_turns_per_agent_per_day(
         session.add_all([
             Message(conversation_id=convo.id, role="user", content="hi"),
             Message(conversation_id=convo.id, role="assistant", content="ok", agent_id="hr", status="success"),
-            Message(conversation_id=convo.id, role="assistant", content="failed", agent_id="hr", status="error", error_category="timeout"),
+            Message(conversation_id=convo.id, role="assistant", content="failed", agent_id="hr", status="error", error_category="run_timed_out"),
         ])
         await session.commit()
 

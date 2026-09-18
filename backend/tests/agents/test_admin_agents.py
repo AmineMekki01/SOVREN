@@ -824,9 +824,11 @@ async def test_publish_409s_on_failing_eval_without_override(client, admin_heade
     res = await client.post("/api/admin/agents/hr/publish", headers=admin_headers, json={})
 
     assert res.status_code == 409
-    detail = res.json()["detail"]
-    assert detail["run_id"] == str(run.id)
-    assert detail["failing_metrics"]
+    body = res.json()
+    assert body["code"] == "invalid_request"
+    assert body["retryable"] is False
+    assert body["context"]["run_id"] == str(run.id)
+    assert body["context"]["failing_metrics"]
 
 
 async def test_publish_succeeds_with_override_and_is_audited(client, admin_headers, session_factory, monkeypatch):

@@ -13,6 +13,8 @@ import Sidebar from "@/pages/chat/components/Sidebar";
 import { useChatStream, type SourceInfo, type StepPayload } from "@/pages/chat/hooks/useChatStream";
 import { useDeepResearchChat } from "@/pages/chat/hooks/useDeepResearchChat";
 import { api, type Agent, type Conversation, type ConversationFolder } from "@/lib/api";
+import type { PublicErrorPayload } from "@/lib/errors";
+import i18n from "@/lib/i18n";
 import type { NewPendingQuestionPayload } from "@/pages/chat/api";
 import { useDraftAgentPreview } from "@/pages/chat/hooks/useDraftAgentPreview";
 import { useAuth } from "@/stores/auth";
@@ -22,6 +24,13 @@ import { useAuth } from "@/stores/auth";
  * done, not just the latest step. */
 function appendStep(m: DisplayMessage, s: StepPayload): DisplayMessage {
   return { ...m, step: s.step, stepTool: s.tool, stepDetail: s.detail, stepsHistory: [...(m.stepsHistory ?? []), s] };
+}
+
+function localizedError(error: PublicErrorPayload): string {
+  const key = error.code === "provider_unavailable" && !error.retryable
+    ? "provider_configuration"
+    : error.code;
+  return i18n.t(`chat.errors.${key}`, { defaultValue: error.detail });
 }
 
 function placeholderStreamHandlers(
@@ -36,11 +45,13 @@ function placeholderStreamHandlers(
     onStep: (s: StepPayload) => patch((m) => appendStep(m, s)),
     onSources: (sources: SourceInfo[]) => patch((m) => ({ ...m, sources })),
     onChart: (charts: Record<string, unknown>) => patch((m) => ({ ...m, chart_data: charts })),
-    onError: (detail: string) =>
+    onError: (error: PublicErrorPayload) =>
       patch((m) => ({
         ...m,
-        content: `⚠️ ${detail}`,
+        content: `⚠️ ${localizedError(error)}`,
         status: "error" as const,
+        error_category: error.code,
+        error_retryable: error.retryable,
         streaming: false,
         step: undefined,
       })),
@@ -393,11 +404,20 @@ export default function ChatPage() {
           }
           loadConversations();
         },
-        onError: (detail) => {
+        onError: (error) => {
           setMessages((ms) =>
             ms.map((m) =>
               m.id === placeholderId
-                ? { ...m, content: `⚠️ ${detail}`, status: "error", streaming: false, step: undefined, awaitingClarification: false }
+                ? {
+                    ...m,
+                    content: `⚠️ ${localizedError(error)}`,
+                    status: "error",
+                    error_category: error.code,
+                    error_retryable: error.retryable,
+                    streaming: false,
+                    step: undefined,
+                    awaitingClarification: false,
+                  }
                 : m
             )
           );
@@ -624,11 +644,19 @@ export default function ChatPage() {
         );
         loadConversations();
       },
-      onError: (detail) =>
+      onError: (error) =>
         setMessages((ms) =>
           ms.map((m) =>
             m.id === placeholderId
-              ? { ...m, content: `⚠️ ${detail}`, status: "error", streaming: false, step: undefined }
+              ? {
+                  ...m,
+                  content: `⚠️ ${localizedError(error)}`,
+                  status: "error",
+                  error_category: error.code,
+                  error_retryable: error.retryable,
+                  streaming: false,
+                  step: undefined,
+                }
               : m
           )
         ),

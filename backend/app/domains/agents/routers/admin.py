@@ -1,6 +1,7 @@
 """Admin agent settings API."""
 
 import json
+import logging
 import uuid
 from datetime import datetime
 from typing import Any
@@ -21,6 +22,7 @@ from app.domains.agents.catalogue import (
     models_for_profile,
     validate_model_allowed,
 )
+
 from app.domains.settings.routers.llm_connections import parse_local_model_key
 from app.domains.agents.services.sovereignty import agent_sovereignty_status
 from app.api.deps import AIAdminUser, AnalystUser, DbSession
@@ -42,6 +44,7 @@ from app.domains.agents.schemas.settings import (
 from app.core.pricing import estimate_message_credits
 from app.domains.chat.services.parsers import parse_upload, read_capped
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin/agents", tags=["admin"])
 
 MAX_LEGAL_CONFIG_UPLOAD_BYTES = 20 * 1024 * 1024
@@ -155,7 +158,11 @@ async def _enforce_sovereignty(
         try:
             validate_model_allowed(candidate, profile, include_sovereign)
         except SovereigntyViolation as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+            logger.warning("Rejected agent model configuration: %s", exc)
+            raise HTTPException(
+                status_code=422,
+                detail="The selected model does not satisfy the tenant sovereignty profile.",
+            ) from exc
 
 
 @router.get("/models", response_model=list[ModelOption])

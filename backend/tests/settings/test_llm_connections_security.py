@@ -46,7 +46,7 @@ async def test_endpoint_rejects_private_address_resolution(monkeypatch):
 
     with pytest.raises(HTTPException) as error:
         await validate_endpoint("https://models.example.com/v1")
-    assert "public IP" in error.value.detail
+    assert "public network addresses" in error.value.detail
 
 
 @pytest.mark.asyncio

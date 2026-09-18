@@ -412,7 +412,11 @@ describe("ChatPage", () => {
   it("marks a message as an error live, without needing a reload, when the stream reports onError", async () => {
     const user = userEvent.setup();
     const send = vi.fn().mockImplementation(async (_conversationId, _content, _agent, _isNew, _mode, callbacks) => {
-      callbacks.onError("The AI service is temporarily overloaded.");
+      callbacks.onError({
+        detail: "The AI service is temporarily overloaded.",
+        code: "provider_unavailable",
+        retryable: true,
+      });
     });
     vi.mocked(useChatStream).mockReturnValue({
       send,
@@ -431,8 +435,13 @@ describe("ChatPage", () => {
 
     await waitFor(() => expect(send).toHaveBeenCalled());
     expect(await screen.findByTestId("assistant-error-message")).toHaveTextContent(
-      "The AI service is temporarily overloaded."
+      "chat.errors.provider_unavailable"
     );
+    expect(screen.getByTestId("assistant-error-state")).toHaveAttribute(
+      "data-error-code",
+      "provider_unavailable",
+    );
+    expect(screen.getByTestId("assistant-error-state")).toHaveAttribute("data-retryable", "true");
   });
 
   it("wires every shared stream handler onto the placeholder message", async () => {

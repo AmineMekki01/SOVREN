@@ -215,7 +215,8 @@ async def test_rejects_edge_to_unknown_node(client, admin_headers, agent, helper
     body = {**WORKFLOW_BODY, "definition": {**WORKFLOW_BODY["definition"], "edges": [{"id": "e1", "source": "step_1", "target": "ghost"}]}}
     r = await _draft(client, admin_headers, agent, body)
     assert r.status_code == 422
-    assert "ghost" in r.json()["detail"]
+    assert r.json()["code"] == "invalid_request"
+    assert r.json()["detail"] == "The workflow definition is invalid."
 
 
 @pytest.mark.asyncio
@@ -225,7 +226,8 @@ async def test_rejects_unknown_agent_slug(client, admin_headers, agent):
     ]}}
     r = await _draft(client, admin_headers, agent, body)
     assert r.status_code == 422
-    assert "does-not-exist" in r.json()["detail"]
+    assert r.json()["code"] == "invalid_request"
+    assert r.json()["detail"] == "The workflow definition is invalid."
 
 
 @pytest.mark.asyncio
@@ -240,7 +242,8 @@ async def test_rejects_a_cycle(client, admin_headers, agent, helper_agent):
     body = {**WORKFLOW_BODY, "definition": {**WORKFLOW_BODY["definition"], "nodes": nodes, "edges": edges}}
     r = await _draft(client, admin_headers, agent, body)
     assert r.status_code == 422
-    assert "cycle" in r.json()["detail"]
+    assert r.json()["code"] == "invalid_request"
+    assert r.json()["detail"] == "The workflow definition is invalid."
 
 
 @pytest.mark.asyncio
@@ -393,7 +396,8 @@ async def test_test_run_validates_the_posted_definition(client, admin_headers, a
         f"/api/admin/agents/{agent}/workflows/main/test-run", headers=admin_headers, json=bad_body,
     )
     assert r.status_code == 422
-    assert "does-not-exist" in r.json()["detail"]
+    assert r.json()["code"] == "invalid_request"
+    assert r.json()["detail"] == "The workflow definition is invalid."
 
 
 @pytest.mark.asyncio

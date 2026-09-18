@@ -58,11 +58,16 @@ describe("request", () => {
 
   it("throws ApiError built from the response's JSON detail on a non-OK response", async () => {
     vi.mocked(fetch).mockResolvedValue(
-      mockResponse({ ok: false, status: 422, statusText: "Unprocessable", jsonBody: { detail: "bad input" } })
+      mockResponse({
+        ok: false,
+        status: 422,
+        statusText: "Unprocessable",
+        jsonBody: { detail: "bad input", code: "invalid_request", retryable: false },
+      })
     );
 
     await expect(request("/fails")).rejects.toMatchObject(
-      new ApiError(422, "bad input", "bad input")
+      new ApiError(422, "bad input", "bad input", "invalid_request", false)
     );
   });
 
@@ -73,7 +78,10 @@ describe("request", () => {
         status: 422,
         statusText: "Unprocessable",
         jsonBody: {
-          detail: [
+          detail: "The request is invalid.",
+          code: "invalid_request",
+          retryable: false,
+          issues: [
             {
               type: "value_error",
               loc: ["body", "definition", "nodes", 1],
@@ -89,13 +97,36 @@ describe("request", () => {
     });
   });
 
+  it("keeps structured error context separate from the display message", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      mockResponse({
+        ok: false,
+        status: 409,
+        statusText: "Conflict",
+        jsonBody: {
+          detail: "The latest evaluation failed.",
+          code: "invalid_request",
+          retryable: false,
+          context: { run_id: "run-1", failing_metrics: ["faithfulness"] },
+        },
+      })
+    );
+
+    await expect(request("/publish")).rejects.toMatchObject({
+      message: "The latest evaluation failed.",
+      code: "invalid_request",
+      retryable: false,
+      detail: { run_id: "run-1", failing_metrics: ["faithfulness"] },
+    });
+  });
+
   it("falls back to statusText when the error response body isn't JSON", async () => {
     const res = mockResponse({ ok: false, status: 500, statusText: "Internal Server Error" });
     (res.json as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("not json"));
     vi.mocked(fetch).mockResolvedValue(res);
 
     await expect(request("/fails")).rejects.toMatchObject(
-      new ApiError(500, "Internal Server Error", "Internal Server Error")
+      new ApiError(500, "Internal Server Error", "Internal Server Error", undefined, true)
     );
   });
 

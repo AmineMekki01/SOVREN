@@ -13,6 +13,7 @@ from fastapi import APIRouter, Request, status
 from fastapi.responses import JSONResponse
 
 from app.api.deps import DbSession
+from app.core.errors import ErrorCode, classify_exception, public_error
 from app.domains.agents.api_keys import hash_api_key, is_api_key
 from app.domains.agents.runtime import AgentRuntime, get_runtime
 from app.domains.gateway.routers.gateway import (
@@ -43,7 +44,10 @@ async def mcp_endpoint(
     (Bearer sovren_sk_...) or the URL path key."""
     api_key = await _resolve_api_key(request)
     if api_key is None:
-        return _error_response(None, -32001, "Invalid or missing API key")
+        return _error_response(
+            None, -32001, ErrorCode.AUTHENTICATION_REQUIRED,
+            detail="Invalid or missing API key",
+        )
 
     body = await request.json()
     method = body.get("method")
@@ -67,9 +71,22 @@ async def mcp_endpoint(
         return _result(req_id, {"tools": [_agent_as_tool(agent)]})
 
     if method == "tools/call":
-        return await _handle_tool_call(api_key, params, db, request)
+        try:
+            return await _handle_tool_call(api_key, params, db, request)
+        except Exception as exc:
+            logger.exception("MCP tool call failed for agent=%s", api_key.agent_slug)
+            error = classify_exception(exc)
+            return _error_response(
+                req_id,
+                -32000,
+                error.code,
+                detail=error.detail,
+                retryable=error.retryable,
+            )
 
-    return _error_response(req_id, -32601, f"Method not found: {method}")
+    return _error_response(
+        req_id, -32601, ErrorCode.INVALID_REQUEST, detail=f"Method not found: {method}"
+    )
 
 
 async def _handle_tool_call(api_key: AgentApiKey, params: dict, db: DbSession, request: Request):
@@ -80,16 +97,24 @@ async def _handle_tool_call(api_key: AgentApiKey, params: dict, db: DbSession, r
         return _error_response(
             params.get("_id"),
             -32602,
-            f"This key is scoped to agent '{api_key.agent_slug}', not '{tool_name}'",
+            ErrorCode.PERMISSION_DENIED,
+            detail=f"This key is scoped to agent '{api_key.agent_slug}', not '{tool_name}'",
         )
 
     args = params.get("arguments", {})
     message = args.get("message", "")
     if not message:
-        return _error_response(None, -32602, "Missing 'message' argument")
+        return _error_response(
+            None, -32602, ErrorCode.INVALID_REQUEST, detail="Missing 'message' argument"
+        )
 
     if api_key.created_by is None:
-        return _error_response(None, -32602, "API key has no associated user")
+        return _error_response(
+            None,
+            -32602,
+            ErrorCode.PERMISSION_DENIED,
+            detail="API key has no associated user",
+        )
 
     conversation = await _ensure_conversation(None, api_key, db)
     await _persist_user_message(conversation.id, message, db)
@@ -97,7 +122,7 @@ async def _handle_tool_call(api_key: AgentApiKey, params: dict, db: DbSession, r
     runtime: AgentRuntime = await get_runtime(request)
     agent_registry, tenant_graph = await runtime.for_tenant()
     if api_key.agent_slug not in agent_registry:
-        return _error_response(None, -32602, f"Agent '{api_key.agent_slug}' not in runtime")
+        return _error_response(None, -32000, ErrorCode.AGENT_UNAVAILABLE)
 
     content, sources = await _run_agent_collect(
         graph=tenant_graph,
@@ -174,8 +199,24 @@ def _result(req_id, result) -> JSONResponse:
     return JSONResponse({"jsonrpc": "2.0", "id": req_id, "result": result})
 
 
-def _error_response(req_id, code, message) -> JSONResponse:
+def _error_response(
+    req_id,
+    rpc_code: int,
+    error_code: ErrorCode,
+    *,
+    detail: str | None = None,
+    retryable: bool | None = None,
+) -> JSONResponse:
+    error = public_error(error_code, detail=detail, retryable=retryable)
     return JSONResponse(
-        {"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": message}},
+        {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "error": {
+                "code": rpc_code,
+                "message": error.detail,
+                "data": {"code": error.code.value, "retryable": error.retryable},
+            },
+        },
         status_code=status.HTTP_400_BAD_REQUEST,
     )

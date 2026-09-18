@@ -251,6 +251,7 @@ async def test_create_connector_rejects_a_non_string_team_id(client, admin_heade
         },
     )
     assert res.status_code == 422
+    assert res.json()["code"] == "invalid_request"
     assert "team_id" in res.text
 
 
@@ -331,7 +332,9 @@ async def test_test_connector_no_secret_configured(client, admin_headers, sessio
     assert res.status_code == 200
     body = res.json()
     assert body["ok"] is False
-    assert "no secret configured" in body["detail"]
+    assert body["detail"] == "The connector is not fully configured."
+    assert body["code"] == "invalid_request"
+    assert body["retryable"] is False
 
 
 async def test_test_connector_notion_success(client, admin_headers, monkeypatch):
@@ -356,7 +359,7 @@ async def test_test_connector_notion_success(client, admin_headers, monkeypatch)
 
     res = await client.post("/api/admin/connectors/notion1/test", headers=admin_headers)
     assert res.status_code == 200
-    assert res.json() == {"ok": True, "detail": None}
+    assert res.json() == {"ok": True}
 
 
 async def test_test_connector_notion_failure(client, admin_headers, monkeypatch):
@@ -383,7 +386,9 @@ async def test_test_connector_notion_failure(client, admin_headers, monkeypatch)
     assert res.status_code == 200
     body = res.json()
     assert body["ok"] is False
-    assert "invalid token" in body["detail"]
+    assert "invalid token" not in body["detail"]
+    assert body["code"] == "provider_unavailable"
+    assert body["retryable"] is True
 
 
 async def test_test_connector_s3_success(client, admin_headers, monkeypatch):
@@ -405,7 +410,7 @@ async def test_test_connector_s3_success(client, admin_headers, monkeypatch):
 
     res = await client.post("/api/admin/connectors/test-s3/test", headers=admin_headers)
     assert res.status_code == 200
-    assert res.json() == {"ok": True, "detail": None}
+    assert res.json() == {"ok": True}
 
 
 async def test_test_connector_jira_success(client, admin_headers, monkeypatch):
@@ -426,7 +431,7 @@ async def test_test_connector_jira_success(client, admin_headers, monkeypatch):
 
     res = await client.post("/api/admin/connectors/jira1/test", headers=admin_headers)
     assert res.status_code == 200
-    assert res.json() == {"ok": True, "detail": None}
+    assert res.json() == {"ok": True}
 
 
 async def test_test_connector_slack_success(client, admin_headers, monkeypatch):
@@ -447,7 +452,7 @@ async def test_test_connector_slack_success(client, admin_headers, monkeypatch):
 
     res = await client.post("/api/admin/connectors/slack1/test", headers=admin_headers)
     assert res.status_code == 200
-    assert res.json() == {"ok": True, "detail": None}
+    assert res.json() == {"ok": True}
 
 
 async def test_test_connector_gdrive_success(client, admin_headers, monkeypatch):
@@ -476,7 +481,7 @@ async def test_test_connector_gdrive_success(client, admin_headers, monkeypatch)
 
     res = await client.post("/api/admin/connectors/gdrive1/test", headers=admin_headers)
     assert res.status_code == 200
-    assert res.json() == {"ok": True, "detail": None}
+    assert res.json() == {"ok": True}
 
 
 async def test_update_connector_rejects_a_non_string_team_id(client, admin_headers, monkeypatch):
@@ -496,4 +501,8 @@ async def test_update_connector_rejects_a_non_string_team_id(client, admin_heade
         json={"config": {"team_id": ["not", "a", "string"]}},
     )
     assert res.status_code == 422
-    assert "team_id" in res.text
+    assert res.json() == {
+        "detail": "The connector configuration is invalid.",
+        "code": "invalid_request",
+        "retryable": False,
+    }

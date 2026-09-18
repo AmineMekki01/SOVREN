@@ -1,5 +1,6 @@
 """Knowledge sources admin API."""
 
+import logging
 
 from fastapi import APIRouter, HTTPException, Request, status
 from sqlalchemy import func, select
@@ -23,6 +24,7 @@ from app.domains.knowledge.rag import get_rag_service
 from app.domains.knowledge.sync.s3 import sync_s3_prefix
 from app.domains.connectors.service import get_connector_credentials_encrypted
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin/knowledge-sources", tags=["admin"])
 
 
@@ -138,7 +140,10 @@ async def update_knowledge_source(
         try:
             _validate_knowledge_source_config(ks.source_type, data["config"])
         except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+            logger.warning("Rejected knowledge source configuration: %s", exc)
+            raise HTTPException(
+                status_code=422, detail="The knowledge source configuration is invalid."
+            ) from exc
     for key, value in data.items():
         setattr(ks, key, value)
 

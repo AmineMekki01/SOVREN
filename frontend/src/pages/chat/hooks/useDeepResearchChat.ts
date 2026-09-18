@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 
 import { chatApi } from "@/pages/chat/api";
+import { normalizePublicError, type PublicErrorPayload } from "@/lib/errors";
 import type { SourceInfo } from "@/pages/chat/hooks/useChatStream";
 
 export interface DeepResearchStep {
@@ -14,7 +15,7 @@ export interface DeepResearchCallbacks {
   onToken: (delta: string) => void;
   onSources?: (sources: SourceInfo[]) => void;
   onDone?: (messageId: string, title?: string, hasTrace?: boolean) => void;
-  onError?: (detail: string) => void;
+  onError?: (error: PublicErrorPayload) => void;
 }
 
 export function useDeepResearchChat() {
@@ -45,7 +46,11 @@ export function useDeepResearchChat() {
         ({ ticket } = await chatApi.getWsTicket());
       } catch {
         setStreaming(false);
-        callbacks.onError?.("Could not start deep research: failed to authenticate.");
+        callbacks.onError?.({
+          detail: "Could not start deep research: failed to authenticate.",
+          code: "authentication_required",
+          retryable: false,
+        });
         return;
       }
       const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
@@ -78,7 +83,7 @@ export function useDeepResearchChat() {
             wsRef.current = null;
           } else if (type === "error") {
             setStreaming(false);
-            cb.onError?.(data.detail || "Unknown error");
+            cb.onError?.(normalizePublicError(data));
             ws.close();
             wsRef.current = null;
           }
@@ -88,7 +93,11 @@ export function useDeepResearchChat() {
 
       ws.onerror = () => {
         setStreaming(false);
-        (callbacksRef.current ?? callbacks).onError?.("WebSocket connection error");
+        (callbacksRef.current ?? callbacks).onError?.({
+          detail: "WebSocket connection error",
+          code: "provider_unavailable",
+          retryable: true,
+        });
         wsRef.current = null;
       };
 

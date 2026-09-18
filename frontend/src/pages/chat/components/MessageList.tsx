@@ -45,6 +45,7 @@ export interface DisplayMessage {
   has_trace?: boolean;
   status?: "success" | "error" | "blocked";
   error_category?: string | null;
+  error_retryable?: boolean;
   workflow_runs?: WorkflowRunTrace[] | null;
   chart_data?: Record<string, unknown> | null;
   pending_question?: PendingQuestion | null;
@@ -351,6 +352,25 @@ function AssistantMessage({
         >
           <Square className="h-2.5 w-2.5 fill-current" aria-hidden="true" />
           {t("chat.messages.generationStopped")}
+        </div>
+      )}
+      {m.status === "error" && m.error_category && (
+        <div
+          role="status"
+          data-testid="assistant-error-state"
+          data-error-code={m.error_category}
+          data-retryable={m.error_retryable ? "true" : "false"}
+          className="mb-3 text-xs font-medium text-secondary"
+        >
+          {m.error_category === "authentication_required"
+            ? t("chat.errors.actionReauthenticate")
+            : m.error_category === "permission_denied"
+              ? t("chat.errors.actionPermission")
+              : m.error_retryable
+                ? t("chat.errors.actionRetry")
+                : ["agent_unavailable", "provider_unavailable", "tenant_context_missing"].includes(m.error_category)
+                  ? t("chat.errors.actionConfiguration")
+                  : t("chat.errors.actionReview")}
         </div>
       )}
       {!contentDuplicatesPendingQuestion && !contentDuplicatesContractReview && (
