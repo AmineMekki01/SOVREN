@@ -166,6 +166,7 @@
       "reasoningTrace": "Trace de raisonnement",
       "thinking": "Réflexion",
       "thoughtFor": "Réflexion pendant {{duration}}",
+      "generationStopped": "Génération arrêtée par vous",
       "jumpToSource": "Aller à la source [{{rank}}]",
       "stepRouting": "Routage…",
       "stepClarifying": "Analyse de la demande…",

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -6,7 +7,7 @@ import ChatPage from "./ChatPage";
 import { api } from "@/lib/api";
 import { useAuth } from "@/stores/auth";
 import { useLang } from "@/lib/i18n";
-import { useChatStream } from "@/pages/chat/hooks/useChatStream";
+import { useChatStream, type StreamCallbacks } from "@/pages/chat/hooks/useChatStream";
 import { useDeepResearchChat } from "@/pages/chat/hooks/useDeepResearchChat";
 import { useDraftAgentPreview } from "@/pages/chat/hooks/useDraftAgentPreview";
 import type { Agent, Conversation, ConversationDetail, User } from "@/lib/api";
@@ -317,6 +318,54 @@ describe("ChatPage", () => {
       )
     );
     expect(screen.getByText("Hello there")).toBeInTheDocument();
+  });
+
+  it("finishes the live reasoning card when the user stops generation", async () => {
+    const user = userEvent.setup();
+    const stopTransport = vi.fn();
+    vi.mocked(useChatStream).mockImplementation(() => {
+      const [streaming, setStreaming] = useState(false);
+      return {
+        send: async (
+          _conversationId: string,
+          _content: string,
+          _agent: string | null,
+          _forceAgent: boolean,
+          _mode: string,
+          callbacks: StreamCallbacks,
+        ) => {
+          setStreaming(true);
+          callbacks.onStep?.({ step: "thinking", detail: "Chat" });
+          callbacks.onToken("Partial answer");
+        },
+        stop: () => {
+          stopTransport();
+          setStreaming(false);
+        },
+        streaming,
+        regenerate: vi.fn(),
+        editMessage: vi.fn(),
+        answerPendingQuestion: vi.fn(),
+      };
+    });
+    vi.mocked(api.createConversation).mockResolvedValue(makeConversation({ id: "new-conv" }));
+    renderAt("/");
+
+    await screen.findByText("chat.page.eyebrowAgent");
+    await user.type(screen.getByPlaceholderText("chat.composer.messagePlaceholder"), "Hello there");
+    await user.click(screen.getByRole("button", { name: "chat.composer.sendMessage" }));
+
+    expect(await screen.findByText("chat.messages.thinking")).toBeInTheDocument();
+    expect(screen.getByText(/^\d+\.\d+s$/)).toBeInTheDocument();
+    expect(screen.queryByText("chat.messages.generationStopped")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "chat.composer.stopStreaming" }));
+
+    expect(stopTransport).toHaveBeenCalledOnce();
+    expect(await screen.findByText("chat.messages.thoughtFor")).toBeInTheDocument();
+    expect(screen.getByText("chat.messages.generationStopped")).toBeInTheDocument();
+    expect(screen.getByText("Partial answer")).toBeInTheDocument();
+    expect(screen.queryByText("chat.messages.thinking")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^\d+\.\d+s$/)).not.toBeInTheDocument();
   });
 
   it("double-clicking a suggested prompt before createConversation resolves only creates one conversation", async () => {

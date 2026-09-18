@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import Plot from "react-plotly.js";
 import remarkGfm from "remark-gfm";
-import { Check, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Paperclip, Pencil, RotateCcw, ThumbsUp, ThumbsDown, ArrowRight, Share2, Workflow, X, SendHorizonal, Sparkles } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Paperclip, Pencil, RotateCcw, ThumbsUp, ThumbsDown, ArrowRight, Share2, Workflow, X, SendHorizonal, Sparkles, Square } from "lucide-react";
 
 import type { Agent } from "@/lib/api";
 import type { ContractReview, PendingQuestion, WorkflowRunTrace } from "@/pages/chat/api";
@@ -33,6 +33,7 @@ export interface DisplayMessage {
   agent_id: string | null;
   agent_type?: string | null;
   streaming?: boolean;
+  stopped?: boolean;
   sources?: SourceInfo[];
   step?: string;
   stepTool?: string;
@@ -341,6 +342,16 @@ function AssistantMessage({
           t={t}
           streaming={!!m.streaming}
         />
+      )}
+      {m.stopped && (
+        <div
+          role="status"
+          data-testid="generation-stopped-notice"
+          className="mb-4 inline-flex items-center gap-2 rounded-md border border-line bg-hover px-2.5 py-1.5 text-xs text-secondary"
+        >
+          <Square className="h-2.5 w-2.5 fill-current" aria-hidden="true" />
+          {t("chat.messages.generationStopped")}
+        </div>
       )}
       {!contentDuplicatesPendingQuestion && !contentDuplicatesContractReview && (
       <ReactMarkdown

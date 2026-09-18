@@ -635,6 +635,18 @@ export default function ChatPage() {
     });
   }
 
+  function handleStop() {
+    setMessages((ms) =>
+      ms.map((m) =>
+        m.role === "assistant" && m.streaming
+          ? { ...m, streaming: false, stopped: true, step: undefined }
+          : m
+      )
+    );
+    if (dr.streaming) dr.stop();
+    else stop();
+  }
+
   if (!hasLoaded) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-canvas">
@@ -861,7 +873,7 @@ export default function ChatPage() {
               streaming={isBusy}
               focusKey={focusKey}
               onSend={handleSend}
-              onStop={dr.streaming ? dr.stop : stop}
+              onStop={handleStop}
               awaitingClarification={!!dr.clarification}
               onClarificationResponse={handleClarificationResponse}
               awaitingPendingQuestion={messages.some((m) => m.pending_question && m.pending_question.answer === null)}
