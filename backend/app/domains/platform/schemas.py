@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 TenantStatus = Literal["active", "suspended"]
 
@@ -120,13 +120,6 @@ class TenantPurgeResponse(BaseModel):
     status: str = "queued"
 
 
-from datetime import datetime
-from typing import Literal
-from uuid import UUID
-
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
-
-
 class AccessRequestCreate(BaseModel):
     """Submitted from the public site by a prospective customer."""
 
@@ -153,7 +146,7 @@ class AccessRequestOut(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
-    id: UUID
+    id: uuid.UUID
     company: str
     full_name: str
     email: str

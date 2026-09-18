@@ -267,7 +267,7 @@ async def test_delete_agent_skill_on_published_agent_stages_delete_not_live(clie
 
 
 async def test_list_agent_skills_merges_pending_creates_edits_and_deletes(client, admin_headers, session_factory):
-    kept = await _seed_skill(session_factory, scope="agent", agent_slug="hr", name="Kept")
+    await _seed_skill(session_factory, scope="agent", agent_slug="hr", name="Kept")
     edited = await _seed_skill(session_factory, scope="agent", agent_slug="hr", name="Old Name")
     deleted = await _seed_skill(session_factory, scope="agent", agent_slug="hr", name="Doomed")
     await _seed_agent(session_factory, slug="hr", is_published=True, draft_config={

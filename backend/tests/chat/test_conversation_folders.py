@@ -1,6 +1,5 @@
 """Tests for conversation folders API."""
 
-import uuid
 
 import pytest
 

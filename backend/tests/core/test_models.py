@@ -1,11 +1,9 @@
 """Tests for database models."""
 
-import uuid
 
 from app.models import (
     AgentSettings,
     Conversation,
-    ConversationFolder,
     Message,
     TokenUsage,
     User,
@@ -151,7 +149,6 @@ async def test_user_role_enum():
 
 
 def test_all_tenant_owned_models_have_tenant_id():
-    import app.models
     from app.db.base import Base
     owned = {
         "users", "agent_settings", "agent_versions", "agent_workflows", "agent_skills",

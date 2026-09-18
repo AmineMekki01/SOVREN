@@ -1,7 +1,6 @@
 """Tests for eval_tasks _run_evaluation – mocked DB and runtime."""
 
 import uuid
-from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest

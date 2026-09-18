@@ -21,8 +21,8 @@ async def test_run_single_test_basic():
     }
     fake_graph.ainvoke = AsyncMock(return_value=fake_final_state)
 
-    with patch("app.domains.evals.runner._get_ragas_llm") as mock_llm, \
-         patch("app.domains.evals.runner._get_ragas_embeddings") as mock_emb, \
+    with patch("app.domains.evals.runner._get_ragas_llm"), \
+         patch("app.domains.evals.runner._get_ragas_embeddings"), \
          patch("ragas.dataset_schema.SingleTurnSample"), \
          patch("ragas.metrics.AnswerCorrectness") as mock_ac_cls, \
          patch("ragas.metrics.AnswerRelevancy") as mock_ar_cls, \
@@ -70,8 +70,8 @@ async def test_run_single_test_includes_trace_url_when_tracing_enabled():
     fake_handler = MagicMock()
     fake_handler.last_trace_id = "abc123"
 
-    with patch("app.domains.evals.runner._get_ragas_llm") as mock_llm, \
-         patch("app.domains.evals.runner._get_ragas_embeddings") as mock_emb, \
+    with patch("app.domains.evals.runner._get_ragas_llm"), \
+         patch("app.domains.evals.runner._get_ragas_embeddings"), \
          patch("app.domains.evals.runner.new_langfuse_handler", return_value=fake_handler), \
          patch("app.domains.evals.runner.trace_url_for", return_value="http://localhost:3000/trace/abc123"), \
          patch("ragas.dataset_schema.SingleTurnSample"), \

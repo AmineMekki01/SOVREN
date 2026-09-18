@@ -22,11 +22,6 @@ class LLMSettingsUpdate(BaseModel):
     include_sovereign_models: bool = False
 
 
-from uuid import UUID
-
-from pydantic import BaseModel, ConfigDict
-
-
 class UploadSettingsOut(BaseModel):
     """Upload settings read schema."""
 

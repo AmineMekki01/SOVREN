@@ -115,9 +115,6 @@ class TokenResponse(BaseModel):
     user: UserOut
 
 
-from pydantic import BaseModel
-
-
 class SSOSettingsOut(BaseModel):
     provider_name: str
     client_id: str

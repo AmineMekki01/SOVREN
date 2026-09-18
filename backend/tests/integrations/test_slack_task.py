@@ -10,7 +10,6 @@ making network calls or running a real LLM.
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock
 
-import pytest
 from cryptography.fernet import Fernet
 from sqlalchemy import select
 

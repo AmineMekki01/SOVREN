@@ -350,7 +350,7 @@ async def test_upload_screenshot_success(client, admin_headers, session_factory,
 
 
 async def test_feedback_with_screenshot_attachment(client, auth_headers, admin_headers, session_factory, monkeypatch):
-    from app.models import UploadSettings, FeedbackAttachment
+    from app.models import UploadSettings
     from cryptography.fernet import Fernet
     from app.core.config import settings as app_settings
 

@@ -1,3 +1,5 @@
+from unittest.mock import AsyncMock, MagicMock, patch
+
 import pytest
 
 
@@ -65,10 +67,6 @@ def test_ssrf_guard_pins_and_preserves_an_explicit_port():
         pinned = _check_ssrf_safe("https://api.example.com:8443/orders")
 
     assert pinned == "https://93.184.216.34:8443/orders"
-
-
-from unittest.mock import AsyncMock, MagicMock, patch
-
 
 def _http_node(**overrides):
     config = {

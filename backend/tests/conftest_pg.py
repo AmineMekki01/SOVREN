@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.db.base import Base
 from app.db.rls import apply_statements as _rls_statements
-import app.models
+import app.models  # noqa: F401  # register every model on Base.metadata
 
 PG_URL = os.getenv("TEST_DATABASE_URL", "postgresql+asyncpg://app:app@postgres:5432/app_test")
 

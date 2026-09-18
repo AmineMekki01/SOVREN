@@ -14,7 +14,6 @@ from langchain_core.messages import AIMessage, ToolMessage
 import app.domains.agents.graph as graph_module
 from app.domains.agents.usage_context import get_workflow_usage_context
 from app.domains.agents import tool_registry as tool_registry_module
-from app.domains.agents import workflows as workflows_module
 
 pytestmark = pytest.mark.asyncio
 

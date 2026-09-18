@@ -43,7 +43,7 @@ async def test_upsert_stamps_tenant_on_points():
 
 
 async def test_operation_without_tenant_fails_closed():
-    from app.core.tenant_context import get_current_tenant, set_current_tenant, reset_current_tenant
+    from app.core.tenant_context import get_current_tenant
     from app.domains.knowledge.qdrant_tenant import TenantScopedQdrant
 
     raw = AsyncMock()

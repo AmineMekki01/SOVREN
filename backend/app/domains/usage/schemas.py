@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -17,15 +18,6 @@ class AuditLogOut(BaseModel):
     target_id: str | None
     extra: dict[str, Any] | None
     created_at: datetime
-
-
-import uuid
-from datetime import datetime
-from typing import Any
-
-from pydantic import BaseModel
-
-
 class TraceObservationOut(BaseModel):
     """One step (LLM call, tool call, etc.) within a trace."""
 

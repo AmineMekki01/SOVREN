@@ -373,7 +373,7 @@ async def test_unsatisfied_condition_skips_the_node_and_records_a_reason():
         mock_build.return_value = mock_graph
 
         _exec_result = await _execute_workflow(workflow_def, "hi", registry, {"a": {}, "b": {}})
-        result, step_trace = _exec_result.output, _exec_result.step_trace
+        step_trace = _exec_result.step_trace
 
     assert mock_graph.ainvoke.call_count == 1  # only "a" ran
     skipped_by_id = {s["node_id"]: s for s in step_trace if s["status"] == "skipped"}
@@ -409,7 +409,7 @@ async def test_satisfied_condition_runs_the_node():
         mock_build.return_value = mock_graph
 
         _exec_result = await _execute_workflow(workflow_def, "hi", registry, {"a": {}, "b": {}})
-        result, step_trace = _exec_result.output, _exec_result.step_trace
+        step_trace = _exec_result.step_trace
 
     assert mock_graph.ainvoke.call_count == 2  # both a and b ran
     assert _abnormal(step_trace) == []
@@ -440,7 +440,7 @@ async def test_skip_cascades_to_a_node_only_reachable_through_a_skipped_node():
         mock_build.return_value = mock_graph
 
         _exec_result = await _execute_workflow(workflow_def, "hi", registry, {"a": {}, "b": {}, "c": {}})
-        result, step_trace = _exec_result.output, _exec_result.step_trace
+        step_trace = _exec_result.step_trace
 
     assert mock_graph.ainvoke.call_count == 1  # only "a" ran
     skipped_ids = {s["node_id"] for s in step_trace if s["status"] == "skipped"}
@@ -476,7 +476,7 @@ async def test_merge_node_runs_if_any_incoming_edge_is_satisfied():
         mock_build.return_value = mock_graph
 
         _exec_result = await _execute_workflow(workflow_def, "hi", registry, {"a": {}, "b": {}, "c": {}})
-        result, step_trace = _exec_result.output, _exec_result.step_trace
+        step_trace = _exec_result.step_trace
 
     assert mock_graph.ainvoke.call_count == 3  # a, b, and c (reached via b) all ran
     assert _abnormal(step_trace) == []
@@ -508,7 +508,7 @@ async def test_a_failing_step_is_isolated_and_recorded_without_killing_siblings(
         mock_build.return_value = mock_graph
 
         _exec_result = await _execute_workflow(workflow_def, "hi", registry, {"a": {}, "b": {}})
-        result, step_trace = _exec_result.output, _exec_result.step_trace
+        step_trace = _exec_result.step_trace
 
     by_id = {s["node_id"]: s for s in step_trace}
     assert by_id["a"]["status"] == "failed"
@@ -543,7 +543,7 @@ async def test_a_downstream_conditional_edge_from_a_failed_step_is_treated_as_un
         mock_build.return_value = mock_graph
 
         _exec_result = await _execute_workflow(workflow_def, "hi", registry, {"a": {}, "b": {}})
-        result, step_trace = _exec_result.output, _exec_result.step_trace
+        step_trace = _exec_result.step_trace
 
     by_id = {s["node_id"]: s for s in step_trace}
     assert by_id["a"]["status"] == "failed"
@@ -570,7 +570,7 @@ async def test_input_values_seed_variables_directly_when_provided():
         _exec_result = await _execute_workflow(
             workflow_def, "", registry, {"a": {}}, input_values={"topic": "onboarding", "tone": "friendly"},
         )
-        result, step_trace = _exec_result.output, _exec_result.step_trace
+        step_trace = _exec_result.step_trace
 
     step_1 = next(s for s in step_trace if s["node_id"] == "step_1")
     assert "onboarding" in step_1["prompt"]
@@ -721,7 +721,7 @@ async def test_execute_workflow_conditional_edge_from_an_http_step_output():
         mock_build.return_value = mock_graph
 
         _exec_result = await _execute_workflow(workflow_def, "hi", registry, settings_map)
-        result, step_trace = _exec_result.output, _exec_result.step_trace
+        step_trace = _exec_result.step_trace
 
     on_shipped = next(s for s in step_trace if s["node_id"] == "on_shipped")
     assert on_shipped["status"] == "skipped"
@@ -984,7 +984,6 @@ async def test_execute_summarize_step_records_token_usage_when_a_workflow_is_run
     import asyncio
     from unittest.mock import MagicMock
 
-    import app.domains.agents.graph as graph_module
     from app.domains.agents.graph import reset_workflow_usage_context, set_workflow_usage_context
     from app.domains.agents.workflows import _execute_summarize_step
 
@@ -1387,7 +1386,6 @@ async def test_resuming_the_first_pauses_again_on_the_second_not_re_asking_the_f
 async def test_resuming_does_not_re_invoke_an_already_completed_http_step(monkeypatch):
     """The core regression this whole design exists to prevent: a
     side-effecting step upstream of the pause must never fire twice."""
-    from app.domains.agents import graph as graph_module
 
     call_count = {"n": 0}
 

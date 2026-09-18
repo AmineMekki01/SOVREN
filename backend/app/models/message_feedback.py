@@ -1,11 +1,16 @@
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import DateTime, ForeignKey, JSON, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
+
+if TYPE_CHECKING:
+    from app.models.feedback_attachment import FeedbackAttachment
+    from app.models.message import Message
+    from app.models.user import User
 
 
 class MessageFeedback(Base):

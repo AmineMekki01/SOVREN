@@ -1,6 +1,5 @@
 """Tests for titles service."""
 
-import pytest
 
 from app.domains.chat.services.titles import _truncate, generate_title
 

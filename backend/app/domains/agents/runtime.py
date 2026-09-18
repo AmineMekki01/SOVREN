@@ -264,7 +264,7 @@ async def _load_agent_skills(
     skills_map: dict[str, list[dict]] = {}
 
     per_agent_result = await session.execute(
-        select(Skill).where(Skill.scope == "agent", Skill.is_enabled == True)
+        select(Skill).where(Skill.scope == "agent", Skill.is_enabled.is_(True))
     )
     for skill in per_agent_result.scalars().all():
         if not skill.agent_slug:
@@ -280,7 +280,7 @@ async def _load_agent_skills(
         shared_result = await session.execute(
             select(Skill).where(
                 Skill.scope == "shared",
-                Skill.is_enabled == True,
+                Skill.is_enabled.is_(True),
                 Skill.id.in_([uuid.UUID(sid) for sid in draft_uuids if sid]),
             )
         )
@@ -294,7 +294,7 @@ async def _load_agent_skills(
         non_draft_result = await session.execute(
             select(AgentSkill, Skill)
             .join(Skill, AgentSkill.skill_id == Skill.id)
-            .where(Skill.scope == "shared", Skill.is_enabled == True)
+            .where(Skill.scope == "shared", Skill.is_enabled.is_(True))
             .where(AgentSkill.agent_slug != draft_slug)
         )
         for link, skill in non_draft_result.all():
@@ -307,7 +307,7 @@ async def _load_agent_skills(
         shared_result = await session.execute(
             select(AgentSkill, Skill)
             .join(Skill, AgentSkill.skill_id == Skill.id)
-            .where(Skill.scope == "shared", Skill.is_enabled == True)
+            .where(Skill.scope == "shared", Skill.is_enabled.is_(True))
         )
         for link, skill in shared_result.all():
             skills_map.setdefault(link.agent_slug, []).append({
@@ -351,7 +351,9 @@ async def build_graph_config(
     )
 
     workflows: dict[str, list[dict]] = {}
-    wf_result = await session.scalars(select(AgentWorkflow).where(AgentWorkflow.enabled == True))
+    wf_result = await session.scalars(
+        select(AgentWorkflow).where(AgentWorkflow.enabled.is_(True))
+    )
     for wf in wf_result.all():
         definition = dict(wf.definition)
         definition["enabled"] = wf.enabled

@@ -629,7 +629,7 @@ async def test_non_orchestrator_stays_fixed():
 
 
 async def test_router_restricts_to_orchestrator_routes(monkeypatch):
-    from app.domains.agents.graph import _llm_route, make_router_node
+    from app.domains.agents.graph import make_router_node
     from app.domains.agents.registry import AgentSpec
 
     registry = {
@@ -661,7 +661,7 @@ async def test_router_restricts_to_orchestrator_routes(monkeypatch):
 
 
 async def test_orchestrator_empty_routes_only_routes_to_self(monkeypatch):
-    from app.domains.agents.graph import _llm_route, make_router_node
+    from app.domains.agents.graph import make_router_node
     from app.domains.agents.registry import AgentSpec
 
     registry = {
@@ -688,7 +688,7 @@ async def test_orchestrator_empty_routes_only_routes_to_self(monkeypatch):
 
 
 async def test_non_orchestrator_stays_fixed_despite_cross_domain_message(monkeypatch):
-    from app.domains.agents.graph import _llm_route, make_router_node
+    from app.domains.agents.graph import make_router_node
     from app.domains.agents.registry import AgentSpec
 
     registry = {

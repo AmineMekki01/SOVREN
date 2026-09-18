@@ -2,7 +2,6 @@
 
 import pytest
 
-from app.models import UploadSettings
 
 pytestmark = pytest.mark.asyncio
 
@@ -32,7 +31,7 @@ async def test_update_upload_settings(client, admin_headers):
 
 
 async def test_update_partial(client, admin_headers):
-    initial = await client.put(
+    await client.put(
         "/api/admin/upload-settings",
         headers=admin_headers,
         json={"s3_bucket": "first-bucket"},

@@ -1,9 +1,9 @@
+# ruff: noqa: E402  # application imports must follow sys.path initialization
 import asyncio
 import json
 import os
 import sys
 from pathlib import Path
-from uuid import UUID
 
 from sqlalchemy import func, select
 

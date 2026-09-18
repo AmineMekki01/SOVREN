@@ -139,7 +139,7 @@ def test_build_s3_url_default_region():
 
 
 def test_sync_s3_prefix_no_objects():
-    with patch.object(sync_s3_prefix, "retry", MagicMock()) as mock_retry:
+    with patch.object(sync_s3_prefix, "retry", MagicMock()):
         with patch("app.domains.knowledge.sync.s3._decrypt_credentials", return_value={"access_key": "ak"}), \
              patch("app.domains.knowledge.sync.s3._get_s3_client"), \
              patch("app.domains.knowledge.sync.s3._list_objects", return_value=[]), \

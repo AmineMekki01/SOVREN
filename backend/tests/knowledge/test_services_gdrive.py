@@ -1,6 +1,5 @@
 """Tests for Google Drive sync service – mocked Google API."""
 
-import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest

@@ -19,7 +19,7 @@ from app.domains.chat.routers import chat as chat_module
 from app.main import app as fastapi_app
 from app.models import AgentSettings, AgentWorkflow
 
-from tests.chat.test_chat import chat_env
+from tests.chat.test_chat import chat_env  # noqa: F401  # imported pytest fixture
 
 pytestmark = pytest.mark.asyncio
 
@@ -140,7 +140,9 @@ async def test_workflow_tool_call_attaches_full_step_trace_to_the_message(client
     assert step_1["status"] == "ok"
 
 
-async def test_a_turn_with_no_workflow_call_leaves_workflow_runs_empty(client, auth_headers, chat_env):
+async def test_a_turn_with_no_workflow_call_leaves_workflow_runs_empty(
+    client, auth_headers, chat_env  # noqa: F811  # fixture shadows its registration import
+):
     """chat_env (from test_chat.py) has no workflow registered at all --
     confirms this feature doesn't leak a stray value onto ordinary turns."""
     convo = (await client.post("/api/conversations", headers=auth_headers)).json()

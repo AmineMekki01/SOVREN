@@ -7,7 +7,7 @@ from sqlalchemy import pool
 
 from app.core.config import settings
 from app.db.base import Base
-import app.models # ensure all models are registered on Base.metadata
+import app.models  # noqa: F401  # register every model on Base.metadata
 
 config = context.config
 

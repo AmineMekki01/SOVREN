@@ -1,6 +1,5 @@
 """Tests for Jira service – mocked HTTP to avoid external calls."""
 
-import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx

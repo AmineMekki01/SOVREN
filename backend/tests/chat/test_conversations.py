@@ -60,7 +60,6 @@ async def test_search_requires_auth(client):
 async def test_search_by_title(client, auth_headers, session_factory):
     from app.models import Conversation
     from app.models.user import User
-    import uuid
 
     async with session_factory() as session:
         user = await session.scalar(select(User).where(User.email == "tester@example.com"))
@@ -254,7 +253,7 @@ async def test_search_dedup_title_and_message(client, auth_headers, session_fact
 
 async def test_list_conversations_unfiled(client, auth_headers):
     folder = (await client.post("/api/conversation-folders", headers=auth_headers, json={"name": "F1"})).json()
-    convo1 = (await client.post("/api/conversations", headers=auth_headers)).json()
+    await client.post("/api/conversations", headers=auth_headers)
     convo2 = (await client.post("/api/conversations", headers=auth_headers)).json()
     await client.patch(
         f"/api/conversations/{convo2['id']}/folder",

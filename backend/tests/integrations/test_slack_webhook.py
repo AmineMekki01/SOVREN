@@ -63,7 +63,7 @@ async def test_unknown_team_id_returns_200_without_dispatch(client):
 
 async def test_bad_signature_rejected(client, admin_headers, monkeypatch):
     monkeypatch.setattr(settings, "fernet_key", Fernet.generate_key().decode())
-    connector = await _create_slack_connector(client, admin_headers, team_id="T-BADSIG")
+    await _create_slack_connector(client, admin_headers, team_id="T-BADSIG")
 
     body = {"type": "event_callback", "team_id": "T-BADSIG", "event": {"type": "app_mention"}}
     raw = json.dumps(body).encode()

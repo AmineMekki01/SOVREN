@@ -8,7 +8,7 @@ CREDS = {"email": "alice@example.com", "password": "password123"}
 
 
 async def test_login_success(client, create_test_user):
-    user = await create_test_user(CREDS["email"], CREDS["password"])
+    await create_test_user(CREDS["email"], CREDS["password"])
     res = await client.post("/api/auth/login", json=CREDS)
     assert res.status_code == 200
     assert res.json()["access_token"]
@@ -461,7 +461,6 @@ async def test_login_resolve_returns_password_when_sso_disabled(
 async def test_login_resolve_returns_sso_when_enabled(
     client, create_test_user, session_factory,
 ):
-    from sqlalchemy import select
     from app.models import Tenant, TenantSSOConfig
 
     user = await create_test_user("sso-user@example.com", "pass123")

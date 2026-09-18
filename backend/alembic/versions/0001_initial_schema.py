@@ -14,7 +14,7 @@ import sqlalchemy as sa
 from alembic import op
 
 from app.core.config import settings
-from app.db.rls import RLS_TABLES, apply_rls, remove_rls
+from app.db.rls import apply_rls, remove_rls
 
 revision: str = "0001"
 down_revision: Union[str, None] = None

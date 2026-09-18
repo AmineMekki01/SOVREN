@@ -2,7 +2,6 @@
 
 import pytest
 
-from app.models.user import UserRole
 
 pytestmark = pytest.mark.asyncio
 
@@ -141,8 +140,6 @@ async def test_update_user_deactivate(client, admin_headers, create_test_user):
 
 
 async def test_update_user_cannot_deactivate_self(client, admin_headers):
-    from sqlalchemy import select
-    from app.models.user import User
 
     res_list = await client.get("/api/admin/users", headers=admin_headers)
     self_id = next(u["id"] for u in res_list.json() if u["email"] == "admin@example.com")

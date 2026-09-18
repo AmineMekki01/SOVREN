@@ -1,10 +1,15 @@
 import uuid
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import DateTime, ForeignKey, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
+
+if TYPE_CHECKING:
+    from app.models.agent_eval_result import AgentEvalResult
+    from app.models.agent_eval_test_set import AgentEvalTestSet
 
 
 class AgentEvalTest(Base):

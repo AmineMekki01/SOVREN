@@ -127,7 +127,7 @@ async def slack_commands(request: Request, db: PlatformDb) -> Response:
     user = await db.scalar(select(User).where(User.email == email)) if email else None
     if user is None:
         return _ephemeral(
-            f"I couldn't find a platform account for you"
+            "I couldn't find a platform account for you"
             + (f" (email: {email})" if email else "")
             + ". Ask your admin to add you as a user first."
         )

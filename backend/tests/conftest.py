@@ -5,6 +5,8 @@ os.environ["RATE_LIMIT_STORAGE_URI"] = "memory://"
 
 pytest_plugins = ["tests.conftest_pg"]
 
+# RATE_LIMIT_STORAGE_URI must be set before importing the application.
+# ruff: noqa: E402
 from collections.abc import AsyncGenerator
 
 import pytest
@@ -16,7 +18,7 @@ from app.core.security import hash_password
 from app.db.base import Base
 from app.db.session import get_db, get_platform_db
 from app.main import app as fastapi_app
-import app.models  # register models on Base.metadata
+import app.models  # noqa: F401  # register every model on Base.metadata
 from app.models.user import User, UserRole
 from app.integrations import email as _email_module
 

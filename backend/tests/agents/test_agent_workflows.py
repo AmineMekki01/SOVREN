@@ -174,7 +174,7 @@ async def test_discard_draft_clears_only_the_draft(client, admin_headers, agent,
 @pytest.mark.asyncio
 async def test_restore_applies_target_snapshot_and_archives_current_state(client, admin_headers, agent, helper_agent):
     await _draft(client, admin_headers, agent)
-    first_publish = await _publish(client, admin_headers, agent)
+    await _publish(client, admin_headers, agent)
     first_version_id = (await client.get(
         f"/api/admin/agents/{agent}/workflows/main/versions", headers=admin_headers,
     )).json()[0]["id"]

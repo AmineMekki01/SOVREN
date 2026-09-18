@@ -123,7 +123,7 @@ async def test_create_memory(session_factory, create_test_user):
 
     user = await create_test_user("memuser@example.com", "pass123")
     async with session_factory() as session:
-        mem = await create_memory(
+        await create_memory(
             session,
             user_id=user.id,
             agent_slug="chat",

@@ -1,12 +1,10 @@
 """Tests for Pydantic schemas."""
 
 import uuid
-from datetime import UTC, datetime
 
-import pytest
 
-from app.models import Conversation, Message, MessageFeedback, User
-from app.domains.agents.schemas.settings import AgentSettingCreate, AgentSettingOut, AgentSettingUpdate
+from app.models import Conversation, Message, User
+from app.domains.agents.schemas.settings import AgentSettingCreate, AgentSettingUpdate
 from app.domains.identity.schemas import LoginRequest, UserOut
 from app.domains.chat.schemas import (
     ConversationDetail,
@@ -83,7 +81,6 @@ def test_agent_setting_update_defaults():
 
 
 def test_connector_create_validation():
-    import uuid
 
     secret_id = uuid.uuid4()
     conn = ConnectorCreate(
