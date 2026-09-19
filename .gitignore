@@ -4,7 +4,6 @@ __pycache__/
 *$py.class
 /docs/*
 
-backend/scripts/
 sandbox-runner/.workdirs/
 /ollama-bridge/
 # C extensions
