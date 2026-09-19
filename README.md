@@ -73,6 +73,13 @@ Internal AI platform for company use. A chat interface backed by LangGraph agent
    ```bash
    docker compose up --build
    ```
+   In the local compose stack, backend Python changes reload automatically and
+   frontend changes update through Vite hot-module reload.  A rebuild is only
+   needed after changing an image dependency or Dockerfile.  Changes to Celery
+   tasks or Beat scheduling require a worker restart instead:
+   ```bash
+   docker compose restart celery-worker celery-beat
+   ```
 
 3. **Run migrations (first time, or after pulling schema changes):**
    ```bash

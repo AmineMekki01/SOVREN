@@ -243,6 +243,7 @@ services:
 
   backend:
     build: ./backend
+    command: ["sh", "-c", "uv sync && uv run alembic upgrade head && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir /app --forwarded-allow-ips=${FORWARDED_ALLOW_IPS:-127.0.0.1}"]
     environment:
       ENABLE_API_DOCS: "true"
       # Local dev is plain HTTP, where a Secure cookie is refused outright.
@@ -308,6 +309,7 @@ services:
     build: ./frontend
     environment:
       VITE_PROXY_TARGET: http://backend:8000
+      VITE_USE_POLLING: "true"
     ports:
       - "5173:5173"
     volumes:

@@ -8,6 +8,7 @@ import SovrenMark from "@/components/SovrenMark";
 import AdminAgentTemplates from "@/pages/admin/agent-templates/AdminAgentTemplatesPage";
 import PlatformLayout from "@/pages/platform/layout";
 import PlatformTenants from "@/pages/platform/tenants/PlatformTenantsPage";
+import PlatformTenantWorkspace from "@/pages/platform/tenants/PlatformTenantWorkspacePage";
 import PlatformAccessRequests from "@/pages/platform/access-requests/PlatformAccessRequestsPage";
 import PlatformHealth from "@/pages/platform/health/PlatformHealthPage";
 import PlatformIssueReports from "@/pages/platform/issue-reports/PlatformIssueReportsPage";
@@ -124,6 +125,7 @@ export default function App() {
         <Route index element={<Navigate to="/platform/access-requests" replace />} />
         <Route path="access-requests" element={<PlatformAccessRequests />} />
         <Route path="tenants" element={<PlatformTenants />} />
+        <Route path="tenants/:tenantId" element={<PlatformTenantWorkspace />} />
         <Route path="usage" element={<PlatformUsage />} />
         <Route path="health" element={<PlatformHealth />} />
         <Route path="issue-reports" element={<PlatformIssueReports />} />
