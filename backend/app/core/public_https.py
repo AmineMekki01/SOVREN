@@ -35,7 +35,16 @@ async def resolve_public_addresses(hostname: str, port: int = 443) -> tuple[IPAd
     except (OSError, ValueError) as exc:
         raise UnsafeEndpointError("The endpoint hostname could not be resolved.") from exc
 
-    if not addresses or any(not address.is_global for address in addresses):
+    if not addresses or any(
+        not address.is_global
+        or address.is_private
+        or address.is_loopback
+        or address.is_link_local
+        or address.is_multicast
+        or address.is_reserved
+        or address.is_unspecified
+        for address in addresses
+    ):
         raise UnsafeEndpointError(
             "The endpoint must resolve only to public IP addresses."
         )

@@ -2,8 +2,8 @@ import logging
 import secrets
 import uuid
 from datetime import UTC, datetime
+from urllib.parse import urlsplit
 
-import httpx
 import jwt
 from authlib.common.security import generate_token
 from authlib.integrations.httpx_client import AsyncOAuth2Client
@@ -16,6 +16,7 @@ from sqlalchemy import update as sqlalchemy_update
 
 from app.api.deps import CurrentUser, DbSession, PlatformDb
 from app.core.config import settings as app_settings
+from app.core.public_https import PublicHTTPSAsyncTransport
 from app.core.rate_limit import limiter
 from app.core.redis_state import pop_exchange_code, pop_sso_state, store_exchange_code, store_sso_state
 from app.core.security import (
@@ -32,7 +33,7 @@ from app.models.tenant import Tenant
 from app.models.tenant_sso_config import TenantSSOConfig
 from app.models.user import User
 from app.models.session import Session
-from app.domains.identity.sso import decrypt_client_secret, fetch_discovery_document
+from app.domains.identity.sso import decrypt_client_secret, fetch_discovery_document, fetch_jwks
 from app.domains.identity.cookies import (
     REFRESH_COOKIE_NAME,
     clear_refresh_cookie,
@@ -259,30 +260,38 @@ async def sso_callback(request: Request, tenant_slug: str, state: str, code: str
         decrypt_client_secret(sso_config.client_secret_encrypted)
         if sso_config.client_secret_encrypted else ""
     )
-    oauth_client = AsyncOAuth2Client(
-        client_id=sso_config.client_id,
-        client_secret=client_secret,
-        redirect_uri=_sso_callback_url(tenant_slug),
-    )
-
     try:
-        token = await oauth_client.fetch_token(
-            discovery["token_endpoint"],
-            authorization_response=f"{_sso_callback_url(tenant_slug)}?state={state}&code={code}",
-            code_verifier=stored["code_verifier"],
-        )
+        issuer_hostname = urlsplit(discovery["issuer"]).hostname
+        assert issuer_hostname is not None
+        async with AsyncOAuth2Client(
+            client_id=sso_config.client_id,
+            client_secret=client_secret,
+            redirect_uri=_sso_callback_url(tenant_slug),
+            timeout=8.0,
+            follow_redirects=False,
+            transport=PublicHTTPSAsyncTransport(issuer_hostname),
+        ) as oauth_client:
+            token = await oauth_client.fetch_token(
+                discovery["token_endpoint"],
+                authorization_response=f"{_sso_callback_url(tenant_slug)}?state={state}&code={code}",
+                code_verifier=stored["code_verifier"],
+            )
     except Exception:
         return RedirectResponse(f"{login_page}?error=sso_token_exchange_failed")
 
     try:
-        async with httpx.AsyncClient(timeout=10.0) as http_client:
-            jwks_resp = await http_client.get(discovery["jwks_uri"])
-            jwks_resp.raise_for_status()
-        claims = oidc_jwt.decode(token["id_token"], jwks_resp.json()["keys"], claims_cls=CodeIDToken)
+        jwks = await fetch_jwks(discovery["issuer"], discovery["jwks_uri"])
+        if jwks is None:
+            raise ValueError("JWKS unavailable")
+        claims = oidc_jwt.decode(token["id_token"], jwks["keys"], claims_cls=CodeIDToken)
         claims.validate(leeway=10)
-        if claims["iss"] != sso_config.issuer_url.rstrip("/") and claims["iss"] != discovery.get("issuer"):
+        if claims["iss"] != discovery["issuer"]:
             raise ValueError("issuer mismatch")
-        if claims["aud"] != sso_config.client_id:
+        audience = claims["aud"]
+        if not (
+            audience == sso_config.client_id
+            or (isinstance(audience, list) and sso_config.client_id in audience)
+        ):
             raise ValueError("audience mismatch")
         if claims.get("nonce") != stored["nonce"]:
             raise ValueError("nonce mismatch")

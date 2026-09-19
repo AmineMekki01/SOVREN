@@ -137,6 +137,3 @@ class SSOTestRequest(BaseModel):
 
 class SSOTestResult(BaseModel):
     ok: bool
-    authorization_endpoint: str | None = None
-    token_endpoint: str | None = None
-    jwks_uri: str | None = None

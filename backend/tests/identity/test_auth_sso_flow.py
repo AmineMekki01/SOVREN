@@ -4,9 +4,12 @@ import uuid
 
 import pytest
 
+from app.core.public_https import PublicHTTPSAsyncTransport
+
 pytestmark = pytest.mark.asyncio
 
 DISCOVERY_DOC = {
+    "issuer": "https://idp.example.com",
     "authorization_endpoint": "https://idp.example.com/authorize",
     "token_endpoint": "https://idp.example.com/token",
     "jwks_uri": "https://idp.example.com/jwks",
@@ -14,31 +17,11 @@ DISCOVERY_DOC = {
 
 
 def _mock_jwks_fetch(monkeypatch):
-    """The callback endpoint fetches the JWKS via a plain httpx.AsyncClient
-    GET (module-level `httpx` in app.domains.identity.routers.auth, not going through
-    fetch_discovery_document) -- every test that reaches jwt.decode() needs
-    this mocked too, or it tries a real network call to a fake URL."""
-    class FakeJWKSResponse:
-        def raise_for_status(self):
-            return None
+    """Keep ID-token tests offline while the production path pins JWKS fetches."""
+    async def fake_fetch_jwks(_issuer_url, _jwks_uri):
+        return {"keys": []}
 
-        def json(self):
-            return {"keys": []}
-
-    class FakeAsyncClient:
-        def __init__(self, *a, **kw):
-            pass
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *a):
-            return None
-
-        async def get(self, url):
-            return FakeJWKSResponse()
-
-    monkeypatch.setattr("app.domains.identity.routers.auth.httpx.AsyncClient", FakeAsyncClient)
+    monkeypatch.setattr("app.domains.identity.routers.auth.fetch_jwks", fake_fetch_jwks)
 
 
 async def _seed_tenant_with_sso(session_factory, tenant_id, issuer_url="https://idp.example.com"):
@@ -84,8 +67,9 @@ async def test_sso_login_404s_when_not_enabled(client, session_factory):
     assert r.status_code == 404
 
 
+@pytest.mark.parametrize("audience", ["client-abc", ["another-client", "client-abc"]])
 async def test_callback_issues_a_real_jwt_for_an_existing_user(
-    client, create_test_user, session_factory, monkeypatch,
+    client, create_test_user, session_factory, monkeypatch, audience,
 ):
     tenant_id = uuid.uuid4()
     await _seed_tenant_with_sso(session_factory, tenant_id)
@@ -108,7 +92,10 @@ async def test_callback_issues_a_real_jwt_for_an_existing_user(
     state = "test-state-123"
     await store_sso_state(state, nonce="test-nonce", code_verifier="test-verifier", tenant_slug="acme")
 
+    transports = []
+
     async def fake_fetch_token(self, token_endpoint, authorization_response, code_verifier):
+        transports.append(self._transport)
         return {"id_token": "fake.jwt.token"}
 
     def fake_jwt_decode(id_token, keys, claims_cls):
@@ -116,7 +103,7 @@ async def test_callback_issues_a_real_jwt_for_an_existing_user(
             def validate(self, **kw):
                 return None
         return FakeClaims({
-            "iss": "https://idp.example.com", "aud": "client-abc",
+            "iss": "https://idp.example.com", "aud": audience,
             "nonce": "test-nonce", "email": "ssouser@acme.com",
         })
 
@@ -138,6 +125,8 @@ async def test_callback_issues_a_real_jwt_for_an_existing_user(
     assert exchange_res.status_code == 200
     assert exchange_res.json()["access_token"]
     assert exchange_res.json()["user"]["email"] == "ssouser@acme.com"
+    assert len(transports) == 1
+    assert isinstance(transports[0], PublicHTTPSAsyncTransport)
 
     replay_res = await client.post("/api/auth/sso/exchange", json={"code": exchange_code})
     assert replay_res.status_code == 401
