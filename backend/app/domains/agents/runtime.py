@@ -69,7 +69,7 @@ class AgentRuntime:
             return self._checkpointer
         return None
 
-    async def _normalize_sources(self, session, sources: list[str] | None) -> list[str] | None:
+    async def _normalize_sources(self, session, sources: list[str] | None) -> list[str]:
         """
         Resolve any slugs in connected_sources to knowledge_source UUIDs.
         Drop values that can't be resolved.
@@ -82,7 +82,7 @@ class AgentRuntime:
             List of normalized source IDs (UUIDs only)
         """
         if not sources:
-            return sources
+            return []
 
         slugs = [s for s in sources if not _is_uuid(s)]
         slug_to_id: dict[str, str] = {}
@@ -98,7 +98,7 @@ class AgentRuntime:
                 normalized.append(s)
             elif s in slug_to_id:
                 normalized.append(slug_to_id[s])
-        return normalized if normalized else None
+        return normalized
 
     async def _load_agent_registry(self, session) -> dict[str, AgentSpec]:
         """Build the agent registry from DB settings."""

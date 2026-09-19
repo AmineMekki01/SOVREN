@@ -3,6 +3,7 @@ import json
 import logging
 import re
 import uuid
+from dataclasses import replace
 
 
 from langchain_core.callbacks.manager import adispatch_custom_event
@@ -36,6 +37,7 @@ from app.domains.agents.memory_nodes import (
     make_memory_pre_node,
 )
 from app.domains.agents.registry import AgentSpec
+from app.domains.agents.source_policy import resolve_allowed_source_ids
 from app.domains.agents.state import AgentState
 from app.domains.agents.services.sandbox_client import (
     MAX_EXECUTE_CALLS_PER_TURN,
@@ -43,12 +45,13 @@ from app.domains.agents.services.sandbox_client import (
     call_sandbox,
     resolve_s3_upload_client,
 )
-from app.domains.agents.tools import detect_prompt_injection
+from app.domains.agents.tools import _retrieve_and_format, detect_prompt_injection
 from app.domains.agents.tools_snowflake import make_snowflake_definition_tools, make_snowflake_tools
 from app.domains.agents.tools_analysis import run_execute_code
 from app.core.tracing import (
     llm_callbacks,
     new_langfuse_handler,
+    record_retrieval_source_policy,
     reset_trace_handler,
     score_injection_heuristic,
     set_trace_handler,
@@ -501,14 +504,20 @@ def make_agent_node(
         from app.domains.agents.deep_research import DeepResearchConfig, run_deep_research
 
         dr_config = DeepResearchConfig.from_dict(research_config)
-
-        if source_ids and not dr_config.connected_sources:
-            dr_config.connected_sources = source_ids
+        # The agent's connected_sources is the sole retrieval authority. A
+        # separately stored research_config must never widen that boundary.
+        dr_config.connected_sources = list(source_ids or [])
 
         async def _deep_research_node(state: AgentState) -> dict:
-            dr_config.user_id = state.get("user_id")
-            dr_config.conversation_id = state.get("conversation_id")
-            dr_config.agent_slug = spec.slug
+            run_config = replace(
+                dr_config,
+                user_id=state.get("user_id"),
+                conversation_id=state.get("conversation_id"),
+                agent_slug=spec.slug,
+                connected_sources=resolve_allowed_source_ids(
+                    state.get("user_id"), {"connected_sources": source_ids}
+                ),
+            )
             last_user_msg = ""
             for m in reversed(state["messages"]):
                 if getattr(m, "type", None) == "human" or getattr(m, "role", None) == "user":
@@ -528,7 +537,7 @@ def make_agent_node(
             dr_sources: list[dict] = []
             async for event in run_deep_research(
                 user_message=last_user_msg,
-                config=dr_config,
+                config=run_config,
                 thread_id=f"{spec.slug}-research",
             ):
                 if event.get("type") == "report":
@@ -542,7 +551,7 @@ def make_agent_node(
 
                     async for event2 in run_deep_research(
                         user_message=last_user_msg,
-                        config=dr_config,
+                        config=run_config,
                         thread_id=f"{spec.slug}-research-resume",
                         resume_answer="Please proceed with a broad research approach covering all aspects mentioned.",
                     ):
@@ -906,7 +915,7 @@ def make_tools_node(
 
         current_agent = state.get("current_agent", "general")
         cfg = agent_settings.get(current_agent, {})
-        source_ids = cfg.get("connected_sources")
+        allowed_source_ids = resolve_allowed_source_ids(state.get("user_id"), cfg)
         trace_id = state.get("trace_id")
 
         execute_calls = (state.get("_execute_code_calls") or 0) + (
@@ -915,16 +924,16 @@ def make_tools_node(
 
         async def _handle_retrieve(args: dict, outcome: dict) -> None:
             query = args.get("query", "")
-            llm_sources = args.get("sources")
-            resolved_sources = llm_sources if llm_sources is not None else source_ids
-            if resolved_sources == []:
+            if not allowed_source_ids:
                 outcome["result"] = "No knowledge sources are configured for this agent."
             else:
                 expanded_query = await _expand_query(query)
                 logger.info("Expanded query: %r -> %r", query, expanded_query)
-                tool_fn = TOOL_REGISTRY.get("retrieve")
-                result = await tool_fn.ainvoke({"query": expanded_query, "sources": resolved_sources})
-                parsed = json.loads(str(result))
+                record_retrieval_source_policy(trace_id, allowed_source_ids)
+                text, sources = await _retrieve_and_format(
+                    expanded_query, source_ids=allowed_source_ids
+                )
+                parsed = {"text": text, "sources": sources}
 
                 offset = state.get("source_offset") or 0
                 if offset:

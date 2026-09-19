@@ -50,19 +50,23 @@ def detect_prompt_injection(text: str) -> str | None:
 
 async def _retrieve_and_format(
     query: str,
-    source_ids: list[str] | None = None,
+    source_ids: list[str],
     top_k: int = 5,
 ) -> tuple[str, list[dict]]:
     """Retrieve chunks and return both formatted text and structured sources.
 
     Args:
         query: The search query
-        source_ids: Optional list of source IDs to filter by
+        source_ids: Server-resolved knowledge-source IDs to filter by. An
+            empty list is deny-by-default and never reaches Qdrant.
         top_k: Number of chunks to retrieve
 
     Returns:
         Tuple of (formatted_text, source_metadata_list)
     """
+    if not source_ids:
+        return "No knowledge sources are configured for this agent.", []
+
     rag = get_rag_service()
     chunks: list[RetrievedChunk] = await rag.retrieve(query, source_ids=source_ids, top_k=top_k)
 
@@ -93,7 +97,6 @@ async def _retrieve_and_format(
 @tool
 async def retrieve(
     query: Annotated[str, "The search query"],
-    sources: Annotated[list[str] | None, "Optional list of source IDs to filter by"] = None,
 ) -> str:
     """
     Search the company knowledge base for relevant documents.
@@ -104,13 +107,14 @@ async def retrieve(
     
     Args:
         query: The search query
-        sources: Optional list of source IDs to filter by
-        
+
     Returns:
         Top relevant passages with source titles and citation numbers
     """
-    text, srcs = await _retrieve_and_format(query, source_ids=sources)
-    logger.info("Retrieve tool called with query: %s, sources: %s", query, sources)
+    # The model-facing schema intentionally has no ``sources`` argument. The
+    # graph executor calls _retrieve_and_format with its server-side policy;
+    # this fallback is deny-by-default if the tool is ever invoked directly.
+    text, srcs = await _retrieve_and_format(query, source_ids=[])
     return json.dumps({"text": text, "sources": srcs})
 
 

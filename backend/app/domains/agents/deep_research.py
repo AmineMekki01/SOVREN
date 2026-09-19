@@ -39,6 +39,7 @@ from app.domains.agents.deep_research_prompts import (
 from app.domains.agents.catalogue import DEFAULT_MODEL
 from app.domains.agents.content import as_text
 from app.domains.agents.llm import get_chat_model
+from app.domains.agents.source_policy import resolve_allowed_source_ids
 from app.domains.agents.tools import web_search
 from app.core.tracing import trace_config
 from app.core.errors import classify_exception
@@ -220,6 +221,7 @@ def _get_research_tools(config: DeepResearchConfig) -> list:
         if t == "web_search":
             tools.append(web_search)
         elif t == "retrieve":
+            allowed_source_ids = resolve_allowed_source_ids(config.user_id, config)
 
             async def _retrieve_wrapper(query: str) -> str:
                 """Search the company knowledge base for relevant documents.
@@ -232,17 +234,22 @@ def _get_research_tools(config: DeepResearchConfig) -> list:
                     query: The search query
                 """
                 import json
-                text, srcs = await _retrieve_and_format(query, config.connected_sources)
+                if not allowed_source_ids:
+                    return json.dumps({
+                        "text": "No knowledge sources are configured for this agent.",
+                        "sources": [],
+                    })
+                text, srcs = await _retrieve_and_format(query, allowed_source_ids)
                 return json.dumps({"text": text, "sources": srcs})
             from langchain_core.tools import tool as tool_decorator
             wrapper = tool_decorator(_retrieve_wrapper)
             wrapper.name = "retrieve"
             tools.append(wrapper)
     logger.info(
-        "_get_research_tools: search_tools=%s, built tool names=%s, connected_sources=%s",
+        "_get_research_tools: search_tools=%s, built tool names=%s, connected_source_count=%d",
         config.search_tools,
         [getattr(t, "name", str(t)) for t in tools],
-        config.connected_sources,
+        len(resolve_allowed_source_ids(config.user_id, config)),
     )
     return tools
 
@@ -802,11 +809,16 @@ async def run_deep_research(
     """
     graph = build_deep_research_graph(config, checkpointer=checkpointer)
     graph_config = {"configurable": {"thread_id": thread_id}}
+    allowed_source_ids = resolve_allowed_source_ids(config.user_id, config)
     graph_config = trace_config(
         graph_config,
         conversation_id=config.conversation_id,
         user_id=config.user_id,
         agent_slug=config.agent_slug or "deep_research",
+        protected_metadata={
+            "allowed_knowledge_source_ids": allowed_source_ids,
+            "allowed_knowledge_source_count": len(allowed_source_ids),
+        },
         handler=langfuse_handler,
     )
 

@@ -2,6 +2,7 @@
 
 import logging
 from contextvars import ContextVar, Token
+from typing import Any
 
 from app.core.config import settings
 from app.core.tenant_context import get_current_tenant
@@ -131,6 +132,7 @@ def trace_config(
     user_id: str | None = None,
     agent_slug: str | None = None,
     tags: list[str] | None = None,
+    protected_metadata: dict[str, Any] | None = None,
     handler=None,
 ) -> dict:
     """Return a copy of config with a Langfuse callback + trace metadata merged
@@ -158,6 +160,7 @@ def trace_config(
         merged["callbacks"] = [*config.get("callbacks", []), handler]
         merged["metadata"] = {
             **config.get("metadata", {}),
+            **(protected_metadata or {}),
             "langfuse_session_id": conversation_id,
             "langfuse_user_id": user_id,
             "tenant_id": str(tenant_id) if tenant_id else None,
@@ -234,6 +237,32 @@ def score_injection_heuristic(trace_id: str | None, *, tool_name: str, matched_p
         )
     except Exception:
         logger.warning("Failed to record injection-heuristic score", exc_info=True)
+
+
+def record_retrieval_source_policy(trace_id: str | None, source_ids: list[str]) -> None:
+    """Attach the effective source allowlist to protected trace metadata.
+
+    Source IDs never go to model prompts, user-visible output, or application
+    logs. Langfuse is the protected operational trace store for investigations.
+    """
+    if not trace_id or get_tracing_mode() == "off":
+        return
+    if not settings.langfuse_public_key or not settings.langfuse_secret_key:
+        return
+    try:
+        from langfuse import Langfuse
+
+        _init_client()
+        Langfuse().create_event(
+            trace_context={"trace_id": trace_id},
+            name="retrieval_source_policy",
+            metadata={
+                "allowed_knowledge_source_ids": list(source_ids),
+                "allowed_knowledge_source_count": len(source_ids),
+            },
+        )
+    except Exception:
+        logger.debug("Failed to record retrieval source policy metadata", exc_info=True)
 
 
 def trace_url_for(handler) -> str | None:

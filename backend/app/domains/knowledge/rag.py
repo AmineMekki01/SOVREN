@@ -547,7 +547,7 @@ class RAGService:
 
         prefetch_limit = top_k * 3
         rrf_limit = top_k * 2
-        logger.warning("RAG retrieve query=%r source_ids=%s top_k=%d (prefetch=%d rrf=%d)", query, source_ids, top_k, prefetch_limit, rrf_limit)
+        logger.debug("RAG retrieve top_k=%d (prefetch=%d, rrf=%d, allowed_sources=%d)", top_k, prefetch_limit, rrf_limit, len(source_ids or []))
 
         try:
             dense_query = await self.embeddings.aembed_query(query)
@@ -566,9 +566,9 @@ class RAGService:
                         )
                     ]
                 )
-                logger.warning("RAG filter: knowledge_source_id IN %s", source_ids)
+                logger.debug("RAG filter applied to %d allowed knowledge sources", len(source_ids))
             else:
-                logger.warning("RAG filter: NONE (searching all sources)")
+                logger.warning("RAG retrieve invoked without a knowledge-source filter")
 
             if sparse_available:
                 resp = await _qdrant_retry(
@@ -611,26 +611,14 @@ class RAGService:
             logger.exception("Qdrant retrieve failed after retries, returning empty results")
             return []
 
-        raw_unique: dict[str, str] = {}
-        for p in resp.points:
-            if p.payload:
-                sid = p.payload.get("source_id", "unknown")
-                raw_unique[sid] = p.payload.get("title", "untitled")
-        logger.warning(
-            "RAG Qdrant raw: %d points from sources: %s",
-            len(resp.points),
-            ", ".join(f"{sid[:8]}...={title}" for sid, title in sorted(raw_unique.items())) if raw_unique else "none",
-        )
+        raw_source_count = len({p.payload.get("source_id") for p in resp.points if p.payload})
+        logger.debug("RAG Qdrant raw: %d points from %d sources", len(resp.points), raw_source_count)
 
         result = await self._rerank(query, resp.points, top_n=top_k)
         final_unique: dict[str, str] = {}
         for c in result:
             final_unique[c.source_id] = c.source_title
-        logger.warning(
-            "RAG reranked final: %d chunks from sources: %s",
-            len(result),
-            ", ".join(f"{sid[:8]}...={title}" for sid, title in sorted(final_unique.items())) if final_unique else "none",
-        )
+        logger.debug("RAG reranked final: %d chunks from %d sources", len(result), len(final_unique))
         return result
 
     async def delete_by_knowledge_source(self, knowledge_source_id: str) -> int:

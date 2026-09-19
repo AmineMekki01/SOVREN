@@ -5,47 +5,29 @@ import json
 import pytest
 
 
-async def test_retrieve_tool(monkeypatch):
+async def test_retrieve_tool_is_deny_by_default_when_invoked_directly():
     from app.domains.agents import tools
-
-    async def fake_retrieve_and_format(query, source_ids=None):
-        return "Relevant info here", [{"rank": 1, "title": "Doc 1", "id": "src1"}]
-
-    monkeypatch.setattr(tools, "_retrieve_and_format", fake_retrieve_and_format)
 
     result = await tools.retrieve.ainvoke({"query": "vacation policy"})
     data = json.loads(result)
-    assert "text" in data
-    assert data["text"] == "Relevant info here"
-    assert len(data["sources"]) == 1
+    assert data == {
+        "text": "No knowledge sources are configured for this agent.",
+        "sources": [],
+    }
 
 
-async def test_retrieve_tool_no_results(monkeypatch):
+async def test_retrieve_tool_schema_does_not_expose_sources():
     from app.domains.agents import tools
 
-    async def fake_retrieve_and_format(query, source_ids=None):
-        return "No relevant documents found.", []
-
-    monkeypatch.setattr(tools, "_retrieve_and_format", fake_retrieve_and_format)
-
-    result = await tools.retrieve.ainvoke({"query": "nonexistent topic"})
-    data = json.loads(result)
-    assert data["sources"] == []
+    schema = tools.retrieve.args_schema.model_json_schema()
+    assert set(schema["properties"]) == {"query"}
 
 
-async def test_retrieve_tool_with_source_filter(monkeypatch):
+async def test_retrieve_tool_ignores_model_supplied_sources():
     from app.domains.agents import tools
 
-    captured = {}
-
-    async def fake_retrieve_and_format(query, source_ids=None):
-        captured["source_ids"] = source_ids
-        return "info", []
-
-    monkeypatch.setattr(tools, "_retrieve_and_format", fake_retrieve_and_format)
-
-    await tools.retrieve.ainvoke({"query": "test", "sources": ["src1", "src2"]})
-    assert captured["source_ids"] == ["src1", "src2"]
+    result = await tools.retrieve.ainvoke({"query": "test", "sources": ["finance"]})
+    assert json.loads(result)["text"] == "No knowledge sources are configured for this agent."
 
 
 async def test_web_search_no_api_key(monkeypatch):
@@ -195,7 +177,7 @@ async def test_retrieve_and_format_wraps_chunks_as_untrusted_content(monkeypatch
     fake_rag.retrieve = AsyncMock(return_value=[chunk])
     monkeypatch.setattr(tools, "get_rag_service", lambda: fake_rag)
 
-    text, sources = await tools._retrieve_and_format("vacation policy")
+    text, sources = await tools._retrieve_and_format("vacation policy", source_ids=["hr-source"])
 
     assert text.startswith('<retrieved_content source="knowledge_base">')
     assert "Vacation policy is 25 days." in text
@@ -224,7 +206,7 @@ async def test_retrieve_and_format_deduplicates_source_citations(monkeypatch):
     fake_rag.retrieve = AsyncMock(return_value=chunks)
     monkeypatch.setattr(tools, "get_rag_service", lambda: fake_rag)
 
-    text, sources = await tools._retrieve_and_format("finance")
+    text, sources = await tools._retrieve_and_format("finance", source_ids=["finance-source"])
 
     assert "[1] Doc 1" in text
     assert text.count("[1] Doc 1") == 2
