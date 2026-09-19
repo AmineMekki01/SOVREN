@@ -40,9 +40,9 @@ async def _issue_ticket(token: str) -> str:
 
 
 class FakeWebSocket:
-    def __init__(self, ticket: str | None = None, messages: list[dict] | None = None):
+    def __init__(self, ticket: str | None = None, messages: list[dict | str] | None = None):
         self.query_params = {"ticket": ticket} if ticket else {}
-        self._to_receive = [json.dumps(m) for m in (messages or [])]
+        self._to_receive = [m if isinstance(m, str) else json.dumps(m) for m in (messages or [])]
         self.sent: list[dict] = []
         self.closed: tuple[int, str] | None = None
         self.accepted = False
@@ -102,6 +102,13 @@ async def _seed_agent(session_factory, slug="researcher", **kwargs):
 
 def _make_user_obj(role="user", email="x@example.com"):
     return User(id=uuid.uuid4(), email=email, role=role, password_hash="x")
+
+
+def _pending(agent_slug="researcher", original_message="original question"):
+    return chat_ws.PendingClarification(
+        agent_slug=agent_slug,
+        original_message=original_message,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -165,7 +172,49 @@ async def test_chat_ws_dispatches_message_type(session_factory, monkeypatch):
     assert calls == [("message", {"type": "message", "content": "hi", "agent": "researcher"})]
 
 
-async def test_chat_ws_dispatches_clarification_response_type(session_factory, monkeypatch):
+async def test_chat_ws_rejects_clarification_without_pending_question(session_factory, monkeypatch):
+    user = await _seed_user(session_factory)
+    token = create_access_token(user.id, user.role, user.tenant_id)
+    ticket = await _issue_ticket(token)
+    monkeypatch.setattr(chat_ws, "async_session_factory", session_factory)
+    monkeypatch.setattr(chat_ws, "check_rate_limit", lambda *a, **k: True)
+
+    ws = FakeWebSocket(ticket=ticket, messages=[{"type": "clarification_response", "content": "yes"}])
+    await chat_ws.chat_ws(ws, uuid.uuid4())
+
+    assert ws.sent == [_error_frame("No clarification response is pending", "invalid_request")]
+
+
+async def test_chat_ws_consumes_a_pending_clarification_only_once(session_factory, monkeypatch):
+    user = await _seed_user(session_factory)
+    token = create_access_token(user.id, user.role, user.tenant_id)
+    ticket = await _issue_ticket(token)
+    monkeypatch.setattr(chat_ws, "async_session_factory", session_factory)
+    monkeypatch.setattr(chat_ws, "check_rate_limit", lambda *a, **k: True)
+
+    resumed: list[chat_ws.PendingClarification] = []
+
+    async def fake_handle_message(*_args):
+        return _pending()
+
+    async def fake_handle_clarification(_websocket, _data, _user, _conversation_id, pending):
+        resumed.append(pending)
+
+    monkeypatch.setattr(chat_ws, "_handle_message", fake_handle_message)
+    monkeypatch.setattr(chat_ws, "_handle_clarification_response", fake_handle_clarification)
+
+    ws = FakeWebSocket(ticket=ticket, messages=[
+        {"type": "message", "content": "research", "agent": "researcher"},
+        {"type": "clarification_response", "content": "first answer"},
+        {"type": "clarification_response", "content": "replayed answer"},
+    ])
+    await chat_ws.chat_ws(ws, uuid.uuid4())
+
+    assert resumed == [_pending()]
+    assert ws.sent == [_error_frame("No clarification response is pending", "invalid_request")]
+
+
+async def test_chat_ws_rejects_malformed_frames_and_keeps_connection_open(session_factory, monkeypatch):
     user = await _seed_user(session_factory)
     token = create_access_token(user.id, user.role, user.tenant_id)
     ticket = await _issue_ticket(token)
@@ -174,15 +223,21 @@ async def test_chat_ws_dispatches_clarification_response_type(session_factory, m
 
     calls = []
 
-    async def fake_handle_clarification(_websocket, data, _user, _conversation_id):
-        calls.append(("clarification", data))
+    async def fake_handle_message(_websocket, data, _user, _conversation_id):
+        calls.append(data)
+        return None
 
-    monkeypatch.setattr(chat_ws, "_handle_clarification_response", fake_handle_clarification)
-
-    ws = FakeWebSocket(ticket=ticket, messages=[{"type": "clarification_response", "content": "yes"}])
+    monkeypatch.setattr(chat_ws, "_handle_message", fake_handle_message)
+    ws = FakeWebSocket(ticket=ticket, messages=[
+        "{not json",
+        [],
+        {"type": "message", "content": "valid", "agent": "researcher"},
+    ])
     await chat_ws.chat_ws(ws, uuid.uuid4())
 
-    assert calls == [("clarification", {"type": "clarification_response", "content": "yes"})]
+    assert ws.accepted is True
+    assert [frame["detail"] for frame in ws.sent] == ["Invalid JSON message", "Invalid message shape"]
+    assert calls == [{"type": "message", "content": "valid", "agent": "researcher"}]
 
 
 async def test_chat_ws_handler_exception_sends_error_frame(session_factory, monkeypatch):
@@ -239,6 +294,23 @@ async def test_handle_message_missing_fields(session_factory, monkeypatch):
     await chat_ws._handle_message(ws, {"content": "", "agent": ""}, user, uuid.uuid4())
     assert ws.sent == [
         _error_frame("Missing 'content' or 'agent' field", "invalid_request")
+    ]
+
+
+async def test_handle_message_rejects_oversized_content_before_persistence(session_factory, monkeypatch):
+    monkeypatch.setattr(chat_ws, "async_session_factory", session_factory)
+    user = await _seed_user(session_factory)
+    ws = FakeWebSocket()
+
+    await chat_ws._handle_message(
+        ws,
+        {"content": "x" * 8_001, "agent": "researcher"},
+        user,
+        uuid.uuid4(),
+    )
+
+    assert ws.sent == [
+        _error_frame("Message content must not exceed 8000 characters", "invalid_request")
     ]
 
 
@@ -490,7 +562,7 @@ async def test_handle_clarification_response_missing_content(session_factory, mo
     monkeypatch.setattr(chat_ws, "async_session_factory", session_factory)
     user = await _seed_user(session_factory)
     ws = FakeWebSocket()
-    await chat_ws._handle_clarification_response(ws, {"content": ""}, user, uuid.uuid4())
+    await chat_ws._handle_clarification_response(ws, {"content": ""}, user, uuid.uuid4(), _pending())
     assert ws.sent == [
         _error_frame("Missing 'content' in clarification response", "invalid_request")
     ]
@@ -503,7 +575,7 @@ async def test_handle_clarification_response_agent_not_found(session_factory, mo
     user = await _seed_user(session_factory)
     conv = await _seed_conversation(session_factory, user)
     ws = FakeWebSocket()
-    await chat_ws._handle_clarification_response(ws, {"content": "yes", "agent": "nope"}, user, conv.id)
+    await chat_ws._handle_clarification_response(ws, {"content": "yes", "agent": "nope"}, user, conv.id, _pending("nope"))
     assert ws.sent == [_error_frame("Agent 'nope' not found", "agent_unavailable")]
 
 
@@ -538,11 +610,79 @@ async def test_handle_clarification_response_full_flow(session_factory, monkeypa
         await s.commit()
 
     ws = FakeWebSocket()
-    await chat_ws._handle_clarification_response(ws, {"content": "the answer", "agent": "researcher"}, user, conv.id)
+    await chat_ws._handle_clarification_response(ws, {"content": "the answer", "agent": "researcher"}, user, conv.id, _pending())
 
     types = [m["type"] for m in ws.sent]
     assert types == ["sources", "token", "done"]
     assert ws.sent[-1]["title"] == "Resumed Title"
+
+
+async def test_clarification_resume_ignores_client_supplied_agent(session_factory, monkeypatch):
+    """The client cannot substitute another agent after the pause."""
+    from app.db import session as db_session
+
+    monkeypatch.setattr(db_session, "async_session_factory", session_factory)
+    captured = {}
+
+    async def fake_research(**kwargs):
+        captured.update(kwargs)
+        yield {"type": "report", "content": "Final report"}
+
+    monkeypatch.setattr(chat_ws, "run_deep_research", fake_research)
+    user = await _seed_user(session_factory)
+    conv = await _seed_conversation(session_factory, user)
+    await _seed_agent(session_factory, slug="researcher")
+    await _seed_agent(session_factory, slug="substitute")
+    ws = FakeWebSocket()
+
+    await chat_ws._handle_clarification_response(
+        ws,
+        {"content": "the answer", "agent": "substitute"},
+        user,
+        conv.id,
+        _pending("researcher", "original research request"),
+    )
+
+    assert captured["user_message"] == "original research request"
+    assert captured["thread_id"] == f"{conv.id}:researcher:research"
+    assert "substitute" not in captured["thread_id"]
+
+
+@pytest.mark.parametrize(
+    ("agent_kwargs", "expected_code"),
+    [
+        ({"is_published": False}, "permission_denied"),
+        ({"agent_type": "standard"}, "invalid_request"),
+    ],
+)
+async def test_clarification_resume_rechecks_agent_visibility_and_type(
+    session_factory, monkeypatch, agent_kwargs, expected_code,
+):
+    from sqlalchemy import select
+    from app.db import session as db_session
+
+    monkeypatch.setattr(db_session, "async_session_factory", session_factory)
+
+    async def unexpected_research(**_kwargs):
+        raise AssertionError("unauthorized clarification must not resume research")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(chat_ws, "run_deep_research", unexpected_research)
+    user = await _seed_user(session_factory)
+    conv = await _seed_conversation(session_factory, user)
+    await _seed_agent(session_factory, slug="researcher", **agent_kwargs)
+    ws = FakeWebSocket()
+
+    await chat_ws._handle_clarification_response(
+        ws, {"content": "the answer"}, user, conv.id, _pending()
+    )
+
+    assert ws.sent[-1]["code"] == expected_code
+    async with session_factory() as session:
+        answers = (await session.scalars(
+            select(Message).where(Message.conversation_id == conv.id, Message.role == "user")
+        )).all()
+    assert answers == []
 
 
 async def test_handle_clarification_response_error_event(session_factory, monkeypatch):
@@ -559,7 +699,7 @@ async def test_handle_clarification_response_error_event(session_factory, monkey
     await _seed_agent(session_factory, slug="researcher")
     ws = FakeWebSocket()
 
-    await chat_ws._handle_clarification_response(ws, {"content": "the answer", "agent": "researcher"}, user, conv.id)
+    await chat_ws._handle_clarification_response(ws, {"content": "the answer", "agent": "researcher"}, user, conv.id, _pending())
     assert ws.sent == [
         _error_frame(
             "Something went wrong. Please try again.", "internal_error", retryable=True
@@ -634,7 +774,7 @@ async def test_handle_clarification_response_blocked_when_credits_exhausted(sess
         await s.commit()
 
     ws = FakeWebSocket()
-    await chat_ws._handle_clarification_response(ws, {"content": "the answer", "agent": "researcher"}, user, conv.id)
+    await chat_ws._handle_clarification_response(ws, {"content": "the answer", "agent": "researcher"}, user, conv.id, _pending())
 
     assert ws.sent == [
         _error_frame(credits_module.BLOCKED_MESSAGE, "credit_exhausted")

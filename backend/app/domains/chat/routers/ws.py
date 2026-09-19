@@ -8,6 +8,7 @@ Supports bidirectional communication for:
 import json
 import logging
 import uuid
+from dataclasses import dataclass
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from sqlalchemy import func, select, update
@@ -34,6 +35,21 @@ from app.models.user import User
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["chat-ws"])
+
+_MAX_MESSAGE_LENGTH = 8_000
+
+
+@dataclass(frozen=True, slots=True)
+class PendingClarification:
+    """The only authority allowed to resume a paused research run.
+
+    This exists only for the authenticated WebSocket connection that created
+    it. Durable, reconnect-safe research runs are intentionally deferred to
+    the later durable-runs task.
+    """
+
+    agent_slug: str
+    original_message: str
 
 
 async def _send_error(
@@ -148,16 +164,51 @@ async def chat_ws(websocket: WebSocket, conversation_id: uuid.UUID):
     from app.core.tenant_context import reset_current_tenant, set_current_tenant
 
     tenant_token = set_current_tenant(tenant_id) if tenant_id is not None else None
+    pending_clarification: PendingClarification | None = None
     try:
         while True:
-            raw = await websocket.receive_text()
-            data = json.loads(raw)
-            msg_type = data.get("type")
+            try:
+                raw = await websocket.receive_text()
+                data = json.loads(raw)
+            except json.JSONDecodeError:
+                await _send_error(websocket, ErrorCode.INVALID_REQUEST, detail="Invalid JSON message")
+                continue
+
+            if not isinstance(data, dict) or not isinstance(data.get("type"), str):
+                await _send_error(websocket, ErrorCode.INVALID_REQUEST, detail="Invalid message shape")
+                continue
+
+            msg_type = data["type"]
 
             if msg_type == "message":
-                await _handle_message(websocket, data, user, conversation_id)
+                if pending_clarification is not None:
+                    await _send_error(
+                        websocket,
+                        ErrorCode.INVALID_REQUEST,
+                        detail="A clarification response is required before starting another request",
+                    )
+                    continue
+                pending_clarification = await _handle_message(
+                    websocket, data, user, conversation_id
+                )
             elif msg_type == "clarification_response":
-                await _handle_clarification_response(websocket, data, user, conversation_id)
+                if pending_clarification is None:
+                    await _send_error(
+                        websocket,
+                        ErrorCode.INVALID_REQUEST,
+                        detail="No clarification response is pending",
+                    )
+                    continue
+                # Consume before execution: a clarification can never be
+                # replayed, even when its continuation fails.
+                pending = pending_clarification
+                pending_clarification = None
+                await _handle_clarification_response(
+                    websocket, data, user, conversation_id, pending
+                )
+            elif msg_type == "cancel":
+                pending_clarification = None
+                await websocket.send_text(json.dumps({"type": "done", "cancelled": True}))
             else:
                 await _send_error(
                     websocket,
@@ -183,18 +234,25 @@ async def _handle_message(
     data: dict,
     user: User,
     conversation_id: uuid.UUID,
-):
+) -> PendingClarification | None:
     """Handle a new user message - start deep research."""
-    content = data.get("content", "")
-    agent_slug = data.get("agent", "")
+    content = data.get("content")
+    agent_slug = data.get("agent")
 
-    if not content or not agent_slug:
+    if not isinstance(content, str) or not content.strip() or not isinstance(agent_slug, str) or not agent_slug:
         await _send_error(
             websocket,
             ErrorCode.INVALID_REQUEST,
             detail="Missing 'content' or 'agent' field",
         )
-        return
+        return None
+    if len(content) > _MAX_MESSAGE_LENGTH:
+        await _send_error(
+            websocket,
+            ErrorCode.INVALID_REQUEST,
+            detail=f"Message content must not exceed {_MAX_MESSAGE_LENGTH} characters",
+        )
+        return None
 
     if not check_rate_limit(f"user:{user.id}", settings.rate_limit_chat):
         await _send_error(
@@ -203,7 +261,7 @@ async def _handle_message(
             detail="Rate limit exceeded. Please slow down.",
             retryable=True,
         )
-        return
+        return None
 
     async with tenant_scoped_session() as db:
         # Verify conversation ownership
@@ -217,7 +275,7 @@ async def _handle_message(
             await _send_error(
                 websocket, ErrorCode.INVALID_REQUEST, detail="Conversation not found"
             )
-            return
+            return None
 
         agent_row = await db.scalar(
             select(AgentSettings).where(AgentSettings.slug == agent_slug)
@@ -229,7 +287,7 @@ async def _handle_message(
                 detail=f"Agent '{agent_slug}' not found",
                 retryable=False,
             )
-            return
+            return None
 
         if not agent_visible(agent_row, user):
             await _send_error(
@@ -237,7 +295,7 @@ async def _handle_message(
                 ErrorCode.PERMISSION_DENIED,
                 detail=f"You do not have access to agent '{agent_slug}'",
             )
-            return
+            return None
 
         if agent_row.agent_type != "deep_research":
             await _send_error(
@@ -245,23 +303,9 @@ async def _handle_message(
                 ErrorCode.INVALID_REQUEST,
                 detail="WebSocket chat is only for deep research agents. Use the SSE endpoint for standard agents.",
             )
-            return
+            return None
 
-        msg = Message(
-            conversation_id=conversation_id,
-            role="user",
-            content=content,
-        )
-        db.add(msg)
-        await db.execute(
-            update(Conversation)
-            .where(Conversation.id == conversation_id)
-            .values(updated_at=func.now())
-        )
-        await db.commit()
-        await db.refresh(msg)
-
-        research_config_dict = agent_row.research_config or {}
+        research_config_dict = dict(agent_row.research_config or {})
 
         if agent_row.connected_sources and not research_config_dict.get("connected_sources"):
             research_config_dict["connected_sources"] = agent_row.connected_sources
@@ -291,10 +335,24 @@ async def _handle_message(
             await _send_error(
                 websocket, ErrorCode.CREDIT_EXHAUSTED, detail=CREDIT_BLOCKED_MESSAGE
             )
-            return
+            return None
         reserved_credit_eur = credit_check.reserved_eur
 
         try:
+            # Persist only after authorization and credit checks pass.
+            msg = Message(
+                conversation_id=conversation_id,
+                role="user",
+                content=content,
+            )
+            db.add(msg)
+            await db.execute(
+                update(Conversation)
+                .where(Conversation.id == conversation_id)
+                .values(updated_at=func.now())
+            )
+            await db.commit()
+
             from app.main import app
             runtime: AgentRuntime | None = getattr(app.state, "runtime", None)
             checkpointer = runtime.checkpointer if runtime else None
@@ -392,7 +450,10 @@ async def _handle_message(
                     return
 
             if clarification_needed:
-                return
+                return PendingClarification(
+                    agent_slug=agent_slug,
+                    original_message=content,
+                )
 
             if report_text:
                 ai_msg = Message(
@@ -434,6 +495,7 @@ async def _handle_message(
         finally:
             if reserved_credit_eur is not None:
                 await release_tenant_credit_reservation(tenant_id, reserved_credit_eur)
+    return None
 
 
 async def _handle_clarification_response(
@@ -441,16 +503,24 @@ async def _handle_clarification_response(
     data: dict,
     user: User,
     conversation_id: uuid.UUID,
+    pending: PendingClarification,
 ):
     """Handle user's clarification response - resume deep research."""
-    answer = data.get("content", "")
-    agent_slug = data.get("agent", "")
+    answer = data.get("content")
+    agent_slug = pending.agent_slug
 
-    if not answer:
+    if not isinstance(answer, str) or not answer.strip():
         await _send_error(
             websocket,
             ErrorCode.INVALID_REQUEST,
             detail="Missing 'content' in clarification response",
+        )
+        return
+    if len(answer) > _MAX_MESSAGE_LENGTH:
+        await _send_error(
+            websocket,
+            ErrorCode.INVALID_REQUEST,
+            detail=f"Message content must not exceed {_MAX_MESSAGE_LENGTH} characters",
         )
         return
 
@@ -467,16 +537,6 @@ async def _handle_clarification_response(
             )
             return
 
-        # Save user's clarification answer
-        msg = Message(
-            conversation_id=conversation_id,
-            role="user",
-            content=answer,
-        )
-        db.add(msg)
-        await db.commit()
-        await db.refresh(msg)
-
         agent_row = await db.scalar(
             select(AgentSettings).where(AgentSettings.slug == agent_slug)
         )
@@ -489,22 +549,22 @@ async def _handle_clarification_response(
             )
             return
 
-        from sqlalchemy import select as sa_select, desc
-        user_msgs = await db.scalars(
-            sa_select(Message)
-            .where(Message.conversation_id == conversation_id)
-            .where(Message.role == "user")
-            .order_by(desc(Message.created_at))
-            .limit(2)
-        )
-        msg_list = user_msgs.all()
-        original_user_message = ""
-        if len(msg_list) >= 2:
-            original_user_message = msg_list[1].content
-        elif len(msg_list) == 1:
-            original_user_message = msg_list[0].content
+        if not agent_visible(agent_row, user):
+            await _send_error(
+                websocket,
+                ErrorCode.PERMISSION_DENIED,
+                detail="You do not have access to this agent",
+            )
+            return
+        if agent_row.agent_type != "deep_research":
+            await _send_error(
+                websocket,
+                ErrorCode.INVALID_REQUEST,
+                detail="The pending agent is not a deep research agent",
+            )
+            return
 
-        research_config_dict = agent_row.research_config or {}
+        research_config_dict = dict(agent_row.research_config or {})
         if agent_row.connected_sources and not research_config_dict.get("connected_sources"):
             research_config_dict["connected_sources"] = agent_row.connected_sources
         if research_config_dict.get("connected_sources") and "retrieve" not in research_config_dict.get("search_tools", []):
@@ -537,6 +597,19 @@ async def _handle_clarification_response(
         reserved_credit_eur = credit_check.reserved_eur
 
         try:
+            # Persist only after authorization and credit checks pass.
+            db.add(Message(
+                conversation_id=conversation_id,
+                role="user",
+                content=answer,
+            ))
+            await db.execute(
+                update(Conversation)
+                .where(Conversation.id == conversation_id)
+                .values(updated_at=func.now())
+            )
+            await db.commit()
+
             from app.main import app
             runtime: AgentRuntime | None = getattr(app.state, "runtime", None)
             checkpointer = runtime.checkpointer if runtime else None
@@ -551,7 +624,7 @@ async def _handle_clarification_response(
             report_text = ""
             collected_sources: list[dict] = []
             async for event in run_deep_research(
-                user_message=original_user_message,
+                user_message=pending.original_message,
                 config=dr_config,
                 thread_id=thread_id,
                 checkpointer=checkpointer,
