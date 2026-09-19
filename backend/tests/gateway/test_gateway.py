@@ -234,12 +234,161 @@ async def test_mcp_without_key_fails(client):
         "/api/gateway/mcp",
         json={"jsonrpc": "2.0", "id": 1, "method": "initialize"},
     )
+    assert res.status_code == 401
+    assert res.json()["detail"] == "Valid API key required"
+
+
+async def test_mcp_rejects_query_key(client, create_test_user, session_factory):
+    """MCP keys must never enter server logs through a request URL."""
+    user = await create_test_user(CREDS["email"], CREDS["password"], role="admin")
+    await _ensure_published_agent(session_factory, user.tenant_id)
+    token = await _login(client)
+    created = await client.post(
+        "/api/admin/agent-api-keys",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"agent_slug": "test-agent", "name": "MCP query key"},
+    )
+
+    res = await client.post(
+        f"/api/gateway/mcp?key={created.json()['key']}",
+        json={"jsonrpc": "2.0", "id": 1, "method": "initialize"},
+    )
+
+    assert res.status_code == 401
+    assert res.json()["detail"] == "Valid API key required"
+
+
+async def test_mcp_rejects_revoked_header_key(client, create_test_user, session_factory):
+    user = await create_test_user(CREDS["email"], CREDS["password"], role="admin")
+    await _ensure_published_agent(session_factory, user.tenant_id)
+    token = await _login(client)
+    created = await client.post(
+        "/api/admin/agent-api-keys",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"agent_slug": "test-agent", "name": "Revoked MCP key"},
+    )
+    await client.post(
+        f"/api/admin/agent-api-keys/{created.json()['id']}/revoke",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    res = await client.post(
+        "/api/gateway/mcp",
+        headers={"Authorization": f"Bearer {created.json()['key']}"},
+        json={"jsonrpc": "2.0", "id": 1, "method": "initialize"},
+    )
+
+    assert res.status_code == 401
+    assert res.json()["detail"] == "Invalid or revoked API key"
+
+
+async def test_mcp_hides_unpublished_agent(client, create_test_user, session_factory):
+    user = await create_test_user(CREDS["email"], CREDS["password"], role="admin")
+    await _ensure_published_agent(session_factory, user.tenant_id)
+    token = await _login(client)
+    created = await client.post(
+        "/api/admin/agent-api-keys",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"agent_slug": "test-agent", "name": "Unpublished MCP agent"},
+    )
+    from app.models import AgentSettings
+
+    async with session_factory() as session:
+        agent = await session.scalar(select(AgentSettings).where(AgentSettings.slug == "test-agent"))
+        agent.is_published = False
+        await session.commit()
+
+    headers = {"Authorization": f"Bearer {created.json()['key']}"}
+    listed = await client.post(
+        "/api/gateway/mcp", headers=headers,
+        json={"jsonrpc": "2.0", "id": "list-id", "method": "tools/list"},
+    )
+    called = await client.post(
+        "/api/gateway/mcp", headers=headers,
+        json={
+            "jsonrpc": "2.0", "id": "call-id", "method": "tools/call",
+            "params": {"name": "test-agent", "arguments": {"message": "hello"}},
+        },
+    )
+
+    assert listed.json() == {"jsonrpc": "2.0", "id": "list-id", "result": {"tools": []}}
+    assert called.json()["id"] == "call-id"
+    assert called.json()["error"]["data"]["code"] == "agent_unavailable"
+
+
+@pytest.mark.parametrize(
+    ("body", "rpc_code"),
+    [
+        ([], -32600),
+        ({"jsonrpc": "1.0", "id": 1, "method": "ping"}, -32600),
+        ({"jsonrpc": "2.0", "id": 1, "method": "ping", "params": []}, -32602),
+        ({"jsonrpc": "2.0", "id": 1, "method": "unknown"}, -32601),
+        ({"jsonrpc": "2.0", "id": "call-id", "method": "tools/call", "params": {"name": 1}}, -32602),
+        ({"jsonrpc": "2.0", "id": "call-id", "method": "tools/call", "params": {"name": "test-agent", "arguments": []}}, -32602),
+    ],
+)
+async def test_mcp_returns_protocol_errors_with_request_id(
+    client, create_test_user, session_factory, body, rpc_code,
+):
+    user = await create_test_user(CREDS["email"], CREDS["password"], role="admin")
+    await _ensure_published_agent(session_factory, user.tenant_id)
+    token = await _login(client)
+    created = await client.post(
+        "/api/admin/agent-api-keys",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"agent_slug": "test-agent", "name": "MCP validation"},
+    )
+
+    res = await client.post(
+        "/api/gateway/mcp",
+        headers={"Authorization": f"Bearer {created.json()['key']}"},
+        json=body,
+    )
+
     assert res.status_code == 400
-    assert res.json()["error"]["code"] == -32001
-    assert res.json()["error"]["data"] == {
-        "code": "authentication_required",
-        "retryable": False,
-    }
+    payload = res.json()
+    assert payload["jsonrpc"] == "2.0"
+    assert payload["error"]["code"] == rpc_code
+    assert payload["error"]["data"]["code"] == "invalid_request"
+    if isinstance(body, dict) and body.get("id") is not None:
+        assert payload["id"] == body["id"]
+
+
+@pytest.mark.pg
+async def test_mcp_agent_lookup_isolated_by_tenant_under_rls(pg_session_factory, monkeypatch):
+    """Duplicate agent slugs resolve only in the API key's tenant session."""
+    import uuid
+    from datetime import UTC, datetime
+
+    from app.core.tenant_context import reset_current_tenant, set_current_tenant
+    from app.db import session as db_session
+    from app.domains.gateway.routers.mcp import _get_agent
+    from app.models import AgentApiKey, AgentSettings, Tenant
+
+    monkeypatch.setattr(db_session, "async_session_factory", pg_session_factory)
+    tenant_a, tenant_b = Tenant(slug="mcp-a", name="MCP A"), Tenant(slug="mcp-b", name="MCP B")
+    async with pg_session_factory() as session:
+        session.add_all([tenant_a, tenant_b])
+        await session.flush()
+        session.add_all([
+            AgentSettings(tenant_id=tenant_a.id, slug="same-slug", name="Agent A", is_published=True, published_at=datetime.now(UTC)),
+            AgentSettings(tenant_id=tenant_b.id, slug="same-slug", name="Agent B", is_published=True, published_at=datetime.now(UTC)),
+        ])
+        await session.commit()
+
+    key_b = AgentApiKey(
+        tenant_id=tenant_b.id, agent_slug="same-slug", key_hash="b" * 64, name="B", created_by=uuid.uuid4()
+    )
+
+    token = set_current_tenant(tenant_b.id)
+    try:
+        async with db_session.tenant_scoped_session() as scoped_db:
+            agent = await _get_agent(key_b, scoped_db)
+    finally:
+        reset_current_tenant(token)
+
+    assert agent is not None
+    assert agent.name == "Agent B"
 
 
 async def test_document_download_requires_auth(client):

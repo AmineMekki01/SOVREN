@@ -96,13 +96,19 @@ Ajoutez ceci à la configuration de votre client MCP :
 {
   "mcpServers": {
     "sovren-rh": {
-      "url": "https://votre-platforme.example.com/api/gateway/mcp?key=sovren_sk_..."
+      "url": "https://votre-platforme.example.com/api/gateway/mcp"
     }
   }
 }
 ```
 
-Le paramètre `?key=` est pour les clients qui ne peuvent pas définir d'en-têtes personnalisés. Si votre client supporte les en-têtes personnalisés, préférez `Authorization: Bearer sovren_sk_...`.
+Configurez le client pour envoyer cet en-tête avec chaque requête MCP :
+
+```text
+Authorization: Bearer sovren_sk_...
+```
+
+Les clés sont acceptées uniquement dans l'en-tête `Authorization`. Ne placez jamais une clé dans une URL : les clés dans la chaîne de requête sont rejetées, car les URL peuvent être conservées dans l'historique du navigateur, les journaux de proxy, la supervision et les captures de support.
 
 Le serveur MCP implémente `initialize`, `ping`, `tools/list`, et `tools/call`. Chaque clé expose exactement un outil, son agent associé, avec un seul argument `message` de type chaîne.
 

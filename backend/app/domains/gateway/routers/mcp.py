@@ -6,15 +6,17 @@ Desktop, Cursor, Windsurf) can invoke it via the Streamable HTTP transport.
 The protocol is JSON-RPC 2.0 over HTTP. We implement the four methods an
 MCP tool client needs: initialize, ping, tools/list, tools/call.
 """
+import json
 import logging
 import uuid
+from typing import Any
 
 from fastapi import APIRouter, Request, status
 from fastapi.responses import JSONResponse
+from sqlalchemy import select
 
-from app.api.deps import DbSession
+from app.api.deps import ApiKeyDep, DbSession
 from app.core.errors import ErrorCode, classify_exception, public_error
-from app.domains.agents.api_keys import hash_api_key, is_api_key
 from app.domains.agents.runtime import AgentRuntime, get_runtime
 from app.domains.gateway.routers.gateway import (
     _ensure_conversation,
@@ -38,20 +40,30 @@ _SERVER_VERSION = "1.0.0"
 @router.post("")
 async def mcp_endpoint(
     request: Request,
+    api_key: ApiKeyDep,
     db: DbSession,
 ):
-    """Handle MCP JSON-RPC requests. Auth is via the Authorization header
-    (Bearer sovren_sk_...) or the URL path key."""
-    api_key = await _resolve_api_key(request)
-    if api_key is None:
+    """Handle an authenticated MCP JSON-RPC request.
+
+    ``ApiKeyDep`` deliberately relies on ``TenantMiddleware`` rather than
+    resolving a raw key here: the tenant context must be established before
+    ``DbSession`` is created.
+    """
+    try:
+        body = await request.json()
+    except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
         return _error_response(
-            None, -32001, ErrorCode.AUTHENTICATION_REQUIRED,
-            detail="Invalid or missing API key",
+            None, -32700, ErrorCode.INVALID_REQUEST, detail="Parse error"
         )
 
-    body = await request.json()
-    method = body.get("method")
+    validation_error = _validate_request(body)
+    if validation_error is not None:
+        return validation_error
+
+    # _validate_request establishes these types for the remainder of the
+    # handler. Keeping the original value preserves JSON-RPC request IDs.
     req_id = body.get("id")
+    method = body["method"]
     params = body.get("params", {})
 
     if method == "initialize":
@@ -65,55 +77,70 @@ async def mcp_endpoint(
         return _result(req_id, {})
 
     if method == "tools/list":
-        agent = await _get_agent(api_key.agent_slug)
+        agent = await _get_agent(api_key, db)
         if agent is None:
             return _result(req_id, {"tools": []})
         return _result(req_id, {"tools": [_agent_as_tool(agent)]})
 
     if method == "tools/call":
         try:
-            return await _handle_tool_call(api_key, params, db, request)
+            return await _handle_tool_call(api_key, params, req_id, db, request)
         except Exception as exc:
             logger.exception("MCP tool call failed for agent=%s", api_key.agent_slug)
             error = classify_exception(exc)
             return _error_response(
                 req_id,
-                -32000,
+                -32603,
                 error.code,
                 detail=error.detail,
                 retryable=error.retryable,
             )
 
     return _error_response(
-        req_id, -32601, ErrorCode.INVALID_REQUEST, detail=f"Method not found: {method}"
+        req_id, -32601, ErrorCode.INVALID_REQUEST, detail="Method not found"
     )
 
 
-async def _handle_tool_call(api_key: AgentApiKey, params: dict, db: DbSession, request: Request):
+async def _handle_tool_call(
+    api_key: AgentApiKey,
+    params: dict[str, Any],
+    req_id: str | int | None,
+    db: DbSession,
+    request: Request,
+) -> JSONResponse:
     """Execute a tools/call request: invoke the agent and return its
     response as MCP text content."""
     tool_name = params.get("name")
-    if tool_name != api_key.agent_slug:
+    if not isinstance(tool_name, str) or tool_name != api_key.agent_slug:
         return _error_response(
-            params.get("_id"),
+            req_id,
             -32602,
-            ErrorCode.PERMISSION_DENIED,
-            detail=f"This key is scoped to agent '{api_key.agent_slug}', not '{tool_name}'",
+            ErrorCode.INVALID_REQUEST,
+            detail="Invalid tool name",
         )
 
     args = params.get("arguments", {})
-    message = args.get("message", "")
-    if not message:
+    if not isinstance(args, dict):
         return _error_response(
-            None, -32602, ErrorCode.INVALID_REQUEST, detail="Missing 'message' argument"
+            req_id, -32602, ErrorCode.INVALID_REQUEST, detail="Invalid tool arguments"
+        )
+    message = args.get("message", "")
+    if not isinstance(message, str) or not message.strip():
+        return _error_response(
+            req_id, -32602, ErrorCode.INVALID_REQUEST, detail="Missing or invalid 'message' argument"
         )
 
     if api_key.created_by is None:
         return _error_response(
-            None,
+            req_id,
             -32602,
             ErrorCode.PERMISSION_DENIED,
             detail="API key has no associated user",
+        )
+
+    if await _get_agent(api_key, db) is None:
+        return _error_response(
+            req_id, -32001, ErrorCode.AGENT_UNAVAILABLE, detail="Agent is unavailable"
         )
 
     conversation = await _ensure_conversation(None, api_key, db)
@@ -122,7 +149,7 @@ async def _handle_tool_call(api_key: AgentApiKey, params: dict, db: DbSession, r
     runtime: AgentRuntime = await get_runtime(request)
     agent_registry, tenant_graph = await runtime.for_tenant()
     if api_key.agent_slug not in agent_registry:
-        return _error_response(None, -32000, ErrorCode.AGENT_UNAVAILABLE)
+        return _error_response(req_id, -32001, ErrorCode.AGENT_UNAVAILABLE)
 
     content, sources = await _run_agent_collect(
         graph=tenant_graph,
@@ -139,43 +166,40 @@ async def _handle_tool_call(api_key: AgentApiKey, params: dict, db: DbSession, r
     message_id = uuid.uuid4()
     await _persist_assistant_message(conversation.id, message_id, api_key.agent_slug, content, db, citations=sources)
 
-    return _result(None, {
+    return _result(req_id, {
         "content": [{"type": "text", "text": response_content}],
         "isError": False,
     })
 
 
-async def _resolve_api_key(request: Request) -> AgentApiKey | None:
-    """Get the API key from the middleware's scope state (Authorization
-    header) or from the URL query param `key` (for MCP clients that can't
-    set custom headers)."""
-    key = request.scope.get("state", {}).get("api_key")
-    if key is not None:
-        return key
-
-    raw = request.query_params.get("key")
-    if raw and is_api_key(raw):
-        from sqlalchemy import select as sa_select
-        from app.db.session import async_session_factory
-        key_hash = hash_api_key(raw)
-        async with async_session_factory() as session:
-            row = await session.scalar(
-                sa_select(AgentApiKey).where(
-                    AgentApiKey.key_hash == key_hash,
-                    AgentApiKey.revoked_at.is_(None),
-                )
-            )
-            return row
-    return None
-
-
-async def _get_agent(slug: str) -> AgentSettings | None:
-    from sqlalchemy import select as sa_select
-    from app.db.session import async_session_factory
-    async with async_session_factory() as session:
-        return await session.scalar(
-            sa_select(AgentSettings).where(AgentSettings.slug == slug)
+async def _get_agent(api_key: AgentApiKey, db: DbSession) -> AgentSettings | None:
+    """Return this key's published agent through the request-scoped session."""
+    return await db.scalar(
+        select(AgentSettings).where(
+            AgentSettings.slug == api_key.agent_slug,
+            AgentSettings.is_published.is_(True),
         )
+    )
+
+
+def _validate_request(body: Any) -> JSONResponse | None:
+    """Validate the JSON-RPC envelope before method dispatch.
+
+    JSON-RPC permits string, number, or null request IDs. Bool is excluded
+    even though Python treats it as an int, because it is not a JSON-RPC
+    Number identifier.
+    """
+    if not isinstance(body, dict):
+        return _error_response(None, -32600, ErrorCode.INVALID_REQUEST, detail="Invalid Request")
+
+    req_id = body.get("id")
+    if "id" in body and (isinstance(req_id, bool) or not isinstance(req_id, str | int | float | type(None))):
+        return _error_response(None, -32600, ErrorCode.INVALID_REQUEST, detail="Invalid Request")
+    if body.get("jsonrpc") != "2.0" or not isinstance(body.get("method"), str) or not body["method"]:
+        return _error_response(req_id, -32600, ErrorCode.INVALID_REQUEST, detail="Invalid Request")
+    if "params" in body and not isinstance(body["params"], dict):
+        return _error_response(req_id, -32602, ErrorCode.INVALID_REQUEST, detail="Invalid params")
+    return None
 
 
 def _agent_as_tool(agent: AgentSettings) -> dict:

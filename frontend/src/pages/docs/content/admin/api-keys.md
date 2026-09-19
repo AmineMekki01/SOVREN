@@ -96,13 +96,19 @@ Add this to your MCP client config:
 {
   "mcpServers": {
     "sovren-hr": {
-      "url": "https://your-platform.example.com/api/gateway/mcp?key=sovren_sk_..."
+      "url": "https://your-platform.example.com/api/gateway/mcp"
     }
   }
 }
 ```
 
-The `?key=` query param is for clients that cannot set custom headers. If your client supports custom headers, prefer `Authorization: Bearer sovren_sk_...` instead.
+Configure the client to send this header with every MCP request:
+
+```text
+Authorization: Bearer sovren_sk_...
+```
+
+Keys are accepted only in the `Authorization` header. Do not place a key in a URL: query-string keys are rejected because URLs can be retained in browser history, proxy logs, monitoring, and support captures.
 
 The MCP server implements `initialize`, `ping`, `tools/list`, and `tools/call`. Each key exposes exactly one tool, its scoped agent, with a single `message` string argument.
 
