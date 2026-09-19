@@ -33,6 +33,7 @@ export interface TenantOut {
   name: string;
   status: string;
   created_at: string;
+  workflow_http_timeout_max_seconds?: number;
   sovereignty_profile: string;
   metrics: TenantMetrics;
   billing: TenantBilling;
@@ -69,6 +70,11 @@ export const platformTenantsApi = {
     request<TenantOut>(`/platform/tenants/${id}/billing`, {
       method: "PATCH",
       body: JSON.stringify(body),
+    }),
+  updateTenantWorkflowHttpSettings: (id: string, maxTimeoutSeconds: number) =>
+    request<TenantOut>(`/platform/tenants/${id}/workflow-http-settings`, {
+      method: "PATCH",
+      body: JSON.stringify({ max_timeout_seconds: maxTimeoutSeconds }),
     }),
   purgeTenant: (id: string, confirmSlug: string) =>
     request<{ task_id: string; status: string }>(`/platform/tenants/${id}/purge`, {

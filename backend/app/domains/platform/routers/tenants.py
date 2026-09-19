@@ -1,4 +1,5 @@
 """Platform-plane endpoints: the customer tenant roster."""
+import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -7,6 +8,7 @@ from sqlalchemy import func, select
 
 from app.api.deps import DbSession, PlatformDb, PlatformStaff
 from app.core.rate_limit import limiter
+from app.core.tenant_settings_cache import invalidate
 from app.models import (
     Conversation,
     KnowledgeSource,
@@ -34,9 +36,11 @@ from app.domains.platform.schemas import (
     TenantPurgeRequest,
     TenantPurgeResponse,
     TenantStatusUpdate,
+    TenantWorkflowHttpSettingsUpdate,
 )
 
 router = APIRouter(prefix="/platform/tenants", tags=["platform"])
+logger = logging.getLogger(__name__)
 
 _USAGE_WINDOW_DAYS = 30
 
@@ -107,6 +111,7 @@ async def list_tenants(user: PlatformStaff, db: DbSession, pdb: PlatformDb) -> l
                 name=t.name,
                 status=t.status,
                 created_at=t.created_at,
+                workflow_http_timeout_max_seconds=t.workflow_http_timeout_max_seconds,
                 sovereignty_profile=profiles.get(t.id) or "eu_sovereign",
                 metrics=TenantMetrics(
                     users=users.get(t.id, 0),
@@ -249,6 +254,7 @@ async def update_tenant_billing(
         name=tenant.name,
         status=tenant.status,
         created_at=tenant.created_at,
+        workflow_http_timeout_max_seconds=tenant.workflow_http_timeout_max_seconds,
         billing=TenantBilling(
             contract_price_eur=tenant.contract_price_eur,
         ),
@@ -284,6 +290,42 @@ async def update_tenant_status(
         name=tenant.name,
         status=tenant.status,
         created_at=tenant.created_at,
+        workflow_http_timeout_max_seconds=tenant.workflow_http_timeout_max_seconds,
+    )
+
+
+@router.patch("/{tenant_id}/workflow-http-settings", response_model=TenantOut)
+async def update_tenant_workflow_http_settings(
+    tenant_id: uuid.UUID,
+    body: TenantWorkflowHttpSettingsUpdate,
+    user: PlatformStaff,
+    db: PlatformDb,
+) -> TenantOut:
+    """Approve a bounded HTTP timeout maximum for one tenant only.
+
+    This is deliberately on the platform plane: tenant admins can request an
+    increase but cannot grant themselves a longer-lived outbound connection.
+    """
+    tenant = await db.get(Tenant, tenant_id)
+    if tenant is None:
+        raise HTTPException(status_code=404, detail="Tenant not found")
+
+    previous_limit = tenant.workflow_http_timeout_max_seconds
+    tenant.workflow_http_timeout_max_seconds = body.max_timeout_seconds
+    await db.commit()
+    await db.refresh(tenant)
+    invalidate(tenant.id)
+    logger.info(
+        "Platform staff updated workflow HTTP timeout entitlement tenant_id=%s actor_id=%s previous=%s current=%s",
+        tenant.id, user.id, previous_limit, tenant.workflow_http_timeout_max_seconds,
+    )
+    return TenantOut(
+        id=tenant.id,
+        slug=tenant.slug,
+        name=tenant.name,
+        status=tenant.status,
+        created_at=tenant.created_at,
+        workflow_http_timeout_max_seconds=tenant.workflow_http_timeout_max_seconds,
     )
 
 

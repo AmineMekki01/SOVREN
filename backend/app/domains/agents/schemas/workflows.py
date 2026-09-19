@@ -2,7 +2,9 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from app.core.workflow_http import MAX_WORKFLOW_HTTP_TIMEOUT_LIMIT_SECONDS
 
 
 class WorkflowPosition(BaseModel):
@@ -137,8 +139,21 @@ class WorkflowHttpConfig(BaseModel):
     body_type: Literal["none", "json", "text"] = "none"
     body: str | None = None
     auth: WorkflowHttpAuth = Field(default_factory=WorkflowHttpAuth)
-    timeout_seconds: float = 30.0
+    # The tenant-specific cap is enforced when saving and executing. This
+    # platform-wide maximum prevents a staff entitlement becoming unbounded.
+    timeout_seconds: float = Field(default=30.0, ge=0.1, le=MAX_WORKFLOW_HTTP_TIMEOUT_LIMIT_SECONDS)
     outputs: list[WorkflowHttpOutput] = Field(default_factory=list)
+    allowed_hosts: list[str] = Field(default_factory=list, max_length=25)
+
+    @field_validator("allowed_hosts")
+    @classmethod
+    def _normalize_allowed_hosts(cls, hosts: list[str]) -> list[str]:
+        normalized = [host.strip().rstrip(".").lower() for host in hosts if host.strip()]
+        if len(normalized) != len(set(normalized)):
+            raise ValueError("allowed_hosts must not contain duplicates")
+        if any("/" in host or ":" in host or "@" in host for host in normalized):
+            raise ValueError("allowed_hosts must contain hostnames only")
+        return normalized
 
 
 class WorkflowTransformOutput(BaseModel):
@@ -223,6 +238,12 @@ class WorkflowDefinition(BaseModel):
     that check needs the full node list plus edges to give a useful error."""
     nodes: list[WorkflowNode]
     edges: list[WorkflowEdge]
+
+
+class WorkflowHttpPolicyOut(BaseModel):
+    """The current tenant's approved cap for one outbound HTTP step."""
+
+    max_timeout_seconds: float
 
 
 class AgentWorkflowOut(BaseModel):

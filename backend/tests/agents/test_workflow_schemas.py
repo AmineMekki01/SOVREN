@@ -107,6 +107,19 @@ def test_http_config_builds_with_defaults():
     assert config.outputs == []
 
 
+def test_http_config_allows_a_configured_bounded_timeout():
+    from app.domains.agents.schemas.workflows import WorkflowHttpConfig
+
+    config = WorkflowHttpConfig(url="https://api.example.com/orders", timeout_seconds=90)
+    assert config.timeout_seconds == 90.0
+
+    with pytest.raises(ValidationError):
+        WorkflowHttpConfig(url="https://api.example.com/orders", timeout_seconds=600.1)
+
+    with pytest.raises(ValidationError):
+        WorkflowHttpConfig(url="https://api.example.com/orders", timeout_seconds=0)
+
+
 def test_http_auth_config_shape():
     from app.domains.agents.schemas.workflows import WorkflowHttpAuth
 

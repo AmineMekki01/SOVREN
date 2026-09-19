@@ -12,6 +12,7 @@ vi.mock("@/lib/api", () => ({
     listPlatformAttachmentRetention: vi.fn(),
     getTenantCreditPreview: vi.fn(),
     updateTenantBilling: vi.fn(),
+    updateTenantWorkflowHttpSettings: vi.fn(),
     updateTenantStatus: vi.fn(),
     purgeTenant: vi.fn(),
     getPlatformUsageSummary: vi.fn(),
@@ -51,6 +52,18 @@ describe("PlatformTenantWorkspacePage", () => {
     expect(api.updateTenantStatus).not.toHaveBeenCalled();
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Suspend tenant" }));
     expect(api.updateTenantStatus).toHaveBeenCalledWith("tenant-1", "suspended");
+  });
+
+  it("lets platform staff approve a workflow timeout for this tenant only", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.updateTenantWorkflowHttpSettings).mockResolvedValue({ ...tenant, workflow_http_timeout_max_seconds: 300 });
+    renderWorkspace();
+    await screen.findByText("Acme Ltd");
+    await user.click(screen.getByRole("button", { name: "Tenant settings" }));
+    await user.clear(screen.getByRole("spinbutton", { name: "Approved workflow HTTP timeout" }));
+    await user.type(screen.getByRole("spinbutton", { name: "Approved workflow HTTP timeout" }), "300");
+    await user.click(screen.getByRole("button", { name: "Save limit" }));
+    expect(api.updateTenantWorkflowHttpSettings).toHaveBeenCalledWith("tenant-1", 300);
   });
 
   it("shows tenant-scoped operational usage separately from billing", async () => {

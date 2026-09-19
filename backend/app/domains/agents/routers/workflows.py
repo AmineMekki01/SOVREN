@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 
 from app.api.deps import AIAdminUser, DbSession
 from app.core.config import settings as app_settings
+from app.core.tenant_settings_cache import get_tenant_runtime
 from app.core.rate_limit import limiter
 from app.core.security import (
     create_workflow_test_run_continuation_token,
@@ -34,6 +35,7 @@ from app.domains.agents.schemas.workflows import (
     AgentWorkflowVersionDetail,
     AgentWorkflowVersionOut,
     WorkflowDefinition,
+    WorkflowHttpPolicyOut,
     WorkflowAssignmentsUpdate,
     WorkflowTestRunContinueRequest,
     WorkflowTestRunRequest,
@@ -47,6 +49,18 @@ router = APIRouter(prefix="/admin/agents", tags=["admin"])
 catalog_router = APIRouter(prefix="/admin", tags=["admin"])
 
 _WORKFLOW_SLUG_PATH = Path(..., pattern=r"^[a-z][a-z0-9_-]*$")
+
+
+async def _workflow_http_timeout_limit(db: DbSession) -> float:
+    runtime = await get_tenant_runtime(db, get_current_tenant())
+    return runtime.workflow_http_timeout_max_seconds
+
+
+@catalog_router.get("/workflow-http-policy", response_model=WorkflowHttpPolicyOut)
+async def get_workflow_http_policy(user: AIAdminUser, db: DbSession) -> WorkflowHttpPolicyOut:
+    """Expose only the caller's effective workflow HTTP limit, never a
+    platform-wide entitlement or another tenant's configuration."""
+    return WorkflowHttpPolicyOut(max_timeout_seconds=await _workflow_http_timeout_limit(db))
 
 
 async def _get_row(db, agent_slug: str, workflow_slug: str) -> AgentWorkflow | None:
@@ -248,7 +262,10 @@ async def save_agent_workflow_draft(
     accessible = await _accessible_agent_slugs(db)
     accessible_tools = await _accessible_tool_slugs(db)
     try:
-        validate_workflow_definition(body.definition, accessible_agent_slugs=accessible, accessible_tool_slugs=accessible_tools)
+        validate_workflow_definition(
+            body.definition, accessible_agent_slugs=accessible, accessible_tool_slugs=accessible_tools,
+            max_http_timeout_seconds=await _workflow_http_timeout_limit(db),
+        )
     except ValueError as exc:
         logger.warning("Rejected workflow definition: %s", exc)
         raise HTTPException(status_code=422, detail="The workflow definition is invalid.") from exc
@@ -315,7 +332,10 @@ async def publish_agent_workflow(
         accessible_tools = await _accessible_tool_slugs(db)
         assigned_agent_slugs = _validate_assigned_agents(draft.get("assigned_agent_slugs", []), accessible)
         try:
-            validate_workflow_definition(definition, accessible_agent_slugs=accessible, accessible_tool_slugs=accessible_tools)
+            validate_workflow_definition(
+                definition, accessible_agent_slugs=accessible, accessible_tool_slugs=accessible_tools,
+                max_http_timeout_seconds=await _workflow_http_timeout_limit(db),
+            )
         except ValueError as exc:
             logger.warning("Rejected workflow draft: %s", exc)
             raise HTTPException(status_code=422, detail="The workflow definition is invalid.") from exc
@@ -395,7 +415,10 @@ async def test_run_agent_workflow(
     accessible = await _accessible_agent_slugs(db)
     accessible_tools = await _accessible_tool_slugs(db)
     try:
-        validate_workflow_definition(body.definition, accessible_agent_slugs=accessible, accessible_tool_slugs=accessible_tools)
+        validate_workflow_definition(
+            body.definition, accessible_agent_slugs=accessible, accessible_tool_slugs=accessible_tools,
+            max_http_timeout_seconds=await _workflow_http_timeout_limit(db),
+        )
     except ValueError as exc:
         logger.warning("Rejected workflow test definition: %s", exc)
         raise HTTPException(status_code=422, detail="The workflow definition is invalid.") from exc
@@ -461,7 +484,10 @@ async def continue_test_run_agent_workflow(
     accessible = await _accessible_agent_slugs(db)
     accessible_tools = await _accessible_tool_slugs(db)
     try:
-        validate_workflow_definition(body.definition, accessible_agent_slugs=accessible, accessible_tool_slugs=accessible_tools)
+        validate_workflow_definition(
+            body.definition, accessible_agent_slugs=accessible, accessible_tool_slugs=accessible_tools,
+            max_http_timeout_seconds=await _workflow_http_timeout_limit(db),
+        )
     except ValueError as exc:
         logger.warning("Rejected workflow resume definition: %s", exc)
         raise HTTPException(status_code=422, detail="The workflow definition is invalid.") from exc

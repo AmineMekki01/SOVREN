@@ -80,7 +80,7 @@ async def test_response_carries_no_customer_content(client, staff_headers, a_ten
 
     allowed_top = {
         "id", "slug", "name", "status", "created_at",
-        "sovereignty_profile", "metrics", "billing",
+        "sovereignty_profile", "metrics", "billing", "workflow_http_timeout_max_seconds",
     }
     allowed_metrics = {
         "users", "conversations", "messages", "documents",
@@ -517,6 +517,31 @@ async def test_customer_admin_cannot_set_pricing(client, admin_headers, a_tenant
         f"/api/platform/tenants/{a_tenant}/billing",
         headers=admin_headers,
         json={"contract_price_eur": 0},
+    )
+    assert r.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_platform_staff_can_set_a_tenant_only_workflow_http_timeout_limit(client, staff_headers, a_tenant):
+    r = await client.patch(
+        f"/api/platform/tenants/{a_tenant}/workflow-http-settings",
+        headers=staff_headers,
+        json={"max_timeout_seconds": 300},
+    )
+    assert r.status_code == 200
+    assert r.json()["workflow_http_timeout_max_seconds"] == 300
+
+    r = await client.get("/api/platform/tenants", headers=staff_headers)
+    row = next(item for item in r.json() if item["id"] == str(a_tenant))
+    assert row["workflow_http_timeout_max_seconds"] == 300
+
+
+@pytest.mark.asyncio
+async def test_customer_admin_cannot_set_workflow_http_timeout_limit(client, admin_headers, a_tenant):
+    r = await client.patch(
+        f"/api/platform/tenants/{a_tenant}/workflow-http-settings",
+        headers=admin_headers,
+        json={"max_timeout_seconds": 300},
     )
     assert r.status_code == 403
 

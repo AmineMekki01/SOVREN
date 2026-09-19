@@ -441,6 +441,7 @@ def upgrade() -> None:
         sa.Column("name", sa.String(200), nullable=False),
         sa.Column("status", sa.String(20), nullable=False, server_default="active"),
         sa.Column("contract_price_eur", sa.Float(), nullable=False, server_default="0"),
+        sa.Column("workflow_http_timeout_max_seconds", sa.Float(), nullable=False, server_default="120"),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
     )
     op.bulk_insert(

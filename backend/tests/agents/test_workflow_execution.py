@@ -613,7 +613,7 @@ async def test_execute_workflow_mixes_agent_http_and_transform_steps():
         "nodes": [
             {"id": "fetch", "type": "http", "output_var": "status_text",
              "http_config": {
-                 "method": "GET", "url": "http://93.184.216.34/orders/{{input.order_id}}",
+                     "method": "GET", "url": "https://api.example.com/orders/{{input.order_id}}",
                  "query_params": [], "headers": [], "body_type": "none", "body": None,
                  "auth": {"type": "none"}, "timeout_seconds": 30.0,
                  "outputs": [{"name": "status_text", "path": "status"}],
@@ -648,6 +648,10 @@ async def test_execute_workflow_mixes_agent_http_and_transform_steps():
     fetch_trace = next(s for s in step_trace if s["node_id"] == "fetch")
     reshape_trace = next(s for s in step_trace if s["node_id"] == "reshape")
     assert fetch_trace["status"] == "ok"
+    assert fetch_trace["http"]["host"] == "api.example.com"
+    assert fetch_trace["http"]["method"] == "GET"
+    assert fetch_trace["http"]["status"] == 200
+    assert fetch_trace["http"]["size_bytes"] == len(b'{"status": "shipped"}')
     assert reshape_trace["status"] == "ok"
 
 
@@ -683,7 +687,7 @@ async def test_execute_workflow_isolates_a_failing_http_step():
     assert result == "sibling ran fine"
     bad = next(s for s in step_trace if s["node_id"] == "bad_fetch")
     assert bad["status"] == "failed"
-    assert "disallowed" in bad["reason"]
+    assert "HTTPS" in bad["reason"]
     sibling = next(s for s in step_trace if s["node_id"] == "sibling")
     assert sibling["status"] == "ok"
 

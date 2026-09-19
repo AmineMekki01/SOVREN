@@ -7,16 +7,14 @@ module is the executor; workflow_validation.py validates the definitions it
 runs, and routers/workflows.py exposes them over HTTP."""
 
 import asyncio
-import ipaddress
 import json
 import logging
 import re
-import socket
 import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Any, Literal
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urlsplit
 
 import httpx
 import jmespath
@@ -24,7 +22,16 @@ from langchain_core.messages import HumanMessage
 from langchain_core.tools import StructuredTool
 from pydantic import Field as PydanticField, create_model
 
+from app.core.public_https import (
+    PublicHTTPSAsyncTransport,
+    UnsafeEndpointError,
+    validate_public_https_url,
+)
 from app.core.tracing import llm_callbacks
+from app.core.workflow_http import (
+    DEFAULT_WORKFLOW_HTTP_TIMEOUT_LIMIT_SECONDS,
+    MAX_WORKFLOW_HTTP_TIMEOUT_LIMIT_SECONDS,
+)
 from app.domains.agents.background import spawn_background
 from app.domains.agents.content import as_text, strip_json_fence
 from app.domains.agents.llm import get_chat_model, resolve_internal_model
@@ -36,6 +43,14 @@ from app.domains.agents.usage_context import get_workflow_usage_context, record_
 logger = logging.getLogger(__name__)
 
 _HTTP_MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+
+
+class _WorkflowHttpError(ValueError):
+    """An HTTP-step failure carrying safe operational audit metadata."""
+
+    def __init__(self, message: str, *, audit: dict | None = None) -> None:
+        super().__init__(message)
+        self.http_audit = audit
 
 
 def make_workflow_tool(
@@ -155,48 +170,6 @@ def _skip_reason(incoming: list[dict], skipped: set[str], nodes: dict, variables
             src_label = nodes[e["source"]].get("label") or e["source"]
             return f"condition on edge from '{src_label}' not met ({_describe_condition(cond)})"
     return "no incoming path was satisfied"
-def _check_ssrf_safe(url: str) -> str:
-    """Reject a URL that resolves to loopback/link-local/private/metadata
-    addresses, or uses a non-http(s) scheme. Always applied to HTTP step
-    URLs -- this executor runs server-side against admin-configured,
-    template-driven (partly dynamic) URLs, the same risk class as any
-    server-side outbound-request feature.
-
-    Returns `url` rewritten to connect directly to the IP just validated,
-    rather than the original hostname. httpx/httpcore re-resolve the
-    hostname independently at connect time, so validating the hostname
-    here and handing the *original* URL to the HTTP client would leave a
-    DNS-rebinding TOCTOU window: an attacker controlling the DNS record
-    can return a safe IP for this check and a private/metadata IP moments
-    later for the real connection. Connecting to the address this function
-    itself resolved closes that window. The caller must also pass the
-    original hostname back as the Host header and as
-    extensions={"sni_hostname": ...} on the request, or the rewritten
-    IP-literal URL breaks virtual hosting and TLS certificate validation.
-    """
-    parsed = urlsplit(url)
-    if parsed.scheme not in ("http", "https"):
-        raise ValueError(f"HTTP step: unsupported URL scheme '{parsed.scheme}'")
-    hostname = parsed.hostname
-    if not hostname:
-        raise ValueError("HTTP step: URL has no hostname")
-    try:
-        infos = socket.getaddrinfo(hostname, None)
-    except socket.gaierror as exc:
-        raise ValueError(f"HTTP step: could not resolve host '{hostname}': {exc}") from exc
-
-    pinned_ip: str | None = None
-    for info in infos:
-        addr = ipaddress.ip_address(info[4][0])
-        if addr.is_loopback or addr.is_link_local or addr.is_private or addr.is_reserved or addr.is_multicast:
-            raise ValueError(f"HTTP step: URL resolves to a disallowed address ({addr})")
-        if pinned_ip is None:
-            pinned_ip = str(addr)
-
-    netloc = f"[{pinned_ip}]" if ":" in pinned_ip else pinned_ip
-    if parsed.port:
-        netloc += f":{parsed.port}"
-    return urlunsplit((parsed.scheme, netloc, parsed.path, parsed.query, parsed.fragment))
 def _build_step_prompt(node_def: dict, variables: dict, step_id: str) -> str:
     """Build the user-facing prompt for a workflow step."""
     node_type = node_def.get("type", "agent")
@@ -204,7 +177,9 @@ def _build_step_prompt(node_def: dict, variables: dict, step_id: str) -> str:
         config = node_def.get("http_config") or {}
         method = config.get("method", "GET")
         url = _render_template(config.get("url", ""), variables)
-        return f"{method} {url}"
+        # A workflow trace is an operational record, not a request dump. URL
+        # query values can be sensitive, so record only method and hostname.
+        return f"{method} {urlsplit(url).hostname or '[invalid host]'}"
     if node_type == "tool":
         return f"Tool: {node_def.get('tool_slug', '')}"
     if node_type == "transform":
@@ -331,15 +306,14 @@ async def _execute_http_step(node_def: dict, variables: dict) -> dict:
     Raises on any failure (SSRF-blocked URL, timeout, oversized response,
     auth failure) -- the caller (_run_traced) isolates this per-step."""
     config = node_def.get("http_config") or {}
-    method = config.get("method", "GET")
+    method = config.get("method", "GET").upper()
     url = _render_template(config["url"], variables)
-    original_hostname = urlsplit(url).hostname
-    pinned_url = await asyncio.to_thread(_check_ssrf_safe, url)
+    try:
+        hostname = validate_public_https_url(url, allowed_hosts=config.get("allowed_hosts") or None)
+    except UnsafeEndpointError as exc:
+        raise ValueError(f"HTTP step: {exc}") from exc
 
     headers = {kv["name"]: _render_template(kv["value"], variables) for kv in config.get("headers", [])}
-    # pinned_url's host is now the validated IP, not the original hostname --
-    # override Host so virtual-hosted targets still route correctly.
-    headers["Host"] = original_hostname
     params = {kv["name"]: _render_template(kv["value"], variables) for kv in config.get("query_params", [])}
 
     body_type = config.get("body_type", "none")
@@ -349,12 +323,21 @@ async def _execute_http_step(node_def: dict, variables: dict) -> dict:
 
     await _apply_http_auth(config.get("auth") or {"type": "none"}, headers, params)
 
-    timeout = max(0.1, min(float(config.get("timeout_seconds", 30.0)), 120.0))
+    requested_timeout = float(config.get("timeout_seconds", 30.0))
+    timeout_limit = await _get_workflow_http_timeout_limit()
+    # Persisted definitions can outlive a tenant entitlement. Clamp here as
+    # the final defense in depth, even though save/publish validation rejects
+    # a value beyond the current tenant limit.
+    timeout = max(0.1, min(requested_timeout, timeout_limit))
 
-    async with httpx.AsyncClient(timeout=timeout) as client:
+    started_at = time.monotonic()
+    async with httpx.AsyncClient(
+        transport=PublicHTTPSAsyncTransport(hostname),
+        timeout=timeout,
+        follow_redirects=False,
+    ) as client:
         async with client.stream(
-            method, pinned_url, headers=headers, params=params, json=json_body, content=content,
-            extensions={"sni_hostname": original_hostname},
+            method, url, headers=headers, params=params, json=json_body, content=content,
         ) as response:
             chunks: list[bytes] = []
             total = 0
@@ -366,6 +349,21 @@ async def _execute_http_step(node_def: dict, variables: dict) -> dict:
             status = response.status_code
             raw = b"".join(chunks)
             encoding = response.encoding or "utf-8"
+
+    duration_ms = round((time.monotonic() - started_at) * 1000, 1)
+    audit = {
+        "host": hostname,
+        "method": method,
+        "status": status,
+        "duration_ms": duration_ms,
+        "size_bytes": len(raw),
+    }
+    logger.info(
+        "Workflow HTTP host=%s method=%s status=%d duration_ms=%.1f size_bytes=%d",
+        hostname, method, status, duration_ms, len(raw),
+    )
+    if 300 <= status < 400:
+        raise _WorkflowHttpError("HTTP step: redirects are not allowed", audit=audit)
 
     body_out = raw.decode(encoding, errors="replace")
     try:
@@ -385,7 +383,32 @@ async def _execute_http_step(node_def: dict, variables: dict) -> dict:
         )
 
     primary = extracted.get(output_var, fields.get(output_var, body_out))
-    return {output_var: primary, **fields, **extracted, "outputs": extracted}
+    return {output_var: primary, **fields, **extracted, "outputs": extracted, "_http_audit": audit}
+
+
+async def _get_workflow_http_timeout_limit() -> float:
+    """Resolve the current tenant entitlement for an outbound HTTP step.
+
+    Workflow execution can originate from a request, a graph tool call, or a
+    resumed background run, so it deliberately opens the same short-lived
+    tenant-scoped session pattern used for workflow secrets. Failure falls
+    back to the conservative default rather than granting extra time.
+    """
+    try:
+        from app.core.tenant_context import get_current_tenant
+        from app.core.tenant_settings_cache import get_tenant_runtime
+        from app.db.session import tenant_scoped_session
+
+        tenant_id = get_current_tenant()
+        async with tenant_scoped_session() as session:
+            runtime = await get_tenant_runtime(session, tenant_id)
+        return max(
+            DEFAULT_WORKFLOW_HTTP_TIMEOUT_LIMIT_SECONDS,
+            min(runtime.workflow_http_timeout_max_seconds, MAX_WORKFLOW_HTTP_TIMEOUT_LIMIT_SECONDS),
+        )
+    except Exception:
+        logger.warning("Could not resolve workflow HTTP timeout entitlement; using default")
+        return DEFAULT_WORKFLOW_HTTP_TIMEOUT_LIMIT_SECONDS
 def _execute_transform_step(node_def: dict, variables: dict) -> dict:
     """Execute a Transform workflow step: pure JSON reshaping via JMESPath
     against the full `variables` dict (every prior node's output plus
@@ -743,14 +766,21 @@ async def _execute_workflow(
 
     step_trace: list[dict] = []
 
-    async def _run_traced(sid: str) -> tuple[str, bool, dict | None, str | None, float]:
+    async def _run_traced(sid: str) -> tuple[str, bool, dict | None, str | None, float, dict | None]:
         t0 = time.monotonic()
         try:
             _, step_values = await _execute_single_step(nodes[sid], variables, sid, step_graph, settings_map)
-            return sid, True, step_values, None, time.monotonic() - t0
+            return sid, True, step_values, None, time.monotonic() - t0, None
         except Exception as exc:
             logger.exception("Workflow step=%s failed", sid)
-            return sid, False, None, str(exc), time.monotonic() - t0
+            return (
+                sid,
+                False,
+                None,
+                str(exc),
+                time.monotonic() - t0,
+                getattr(exc, "http_audit", None),
+            )
 
     for level in levels:
         runnable_ids: list[str] = []
@@ -791,7 +821,7 @@ async def _execute_workflow(
 
         prompts = {sid: _build_step_prompt(nodes[sid], variables, sid) for sid in runnable_ids}
         results = await asyncio.gather(*[_run_traced(sid) for sid in runnable_ids])
-        for sid, ok, step_values, error, elapsed in results:
+        for sid, ok, step_values, error, elapsed, failed_http_audit in results:
             label = nodes[sid].get("label") or sid
             if ok:
                 completed.add(sid)
@@ -807,12 +837,14 @@ async def _execute_workflow(
                     "output": raw_output if raw_output is None or isinstance(raw_output, str) else str(raw_output),
                     "reason": None,
                     "duration_ms": round(elapsed * 1000, 1),
+                    "http": step_values.get("_http_audit") if nodes[sid].get("type") == "http" else None,
                 })
             else:
                 skipped.add(sid)
                 step_trace.append({
                     "node_id": sid, "label": label, "status": "failed",
                     "prompt": prompts[sid], "output": None, "reason": f"step failed: {error}",
+                    "http": failed_http_audit,
                     "duration_ms": round(elapsed * 1000, 1),
                 })
 

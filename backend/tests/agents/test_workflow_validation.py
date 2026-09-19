@@ -152,6 +152,45 @@ def test_validate_workflow_definition_accepts_http_config_referencing_earlier_no
     validate_workflow_definition(definition, accessible_agent_slugs={"agent-a"})  # must not raise
 
 
+def test_validate_workflow_definition_rejects_http_and_requires_allowlist_for_templated_host():
+    from app.domains.agents.schemas.workflows import WorkflowHttpConfig
+
+    insecure = _definition([
+        WorkflowNode(id="fetch", type="http", http_config=WorkflowHttpConfig(url="http://api.example.com/orders")),
+    ])
+    with pytest.raises(ValueError, match="HTTPS"):
+        validate_workflow_definition(insecure, accessible_agent_slugs={"agent-a"})
+
+    templated_host = _definition([
+        WorkflowNode(
+            id="fetch",
+            type="http",
+            http_config=WorkflowHttpConfig(url="https://{{input.host}}/orders"),
+        ),
+    ])
+    with pytest.raises(ValueError, match="allowed_hosts"):
+        validate_workflow_definition(templated_host, accessible_agent_slugs={"agent-a"})
+
+
+def test_validate_workflow_definition_enforces_the_tenant_http_timeout_limit():
+    from app.domains.agents.schemas.workflows import WorkflowHttpConfig
+
+    definition = _definition([
+        WorkflowNode(
+            id="fetch", type="http",
+            http_config=WorkflowHttpConfig(
+                url="https://api.example.com/orders", timeout_seconds=180,
+            ),
+        ),
+    ])
+    with pytest.raises(ValueError, match="120-second limit"):
+        validate_workflow_definition(definition, accessible_agent_slugs=set())
+
+    validate_workflow_definition(
+        definition, accessible_agent_slugs=set(), max_http_timeout_seconds=180,
+    )
+
+
 def test_validate_workflow_definition_rejects_http_config_referencing_a_same_level_node():
     from app.domains.agents.schemas.workflows import WorkflowHttpConfig
 

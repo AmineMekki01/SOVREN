@@ -6,6 +6,8 @@ vi.mock("@/lib/api", () => ({
   api: {
     listSecrets: vi.fn().mockResolvedValue([]),
     listToolDefinitions: vi.fn().mockResolvedValue([]),
+    getWorkflowHttpPolicy: vi.fn().mockResolvedValue({ max_timeout_seconds: 120 }),
+    createIssueReport: vi.fn(),
   },
 }));
 
@@ -447,6 +449,27 @@ describe("WorkflowDiagramEditor", () => {
     const node = last.definition.nodes[last.definition.nodes.length - 1];
     expect(node.http_config.url).toBe("https://api.example.com/x");
     expect(node.http_config.method).toBe("POST");
+  });
+
+  it("sends a justification when an admin requests a higher HTTP timeout", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.createIssueReport).mockResolvedValue({} as never);
+    const httpNode: WorkflowNode = {
+      id: "fetch", type: "http", label: "Fetch",
+      http_config: { method: "GET", url: "https://api.example.com/orders", query_params: [], headers: [], body_type: "none", body: null, auth: { type: "none" }, timeout_seconds: 30, outputs: [] },
+      output_var: "output",
+    };
+    render(<WorkflowDiagramEditor workflowKey="hr" agentSlug="hr" agents={agents} workflow={makeWorkflow([httpNode])} onChange={vi.fn()} onTestRun={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "Need more time? Request a higher tenant limit" }));
+    await user.type(screen.getByLabelText("Reason for timeout increase"), "Our reporting provider needs three minutes to generate the export.");
+    await user.click(screen.getByRole("button", { name: "Send request" }));
+
+    expect(api.createIssueReport).toHaveBeenCalledWith(expect.objectContaining({
+      subject: "Workflow HTTP timeout increase request: 180 seconds",
+      description: expect.stringContaining("reporting provider"),
+    }));
+    expect(await screen.findByText(/Your request was sent to Sovren/)).toBeInTheDocument();
   });
 
   it("selecting bearer auth on an http node shows a secret picker", async () => {

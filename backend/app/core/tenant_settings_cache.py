@@ -8,9 +8,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.tracing import DEFAULT_TRACING_MODE
+from app.core.workflow_http import DEFAULT_WORKFLOW_HTTP_TIMEOUT_LIMIT_SECONDS
 from app.domains.agents.catalogue import DEFAULT_MODEL, EU_SOVEREIGN
 from app.models.llm_settings import LLMSettings
 from app.models.platform_llm_settings import PlatformLLMSettings
+from app.models.tenant import Tenant
 
 _TTL_SECONDS = 60.0
 
@@ -24,6 +26,7 @@ class TenantRuntime:
     tracing_mode: str = DEFAULT_TRACING_MODE
     sovereignty_profile: str = EU_SOVEREIGN
     include_sovereign_models: bool = False
+    workflow_http_timeout_max_seconds: float = DEFAULT_WORKFLOW_HTTP_TIMEOUT_LIMIT_SECONDS
 
 
 DEFAULT_RUNTIME = TenantRuntime()
@@ -56,7 +59,11 @@ async def get_tenant_runtime(db: AsyncSession, tenant_id: uuid.UUID) -> TenantRu
                     LLMSettings.tracing_mode,
                     LLMSettings.sovereignty_profile,
                     LLMSettings.include_sovereign_models,
-                ).where(LLMSettings.tenant_id == tenant_id)
+                    Tenant.workflow_http_timeout_max_seconds,
+                )
+                .select_from(Tenant)
+                .outerjoin(LLMSettings, LLMSettings.tenant_id == Tenant.id)
+                .where(Tenant.id == tenant_id)
             )
         ).first()
     except Exception:
@@ -69,6 +76,9 @@ async def get_tenant_runtime(db: AsyncSession, tenant_id: uuid.UUID) -> TenantRu
         tracing_mode=row[0] or DEFAULT_TRACING_MODE,
         sovereignty_profile=row[1] or EU_SOVEREIGN,
         include_sovereign_models=bool(row[2]),
+        workflow_http_timeout_max_seconds=float(
+            row[3] or DEFAULT_WORKFLOW_HTTP_TIMEOUT_LIMIT_SECONDS
+        ),
     )
     _cache[tenant_id] = (runtime, now + _TTL_SECONDS)
     return runtime

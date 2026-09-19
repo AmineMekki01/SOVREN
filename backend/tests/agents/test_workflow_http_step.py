@@ -1,78 +1,89 @@
+import ipaddress
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
 import pytest
 
 
-def test_ssrf_guard_rejects_non_http_scheme():
-    from app.domains.agents.workflows import _check_ssrf_safe
+def test_workflow_url_rejects_uncredentialed_http():
+    from app.core.public_https import UnsafeEndpointError, validate_public_https_url
 
-    with pytest.raises(ValueError, match="scheme"):
-        _check_ssrf_safe("ftp://example.com/file")
-
-
-def test_ssrf_guard_rejects_loopback():
-    from app.domains.agents.workflows import _check_ssrf_safe
-
-    with pytest.raises(ValueError, match="disallowed"):
-        _check_ssrf_safe("http://127.0.0.1:8000/admin")
+    with pytest.raises(UnsafeEndpointError, match="HTTPS"):
+        validate_public_https_url("http://api.example.com/orders")
 
 
-def test_ssrf_guard_rejects_cloud_metadata_address():
-    from app.domains.agents.workflows import _check_ssrf_safe
+def test_workflow_url_rejects_credentialed_http():
+    from app.core.public_https import UnsafeEndpointError, validate_public_https_url
 
-    with pytest.raises(ValueError, match="disallowed"):
-        _check_ssrf_safe("http://169.254.169.254/latest/meta-data/")
-
-
-def test_ssrf_guard_rejects_private_rfc1918_address():
-    from app.domains.agents.workflows import _check_ssrf_safe
-
-    with pytest.raises(ValueError, match="disallowed"):
-        _check_ssrf_safe("http://10.0.0.5/internal")
+    with pytest.raises(UnsafeEndpointError, match="HTTPS"):
+        validate_public_https_url("http://user:pass@api.example.com/orders")
 
 
-def test_ssrf_guard_allows_a_public_address():
-    from app.domains.agents.workflows import _check_ssrf_safe
+def test_workflow_url_rejects_https_userinfo():
+    from app.core.public_https import UnsafeEndpointError, validate_public_https_url
 
-    # 93.184.216.34 is example.com's long-standing public IP; resolving a
-    # literal IP avoids a real DNS lookup being required for this assertion.
-    _check_ssrf_safe("http://93.184.216.34/")
-
-
-def test_ssrf_guard_pins_a_hostname_url_to_the_resolved_ip():
-    """The real request must connect to the exact address this check
-    resolved, not re-resolve the hostname itself -- otherwise a DNS record
-    that changes between the check and the real connect (DNS rebinding:
-    safe IP for the check, private/metadata IP for the real request) walks
-    straight past this guard."""
-    from unittest.mock import patch
-
-    from app.domains.agents.workflows import _check_ssrf_safe
-
-    with patch("app.domains.agents.workflows.socket.getaddrinfo") as mock_resolve:
-        mock_resolve.return_value = [(2, 1, 6, "", ("93.184.216.34", 0))]
-        pinned = _check_ssrf_safe("https://api.example.com/orders/42?x=1")
-
-    mock_resolve.assert_called_once_with("api.example.com", None)
-    assert pinned == "https://93.184.216.34/orders/42?x=1"
+    with pytest.raises(UnsafeEndpointError, match="credentials"):
+        validate_public_https_url("https://user:pass@api.example.com/orders")
 
 
-def test_ssrf_guard_pins_and_preserves_an_explicit_port():
-    from unittest.mock import patch
+def test_workflow_url_allows_public_https_and_exact_allowed_host():
+    from app.core.public_https import validate_public_https_url
 
-    from app.domains.agents.workflows import _check_ssrf_safe
+    assert validate_public_https_url(
+        "https://API.example.com/orders", allowed_hosts=["api.example.com"]
+    ) == "api.example.com"
 
-    with patch("app.domains.agents.workflows.socket.getaddrinfo") as mock_resolve:
-        mock_resolve.return_value = [(2, 1, 6, "", ("93.184.216.34", 0))]
-        pinned = _check_ssrf_safe("https://api.example.com:8443/orders")
 
-    assert pinned == "https://93.184.216.34:8443/orders"
+@pytest.mark.asyncio
+@pytest.mark.parametrize("addresses", [
+    ["127.0.0.1"],
+    ["169.254.169.254"],
+    ["93.184.216.34", "10.0.0.8"],
+])
+async def test_shared_pinned_transport_resolver_rejects_private_metadata_and_mixed_dns(addresses):
+    from app.core.public_https import UnsafeEndpointError, resolve_public_addresses
+
+    records = [(2, 1, 6, "", (address, 443)) for address in addresses]
+    with patch("app.core.public_https.socket.getaddrinfo", return_value=records):
+        with pytest.raises(UnsafeEndpointError, match="public IP"):
+            await resolve_public_addresses("api.example.com")
+
+
+@pytest.mark.asyncio
+async def test_shared_pinned_transport_blocks_dns_rebinding_by_connecting_to_first_validated_ip():
+    from app.core.public_https import PublicHTTPSAsyncTransport
+
+    calls = 0
+    sent_hosts = []
+
+    async def rebinding_resolver(_host, _port):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return (ipaddress.ip_address("93.184.216.34"),)
+        return (ipaddress.ip_address("127.0.0.1"),)
+
+    async def capture(request):
+        sent_hosts.append(request.url.host)
+        return httpx.Response(200, request=request)
+
+    transport = PublicHTTPSAsyncTransport(
+        "api.example.com",
+        resolver=rebinding_resolver,
+        transport=httpx.MockTransport(capture),
+    )
+    async with httpx.AsyncClient(transport=transport) as client:
+        response = await client.get("https://api.example.com/orders")
+
+    assert response.status_code == 200
+    assert calls == 1
+    assert sent_hosts == ["93.184.216.34"]
 
 def _http_node(**overrides):
     config = {
-        "method": "GET", "url": "http://93.184.216.34/orders/{{input.order_id}}",
+        "method": "GET", "url": "https://api.example.com/orders/{{input.order_id}}",
         "query_params": [], "headers": [], "body_type": "none", "body": None,
-        "auth": {"type": "none"}, "timeout_seconds": 30.0, "outputs": [],
+        "auth": {"type": "none"}, "timeout_seconds": 30.0, "outputs": [], "allowed_hosts": [],
     }
     config.update(overrides.pop("http_config", {}))
     node = {"id": "fetch", "type": "http", "output_var": "output", "http_config": config}
@@ -144,7 +155,7 @@ async def test_http_step_rejects_unsafe_url_before_making_a_request():
 
     node = _http_node(http_config={"url": "http://127.0.0.1/admin"})
     with patch("app.domains.agents.workflows.httpx.AsyncClient") as mock_client_cls:
-        with pytest.raises(ValueError, match="disallowed"):
+        with pytest.raises(ValueError, match="HTTPS"):
             await _execute_http_step(node, {"input": {}})
         mock_client_cls.assert_not_called()
 
@@ -189,24 +200,61 @@ async def test_http_step_missing_secret_field_raises_a_clear_error():
 
 
 @pytest.mark.asyncio
-async def test_http_step_connects_to_the_pinned_ip_not_the_original_hostname():
-    """End-to-end: the actual outgoing request must target the IP the SSRF
-    check resolved, with the original hostname carried over as the Host
-    header and TLS SNI -- not the original hostname URL, which httpx would
-    re-resolve independently at connect time (the DNS-rebinding TOCTOU this
-    guards against)."""
+async def test_http_step_uses_the_shared_pinned_transport_and_disables_redirects():
     from app.domains.agents.workflows import _execute_http_step
 
     node = _http_node(http_config={"url": "https://api.example.com/orders/{{input.order_id}}"})
     variables = {"input": {"order_id": "42"}}
     mock_client = _mock_client_streaming(_FakeStreamResponse(200, b'{"ok": true}'))
 
-    with patch("app.domains.agents.workflows.socket.getaddrinfo") as mock_resolve, \
-         patch("app.domains.agents.workflows.httpx.AsyncClient", return_value=mock_client):
-        mock_resolve.return_value = [(2, 1, 6, "", ("93.184.216.34", 0))]
+    with patch("app.domains.agents.workflows.httpx.AsyncClient", return_value=mock_client) as client_cls:
         await _execute_http_step(node, variables)
 
     call_args = mock_client.stream.call_args
-    assert call_args.args[1] == "https://93.184.216.34/orders/42"
-    assert call_args.kwargs["headers"]["Host"] == "api.example.com"
-    assert call_args.kwargs["extensions"] == {"sni_hostname": "api.example.com"}
+    assert call_args.args[1] == "https://api.example.com/orders/42"
+    assert "Host" not in call_args.kwargs["headers"]
+    assert client_cls.call_args.kwargs["follow_redirects"] is False
+    assert client_cls.call_args.kwargs["transport"].__class__.__name__ == "PublicHTTPSAsyncTransport"
+
+
+@pytest.mark.asyncio
+async def test_http_step_rejects_redirect_response_without_following_it():
+    from app.domains.agents.workflows import _execute_http_step
+
+    mock_client = _mock_client_streaming(_FakeStreamResponse(302, b"", encoding="utf-8"))
+    with patch("app.domains.agents.workflows.httpx.AsyncClient", return_value=mock_client):
+        with pytest.raises(ValueError, match="redirects"):
+            await _execute_http_step(_http_node(), {"input": {"order_id": "42"}})
+
+
+@pytest.mark.asyncio
+async def test_rendered_template_cannot_escape_workflow_host_allowlist():
+    from app.domains.agents.workflows import _execute_http_step
+
+    node = _http_node(http_config={
+        "url": "https://{{input.host}}/orders",
+        "allowed_hosts": ["api.example.com"],
+    })
+    with patch("app.domains.agents.workflows.httpx.AsyncClient") as mock_client_cls:
+        with pytest.raises(ValueError, match="allowlist"):
+            await _execute_http_step(node, {"input": {"host": "attacker.example"}})
+        mock_client_cls.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_http_step_records_safe_request_metadata_without_url_query_or_body():
+    from app.domains.agents.workflows import _execute_http_step
+
+    node = _http_node(http_config={"url": "https://api.example.com/orders?token={{input.token}}"})
+    mock_client = _mock_client_streaming(_FakeStreamResponse(200, b'{"ok": true}'))
+    with patch("app.domains.agents.workflows.httpx.AsyncClient", return_value=mock_client):
+        result = await _execute_http_step(node, {"input": {"order_id": "42", "token": "secret"}})
+
+    assert result["_http_audit"] == {
+        "host": "api.example.com",
+        "method": "GET",
+        "status": 200,
+        "duration_ms": result["_http_audit"]["duration_ms"],
+        "size_bytes": len(b'{"ok": true}'),
+    }
+    assert "secret" not in str(result["_http_audit"])

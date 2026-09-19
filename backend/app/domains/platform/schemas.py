@@ -85,6 +85,12 @@ class TenantBillingUpdate(BaseModel):
     contract_price_eur: float = Field(ge=0)
 
 
+class TenantWorkflowHttpSettingsUpdate(BaseModel):
+    """A platform-staff-only tenant entitlement, never customer-controlled."""
+
+    max_timeout_seconds: float = Field(ge=120.0, le=600.0)
+
+
 class TenantCreditPreview(BaseModel):
     """What a proposed contract-price change would do to this tenant's
     credit cap, computed against usage already accrued this calendar month
@@ -106,6 +112,7 @@ class TenantOut(BaseModel):
     name: str
     status: str
     created_at: datetime
+    workflow_http_timeout_max_seconds: float = 120.0
     sovereignty_profile: str = "eu_sovereign"
     metrics: TenantMetrics = Field(default_factory=TenantMetrics)
     billing: TenantBilling = Field(default_factory=TenantBilling)

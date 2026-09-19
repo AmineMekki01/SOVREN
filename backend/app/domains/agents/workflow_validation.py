@@ -3,7 +3,10 @@ definition at save time (routers/workflows.py) and, as a defense-in-depth
 backstop, to order execution (graph.py's _execute_workflow)."""
 
 import re
+from urllib.parse import urlsplit
 
+from app.core.public_https import UnsafeEndpointError, validate_public_https_url
+from app.core.workflow_http import DEFAULT_WORKFLOW_HTTP_TIMEOUT_LIMIT_SECONDS
 from app.domains.agents.schemas.workflows import WorkflowDefinition
 
 MAX_WORKFLOW_NODES = 15
@@ -113,6 +116,7 @@ def validate_workflow_definition(
     definition: WorkflowDefinition,
     accessible_agent_slugs: set[str],
     accessible_tool_slugs: set[str] = frozenset(),
+    max_http_timeout_seconds: float = DEFAULT_WORKFLOW_HTTP_TIMEOUT_LIMIT_SECONDS,
 ) -> None:
     """Raise ValueError with a specific, admin-facing message on the first
     problem found. Called at save time so a broken workflow never reaches
@@ -158,8 +162,25 @@ def validate_workflow_definition(
             if node.tool_slug not in accessible_tool_slugs:
                 raise ValueError(f"Node '{node.id}' references unknown or inaccessible tool '{node.tool_slug}'")
         elif node.type == "http":
-            if not (node.http_config.url or "").strip():
+            if node.http_config.timeout_seconds > max_http_timeout_seconds:
+                raise ValueError(
+                    f"Node '{node.id}' HTTP timeout exceeds this tenant's "
+                    f"{max_http_timeout_seconds:g}-second limit."
+                )
+            url = (node.http_config.url or "").strip()
+            if not url:
                 raise ValueError(f"Node '{node.id}' is an HTTP step with no URL configured.")
+            parsed = urlsplit(url)
+            if "{{" in parsed.netloc:
+                if not node.http_config.allowed_hosts:
+                    raise ValueError(
+                        f"Node '{node.id}' has a templated HTTP hostname; configure allowed_hosts."
+                    )
+            else:
+                try:
+                    validate_public_https_url(url, allowed_hosts=node.http_config.allowed_hosts or None)
+                except UnsafeEndpointError as exc:
+                    raise ValueError(f"Node '{node.id}' HTTP URL is unsafe: {exc}") from exc
 
     edges_as_dicts = [e.model_dump() for e in definition.edges]
     levels = topological_levels(nodes_by_id, edges_as_dicts)

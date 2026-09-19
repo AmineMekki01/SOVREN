@@ -1,9 +1,10 @@
-"""Outbound HTTPS transport for tenant-configured model endpoints."""
+"""Pinned public-HTTPS transport for trusted outbound integrations."""
 
 import asyncio
 import ipaddress
 import socket
 from collections.abc import Awaitable, Callable
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -20,6 +21,40 @@ def _canonical_hostname(hostname: str) -> str:
         return hostname.rstrip(".").encode("idna").decode("ascii").lower()
     except UnicodeError as exc:
         raise UnsafeEndpointError("The endpoint hostname is invalid.") from exc
+
+
+def validate_public_https_url(url: str, *, allowed_hosts: list[str] | None = None) -> str:
+    """Validate an outbound URL before a pinned public-HTTPS request.
+
+    Returns the canonical hostname. DNS/public-address validation and socket
+    pinning remain the transport's responsibility immediately before connect.
+    ``allowed_hosts`` is an exact-host allowlist; it deliberately has no
+    wildcard syntax so a workflow cannot accidentally authorize sibling hosts.
+    """
+    try:
+        parsed = urlsplit(url)
+        hostname = parsed.hostname
+        port = parsed.port
+    except ValueError as exc:
+        raise UnsafeEndpointError("The endpoint URL is invalid.") from exc
+
+    if parsed.scheme != "https":
+        raise UnsafeEndpointError("The endpoint must use HTTPS.")
+    if parsed.username is not None or parsed.password is not None:
+        raise UnsafeEndpointError("The endpoint URL must not contain credentials.")
+    if not hostname:
+        raise UnsafeEndpointError("The endpoint URL has no hostname.")
+    if port not in (None, 443):
+        raise UnsafeEndpointError("The endpoint must use HTTPS port 443.")
+
+    canonical_hostname = _canonical_hostname(hostname)
+    if allowed_hosts:
+        canonical_allowed = {_canonical_hostname(host) for host in allowed_hosts if host.strip()}
+        if not canonical_allowed:
+            raise UnsafeEndpointError("The endpoint host allowlist is empty.")
+        if canonical_hostname not in canonical_allowed:
+            raise UnsafeEndpointError("The endpoint host is not in this workflow's allowlist.")
+    return canonical_hostname
 
 
 async def resolve_public_addresses(hostname: str, port: int = 443) -> tuple[IPAddress, ...]:
@@ -84,7 +119,7 @@ class PublicHTTPSAsyncTransport(httpx.AsyncBaseTransport):
             or request_port != 443
         ):
             raise UnsafeEndpointError(
-                "Customer model requests must stay on the configured public HTTPS origin."
+                "Outbound requests must stay on the configured public HTTPS origin."
             )
 
         addresses = await self._resolver(self._hostname, 443)

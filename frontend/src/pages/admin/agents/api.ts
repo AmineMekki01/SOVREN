@@ -200,6 +200,12 @@ export interface WorkflowHttpConfig {
   auth: WorkflowHttpAuth;
   timeout_seconds: number;
   outputs: WorkflowHttpOutput[];
+  /** Optional exact HTTPS hostnames permitted after URL templating. */
+  allowed_hosts?: string[];
+}
+
+export interface WorkflowHttpPolicy {
+  max_timeout_seconds: number;
 }
 
 export interface WorkflowTransformConfig {
@@ -499,6 +505,7 @@ export interface AgentFeedbackSummary {
 }
 
 export const agentsApi = {
+  getWorkflowHttpPolicy: () => request<WorkflowHttpPolicy>("/admin/workflow-http-policy"),
   // Admin agent settings
   listAgentSettings: () => request<AgentSetting[]>("/admin/agents"),
   getAgentLabels: () => request<AgentLabel[]>("/admin/agents/labels"),

@@ -19,6 +19,11 @@ class Tenant(Base):
     contract_price_eur: Mapped[float] = mapped_column(
         Float(), nullable=False, server_default="0"
     )
+    # Platform-staff-managed entitlement. Tenant admins may request an
+    # increase, but cannot raise this guardrail themselves.
+    workflow_http_timeout_max_seconds: Mapped[float] = mapped_column(
+        Float(), nullable=False, server_default="120"
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

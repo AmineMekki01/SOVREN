@@ -201,6 +201,7 @@ export default function PlatformIssueReports() {
                   <p className="mt-1 text-sm text-secondary">
                     {r.tenant_name} · {r.reported_by_email}
                   </p>
+                  <a href={`/platform/tenants/${r.tenant_id}`} className="mt-1 inline-block text-xs font-medium text-brand hover:underline">Open tenant settings</a>
                   {r.conversation_id && (
                     <button
                       onClick={() => copyConversationId(r.conversation_id!)}

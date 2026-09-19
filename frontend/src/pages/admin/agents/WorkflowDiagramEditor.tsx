@@ -77,6 +77,8 @@ import {
 } from "@/lib/api";
 import "@xyflow/react/dist/style.css";
 import AskUserCard from "@/pages/chat/components/AskUserCard";
+import Button from "@/components/ui/Button";
+import Modal from "@/components/ui/Modal";
 import YamlEditorPanel from "./YamlEditorPanel";
 import WorkflowStepTraceCard from "./WorkflowStepTraceCard";
 import { computeTopologicalLevels, createDefaultPosition, graphToYaml, mergeEdgeWaypoints, mergeNodePositions, synthesizeInputOutputNodes, WorkflowYamlError, yamlToGraph } from "./workflowYaml";
@@ -192,7 +194,7 @@ export const nextElbowWaypoints = (
 
 const DEFAULT_HTTP_CONFIG: WorkflowHttpConfig = {
   method: "GET", url: "", query_params: [], headers: [], body_type: "none", body: null,
-  auth: { type: "none" }, timeout_seconds: 30, outputs: [],
+  auth: { type: "none" }, timeout_seconds: 30, outputs: [], allowed_hosts: [],
 };
 
 const DEFAULT_INPUT_CONFIG: WorkflowInputConfig = { fields: [] };
@@ -772,12 +774,45 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [secrets, setSecrets] = useState<Secret[]>([]);
   const [toolDefinitions, setToolDefinitions] = useState<ToolDefinition[]>([]);
+  const [httpTimeoutLimit, setHttpTimeoutLimit] = useState(120);
+  const [timeoutRequestOpen, setTimeoutRequestOpen] = useState(false);
+  const [requestedTimeout, setRequestedTimeout] = useState(180);
+  const [timeoutRequestReason, setTimeoutRequestReason] = useState("");
+  const [timeoutRequestBusy, setTimeoutRequestBusy] = useState(false);
+  const [timeoutRequestError, setTimeoutRequestError] = useState("");
+  const [timeoutRequestSent, setTimeoutRequestSent] = useState(false);
   const workflowRef = useRef(workflow);
 
   useEffect(() => {
     api.listSecrets().then(setSecrets).catch(() => setSecrets([]));
     api.listToolDefinitions().then(setToolDefinitions).catch(() => setToolDefinitions([]));
+    api.getWorkflowHttpPolicy()
+      .then((policy) => setHttpTimeoutLimit(policy.max_timeout_seconds))
+      .catch(() => setHttpTimeoutLimit(120));
   }, []);
+
+  async function submitTimeoutIncreaseRequest() {
+    if (!timeoutRequestReason.trim()) return;
+    setTimeoutRequestBusy(true);
+    setTimeoutRequestError("");
+    try {
+      await api.createIssueReport({
+        subject: `Workflow HTTP timeout increase request: ${requestedTimeout} seconds`,
+        description: [
+          "Workflow HTTP timeout increase request",
+          `Current tenant limit: ${httpTimeoutLimit} seconds`,
+          `Requested tenant limit: ${requestedTimeout} seconds`,
+          "", "Why this is needed:", timeoutRequestReason.trim(),
+        ].join("\n"),
+      });
+      setTimeoutRequestSent(true);
+      setTimeoutRequestReason("");
+    } catch (error) {
+      setTimeoutRequestError(error instanceof Error ? error.message : "Could not send the request.");
+    } finally {
+      setTimeoutRequestBusy(false);
+    }
+  }
 
   const removeEdge = useCallback((edgeId: string) => {
     setCanvasEdges((current) => current.filter((e) => e.id !== edgeId));
@@ -1897,6 +1932,58 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
               />
             </label>
 
+            <label className="block">
+              <span className="text-xs font-medium text-secondary">Allowed hosts (optional)</span>
+              <input
+                value={(activeNode.data.httpConfig.allowed_hosts || []).join(", ")}
+                onChange={(e) => updateNode(activeNode.id, (node) => ({
+                  ...node,
+                  httpConfig: {
+                    ...node.httpConfig,
+                    allowed_hosts: e.target.value.split(",").map((host) => host.trim()).filter(Boolean),
+                  },
+                }))}
+                placeholder="api.example.com, api.partner.example"
+                className="mt-1 w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50"
+              />
+              <span className="mt-1 block text-xs text-tertiary">Exact HTTPS hosts only. Required when the URL hostname is templated.</span>
+            </label>
+
+            <label className="block">
+              <span className="text-xs font-medium text-secondary">Request timeout (seconds)</span>
+              <input
+                type="number"
+                min="0.1"
+                max={httpTimeoutLimit}
+                step="0.1"
+                value={activeNode.data.httpConfig.timeout_seconds ?? 30}
+                onChange={(e) => {
+                  const parsed = Number.parseFloat(e.target.value);
+                  const timeoutSeconds = Number.isFinite(parsed)
+                    ? Math.min(httpTimeoutLimit, Math.max(0.1, parsed))
+                    : 30;
+                  updateNode(activeNode.id, (node) => ({
+                    ...node,
+                    httpConfig: { ...node.httpConfig, timeout_seconds: timeoutSeconds },
+                  }));
+                }}
+                className="mt-1 w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50"
+              />
+              <span className="mt-1 block text-xs text-tertiary">Current tenant limit: {httpTimeoutLimit} seconds. This protects your workflow workers from a stalled external API.</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setRequestedTimeout(Math.min(600, Math.max(httpTimeoutLimit + 60, 180)));
+                  setTimeoutRequestError("");
+                  setTimeoutRequestSent(false);
+                  setTimeoutRequestOpen(true);
+                }}
+                className="mt-2 text-xs font-medium text-brand hover:underline"
+              >
+                Need more time? Request a higher tenant limit
+              </button>
+            </label>
+
             <div className="rounded-xl border border-line bg-card p-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold uppercase tracking-wide text-secondary">{t("workflowEditor.httpHeadersLabel")}</span>
@@ -2544,6 +2631,20 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
         </aside>
         )}
       </div>
+      <Modal open={timeoutRequestOpen} onClose={() => setTimeoutRequestOpen(false)} title="Request a higher HTTP timeout" className="max-w-md">
+        <div className="space-y-4 p-5 text-sm">
+          {timeoutRequestSent ? <>
+            <p className="text-secondary">Your request was sent to Sovren. We will review the external API and the reason before approving a higher limit for this tenant.</p>
+            <div className="flex justify-end"><Button variant="primary" onClick={() => setTimeoutRequestOpen(false)}>Done</Button></div>
+          </> : <>
+            <p className="text-secondary">Long requests reserve a workflow worker while they run. Tell us what the external API does and why it needs more than {httpTimeoutLimit} seconds.</p>
+            <label className="block"><span className="text-xs font-medium text-secondary">Requested maximum (seconds)</span><input aria-label="Requested timeout seconds" type="number" min={httpTimeoutLimit + 1} max={600} step="1" value={requestedTimeout} onChange={(event) => setRequestedTimeout(Math.min(600, Math.max(httpTimeoutLimit + 1, Number(event.target.value) || httpTimeoutLimit + 1)))} className="mt-1 w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50" /></label>
+            <label className="block"><span className="text-xs font-medium text-secondary">Why do you need more time?</span><textarea aria-label="Reason for timeout increase" value={timeoutRequestReason} onChange={(event) => setTimeoutRequestReason(event.target.value)} maxLength={2000} rows={4} placeholder="For example: this provider starts a report and returns the completed file after about 3 minutes." className="mt-1 w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50" /></label>
+            {timeoutRequestError && <p className="rounded-lg border border-danger/30 bg-danger-soft p-3 text-danger">{timeoutRequestError}</p>}
+            <div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => setTimeoutRequestOpen(false)} disabled={timeoutRequestBusy}>Cancel</Button><Button variant="primary" onClick={submitTimeoutIncreaseRequest} disabled={timeoutRequestBusy || !timeoutRequestReason.trim()}>{timeoutRequestBusy ? "Sending…" : "Send request"}</Button></div>
+          </>}
+        </div>
+      </Modal>
     </>
   );
 

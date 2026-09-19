@@ -93,6 +93,8 @@ export default function PlatformTenantWorkspacePage() {
   const [billingDraft, setBillingDraft] = useState(0);
   const [billingPreview, setBillingPreview] = useState<TenantCreditPreview | null>(null);
   const [billingBusy, setBillingBusy] = useState(false);
+  const [workflowTimeoutDraft, setWorkflowTimeoutDraft] = useState("120");
+  const [workflowTimeoutBusy, setWorkflowTimeoutBusy] = useState(false);
   const [suspendOpen, setSuspendOpen] = useState(false);
   const [purgeOpen, setPurgeOpen] = useState(false);
   const [purgeSlug, setPurgeSlug] = useState("");
@@ -106,7 +108,10 @@ export default function PlatformTenantWorkspacePage() {
       setTenant(row);
       setRetention(retentionRows.find((item) => item.tenant_id === tenantId) ?? null);
       if (!row) setError("Tenant not found");
-      else setBillingDraft(row.billing.contract_price_eur);
+      else {
+        setBillingDraft(row.billing.contract_price_eur);
+        setWorkflowTimeoutDraft(String(row.workflow_http_timeout_max_seconds ?? 120));
+      }
     } catch (e) {
       setError((e as Error).message || "Could not load tenant workspace");
     }
@@ -153,6 +158,21 @@ export default function PlatformTenantWorkspacePage() {
       setError((e as Error).message || "Could not update tenant status");
     } finally {
       setActionBusy(false);
+    }
+  }
+
+  async function saveWorkflowTimeoutLimit() {
+    if (!tenant) return;
+    const maxTimeoutSeconds = Number(workflowTimeoutDraft);
+    if (!Number.isFinite(maxTimeoutSeconds) || maxTimeoutSeconds < 120 || maxTimeoutSeconds > 600) return;
+    setWorkflowTimeoutBusy(true);
+    setError("");
+    try {
+      setTenant(await api.updateTenantWorkflowHttpSettings(tenant.id, maxTimeoutSeconds));
+    } catch (e) {
+      setError((e as Error).message || "Could not update the workflow HTTP timeout limit");
+    } finally {
+      setWorkflowTimeoutBusy(false);
     }
   }
 
@@ -221,6 +241,14 @@ export default function PlatformTenantWorkspacePage() {
           <h2 className="font-semibold text-primary">Service status</h2>
           <p className="mt-1 text-sm text-secondary">Suspending blocks the tenant from using Sovren until it is reactivated.</p>
           {tenant.status === "suspended" ? <Button className="mt-4" variant="secondary" onClick={() => updateStatus("active")} disabled={actionBusy}><Play className="h-3.5 w-3.5" />{actionBusy ? "Reactivating…" : "Reactivate tenant"}</Button> : <Button className="mt-4" variant="secondary" onClick={() => setSuspendOpen(true)} disabled={actionBusy}><Pause className="h-3.5 w-3.5" />Suspend tenant</Button>}
+        </section>
+        <section className="rounded-xl border border-line bg-card p-5">
+          <h2 className="font-semibold text-primary">Workflow HTTP timeout</h2>
+          <p className="mt-1 text-sm text-secondary">Tenant admins can request more time from the workflow editor. Approve only a justified cap for this tenant; every HTTP step remains limited to a maximum of 10 minutes.</p>
+          <div className="mt-4 flex flex-wrap items-end gap-3">
+            <label><span className="text-xs text-tertiary">Approved maximum (seconds)</span><Input aria-label="Approved workflow HTTP timeout" type="number" min={120} max={600} step={1} value={workflowTimeoutDraft} onChange={(event) => setWorkflowTimeoutDraft(event.target.value)} className="mt-1 w-48" /></label>
+            <Button variant="primary" onClick={saveWorkflowTimeoutLimit} disabled={workflowTimeoutBusy || Number(workflowTimeoutDraft) === (tenant.workflow_http_timeout_max_seconds ?? 120) || Number(workflowTimeoutDraft) < 120 || Number(workflowTimeoutDraft) > 600}>{workflowTimeoutBusy ? "Saving…" : "Save limit"}</Button>
+          </div>
         </section>
         <section className="rounded-xl border border-danger/30 bg-danger-soft/30 p-5">
           <h2 className="font-semibold text-danger">Danger zone</h2>
