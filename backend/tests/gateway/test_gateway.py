@@ -398,16 +398,23 @@ async def test_document_download_requires_auth(client):
     assert res.status_code == 401
 
 
-async def test_document_download_unknown_source_404(client, create_test_user, session_factory):
+async def test_document_download_unknown_source_404(client, create_test_user, session_factory, monkeypatch):
+    """A missing citation must not require a live Qdrant instance to return 404."""
     user = await create_test_user(CREDS["email"], CREDS["password"], role="admin")
     await _ensure_published_agent(session_factory, user.tenant_id)
     token = await _login(client)
+    fake_rag = MagicMock()
+    fake_rag.get_document_payload = AsyncMock(return_value=None)
+    monkeypatch.setattr("app.domains.knowledge.documents.get_rag_service", lambda: fake_rag)
 
     res = await client.get(
         "/api/knowledge/documents/00000000-0000-0000-0000-000000000000/download",
         headers={"Authorization": f"Bearer {token}"},
     )
     assert res.status_code == 404
+    fake_rag.get_document_payload.assert_awaited_once_with(
+        "00000000-0000-0000-0000-000000000000"
+    )
 
 
 async def test_document_download_s3(client, create_test_user, session_factory, monkeypatch):
