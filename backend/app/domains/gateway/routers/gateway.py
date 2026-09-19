@@ -16,7 +16,8 @@ from app.domains.agents.content import as_text
 from app.domains.agents.graph import clean_citations
 from app.domains.agents.runtime import get_runtime
 from app.domains.gateway.schemas import AgentInfo, InvokeRequest, InvokeResponse, SourceOut
-from app.models import AgentSettings, Conversation, Message
+from app.domains.usage.services.audit import record_audit
+from app.models import AgentSettings, Conversation, Message, User
 
 logger = logging.getLogger(__name__)
 
@@ -224,16 +225,57 @@ async def stream_agent(
 async def _ensure_conversation(
     conversation_id: uuid.UUID | None, api_key: ApiKeyDep, db: DbSession
 ) -> Conversation:
-    """Reuse an existing conversation or create a new one owned by the
-    API key's creator."""
+    """Reuse only an API conversation owned by this API key's creator.
+
+    Conversation IDs are deliberately opaque, but they must never become an
+    authorization capability. The tenant-scoped DB session enforces the
+    tenant boundary; these predicates enforce the owner and transport
+    boundary inside that tenant.
+    """
+    if api_key.created_by is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+
+    actor = await db.scalar(select(User).where(User.id == api_key.created_by))
+    actor_email = actor.email if actor is not None else f"api-key:{api_key.id}"
+
     if conversation_id is not None:
-        conv = await db.get(Conversation, conversation_id)
+        conv = await db.scalar(
+            select(Conversation).where(
+                Conversation.id == conversation_id,
+                Conversation.user_id == api_key.created_by,
+                Conversation.channel == "api",
+            )
+        )
         if conv is None:
             raise HTTPException(status_code=404, detail="Conversation not found")
+        await record_audit(
+            db,
+            actor_email=actor_email,
+            actor_user_id=api_key.created_by,
+            action="gateway.conversation.reuse",
+            target_type="conversation",
+            target_id=str(conv.id),
+            api_key_id=str(api_key.id),
+            agent_slug=api_key.agent_slug,
+            channel="api",
+        )
+        await db.commit()
         return conv
 
     conv = Conversation(user_id=api_key.created_by, channel="api")
     db.add(conv)
+    await db.flush()
+    await record_audit(
+        db,
+        actor_email=actor_email,
+        actor_user_id=api_key.created_by,
+        action="gateway.conversation.create",
+        target_type="conversation",
+        target_id=str(conv.id),
+        api_key_id=str(api_key.id),
+        agent_slug=api_key.agent_slug,
+        channel="api",
+    )
     await db.commit()
     await db.refresh(conv)
     return conv

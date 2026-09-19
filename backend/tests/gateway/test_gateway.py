@@ -1,4 +1,8 @@
+import uuid
+from types import SimpleNamespace
+
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import select
 from unittest.mock import AsyncMock, MagicMock
 
@@ -30,6 +34,89 @@ async def _ensure_published_agent(session_factory, tenant_id, slug="test-agent")
         session.add(agent)
         await session.commit()
         return slug
+
+
+def _gateway_key(user_id: uuid.UUID, *, tenant_id: uuid.UUID) -> SimpleNamespace:
+    """Minimal API-key identity for conversation-ownership unit tests."""
+    return SimpleNamespace(
+        id=uuid.uuid4(),
+        tenant_id=tenant_id,
+        created_by=user_id,
+        agent_slug="test-agent",
+    )
+
+
+async def test_gateway_reuses_only_own_api_conversation_and_audits_lifecycle(
+    create_test_user, session_factory,
+):
+    from app.domains.gateway.routers.gateway import _ensure_conversation
+    from app.models import AuditLog
+
+    owner = await create_test_user("gateway-owner@example.com", "password123", role="admin")
+    key = _gateway_key(owner.id, tenant_id=owner.tenant_id)
+
+    async with session_factory() as db:
+        created = await _ensure_conversation(None, key, db)
+        reused = await _ensure_conversation(created.id, key, db)
+
+        events = list((await db.scalars(
+            select(AuditLog).where(AuditLog.target_id == str(created.id)).order_by(AuditLog.created_at)
+        )).all())
+
+    assert created.id == reused.id
+    assert created.user_id == owner.id
+    assert created.channel == "api"
+    assert [event.action for event in events] == [
+        "gateway.conversation.create", "gateway.conversation.reuse",
+    ]
+    assert all(event.extra["api_key_id"] == str(key.id) for event in events)
+
+
+async def test_gateway_rejects_another_users_same_tenant_conversation(
+    create_test_user, session_factory,
+):
+    from app.domains.gateway.routers.gateway import _ensure_conversation
+    from app.models import Conversation
+
+    owner = await create_test_user("gateway-owner@example.com", "password123", role="admin")
+    other = await create_test_user("gateway-other@example.com", "password123", role="user")
+    assert owner.tenant_id == other.tenant_id
+    async with session_factory() as db:
+        other_conversation = Conversation(
+            tenant_id=other.tenant_id, user_id=other.id, channel="api"
+        )
+        db.add(other_conversation)
+        await db.commit()
+
+        with pytest.raises(HTTPException) as exc:
+            await _ensure_conversation(
+                other_conversation.id,
+                _gateway_key(owner.id, tenant_id=owner.tenant_id),
+                db,
+            )
+
+    assert exc.value.status_code == 404
+
+
+@pytest.mark.parametrize("channel", ["chat", "slack"])
+async def test_gateway_rejects_own_conversation_from_another_channel(
+    channel, create_test_user, session_factory,
+):
+    from app.domains.gateway.routers.gateway import _ensure_conversation
+    from app.models import Conversation
+
+    owner = await create_test_user("gateway-owner@example.com", "password123", role="admin")
+    async with session_factory() as db:
+        conversation = Conversation(tenant_id=owner.tenant_id, user_id=owner.id, channel=channel)
+        db.add(conversation)
+        await db.commit()
+
+        with pytest.raises(HTTPException) as exc:
+            await _ensure_conversation(
+                conversation.id, _gateway_key(owner.id, tenant_id=owner.tenant_id), db
+            )
+
+    assert exc.value.status_code == 404
 
 
 async def test_api_key_generation_and_hashing():
@@ -389,6 +476,47 @@ async def test_mcp_agent_lookup_isolated_by_tenant_under_rls(pg_session_factory,
 
     assert agent is not None
     assert agent.name == "Agent B"
+
+
+@pytest.mark.pg
+async def test_gateway_conversation_is_hidden_across_tenants_under_rls(pg_session_factory, monkeypatch):
+    """A UUID from another tenant must look exactly like a missing conversation."""
+    from app.core.tenant_context import reset_current_tenant, set_current_tenant
+    from app.db import session as db_session
+    from app.domains.gateway.routers.gateway import _ensure_conversation
+    from app.models import Conversation, Tenant, User
+
+    monkeypatch.setattr(db_session, "async_session_factory", pg_session_factory)
+    tenant_a = Tenant(slug="gateway-conversation-a", name="Gateway Conversation A")
+    tenant_b = Tenant(slug="gateway-conversation-b", name="Gateway Conversation B")
+    async with pg_session_factory() as session:
+        session.add_all([tenant_a, tenant_b])
+        await session.flush()
+        owner_a = User(
+            tenant_id=tenant_a.id, email="gateway-owner-a@example.com", password_hash="test"
+        )
+        owner_b = User(
+            tenant_id=tenant_b.id, email="gateway-owner-b@example.com", password_hash="test"
+        )
+        session.add_all([owner_a, owner_b])
+        await session.flush()
+        conversation_b = Conversation(tenant_id=tenant_b.id, user_id=owner_b.id, channel="api")
+        session.add(conversation_b)
+        await session.commit()
+
+    token = set_current_tenant(tenant_a.id)
+    try:
+        async with db_session.tenant_scoped_session() as scoped_db:
+            with pytest.raises(HTTPException) as exc:
+                await _ensure_conversation(
+                    conversation_b.id,
+                    _gateway_key(owner_a.id, tenant_id=tenant_a.id),
+                    scoped_db,
+                )
+    finally:
+        reset_current_tenant(token)
+
+    assert exc.value.status_code == 404
 
 
 async def test_document_download_requires_auth(client):
