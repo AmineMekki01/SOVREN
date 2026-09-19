@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { BarChart3, Coins, Cpu, Building2, RefreshCw, AlertTriangle, X } from "lucide-react";
 import { api, type PlatformUsageSummary, type PlatformUsageTimeseriesPoint } from "@/lib/api";
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
+import UsageBarChart from "./UsageBarChart";
 
 function formatTokens(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
@@ -39,75 +40,6 @@ function SummaryCard({ icon: Icon, label, value, sub }: { icon: typeof BarChart3
       </div>
       <p className="text-2xl font-semibold text-primary">{value}</p>
       {sub && <p className="text-xs text-tertiary mt-1">{sub}</p>}
-    </div>
-  );
-}
-
-function MiniBarChart({ data, metric }: { data: PlatformUsageTimeseriesPoint[]; metric: "tokens" | "cost" }) {
-  const values = data.map((d) => (metric === "tokens" ? Number(d.total_tokens) : Number(d.total_cost_usd)));
-  const maxVal = values.length > 0 ? Math.max(...values) : 1;
-  const gridCount = 5;
-
-  function fmtVal(v: number): string {
-    return metric === "tokens" ? formatTokens(v) : formatCost(v);
-  }
-
-  function fmtDate(s: string): string {
-    const d = new Date(s);
-    if (isNaN(d.getTime())) return s;
-    return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-  }
-
-  return (
-    <div className="flex h-52 w-full">
-      <div className="flex flex-col justify-between pr-3 text-right w-16 shrink-0">
-        {Array.from({ length: gridCount + 1 }).map((_, i) => {
-          const val = maxVal * (1 - i / gridCount);
-          return (
-            <span key={i} className="text-[10px] text-tertiary leading-none">
-              {fmtVal(val)}
-            </span>
-          );
-        })}
-      </div>
-
-      <div className="flex-1 flex flex-col min-w-0">
-        <div className="relative flex-1">
-          {Array.from({ length: gridCount + 1 }).map((_, i) => (
-            <div
-              key={i}
-              className="absolute left-0 right-0 border-t border-line/60"
-              style={{ top: `${(i / gridCount) * 100}%` }}
-            />
-          ))}
-          <div className="absolute inset-0 flex items-end justify-around gap-1 px-2">
-            {data.map((d, i) => {
-              const val = metric === "tokens" ? Number(d.total_tokens) : Number(d.total_cost_usd);
-              const pct = maxVal > 0 ? (val / maxVal) * 100 : 0;
-              const dateLabel = fmtDate(d.date);
-              return (
-                <div key={i} className="h-full flex flex-col items-center justify-end flex-1 min-w-0">
-                  <div
-                    className="w-full max-w-[24px] bg-brand/80 rounded-t-sm hover:bg-brand-hover transition-all relative group"
-                    style={{ height: `${Math.max(pct, 3)}%` }}
-                  >
-                    <div className="absolute -top-8 left-1/2 -translate-x-1/2 hidden group-hover:block bg-hover text-xs text-primary px-2 py-1 rounded whitespace-nowrap z-10 border border-line">
-                      {dateLabel}: {fmtVal(val)}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-        <div className="flex justify-around gap-1 px-2 pt-2 border-t border-line/60 mt-1">
-          {data.map((d, i) => (
-            <div key={i} className="flex-1 min-w-0 text-center">
-              <span className="text-[10px] text-tertiary truncate block">{fmtDate(d.date)}</span>
-            </div>
-          ))}
-        </div>
-      </div>
     </div>
   );
 }
@@ -243,7 +175,7 @@ export default function PlatformUsage() {
           </div>
         </div>
         {timeseries.length > 0 ? (
-          <MiniBarChart data={timeseries} metric={chartMetric} />
+          <UsageBarChart data={timeseries} metric={chartMetric} />
         ) : (
           <p className="text-sm text-tertiary py-10 text-center">{t("usage.noUsageDataForPeriod")}</p>
         )}

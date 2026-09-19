@@ -115,7 +115,7 @@ async def test_turn_is_blocked_when_monthly_credits_is_explicitly_zero(client, a
     assert assistant["status"] == "blocked"
 
 
-async def test_turn_proceeds_past_100_percent_when_overage_is_enabled(client, auth_headers, credit_chat_env, default_tenant_row):
+async def test_turn_is_blocked_even_when_a_legacy_overage_flag_is_enabled(client, auth_headers, credit_chat_env, default_tenant_row):
     session_factory = credit_chat_env
     await _seed_plan_and_spend(
         session_factory, default_tenant_row, monthly_credits=100, spend_usd=credits_to_eur(100) / settings.usd_to_eur_rate, overage_enabled=True,
@@ -126,7 +126,11 @@ async def test_turn_proceeds_past_100_percent_when_overage_is_enabled(client, au
         f"/api/chat/{convo['id']}/stream", headers=auth_headers, json={"content": "hello", "agent": "hr"},
     )
     assert res.status_code == 200
-    assert "Hello from the fake agent" in res.text
+    assert "Hello from the fake agent" not in res.text
+
+    detail = (await client.get(f"/api/conversations/{convo['id']}", headers=auth_headers)).json()
+    assistant = next(m for m in detail["messages"] if m["role"] == "assistant")
+    assert assistant["status"] == "blocked"
 
 
 async def test_turn_under_cap_reserves_and_then_releases_its_credit_claim(

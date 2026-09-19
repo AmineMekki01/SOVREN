@@ -4,6 +4,7 @@ from app.core.pricing import (
     credits_to_eur,
     estimate_message_cost_usd,
     estimate_message_credits,
+    usd_cost_to_fractional_credits,
     eur_to_credits,
     usd_cost_to_billed_eur,
     usd_cost_to_credits,
@@ -68,9 +69,6 @@ def test_estimate_message_cost_scales_with_reasoning_effort_for_supporting_model
 
 
 def test_estimate_message_credits_with_search_costs_more_than_without():
-    # glm-5.2, not mistral-large-2512 -- mistral-large is cheap enough that
-    # both variants floor to the same 1 credit, which would make this test
-    # meaningless. See test_estimate_message_credits_floors_at_one_credit.
     without = estimate_message_credits("glm-5.2", "quick", fx_rate=0.92, with_search=False)
     with_search = estimate_message_credits("glm-5.2", "quick", fx_rate=0.92, with_search=True)
     assert with_search > without
@@ -80,9 +78,19 @@ def test_estimate_message_credits_unknown_model_is_zero():
     assert estimate_message_credits("not-a-real-model", "quick", fx_rate=0.92) == 0
 
 
-def test_estimate_message_credits_floors_at_one_credit_for_very_cheap_models():
-    # mistral-large-2512's real per-message cost is small enough to round to
-    # 0 credits, which would read as "free" rather than "very cheap".
+def test_estimate_message_credits_preserves_sub_credit_precision_for_cheap_models():
     raw_cost = estimate_message_cost_usd("mistral-large-2512", "quick")
     assert usd_cost_to_credits(raw_cost, fx_rate=0.92) == 0  # the unfloored reality
-    assert estimate_message_credits("mistral-large-2512", "quick", fx_rate=0.92) == 1
+    estimate = estimate_message_credits("mistral-large-2512", "quick", fx_rate=0.92)
+    assert 0 < estimate < 1
+
+
+def test_search_is_visible_in_the_guide_even_when_both_estimates_are_under_two_credits():
+    without = estimate_message_credits("mistral-large-2512", "quick", fx_rate=0.92)
+    with_search = estimate_message_credits("mistral-large-2512", "quick", fx_rate=0.92, with_search=True)
+    assert without == 0.184
+    assert with_search == 1.288
+
+
+def test_fractional_credits_preserve_a_low_cost_conversation_debit():
+    assert usd_cost_to_fractional_credits(0.0045, fx_rate=0.92) == 0.828

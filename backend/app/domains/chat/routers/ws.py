@@ -18,7 +18,7 @@ from app.domains.agents.runtime import AgentRuntime
 from app.domains.agents.services.visibility import agent_visible
 from app.core.config import settings
 from app.core.errors import ErrorCode, PublicError, classify_exception, public_error
-from app.core.pricing import estimate_message_cost_usd, usd_cost_to_billed_eur
+from app.core.pricing import TOOL_COST_USD, estimate_message_cost_usd, usd_cost_to_billed_eur
 from app.core.rate_limit import check_rate_limit
 from app.core.redis_state import pop_exchange_code
 from app.core.tenant_context import get_current_tenant
@@ -77,15 +77,40 @@ def _event_error(event: dict) -> PublicError:
 
 
 def _estimate_deep_research_cost_usd(dr_config: DeepResearchConfig) -> float:
-    """Deep research runs several distinct LLM calls (clarify, research loop,
-    compress, report) across up to four independently configured models, so
-    there's no single "mode" to price the way a normal chat turn is priced.
-    Pricing the research model (which does the bulk of the tool-calling
-    loop) at the "deep" multiplier -- which already accounts for an extra
-    verification-style call -- gives a conservative floor for the credit
-    reservation without building a bespoke research cost model.
+    """Conservative admission reservation for one bounded research run.
+
+    Deep research has a bounded shape: one clarification, a brief, at most
+    ``max_researcher_iterations + 1`` supervisor turns, at most the configured
+    number of research units, a capped number of search turns per unit, one
+    compression per unit, and a final report.  Reserve this whole envelope
+    before the run, not one representative LLM call.  The reservation is
+    released when the run ends; actual usage is still metered from responses.
     """
-    return estimate_message_cost_usd(dr_config.research_model, "deep")
+    iterations = dr_config.max_researcher_iterations
+    concurrent_units = dr_config.max_concurrent_research_units
+    max_search_turns = dr_config.max_react_tool_calls
+    research_units = iterations * concurrent_units
+
+    # Every call is priced at the Deep estimate. This intentionally
+    # over-reserves because prompts and tool output can make research turns
+    # materially larger than an ordinary chat request.
+    clarification = estimate_message_cost_usd(dr_config.clarification_model, "deep")
+    brief_and_supervision = estimate_message_cost_usd(
+        dr_config.research_model, "deep"
+    ) * (1 + iterations + 1)
+    researcher_turns = estimate_message_cost_usd(
+        dr_config.research_model, "deep"
+    ) * research_units * max_search_turns
+    compression = estimate_message_cost_usd(
+        dr_config.compression_model, "deep"
+    ) * research_units
+    report = estimate_message_cost_usd(dr_config.final_report_model, "deep")
+    web_search = (
+        TOOL_COST_USD["web_search"] * research_units * max_search_turns
+        if "web_search" in dr_config.search_tools
+        else 0.0
+    )
+    return clarification + brief_and_supervision + researcher_turns + compression + report + web_search
 
 
 async def _authenticate_ws(websocket: WebSocket) -> tuple[User, uuid.UUID | None] | None:
@@ -315,6 +340,7 @@ async def _handle_message(
         dr_config = DeepResearchConfig.from_dict(research_config_dict)
         dr_config.user_id = str(user.id)
         dr_config.conversation_id = str(conversation_id)
+        dr_config.agent_slug = agent_slug
 
         tenant_id = get_current_tenant()
         estimate_eur = usd_cost_to_billed_eur(
@@ -573,6 +599,7 @@ async def _handle_clarification_response(
         dr_config = DeepResearchConfig.from_dict(research_config_dict)
         dr_config.user_id = str(user.id)
         dr_config.conversation_id = str(conversation_id)
+        dr_config.agent_slug = agent_slug
 
         tenant_id = get_current_tenant()
         estimate_eur = usd_cost_to_billed_eur(

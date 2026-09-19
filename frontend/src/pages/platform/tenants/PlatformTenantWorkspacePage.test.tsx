@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import PlatformTenantWorkspacePage from "./PlatformTenantWorkspacePage";
@@ -14,6 +14,8 @@ vi.mock("@/lib/api", () => ({
     updateTenantBilling: vi.fn(),
     updateTenantStatus: vi.fn(),
     purgeTenant: vi.fn(),
+    getPlatformUsageSummary: vi.fn(),
+    getPlatformUsageTimeseries: vi.fn(),
   },
 }));
 
@@ -49,5 +51,29 @@ describe("PlatformTenantWorkspacePage", () => {
     expect(api.updateTenantStatus).not.toHaveBeenCalled();
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Suspend tenant" }));
     expect(api.updateTenantStatus).toHaveBeenCalledWith("tenant-1", "suspended");
+  });
+
+  it("shows tenant-scoped operational usage separately from billing", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getPlatformUsageSummary).mockResolvedValue({
+      total_tokens: 900_000, total_cost_usd: 42.5, total_requests: 340,
+      input_tokens: 700_000, output_tokens: 200_000,
+      credits_used: 7820, credits_value_eur: 78.2,
+      by_tenant: [{ tenant_id: "tenant-1", tenant_slug: "acme", tenant_name: "Acme Ltd", tokens: 900_000, cost: 42.5, requests: 340, credits: 7820, credits_value_eur: 78.2 }],
+    });
+    vi.mocked(api.getPlatformUsageTimeseries).mockResolvedValue([
+      { date: "2026-09-18", total_tokens: 300_000, total_cost_usd: 14.5, request_count: 100 },
+    ]);
+    renderWorkspace();
+
+    await screen.findByText("Acme Ltd");
+    await user.click(screen.getByRole("button", { name: "Usage" }));
+
+    expect(await screen.findByText("Usage and provider cost")).toBeInTheDocument();
+    expect(screen.getByText("$42.50")).toBeInTheDocument();
+    expect(screen.getByText("7,820 (€78.20)")).toBeInTheDocument();
+    expect(screen.getByTestId("tenant-usage-chart")).toBeInTheDocument();
+    await waitFor(() => expect(api.getPlatformUsageSummary).toHaveBeenCalledWith(expect.objectContaining({ tenant_id: "tenant-1" })));
+    expect(api.getPlatformUsageTimeseries).toHaveBeenCalledWith({ tenant_id: "tenant-1", days: 30 });
   });
 });

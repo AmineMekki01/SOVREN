@@ -42,7 +42,10 @@ from app.domains.agents.llm import get_chat_model
 from app.domains.agents.tools import web_search
 from app.core.tracing import trace_config
 from app.core.errors import classify_exception
-from app.domains.usage.services.token_tracker import record_usage as _record_token_usage
+from app.domains.usage.services.token_tracker import (
+    record_tool_usage as _record_tool_usage,
+    record_usage as _record_token_usage,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -184,6 +187,10 @@ class ResearcherState(TypedDict):
     researcher_messages: Annotated[list[AnyMessage], operator.add]
     research_topic: str
     tool_call_iterations: int
+    # A model response can contain several web-search tool calls.  Keep an
+    # explicit count, rather than only limiting ReAct iterations, so the
+    # configured budget is a real upper bound on external provider calls.
+    web_search_calls: int
     sources: Annotated[list[dict], _sources_reducer]
 
 
@@ -257,6 +264,13 @@ async def clarify_with_user(state: ResearchState, dr_config: DeepResearchConfig)
         date=_get_today_str(),
     )
     response = await clarification_model.ainvoke([HumanMessage(content=prompt_content)])
+    _dr_record_tokens(
+        response,
+        dr_config.agent_slug or "deep_research",
+        dr_config.clarification_model,
+        dr_config.user_id,
+        dr_config.conversation_id,
+    )
 
     if response.need_clarification:
         question = response.question
@@ -519,6 +533,7 @@ async def researcher_tools(state: ResearcherState, dr_config: DeepResearchConfig
 
     tool_outputs = []
     new_sources = []
+    web_search_calls = state.get("web_search_calls", 0)
     for tc in tool_calls:
         tool_name = tc["name"]
         tool_fn = tools_by_name.get(tool_name)
@@ -529,6 +544,23 @@ async def researcher_tools(state: ResearcherState, dr_config: DeepResearchConfig
                 tool_call_id=tc["id"],
             ))
             continue
+        if tool_name == "web_search" and web_search_calls >= dr_config.max_react_tool_calls:
+            # Still return a ToolMessage so the provider's tool-call/result
+            # ordering remains valid, but do not make an unbudgeted external
+            # call.  This cap is also used by the admission reservation.
+            tool_outputs.append(ToolMessage(
+                content=(
+                    "Web-search budget reached for this research unit "
+                    f"({dr_config.max_react_tool_calls} calls)."
+                ),
+                name=tool_name,
+                tool_call_id=tc["id"],
+            ))
+            continue
+        if tool_name == "web_search":
+            # Account for the attempt before invoking the provider. A timeout
+            # can happen after the provider has accepted and billed a call.
+            web_search_calls += 1
         try:
             result = await tool_fn.ainvoke(tc["args"])
             result_str = str(result) or f"({tool_name} returned no output)"
@@ -538,6 +570,14 @@ async def researcher_tools(state: ResearcherState, dr_config: DeepResearchConfig
                 parsed = _json.loads(result_str)
                 if isinstance(parsed, dict) and "sources" in parsed:
                     new_sources.extend(parsed.get("sources", []))
+                if tool_name == "web_search":
+                    if isinstance(parsed, dict) and parsed.get("billable"):
+                        asyncio.create_task(_record_tool_usage(
+                            user_id=dr_config.user_id,
+                            agent_slug=dr_config.agent_slug or "deep_research",
+                            tool_name="web_search",
+                            conversation_id=dr_config.conversation_id,
+                        ))
             except (ValueError, TypeError):
                 pass
             tool_outputs.append(ToolMessage(
@@ -553,7 +593,10 @@ async def researcher_tools(state: ResearcherState, dr_config: DeepResearchConfig
                 tool_call_id=tc["id"],
             ))
 
-    update_payload: dict[str, Any] = {"researcher_messages": tool_outputs}
+    update_payload: dict[str, Any] = {
+        "researcher_messages": tool_outputs,
+        "web_search_calls": web_search_calls,
+    }
     if new_sources:
         update_payload["sources"] = new_sources
 

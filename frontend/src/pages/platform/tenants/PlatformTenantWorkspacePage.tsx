@@ -1,15 +1,88 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { AlertTriangle, Loader2, Pause, Play, Trash2 } from "lucide-react";
+import { AlertTriangle, Loader2, Pause, Play, RefreshCw, Trash2 } from "lucide-react";
 
-import { api, type PlatformAttachmentRetention, type TenantCreditPreview, type TenantOut } from "@/lib/api";
+import { api, type PlatformAttachmentRetention, type PlatformUsageSummary, type PlatformUsageTimeseriesPoint, type TenantCreditPreview, type TenantOut } from "@/lib/api";
 import Button from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
 import Modal from "@/components/ui/Modal";
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
+import UsageBarChart from "@/pages/platform/usage/UsageBarChart";
 
-const tabs = ["Overview", "Billing & Usage", "Storage & Retention", "Tenant settings"];
+const tabs = ["Overview", "Billing", "Usage", "Storage & Retention", "Tenant settings"];
 const eur = (value: number) => new Intl.NumberFormat(undefined, { style: "currency", currency: "EUR", maximumFractionDigits: 2 }).format(value);
+const usd = (value: number) => new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: value < 0.01 ? 4 : 2 }).format(value);
+const compact = (value: number) => new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(value);
+
+function periodStartISO(days: number): string {
+  const date = new Date();
+  date.setUTCHours(0, 0, 0, 0);
+  date.setUTCDate(date.getUTCDate() - days);
+  return date.toISOString();
+}
+
+function TenantUsagePanel({ tenant }: { tenant: TenantOut }) {
+  const [days, setDays] = useState(30);
+  const [metric, setMetric] = useState<"tokens" | "cost">("tokens");
+  const [summary, setSummary] = useState<PlatformUsageSummary | null>(null);
+  const [timeseries, setTimeseries] = useState<PlatformUsageTimeseriesPoint[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  async function loadUsage() {
+    setLoading(true);
+    setError("");
+    try {
+      const [nextSummary, nextTimeseries] = await Promise.all([
+        api.getPlatformUsageSummary({ tenant_id: tenant.id, start_date: periodStartISO(days) }),
+        api.getPlatformUsageTimeseries({ tenant_id: tenant.id, days }),
+      ]);
+      setSummary(nextSummary);
+      setTimeseries(nextTimeseries);
+    } catch (e) {
+      setError((e as Error).message || "Could not load tenant usage");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => { void loadUsage(); }, [tenant.id, days]);
+
+  return <div className="space-y-5">
+    <div className="flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h2 className="font-semibold text-primary">Usage and provider cost</h2>
+        <p className="mt-1 text-sm text-secondary">Aggregate tenant usage only. Customer messages, documents, memories, and user email addresses remain outside the platform console.</p>
+      </div>
+      <div className="flex items-center gap-2">
+        <select aria-label="Usage period" value={days} onChange={(event) => setDays(Number(event.target.value))} className="rounded-lg border border-line bg-card px-2 py-1.5 text-xs text-secondary">
+          <option value={7}>Last 7 days</option><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option>
+        </select>
+        <Button size="sm" variant="secondary" onClick={loadUsage} disabled={loading}><RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />Refresh</Button>
+      </div>
+    </div>
+
+    {error && <div className="rounded-lg border border-danger/30 bg-danger-soft p-3 text-sm text-danger">{error}</div>}
+    {loading && !summary ? <div className="flex justify-center py-16"><Loader2 className="h-5 w-5 animate-spin text-tertiary" /></div> : summary && <>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <Card label="Total tokens" value={compact(summary.total_tokens)} />
+        <Card label="Provider cost" value={usd(summary.total_cost_usd)} />
+        <Card label="Billed credits" value={`${summary.credits_used.toLocaleString()} (${eur(summary.credits_value_eur)})`} />
+        <Card label="Requests" value={summary.total_requests.toLocaleString()} />
+      </div>
+      <section className="rounded-xl border border-line bg-card p-5" data-testid="tenant-usage-chart">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div><h3 className="font-semibold text-primary">Daily usage</h3><p className="mt-1 text-xs text-tertiary">{compact(summary.input_tokens)} input · {compact(summary.output_tokens)} output tokens</p></div>
+          <div className="flex overflow-hidden rounded-lg border border-line text-xs">
+            <button onClick={() => setMetric("tokens")} className={`px-3 py-1.5 ${metric === "tokens" ? "bg-brand text-white" : "text-secondary hover:bg-hover"}`}>Tokens</button>
+            <button onClick={() => setMetric("cost")} className={`px-3 py-1.5 ${metric === "cost" ? "bg-brand text-white" : "text-secondary hover:bg-hover"}`}>Cost</button>
+          </div>
+        </div>
+        {timeseries.length === 0 ? <p className="py-12 text-center text-sm text-tertiary">No usage for this period.</p> : <UsageBarChart data={timeseries} metric={metric} />}
+      </section>
+    </>}
+  </div>;
+}
 
 export default function PlatformTenantWorkspacePage() {
   const { tenantId } = useParams();
@@ -120,11 +193,10 @@ export default function PlatformTenantWorkspacePage() {
         <Card label="Created" value={new Date(tenant.created_at).toLocaleDateString()} />
       </div>}
 
-      {tab === "Billing & Usage" && <div className="space-y-5">
-        <div className="grid gap-3 sm:grid-cols-3">
+      {tab === "Billing" && <div className="space-y-5">
+        <div className="grid gap-3 sm:grid-cols-2">
           <Card label="Contract / month" value={eur(tenant.billing.contract_price_eur)} />
-          <Card label="30-day provider cost" value={`$${tenant.metrics.cost_30d_usd.toFixed(2)}`} />
-          <Card label="30-day gross margin" value={eur(tenant.billing.margin_eur)} />
+          <Card label="30-day estimated AI contribution margin" value={eur(tenant.billing.margin_eur)} />
         </div>
         <section className="rounded-xl border border-line bg-card p-5">
           <h2 className="font-semibold text-primary">Contract pricing</h2>
@@ -135,6 +207,8 @@ export default function PlatformTenantWorkspacePage() {
           </div>
         </section>
       </div>}
+
+      {tab === "Usage" && <TenantUsagePanel tenant={tenant} />}
 
       {tab === "Storage & Retention" && <div className="rounded-xl border border-line bg-card p-5 text-sm">
         <p className="font-medium">Customer-controlled metadata retention</p>

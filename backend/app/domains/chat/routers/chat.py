@@ -17,7 +17,11 @@ from app.domains.agents.runtime import RuntimeDep
 from app.domains.agents.services.visibility import agent_allowed, agent_visible
 from app.domains.chat.routers.conversations import get_owned_conversation
 from app.domains.chat.routers.uploads import _sanitize_filename
-from app.domains.chat.services.credits import check_and_reserve_credit, release_tenant_credit_reservation
+from app.domains.chat.services.credits import (
+    BLOCKED_MESSAGE as CREDIT_BLOCKED_MESSAGE,
+    check_and_reserve_credit,
+    release_tenant_credit_reservation,
+)
 from app.domains.chat.services.markdown_to_docx import markdown_to_docx
 from app.api.deps import CurrentUser, DbSession
 from app.db.session import tenant_scoped_session
@@ -295,11 +299,7 @@ def _make_stream_response(
             reserved_credit_eur = credit_check.reserved_eur
 
             if credit_check.hard_blocked:
-                blocked_text = (
-                    "Your organization has used all of its included Sovren credits for this "
-                    "billing period. An admin has been notified — ask them to enable overage "
-                    "usage or wait for next month's renewal."
-                )
+                blocked_text = CREDIT_BLOCKED_MESSAGE
                 yield {"event": "token", "data": json.dumps({"delta": blocked_text})}
                 async with tenant_scoped_session() as session:
                     session.add(Message(

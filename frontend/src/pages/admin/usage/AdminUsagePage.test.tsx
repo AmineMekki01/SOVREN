@@ -123,6 +123,24 @@ describe("AdminUsagePage", () => {
     expect(screen.getAllByText("jane@example.com").length).toBeGreaterThan(0);
   });
 
+  it("labels customer-hosted model usage as excluded from Sovren COGS", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getUsageSummary).mockResolvedValue(makeSummary({
+      by_model: [{
+        model: "local:fb947e87-dddc-4e3d-b4f3-aec20863c013", display_name: "Qwen3 32B (Private)",
+        requests: 1, credits: 0, billing_class: "customer_hosted",
+      }],
+    }));
+    render(<AdminUsage />);
+
+    await screen.findByText("250 / 1000");
+    await user.click(screen.getByRole("button", { name: "usage.byModel" }));
+
+    expect(screen.getAllByText("Qwen3 32B (Private)").length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText("local:fb947e87-dddc-4e3d-b4f3-aec20863c013")).not.toBeInTheDocument();
+    expect(screen.getByText("usage.customerHostedExcluded")).toBeInTheDocument();
+  });
+
   it("changing the chart-days select refetches the timeseries with the new value", async () => {
     const user = userEvent.setup();
     render(<AdminUsage />);

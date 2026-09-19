@@ -50,6 +50,20 @@ function formatTokens(n: number): string {
   return String(n);
 }
 
+function formatCreditEstimate(credits: number, creditLabel: string): string {
+  const formattedCredits = new Intl.NumberFormat(undefined, {
+    maximumFractionDigits: credits < 10 ? 3 : 1,
+  }).format(credits);
+  const billedEur = credits * 0.01;
+  const formattedEur = new Intl.NumberFormat(undefined, {
+    style: "currency",
+    currency: "EUR",
+    minimumFractionDigits: billedEur < 0.01 ? 4 : 2,
+    maximumFractionDigits: billedEur < 0.01 ? 4 : 2,
+  }).format(billedEur);
+  return `${formattedCredits} ${creditLabel} (${formattedEur})`;
+}
+
 function ModelGuide({ models, t }: { models: ModelOption[]; t: TFunction }) {
   const [withSearch, setWithSearch] = useState(false);
 
@@ -117,13 +131,13 @@ function ModelGuide({ models, t }: { models: ModelOption[]; t: TFunction }) {
                     {formatTokens(m.max_output_tokens)}
                   </TCell>
                   <TCell align="right" numeric>
-                    {quick !== null ? `${quick} ${cr}` : "—"}
+                    {quick !== null ? formatCreditEstimate(quick, cr) : "—"}
                   </TCell>
                   <TCell align="right" numeric>
-                    {mid !== null ? `${mid} ${cr}` : "—"}
+                    {mid !== null ? formatCreditEstimate(mid, cr) : "—"}
                   </TCell>
                   <TCell align="right" numeric>
-                    {deep !== null ? `${deep} ${cr}` : "—"}
+                    {deep !== null ? formatCreditEstimate(deep, cr) : "—"}
                   </TCell>
                 </TRow>
               );

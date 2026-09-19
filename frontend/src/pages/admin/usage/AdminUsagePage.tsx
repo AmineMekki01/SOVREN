@@ -22,6 +22,12 @@ function formatDate(s: string): string {
   return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
+function formatUsageCredits(credits: number): string {
+  return new Intl.NumberFormat(undefined, {
+    maximumFractionDigits: 3,
+  }).format(credits);
+}
+
 function MiniBarChart({ data }: { data: UsageTimeseriesPoint[] }) {
   const values = data.map((d) => Number(d.credits));
   const maxVal = values.length > 0 ? Math.max(...values) : 1;
@@ -97,12 +103,12 @@ function MiniBarChart({ data }: { data: UsageTimeseriesPoint[] }) {
 
 function BreakdownTable({ tab, summary }: { tab: Exclude<BreakdownTab, "credits">; summary: UsageSummary }) {
   const { t } = useTranslation("admin");
-  const rows =
+  const rows: { id: string; label: string; credits: number; billingClass?: "customer_hosted" | "unpriced" | "managed" }[] =
     tab === "agent"
       ? summary.by_agent.map((r) => ({ id: r.agent_slug, label: r.agent_slug, credits: r.credits }))
       : tab === "user"
       ? summary.by_user.map((r) => ({ id: r.user_id, label: r.user_email || r.user_id.slice(0, 8), credits: r.credits }))
-      : summary.by_model.map((r) => ({ id: r.model, label: r.model, credits: r.credits }));
+      : summary.by_model.map((r) => ({ id: r.model, label: r.display_name ?? r.model, credits: r.credits, billingClass: r.billing_class }));
 
   if (rows.length === 0) {
     return <p className="py-8 text-center text-sm text-tertiary">{t("usage.noDataForPeriod")}</p>;
@@ -118,7 +124,11 @@ function BreakdownTable({ tab, summary }: { tab: Exclude<BreakdownTab, "credits"
         <tbody>
           {rows.map((r) => (
             <TRow key={r.id} className="hover:bg-hover">
-              <TCell className="font-medium text-primary">{r.label}</TCell>
+              <TCell className="font-medium text-primary">
+                {r.label}
+                {r.billingClass === "customer_hosted" && <span className="ml-2 text-xs font-normal text-tertiary">{t("usage.customerHostedExcluded")}</span>}
+                {r.billingClass === "unpriced" && <span className="ml-2 text-xs font-normal text-warning">{t("usage.unpricedExcluded")}</span>}
+              </TCell>
               <TCell align="right" numeric className="text-secondary">
                 {r.credits}
               </TCell>
@@ -162,9 +172,7 @@ function CreditStatusBanner({ summary, plan }: { summary: UsageSummary; plan: Cr
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <span className="text-xs font-medium text-secondary">{t("usage.creditsRemaining", { count: remaining })}</span>
-        <Tag variant={summary.overage_enabled ? "warning" : "neutral"}>
-          {summary.overage_enabled ? t("usage.overageEnabled") : t("usage.overageDisabled")}
-        </Tag>
+        <Tag variant="neutral">{t("usage.includedCapOnly")}</Tag>
       </div>
     </div>
   );
@@ -222,15 +230,9 @@ function CreditPlanSettings({
           className="mt-1 w-24"
         />
       </label>
-      <label className="flex items-center gap-2 pb-2">
-        <input
-          type="checkbox"
-          role="switch"
-          checked={draft.overage_enabled}
-          onChange={(e) => setDraft({ ...draft, overage_enabled: e.target.checked })}
-        />
-        <span className="text-sm text-secondary">{t("usage.overageToggleLabel")}</span>
-      </label>
+      <p className="max-w-xs pb-1 text-xs text-tertiary">
+        Overage billing is unavailable. Usage stops at the included credit cap.
+      </p>
       <Button variant="primary" size="sm" onClick={save} disabled={saving} className="ml-auto">
         {saving ? t("usage.saving") : t("usage.save")}
       </Button>
@@ -418,7 +420,7 @@ export default function AdminUsage() {
             >
               <option value="">{t("usage.allModels")}</option>
               {summary.by_model.map((m) => (
-                <option key={m.model} value={m.model}>{m.model}</option>
+                <option key={m.model} value={m.model}>{m.display_name ?? m.model}</option>
               ))}
             </Select>
             {(agentFilter || userFilter || modelFilter) && (
@@ -453,9 +455,9 @@ export default function AdminUsage() {
                     <TCell className="text-xs text-secondary">{formatDate(r.created_at)}</TCell>
                     <TCell className="text-xs text-secondary">{r.user_email || "—"}</TCell>
                     <TCell className="text-secondary">{r.agent_slug}</TCell>
-                    <TCell className="font-mono text-xs text-secondary">{r.model}</TCell>
+                    <TCell className="text-xs text-secondary">{r.display_name ?? r.model}</TCell>
                     <TCell align="right" numeric className="text-xs text-secondary">{r.call_count}</TCell>
-                    <TCell align="right" numeric className="text-xs text-secondary">{r.credits}</TCell>
+                    <TCell align="right" numeric className="text-xs text-secondary">{formatUsageCredits(r.credits)}</TCell>
                   </TRow>
                 ))}
               </tbody>

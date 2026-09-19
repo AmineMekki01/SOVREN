@@ -4,7 +4,13 @@ export interface UsageSummary {
   total_requests: number;
   by_agent: { agent_slug: string; requests: number; credits: number }[];
   by_user: { user_id: string; user_email: string | null; requests: number; credits: number }[];
-  by_model: { model: string; requests: number; credits: number }[];
+  by_model: {
+    model: string;
+    display_name?: string;
+    requests: number;
+    credits: number;
+    billing_class?: "managed" | "customer_hosted" | "unpriced";
+  }[];
   credits_used: number;
   credits_included: number;
   used_pct: number;
@@ -28,6 +34,7 @@ export interface RecentUsageItem {
   user_email: string | null;
   agent_slug: string;
   model: string;
+  display_name?: string | null;
   created_at: string;
   call_count: number;
   credits: number;

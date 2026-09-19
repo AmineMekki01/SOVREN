@@ -29,12 +29,12 @@ class ModelCostEstimate(BaseModel):
     TYPICAL_MESSAGE_INPUT_TOKENS/OUTPUT_TOKENS), by response mode, with and
     without a web-search tool call. Illustrative only -- real usage is
     metered per actual token, this is not a billing guarantee."""
-    quick: int
-    mid: int
-    deep: int
-    quick_with_search: int
-    mid_with_search: int
-    deep_with_search: int
+    quick: float
+    mid: float
+    deep: float
+    quick_with_search: float
+    mid_with_search: float
+    deep_with_search: float
 
 
 class ModelOption(BaseModel):

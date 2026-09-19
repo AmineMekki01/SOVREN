@@ -125,15 +125,14 @@ async def maybe_alert_cutoff(plan) -> None:
         await session.commit()
     if result.rowcount == 0:
         return
-    overage_note = (
-        " Overage is enabled, so usage is continuing." if plan.overage_enabled
-        else " Further messages are blocked until next month or overage is enabled."
-    )
     from app.domains.agents.background import spawn_background
     spawn_background(send_credit_alert(
         plan.tenant_id, type="credit_exhausted",
         title="Sovren credits exhausted",
-        body=f"Your organization has used 100% of its monthly Sovren credits.{overage_note}",
+        body=(
+            "Your organization has used 100% of its monthly Sovren credits. "
+            "Further messages are blocked until next month's renewal."
+        ),
     ))
 
 
@@ -146,15 +145,15 @@ class CreditCheckResult:
 
 BLOCKED_MESSAGE = (
     "Your organization has used all of its included Sovren credits for this "
-    "billing period. An admin has been notified — ask them to enable overage "
-    "usage or wait for next month's renewal."
+    "billing period. An admin has been notified — wait for next month's "
+    "renewal or contact them about your plan."
 )
 
 
 async def check_and_reserve_credit(tenant_id, estimate_eur: float) -> CreditCheckResult:
-    """Look up the tenant's credit plan and, if overage is disabled, either
-    hard-block or atomically reserve `estimate_eur` of headroom against the
-    cap before the caller does any real (expensive) work.
+    """Look up the tenant's credit plan and either hard-block or atomically
+    reserve `estimate_eur` of included-cap headroom before the caller does
+    any real (expensive) work.
 
     Every chat entry point that runs an agent must call this before doing
     so, and must release the reservation (via release_tenant_credit_reservation)
@@ -174,19 +173,16 @@ async def check_and_reserve_credit(tenant_id, estimate_eur: float) -> CreditChec
 
     hard_blocked = False
     reserved_eur = None
-    if not plan.overage_enabled:
-        if plan.monthly_credits <= 0:
-            hard_blocked = True
+    if plan.monthly_credits <= 0:
+        hard_blocked = True
+    else:
+        # Overage is unavailable until the platform has a settlement ledger.
+        # Enforce the included cap even for legacy rows that previously had
+        # overage_enabled=True.
+        if await reserve_tenant_credit(tenant_id, used_eur, estimate_eur, cap_eur):
+            reserved_eur = estimate_eur
         else:
-            # Estimate this request's cost and atomically claim it against
-            # the cap before doing any real work -- a plain used_pct >= 100
-            # check here would let two concurrent requests both read the
-            # same pre-write spend total and both pass (see
-            # reserve_tenant_credit's docstring).
-            if await reserve_tenant_credit(tenant_id, used_eur, estimate_eur, cap_eur):
-                reserved_eur = estimate_eur
-            else:
-                hard_blocked = True
+            hard_blocked = True
 
     if hard_blocked or used_pct >= 100:
         await maybe_alert_cutoff(plan)

@@ -294,11 +294,11 @@ async def test_updating_contract_price_provisions_the_tenant_credit_plan(client,
 
 
 @pytest.mark.asyncio
-async def test_updating_contract_price_again_updates_the_existing_plan_without_resetting_tenant_settings(
+async def test_updating_contract_price_preserves_alert_threshold_but_disables_legacy_overage(
     client, staff_headers, a_tenant, session_factory,
 ):
-    """A tenant's own admin may have raised their alert threshold or enabled
-    overage -- re-pricing the contract must not silently wipe that out."""
+    """Re-pricing preserves the alert threshold but cannot re-enable an
+    unlimited-spend flag while overage invoicing does not exist."""
     from sqlalchemy import select
 
     from app.core.pricing import eur_to_credits
@@ -320,7 +320,7 @@ async def test_updating_contract_price_again_updates_the_existing_plan_without_r
         plan = await session.scalar(select(TenantCreditPlan).where(TenantCreditPlan.tenant_id == a_tenant))
     assert plan.monthly_credits == eur_to_credits(200)
     assert plan.alert_threshold_pct == 95
-    assert plan.overage_enabled is True
+    assert plan.overage_enabled is False
 
 
 @pytest.mark.asyncio
@@ -396,7 +396,7 @@ async def test_credit_preview_does_not_flag_a_cap_still_above_usage(client, staf
 
 
 @pytest.mark.asyncio
-async def test_credit_preview_reflects_the_existing_plans_current_cap_and_overage_setting(
+async def test_credit_preview_never_advertises_a_legacy_overage_setting(
     client, staff_headers, a_tenant, session_factory
 ):
     from app.core.pricing import credits_to_eur
@@ -413,7 +413,7 @@ async def test_credit_preview_reflects_the_existing_plans_current_cap_and_overag
     )
     body = r.json()
     assert body["current_cap_eur"] == pytest.approx(credits_to_eur(4000), abs=0.01)
-    assert body["overage_enabled"] is True
+    assert body["overage_enabled"] is False
 
 
 @pytest.mark.asyncio

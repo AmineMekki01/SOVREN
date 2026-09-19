@@ -806,7 +806,7 @@ async def test_handle_message_proceeds_and_releases_reservation_when_under_cap(s
         assert plan.reserved_eur == pytest.approx(0.0)
 
 
-async def test_handle_message_proceeds_when_overage_enabled_past_cap(session_factory, monkeypatch):
+async def test_handle_message_blocks_when_legacy_overage_enabled_past_cap(session_factory, monkeypatch):
     from app.db import session as db_session
 
     monkeypatch.setattr(db_session, "async_session_factory", session_factory)
@@ -821,4 +821,6 @@ async def test_handle_message_proceeds_when_overage_enabled_past_cap(session_fac
 
     await chat_ws._handle_message(ws, {"content": "hi", "agent": "researcher"}, user, conv.id)
 
-    assert ws.sent[-1]["type"] == "done"
+    assert ws.sent[-1] == _error_frame(
+        credits_module.BLOCKED_MESSAGE, "credit_exhausted"
+    )

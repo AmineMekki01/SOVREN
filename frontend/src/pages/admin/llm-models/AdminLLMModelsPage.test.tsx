@@ -148,8 +148,8 @@ describe("AdminLLMModelsPage", () => {
     await user.click(screen.getByRole("button", { name: "llmModels.guideTab" }));
 
     expect(await screen.findByText("GLM-5.2 (Scaleway)")).toBeInTheDocument();
-    expect(screen.getByText("1 llmModels.creditsShort")).toBeInTheDocument(); // quick
-    expect(screen.getByText("4 llmModels.creditsShort")).toBeInTheDocument(); // deep
+    expect(screen.getByText("1 llmModels.creditsShort (€0.01)")).toBeInTheDocument(); // quick
+    expect(screen.getByText("4 llmModels.creditsShort (€0.04)")).toBeInTheDocument(); // deep
   });
 
   it("fetches the guide with all=true and flags models outside the current profile as not selectable", async () => {
@@ -177,12 +177,12 @@ describe("AdminLLMModelsPage", () => {
     await user.click(screen.getByRole("button", { name: "llmModels.guideTab" }));
     await screen.findByText("GLM-5.2 (Scaleway)");
 
-    expect(screen.getByText("1 llmModels.creditsShort")).toBeInTheDocument();
+    expect(screen.getByText("1 llmModels.creditsShort (€0.01)")).toBeInTheDocument();
 
     await user.click(screen.getByText("llmModels.includeSearchCost"));
 
-    expect(screen.queryByText("1 llmModels.creditsShort")).not.toBeInTheDocument();
-    expect(screen.getByText("3 llmModels.creditsShort")).toBeInTheDocument(); // quick_with_search
-    expect(screen.getByText("7 llmModels.creditsShort")).toBeInTheDocument(); // deep_with_search
+    expect(screen.queryByText("1 llmModels.creditsShort (€0.01)")).not.toBeInTheDocument();
+    expect(screen.getByText("3 llmModels.creditsShort (€0.03)")).toBeInTheDocument(); // quick_with_search
+    expect(screen.getByText("7 llmModels.creditsShort (€0.07)")).toBeInTheDocument(); // deep_with_search
   });
 });

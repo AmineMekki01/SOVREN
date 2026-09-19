@@ -79,6 +79,56 @@ async def test_usage_summary_breakdown_rows_include_credits(client, admin_header
     assert data["by_agent"][0]["credits"] == 40
     assert data["by_user"][0]["credits"] == 40
     assert data["by_model"][0]["credits"] == 40
+    assert data["by_model"][0]["billing_class"] == "unpriced"
+
+
+async def test_usage_summary_marks_customer_hosted_models_as_excluded_from_sovren_cogs(
+    client, admin_headers, session_factory,
+):
+    from app.models import LLMConnection, LLMConnectionModel
+
+    async with session_factory() as session:
+        admin = await session.scalar(select(User).where(User.email == "admin@example.com"))
+        connection = LLMConnection(
+            tenant_id=admin.tenant_id,
+            name="Private inference",
+            base_url="https://models.example.com/v1",
+            api_key_encrypted="encrypted-test-key",
+        )
+        session.add(connection)
+        await session.flush()
+        local_model = LLMConnectionModel(
+            tenant_id=admin.tenant_id,
+            connection_id=connection.id,
+            external_model_id="qwen3-32b",
+            label="Qwen3 32B (Private)",
+        )
+        session.add(local_model)
+        await session.flush()
+        session.add(TokenUsage(
+            user_id=admin.id,
+            agent_slug="hr",
+            model=f"local:{local_model.id}",
+            input_tokens=100,
+            output_tokens=50,
+            total_tokens=150,
+            estimated_cost_usd=0.0,
+        ))
+        await session.commit()
+
+    res = await client.get("/api/admin/usage/summary", headers=admin_headers)
+    assert res.status_code == 200
+    assert res.json()["by_model"] == [{
+        "model": f"local:{local_model.id}",
+        "display_name": "Qwen3 32B (Private)",
+        "requests": 1,
+        "credits": 0,
+        "billing_class": "customer_hosted",
+    }]
+
+    recent = await client.get("/api/admin/usage/recent", headers=admin_headers)
+    assert recent.status_code == 200
+    assert recent.json()[0]["display_name"] == "Qwen3 32B (Private)"
 
 
 async def test_usage_summary_date_filter(client, admin_headers, session_factory):
@@ -204,7 +254,9 @@ async def test_recent_usage_groups_calls_from_the_same_conversation(client, admi
     assert len(items) == 1
     assert items[0]["call_count"] == 3
     assert items[0]["model"] == "gpt-5.6-luna"
-    assert items[0]["credits"] > 0
+    # Recent activity must show the real aggregate debit, not round this
+    # low-cost conversation down to one whole credit.
+    assert items[0]["credits"] == pytest.approx(0.828)
 
 
 async def test_recent_usage_shows_distinct_model_count_when_a_conversation_used_more_than_one(
@@ -553,7 +605,7 @@ async def test_usage_summary_shows_100_percent_when_monthly_credits_is_explicitl
 async def test_update_credit_plan(client, ai_admin_headers, default_tenant_row):
     res = await client.put(
         "/api/admin/usage/credit-plan", headers=ai_admin_headers,
-        json={"monthly_credits": 5000, "alert_threshold_pct": 90, "overage_enabled": True},
+        json={"monthly_credits": 5000, "alert_threshold_pct": 90, "overage_enabled": False},
     )
     assert res.status_code == 200
 
@@ -561,7 +613,15 @@ async def test_update_credit_plan(client, ai_admin_headers, default_tenant_row):
     body = res2.json()
     assert body["monthly_credits"] == 5000
     assert body["alert_threshold_pct"] == 90
-    assert body["overage_enabled"] is True
+    assert body["overage_enabled"] is False
+
+
+async def test_update_credit_plan_rejects_overage_until_settlement_exists(client, ai_admin_headers):
+    res = await client.put(
+        "/api/admin/usage/credit-plan", headers=ai_admin_headers,
+        json={"monthly_credits": 5000, "alert_threshold_pct": 90, "overage_enabled": True},
+    )
+    assert res.status_code == 409
 
 
 async def test_update_credit_plan_rejects_negative_monthly_credits(client, ai_admin_headers):

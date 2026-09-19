@@ -13,10 +13,18 @@ code 3230):
    responses" / "Expected last role User or Tool ... but got assistant").
 """
 
+import asyncio
+import json
+
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from app.domains.agents.deep_research import DeepResearchConfig, compress_research, supervisor_tools
+from app.domains.agents.deep_research import (
+    DeepResearchConfig,
+    compress_research,
+    researcher_tools,
+    supervisor_tools,
+)
 
 
 @pytest.mark.asyncio
@@ -155,3 +163,55 @@ async def test_compress_research_records_tokens_under_the_agents_own_slug(monkey
     await compress_research(state, DeepResearchConfig(agent_slug="deep_research-1"))
 
     assert recorded["agent_slug"] == "deep_research-1"
+
+
+@pytest.mark.asyncio
+async def test_researcher_tools_records_each_billable_web_search_and_enforces_budget(monkeypatch):
+    """Deep research bypasses the standard graph tool executor, so it must
+    meter Linkup itself. The configured per-researcher call limit must also
+    apply when one model response contains multiple web-search calls."""
+    from app.domains.agents import deep_research
+
+    class _WebSearch:
+        name = "web_search"
+
+        async def ainvoke(self, _args):
+            return json.dumps({"text": "result", "sources": [], "billable": True})
+
+    recorded = []
+
+    async def _record_tool_usage(**kwargs):
+        recorded.append(kwargs)
+
+    monkeypatch.setattr(deep_research, "_get_research_tools", lambda _config: [_WebSearch()])
+    monkeypatch.setattr(deep_research, "_record_tool_usage", _record_tool_usage)
+
+    state = {
+        "researcher_messages": [AIMessage(content="", tool_calls=[
+            {"name": "web_search", "args": {"query": "first"}, "id": "search-1"},
+            {"name": "web_search", "args": {"query": "second"}, "id": "search-2"},
+        ])],
+        "tool_call_iterations": 1,
+        "web_search_calls": 0,
+        "sources": [],
+    }
+
+    result = await researcher_tools(
+        state,
+        DeepResearchConfig(
+            agent_slug="research-1",
+            user_id="00000000-0000-0000-0000-000000000001",
+            conversation_id="00000000-0000-0000-0000-000000000002",
+            max_react_tool_calls=1,
+        ),
+    )
+    await asyncio.sleep(0)
+
+    assert recorded == [{
+        "user_id": "00000000-0000-0000-0000-000000000001",
+        "agent_slug": "research-1",
+        "tool_name": "web_search",
+        "conversation_id": "00000000-0000-0000-0000-000000000002",
+    }]
+    assert result.update["web_search_calls"] == 1
+    assert "budget reached" in result.update["researcher_messages"][1].content

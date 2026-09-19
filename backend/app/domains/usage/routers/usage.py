@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import case, distinct, func, select, text
 
 from app.api.deps import AIAdminUser, AnalystUser, DbSession
-from app.models import Message, TenantCreditPlan, TokenUsage, User
+from app.models import LLMConnectionModel, Message, TenantCreditPlan, TokenUsage, User
 
 router = APIRouter(prefix="/admin/usage", tags=["admin"])
 
@@ -55,14 +55,47 @@ class RecentUsageItem(BaseModel):
     user_email: str | None
     agent_slug: str
     model: str
+    display_name: str | None = None
     created_at: str
     call_count: int = 1
-    credits: int = 0
+    credits: float = 0.0
 
 
 def _month_start() -> datetime:
     now = datetime.now(UTC)
     return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+
+async def _local_model_display_names(
+    db: DbSession, tenant_id: uuid.UUID | None, model_keys: list[str],
+) -> dict[str, str]:
+    """Resolve tenant-owned local model keys to their editable display labels."""
+    if tenant_id is None:
+        return {}
+
+    local_model_ids: dict[str, uuid.UUID] = {}
+    for model in model_keys:
+        if not model.startswith("local:"):
+            continue
+        try:
+            local_model_ids[model] = uuid.UUID(model.removeprefix("local:"))
+        except ValueError:
+            continue
+    if not local_model_ids:
+        return {}
+
+    local_rows = await db.execute(
+        select(LLMConnectionModel.id, LLMConnectionModel.label).where(
+            LLMConnectionModel.tenant_id == tenant_id,
+            LLMConnectionModel.id.in_(set(local_model_ids.values())),
+        )
+    )
+    labels_by_id = {row.id: row.label for row in local_rows}
+    return {
+        model: labels_by_id[model_id]
+        for model, model_id in local_model_ids.items()
+        if model_id in labels_by_id
+    }
 
 
 @router.get("/summary", response_model=UsageSummary)
@@ -144,17 +177,44 @@ async def get_usage_summary(
         used_pct = round((credits_used / credits_included * 100), 1)
     else:
         used_pct = 0.0
-    overage_enabled = plan.overage_enabled if plan else False
+    # Overage cannot be settled or invoiced yet. The migration clears existing
+    # flags, and this defensive value prevents a future legacy import from
+    # advertising an unsupported unlimited-spend mode.
+    overage_enabled = False
+
+    # TokenUsage stores the durable local-model key (local:<UUID>) so a
+    # renamed connection cannot corrupt historic metering. That key is not a
+    # human-facing model name, however. Resolve it within the current tenant
+    # before returning the usage UI, never across tenant boundaries.
+    local_model_labels = await _local_model_display_names(
+        db, tenant_id, [str(row["model"]) for row in by_model]
+    )
 
     def _row_with_credits(row: dict) -> dict:
         cost_usd = row.pop("cost_usd")
         return {**row, "requests": int(row["requests"]), "credits": usd_cost_to_credits(float(cost_usd), fx)}
 
+    def _model_row_with_billing_class(row: dict) -> dict:
+        model = str(row["model"])
+        result = _row_with_credits(row)
+        if model.startswith("local:"):
+            return {
+                **result,
+                "billing_class": "customer_hosted",
+                "display_name": local_model_labels.get(
+                    model, "Customer-hosted model (no longer configured)"
+                ),
+            }
+        from app.domains.agents.catalogue import get_entry
+        if model == "web_search" or get_entry(model) is not None:
+            return {**result, "billing_class": "managed"}
+        return {**result, "billing_class": "unpriced"}
+
     return UsageSummary(
         total_requests=int(requests or 0),
         by_agent=[_row_with_credits(a) for a in by_agent],
         by_user=[_row_with_credits(u) for u in by_user],
-        by_model=[_row_with_credits(m) for m in by_model],
+        by_model=[_model_row_with_billing_class(m) for m in by_model],
         credits_used=credits_used,
         credits_included=credits_included,
         used_pct=used_pct,
@@ -163,14 +223,18 @@ async def get_usage_summary(
 
 
 @router.get("/credit-plan", response_model=CreditPlanOut)
-async def get_credit_plan(user: AnalystUser, db: DbSession) -> TenantCreditPlan:
+async def get_credit_plan(user: AnalystUser, db: DbSession) -> CreditPlanOut:
     from app.core.tenant_context import get_current_tenant
 
     tenant_id = get_current_tenant()
     plan = await db.scalar(select(TenantCreditPlan).where(TenantCreditPlan.tenant_id == tenant_id))
     if plan is None:
         raise HTTPException(status_code=404, detail="No credit plan configured for this tenant")
-    return plan
+    return CreditPlanOut(
+        monthly_credits=plan.monthly_credits,
+        alert_threshold_pct=plan.alert_threshold_pct,
+        overage_enabled=False,
+    )
 
 
 @router.put("/credit-plan", response_model=CreditPlanOut)
@@ -184,7 +248,12 @@ async def update_credit_plan(body: CreditPlanUpdate, user: AIAdminUser, db: DbSe
         db.add(plan)
     plan.monthly_credits = body.monthly_credits
     plan.alert_threshold_pct = body.alert_threshold_pct
-    plan.overage_enabled = body.overage_enabled
+    if body.overage_enabled:
+        raise HTTPException(
+            status_code=409,
+            detail="Overage billing is not available yet. Usage stops at the included credit cap.",
+        )
+    plan.overage_enabled = False
     await db.commit()
     await db.refresh(plan)
     return plan
@@ -512,7 +581,8 @@ async def get_recent_usage(
     collapse into each other.
     """
     from app.core.config import settings
-    from app.core.pricing import usd_cost_to_credits
+    from app.core.pricing import usd_cost_to_fractional_credits
+    from app.core.tenant_context import get_current_tenant
 
     group_key = func.coalesce(TokenUsage.conversation_id, TokenUsage.id)
 
@@ -538,7 +608,12 @@ async def get_recent_usage(
         q = q.where(TokenUsage.model == model)
     q = q.order_by(func.max(TokenUsage.created_at).desc()).limit(limit).offset(offset)
 
-    rows = await db.execute(q)
+    rows = (await db.execute(q)).all()
+    local_model_labels = await _local_model_display_names(
+        db,
+        get_current_tenant(),
+        [str(r.a_model) for r in rows if r.model_count == 1],
+    )
     fx = settings.usd_to_eur_rate
     return [
         RecentUsageItem(
@@ -546,9 +621,10 @@ async def get_recent_usage(
             user_email=r.user_email,
             agent_slug=r.agent_slug,
             model=r.a_model if r.model_count == 1 else f"{r.model_count} models",
+            display_name=local_model_labels.get(r.a_model) if r.model_count == 1 else None,
             created_at=r.created_at.isoformat() if r.created_at else "",
             call_count=int(r.call_count),
-            credits=usd_cost_to_credits(float(r.cost_usd or 0.0), fx),
+            credits=usd_cost_to_fractional_credits(float(r.cost_usd or 0.0), fx),
         )
         for r in rows
     ]

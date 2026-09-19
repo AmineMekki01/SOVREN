@@ -61,6 +61,16 @@ def usd_cost_to_credits(usd: float, fx_rate: float) -> int:
     return eur_to_credits(usd_cost_to_billed_eur(usd, fx_rate))
 
 
+def usd_cost_to_fractional_credits(usd: float, fx_rate: float) -> float:
+    """Return the billed credit amount without hiding sub-credit usage.
+
+    Use this for a single request or conversation in the UI. Cap checks use
+    currency directly, while monthly summaries may intentionally show whole
+    credits for a compact allowance view.
+    """
+    return round(usd_cost_to_billed_eur(usd, fx_rate) / CREDIT_VALUE_EUR, 3)
+
+
 def _lookup_pricing(model: str) -> tuple[float, float]:
     """Return (input_per_1k, output_per_1k). Zeroes if the model is unpriced."""
     entry = get_entry(model)
@@ -117,21 +127,17 @@ def estimate_message_cost_usd(model: str, mode: str) -> float:
     return cost
 
 
-def estimate_message_credits(model: str, mode: str, fx_rate: float, with_search: bool = False) -> int:
-    """Estimate the credits one typical message costs in `mode`, optionally
-    including one web-search tool call, billed the same way real usage is.
+def estimate_message_credits(model: str, mode: str, fx_rate: float, with_search: bool = False) -> float:
+    """Estimate fractional credits for one typical message.
 
-    Floored at 1 credit when the model has any real cost -- a cheap model
-    (e.g. Mistral Large) can genuinely round to 0 at "typical message"
-    volume, which reads as "free" rather than "very cheap". Real billing
-    isn't floored this way -- many small real charges are summed across a
-    tenant's month before converting to credits, so sub-credit amounts
-    average out over volume. This is a single-message *estimate* for a
-    human to read, where 0 is never a useful answer.
+    This powers a decision aid, not the billing ledger. Real usage is summed
+    from actual provider costs over the billing period, so displaying a
+    one-credit floor or rounding each illustrative request to a whole credit
+    incorrectly makes cheap calls and calls with web search appear identical.
     """
     cost_usd = estimate_message_cost_usd(model, mode)
     if with_search:
         cost_usd += TOOL_COST_USD.get("web_search", 0.0)
     if cost_usd <= 0:
-        return 0
-    return max(1, usd_cost_to_credits(cost_usd, fx_rate))
+        return 0.0
+    return round(usd_cost_to_billed_eur(cost_usd, fx_rate) / CREDIT_VALUE_EUR, 3)

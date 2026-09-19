@@ -171,7 +171,9 @@ async def preview_tenant_credit_change(
 
     plan = await db.scalar(select(TenantCreditPlan).where(TenantCreditPlan.tenant_id == tenant_id))
     current_cap_eur = credits_to_eur(plan.monthly_credits) if plan else 0.0
-    overage_enabled = plan.overage_enabled if plan else False
+    # Never advertise legacy overage flags as active: the credit enforcer
+    # blocks at the included cap until settlement/invoicing exists.
+    overage_enabled = False
 
     new_monthly_credits = eur_to_credits(contract_price_eur)
     new_cap_eur = credits_to_eur(new_monthly_credits)
@@ -206,8 +208,10 @@ async def update_tenant_billing(
     they pay literally buy their monthly credits at the platform-wide fixed
     rate, so re-pricing a contract re-provisions `TenantCreditPlan.monthly_credits`
     here rather than leaving the tenant's own admin to separately notice and
-    update it. `alert_threshold_pct`/`overage_enabled` are left untouched --
-    those are the tenant's own settings, not ours to reset on re-pricing.
+    update it. `alert_threshold_pct` remains the tenant's setting. Overage is
+    forcibly disabled because the platform does not yet have a settlement or
+    invoicing ledger for it; a legacy flag must never turn unlimited spend
+    back on when an operator changes a contract.
 
     Uses PlatformDb (RLS-bypassing), not DbSession: this writes a
     TenantCreditPlan row -- an RLS-protected, tenant-owned table -- for
@@ -234,6 +238,7 @@ async def update_tenant_billing(
         db.add(TenantCreditPlan(tenant_id=tenant_id, monthly_credits=monthly_credits))
     else:
         plan.monthly_credits = monthly_credits
+        plan.overage_enabled = False
 
     await db.commit()
     await db.refresh(tenant)
