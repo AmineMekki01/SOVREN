@@ -31,6 +31,12 @@ describe("chatApi", () => {
     expect(request).toHaveBeenCalledWith("/conversations/search?q=hello%20world");
   });
 
+  it("searchConversations includes the optional agent filter", () => {
+    chatApi.searchConversations("policy", "hr-specialist");
+
+    expect(request).toHaveBeenCalledWith("/conversations/search?q=policy&agent_slug=hr-specialist");
+  });
+
   it("createConversation POSTs /conversations", () => {
     chatApi.createConversation();
 

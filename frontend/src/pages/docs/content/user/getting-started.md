@@ -20,7 +20,7 @@ When an answer draws on a knowledge source, you see small numbered citation mark
 
 The left sidebar lists your conversations, grouped by Today, Yesterday, Last 7 Days, and Older. From here you can:
 - Click **New Chat** to start a fresh conversation.
-- Use the search box at the top of the sidebar to find a past conversation by content.
+- Use the search box at the top of the sidebar to find a past conversation by content. Type `@` to choose an agent and limit results to conversations where that agent replied. For example, `@hr onboarding` finds onboarding conversations involving the HR agent; `@hr` shows all conversations involving that agent.
 - Click **New Folder** to create a folder, then use a conversation's overflow menu (three dots) to **Move to Folder**.
 - Use the same overflow menu to **Rename** or **Delete** a conversation. Delete asks for confirmation.
 

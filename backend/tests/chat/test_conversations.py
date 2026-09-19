@@ -97,6 +97,50 @@ async def test_search_by_message_content(client, auth_headers, session_factory):
     assert results[0]["id"] == str(c1.id)
 
 
+async def test_search_can_filter_conversations_by_agent(client, auth_headers, session_factory):
+    from app.models import Conversation, Message
+    from app.models.user import User
+    from sqlalchemy import select as sa_select
+
+    async with session_factory() as session:
+        user = await session.scalar(sa_select(User).where(User.email == "tester@example.com"))
+        hr_conversation = Conversation(user_id=user.id, title="Policy update")
+        finance_conversation = Conversation(user_id=user.id, title="Policy update")
+        session.add_all([hr_conversation, finance_conversation])
+        await session.flush()
+        session.add_all([
+            Message(conversation_id=hr_conversation.id, role="assistant", content="HR policy", agent_id="hr"),
+            Message(conversation_id=finance_conversation.id, role="assistant", content="Finance policy", agent_id="finance"),
+        ])
+        await session.commit()
+
+    res = await client.get(
+        "/api/conversations/search?q=Policy&agent_slug=hr", headers=auth_headers
+    )
+
+    assert res.status_code == 200
+    assert [row["id"] for row in res.json()] == [str(hr_conversation.id)]
+
+
+async def test_search_allows_agent_filter_without_text_query(client, auth_headers, session_factory):
+    from app.models import Conversation, Message
+    from app.models.user import User
+    from sqlalchemy import select as sa_select
+
+    async with session_factory() as session:
+        user = await session.scalar(sa_select(User).where(User.email == "tester@example.com"))
+        conversation = Conversation(user_id=user.id, title="HR conversation")
+        session.add(conversation)
+        await session.flush()
+        session.add(Message(conversation_id=conversation.id, role="assistant", content="Hello", agent_id="hr"))
+        await session.commit()
+
+    res = await client.get("/api/conversations/search?agent_slug=hr", headers=auth_headers)
+
+    assert res.status_code == 200
+    assert [row["id"] for row in res.json()] == [str(conversation.id)]
+
+
 async def test_search_no_results(client, auth_headers):
     res = await client.get("/api/conversations/search?q=zzznonexistent", headers=auth_headers)
     assert res.status_code == 200

@@ -111,7 +111,7 @@
   "chat": {
     "sidebar": {
       "newChat": "Nouvelle conversation",
-      "searchPlaceholder": "Rechercher des conversations…",
+      "searchPlaceholder": "Rechercher des conversations… Utilisez @agent pour filtrer",
       "clearSearch": "Effacer la recherche",
       "newFolder": "Nouveau dossier",
       "folderNamePlaceholder": "Nom du dossier…",

@@ -6,7 +6,7 @@ import Sidebar from "./Sidebar";
 import { useAuth } from "@/stores/auth";
 import { useLang } from "@/lib/i18n";
 import { api } from "@/lib/api";
-import type { Conversation, ConversationFolder } from "@/lib/api";
+import type { Agent, Conversation, ConversationFolder } from "@/lib/api";
 import type { User } from "@/lib/api";
 
 vi.mock("@/lib/i18n", () => ({
@@ -52,10 +52,26 @@ function makeFolder(overrides: Partial<ConversationFolder> = {}): ConversationFo
   };
 }
 
+function makeAgent(overrides: Partial<Agent> = {}): Agent {
+  return {
+    slug: "hr",
+    name: "HR Specialist",
+    description: "",
+    tools: [],
+    allow_uploads: true,
+    agent_type: "chat",
+    is_router: false,
+    is_orchestrator: false,
+    suggested_prompts: [],
+    ...overrides,
+  };
+}
+
 function baseProps() {
   return {
     conversations: [] as Conversation[],
     folders: [] as ConversationFolder[],
+    agents: [] as Agent[],
     activeId: null,
     onSelect: vi.fn(),
     onNew: vi.fn(),
@@ -169,6 +185,22 @@ describe("Sidebar", () => {
     expect(onSearch).toHaveBeenCalledWith("found");
     expect(screen.getByText("Found conversation")).toBeInTheDocument();
     expect(screen.queryByText("Not matching")).not.toBeInTheDocument();
+  });
+
+  it("offers @agent search filters and sends the selected agent separately", async () => {
+    const user = userEvent.setup();
+    const onSearch = vi.fn().mockResolvedValue([]);
+    renderSidebar({ agents: [makeAgent()], onSearch });
+
+    const input = screen.getByPlaceholderText("chat.sidebar.searchPlaceholder");
+    await user.type(input, "@");
+    await user.click(screen.getByRole("button", { name: /@hr/i }));
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 350));
+    });
+
+    expect(onSearch).toHaveBeenCalledWith("", "hr");
   });
 
   it("shows the admin panel link only for admins", () => {

@@ -6,7 +6,7 @@ import { Link } from "react-router-dom";
 import AccountMenu from "@/components/AccountMenu";
 import NotificationBell from "@/components/NotificationBell";
 import SovrenMark from "@/components/SovrenMark";
-import type { Conversation, ConversationFolder } from "@/lib/api";
+import type { Agent, Conversation, ConversationFolder } from "@/lib/api";
 import { isElectron, openExternal } from "@/lib/electron";
 import { useAuth } from "@/stores/auth";
 import ShareConversationModal from "./ShareConversationModal";
@@ -26,6 +26,7 @@ const FOLDER_COLORS = [
 interface SidebarProps {
   conversations: Conversation[];
   folders: ConversationFolder[];
+  agents: Agent[];
   activeId: string | null;
   onSelect: (id: string) => void;
   onNew: () => void;
@@ -34,12 +35,22 @@ interface SidebarProps {
   onDeleteFolder: (id: string) => void;
   onMoveConversation: (conversationId: string, folderId: string | null) => void;
   onRename: (conversationId: string, title: string) => Promise<void>;
-  onSearch: (query: string) => Promise<Conversation[]>;
+  onSearch: (query: string, agentSlug?: string) => Promise<Conversation[]>;
+}
+
+function parseAgentSearch(value: string, agents: Agent[]) {
+  const match = value.match(/^@([A-Za-z0-9_-]+)(?:\s+(.*))?$/);
+  const agent = match ? agents.find((candidate) => candidate.slug === match[1]) : undefined;
+  return {
+    agentSlug: agent?.slug,
+    query: agent ? (match?.[2] ?? "").trim() : value.trim(),
+  };
 }
 
 export default function Sidebar({
   conversations,
   folders,
+  agents,
   activeId,
   onSelect,
   onNew,
@@ -124,7 +135,10 @@ export default function Sidebar({
     setSearching(true);
     searchTimerRef.current = setTimeout(async () => {
       try {
-        const results = await onSearch(value.trim());
+        const search = parseAgentSearch(value, agents);
+        const results = search.agentSlug
+          ? await onSearch(search.query, search.agentSlug)
+          : await onSearch(search.query);
         setSearchResults(results);
       } catch {
         setSearchResults([]);
@@ -133,6 +147,13 @@ export default function Sidebar({
       }
     }, 300);
   };
+
+  const agentMention = searchQuery.match(/^@([^\s]*)$/)?.[1]?.toLowerCase();
+  const agentSuggestions = agentMention === undefined
+    ? []
+    : agents.filter((agent) =>
+      agent.slug.toLowerCase().includes(agentMention) || agent.name.toLowerCase().includes(agentMention)
+    );
 
   const displayedConversations = searchResults ?? conversations;
 
@@ -364,6 +385,22 @@ export default function Sidebar({
             placeholder={t("chat.sidebar.searchPlaceholder")}
             className="w-full rounded-lg border border-transparent bg-soft py-2 pl-8 pr-7 text-xs text-primary placeholder-tertiary outline-none transition focus:border-brand/30 focus:bg-card focus:ring-2 focus:ring-brand/10"
           />
+          {agentMention !== undefined && agentSuggestions.length > 0 && (
+            <div className="absolute z-20 mt-1 w-full overflow-hidden rounded-lg border border-line bg-card py-1 shadow-lg">
+              {agentSuggestions.map((agent) => (
+                <button
+                  key={agent.slug}
+                  type="button"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => handleSearchChange(`@${agent.slug} `)}
+                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-secondary hover:bg-hover"
+                >
+                  <span className="font-medium text-primary">@{agent.slug}</span>
+                  <span className="truncate text-tertiary">{agent.name}</span>
+                </button>
+              ))}
+            </div>
+          )}
           {searchQuery && (
             <button
               onClick={() => handleSearchChange("")}

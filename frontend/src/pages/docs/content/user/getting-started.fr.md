@@ -20,7 +20,7 @@ Quand une réponse s'appuie sur une source de connaissances, de petits marqueurs
 
 La barre latérale gauche liste vos conversations, groupées par Aujourd'hui, Hier, 7 derniers jours, et Plus ancien. Depuis là, vous pouvez :
 - Cliquer sur **Nouvelle conversation** pour démarrer une conversation.
-- Utiliser la barre de recherche en haut de la barre latérale pour retrouver une conversation passée par son contenu.
+- Utiliser la barre de recherche en haut de la barre latérale pour retrouver une conversation passée par son contenu. Tapez `@` pour choisir un agent et limiter les résultats aux conversations auxquelles cet agent a répondu. Par exemple, `@hr onboarding` retrouve les conversations sur l'intégration impliquant l'agent RH ; `@hr` affiche toutes les conversations impliquant cet agent.
 - Cliquer sur **Nouveau dossier** pour créer un dossier, puis utiliser le menu contextuel d'une conversation (trois points) pour la **déplacer vers un dossier**.
 - Utiliser le même menu contextuel pour **renommer** ou **supprimer** une conversation. La suppression demande une confirmation.
 

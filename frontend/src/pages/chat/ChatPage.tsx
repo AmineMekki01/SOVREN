@@ -695,6 +695,7 @@ export default function ChatPage() {
       <Sidebar
         conversations={conversations}
         folders={folders}
+        agents={agents}
         activeId={activeId}
         onSelect={openConversation}
         onNew={newChat}
@@ -703,7 +704,7 @@ export default function ChatPage() {
         onDeleteFolder={handleDeleteFolder}
         onMoveConversation={handleMoveConversation}
         onRename={handleRename}
-        onSearch={(q) => api.searchConversations(q)}
+        onSearch={(q, agentSlug) => api.searchConversations(q, agentSlug)}
       />
 
       <main className="flex min-w-0 flex-1 flex-col bg-app-surface">

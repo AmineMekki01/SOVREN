@@ -1,7 +1,7 @@
 import uuid
 
 from fastapi import APIRouter, HTTPException, Query, status
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DbSession
@@ -73,12 +73,20 @@ async def list_conversations(
 
 @router.get("/search", response_model=list[ConversationOut])
 async def search_conversations(
-    q: str = Query(..., min_length=1, description="Search query"),
+    q: str = Query("", max_length=500, description="Search query"),
+    agent_slug: str | None = Query(
+        None,
+        min_length=1,
+        max_length=50,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$",
+        description="Only include conversations containing a response from this agent",
+    ),
     user: CurrentUser = None,
     db: DbSession = None,
 ) -> list[ConversationOut]:
     """
-    Search conversations by title or message content.
+    Search conversations by title or message content, optionally filtered to an
+    agent that replied in the conversation.
 
     Uses ILIKE for case-insensitive partial matching on conversation titles
     and message content. Returns conversations owned by the current user,
@@ -92,13 +100,45 @@ async def search_conversations(
     Returns:
         List of matching ConversationOut objects
     """
-    pattern = f"%{q}%"
+    query = q.strip()
+    if not query and agent_slug is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Provide a search query or an agent filter",
+        )
+
+    agent_filter = (
+        exists(
+            select(1)
+            .select_from(Message)
+            .where(
+                Message.conversation_id == Conversation.id,
+                Message.agent_id == agent_slug,
+            )
+            .correlate(Conversation)
+        )
+        if agent_slug is not None
+        else None
+    )
+
+    base_filters = [
+        Conversation.user_id == user.id,
+        Conversation.channel == "chat",
+    ]
+    if agent_filter is not None:
+        base_filters.append(agent_filter)
+
+    if not query:
+        stmt = select(Conversation).where(*base_filters).order_by(Conversation.updated_at.desc())
+        result = await db.scalars(stmt)
+        return [ConversationOut.model_validate(c) for c in result.all()]
+
+    pattern = f"%{query}%"
 
     title_stmt = (
         select(Conversation)
         .where(
-            Conversation.user_id == user.id,
-            Conversation.channel == "chat",
+            *base_filters,
             Conversation.title.ilike(pattern),
         )
     )
@@ -107,8 +147,7 @@ async def search_conversations(
         select(Conversation)
         .join(Message, Message.conversation_id == Conversation.id)
         .where(
-            Conversation.user_id == user.id,
-            Conversation.channel == "chat",
+            *base_filters,
             Message.content.ilike(pattern),
         )
         .distinct()

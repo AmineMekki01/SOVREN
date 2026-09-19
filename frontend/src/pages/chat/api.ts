@@ -167,8 +167,13 @@ export const chatApi = {
     const qs = params.toString() ? `?${params.toString()}` : "";
     return request<Conversation[]>(`/conversations${qs}`);
   },
-  searchConversations: (q: string) =>
-    request<Conversation[]>(`/conversations/search?q=${encodeURIComponent(q)}`),
+  searchConversations: (q: string, agentSlug?: string) => {
+    const params = [
+      q ? `q=${encodeURIComponent(q)}` : "",
+      agentSlug ? `agent_slug=${encodeURIComponent(agentSlug)}` : "",
+    ].filter(Boolean);
+    return request<Conversation[]>(`/conversations/search?${params.join("&")}`);
+  },
   createConversation: () => request<Conversation>("/conversations", { method: "POST" }),
   getConversation: (id: string) => request<ConversationDetail>(`/conversations/${id}`),
   deleteConversation: (id: string) =>
