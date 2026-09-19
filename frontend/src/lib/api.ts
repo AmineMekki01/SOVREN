@@ -28,6 +28,7 @@ import { platformIssueReportsApi } from "@/pages/platform/issue-reports/api";
 import { platformLlmSettingsApi } from "@/pages/platform/llm-settings/api";
 import { platformTenantsApi } from "@/pages/platform/tenants/api";
 import { platformUsageApi } from "@/pages/platform/usage/api";
+import { platformAttachmentRetentionApi } from "@/pages/platform/attachment-retention/api";
 import { publicApi } from "@/pages/public/api";
 
 export const api = {
@@ -58,6 +59,7 @@ export const api = {
   ...platformLlmSettingsApi,
   ...platformTenantsApi,
   ...platformUsageApi,
+  ...platformAttachmentRetentionApi,
   ...publicApi,
 };
 
@@ -92,4 +94,5 @@ export * from "@/pages/platform/issue-reports/api";
 export * from "@/pages/platform/llm-settings/api";
 export * from "@/pages/platform/tenants/api";
 export * from "@/pages/platform/usage/api";
+export * from "@/pages/platform/attachment-retention/api";
 export * from "@/pages/public/api";

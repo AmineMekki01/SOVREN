@@ -50,6 +50,10 @@ celery_app.conf.update(
             "task": "app.domains.usage.tasks.purge_old_traces",
             "schedule": 86400.0,  # daily
         },
+        "purge-expired-attachments": {
+            "task": "app.domains.chat.tasks.purge_expired_attachments",
+            "schedule": 3600.0,
+        },
     },
 )
 

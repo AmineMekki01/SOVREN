@@ -197,6 +197,21 @@ async def test_rag_ensure_collection_reports_missing_sparse_schema_without_delet
             client.delete_collection.assert_not_called()
 
 
+async def test_rag_ensure_collection_reports_missing_tenant_index_without_delete():
+    with patch("app.domains.knowledge.rag.AsyncQdrantClient") as mock_qdrant_cls:
+        client = mock_qdrant_cls.return_value
+        client.get_aliases = AsyncMock(return_value=_aliases())
+        client.get_collection = AsyncMock(return_value=_collection_info(tenant_index=False))
+        client.delete_collection = AsyncMock()
+
+        with patch("app.domains.knowledge.rag.ScalewayEmbeddings"), \
+             patch("app.domains.knowledge.rag.tiktoken.get_encoding"):
+            svc = RAGService()
+            with pytest.raises(KnowledgeCollectionSchemaMismatch, match="tenant"):
+                await svc.ensure_collection()
+            client.delete_collection.assert_not_called()
+
+
 async def test_rag_ingest_document_empty_content():
     with patch("app.domains.knowledge.rag.AsyncQdrantClient"), \
          patch("app.domains.knowledge.rag.ScalewayEmbeddings"), \

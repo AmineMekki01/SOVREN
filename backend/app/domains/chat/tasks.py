@@ -1,13 +1,13 @@
-"""Celery tasks: purge expired chat attachments, and permanently erase a tenant."""
+"""Celery tasks: retention of Sovren-owned attachment metadata only."""
 
 import logging
 
 from app.celery_app import celery_app
 from app.db.celery_session import run_async
 from app.core.tenant_task import TenantTask
-from app.domains.connectors.s3_client import build_s3_client
 
 logger = logging.getLogger(__name__)
+_PURGE_BATCH_SIZE = 100
 
 
 @celery_app.task(bind=True, max_retries=3)
@@ -16,15 +16,26 @@ def purge_expired_attachments(self):
     async def _dispatch():
         from app.db.celery_session import iter_active_tenant_ids
         for tid in await iter_active_tenant_ids():
-            purge_expired_attachments_for_tenant.delay(tenant_id=str(tid))
+            purge_expired_attachments_for_tenant.apply_async(
+                kwargs={"tenant_id": str(tid)},
+                task_id=f"attachment-retention:{tid}",
+            )
 
     run_async(_dispatch())
 
 
 @celery_app.task(bind=True, base=TenantTask, max_retries=3)
 def purge_expired_attachments_for_tenant(self, tenant_id: str):
-    """Delete S3 objects and DB rows for one tenant's attachments past retention."""
-    run_async(_purge())
+    """Remove expired Sovren attachment pointers for one tenant.
+
+    Attachments live in the tenant's own S3 connector. Sovren never deletes
+    those objects; retention only removes our metadata/reference.
+    """
+    try:
+        return run_async(_purge())
+    except Exception as exc:
+        logger.exception("Attachment retention failed for tenant %s", tenant_id)
+        raise self.retry(exc=exc, countdown=min(3600, 60 * (2 ** self.request.retries)))
 
 
 async def _purge():
@@ -36,24 +47,21 @@ async def _purge():
     from app.models import ChatAttachment
 
     async with tenant_scoped_session() as db:
-        s3_client = await build_s3_client(db)
-
         now = datetime.now(timezone.utc)
         result = await db.execute(
-            select(ChatAttachment).where(ChatAttachment.retention_until <= now)
+            select(ChatAttachment)
+            .where(ChatAttachment.retention_until <= now)
+            .order_by(ChatAttachment.retention_until, ChatAttachment.id)
+            .limit(_PURGE_BATCH_SIZE)
+            .with_for_update(skip_locked=True)
         )
         expired = result.scalars().all()
 
         deleted_count = 0
         for att in expired:
-            if s3_client:
-                try:
-                    s3_client.delete_object(Bucket=att.s3_bucket, Key=att.s3_key)
-                    logger.info("Deleted S3 object s3://%s/%s", att.s3_bucket, att.s3_key)
-                except Exception:
-                    logger.exception("Failed to delete S3 object %s", att.s3_key)
             await db.delete(att)
             deleted_count += 1
 
         await db.commit()
         logger.info("Purged %d expired chat attachments", deleted_count)
+        return deleted_count

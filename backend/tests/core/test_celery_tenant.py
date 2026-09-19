@@ -45,6 +45,14 @@ def test_batch_queue_routing():
     assert celery_app.conf.task_default_queue == "interactive"
 
 
+def test_attachment_retention_dispatcher_is_scheduled_hourly():
+    from app.celery_app import celery_app
+
+    schedule = celery_app.conf.beat_schedule["purge-expired-attachments"]
+    assert schedule["task"] == "app.domains.chat.tasks.purge_expired_attachments"
+    assert schedule["schedule"] == 3600.0
+
+
 def test_tenant_task_applies_tenant_runtime(monkeypatch):
     """A background job must run with its own tenant's trace policy, not
     another tenant's and not a process-global default."""

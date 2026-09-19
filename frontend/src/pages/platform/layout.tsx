@@ -5,6 +5,7 @@ import {
   BarChart3,
   Building2,
   Cpu,
+  HardDrive,
   Flag,
   Inbox,
   MessageSquare,
@@ -30,6 +31,7 @@ const navItems = [
   { to: "/platform/usage", labelKey: "platformNav.usage", icon: BarChart3, ready: true },
   { to: "/platform/issue-reports", labelKey: "platformNav.issueReports", icon: Flag, ready: true },
   { to: "/platform/llm-settings", labelKey: "platformNav.llmSettings", icon: Cpu, ready: true },
+  { to: "/platform/attachment-retention", labelKey: "Attachment retention", icon: HardDrive, ready: true },
   { to: "/platform/billing", labelKey: "platformNav.billing", icon: Receipt, ready: false },
 ];
 

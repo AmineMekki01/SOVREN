@@ -34,6 +34,13 @@ class PlatformLLMSettingsUpdate(BaseModel):
     vision_model_frontier: str | None = None
 
 
+class PlatformAttachmentRetentionOut(BaseModel):
+    tenant_id: uuid.UUID
+    tenant_name: str
+    retention_days: int
+    overdue_attachments: int
+
+
 class PlatformModelOption(BaseModel):
     """A selectable model, scoped to one of the two sovereignty profiles."""
 
