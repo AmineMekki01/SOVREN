@@ -29,6 +29,13 @@ async def _check_qdrant() -> dict:
 
         rag = get_rag_service()
         collections = await rag.qdrant.get_collections()
+        if rag.schema_error is not None:
+            return {
+                "status": "error",
+                "detail": "Knowledge collection schema mismatch",
+                "collection": rag.schema_error.collection_name,
+                "reasons": rag.schema_error.reasons,
+            }
         return {"status": "ok", "collections": len(collections.collections)}
     except Exception as exc:
         logger.warning("Qdrant health check failed: %s", exc)

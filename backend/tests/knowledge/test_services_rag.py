@@ -3,16 +3,47 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+
 import app.domains.knowledge.rag as rag_module
 import app.main as main_module
 from app.domains.knowledge.rag import (
     COLLECTION_NAME,
     DENSE_DIM,
+    INITIAL_COLLECTION_NAME,
+    KnowledgeCollectionSchemaMismatch,
     RAGService,
     RetrievedChunk,
     _extract_source_url,
     _merge_small_chunks,
 )
+
+
+def _collection_info(*, dense_dim=DENSE_DIM, sparse=True, int8=True, tenant_index=True):
+    """A complete Qdrant collection-info fixture for schema validation."""
+    dense = SimpleNamespace(size=dense_dim)
+    sparse_vectors = {"sparse": SimpleNamespace()} if sparse else {}
+    scalar = SimpleNamespace(
+        type=rag_module.models.ScalarType.INT8 if int8 else object()
+    )
+    tenant_params = SimpleNamespace(is_tenant=tenant_index)
+    tenant = SimpleNamespace(
+        data_type=rag_module.models.PayloadSchemaType.KEYWORD,
+        params=tenant_params,
+    )
+    return SimpleNamespace(
+        config=SimpleNamespace(
+            params=SimpleNamespace(vectors={"dense": dense}, sparse_vectors=sparse_vectors),
+            quantization_config=SimpleNamespace(scalar=scalar),
+        ),
+        payload_schema={"tenant_id": tenant} if tenant_index else {},
+    )
+
+
+def _aliases(target: str = "knowledge_v1"):
+    return SimpleNamespace(
+        aliases=[SimpleNamespace(alias_name=COLLECTION_NAME, collection_name=target)]
+    )
 
 
 def test_extract_source_url_found():
@@ -91,9 +122,12 @@ async def test_rag_embed_sparse_no_model():
 async def test_rag_ensure_collection_creates_new():
     with patch("app.domains.knowledge.rag.AsyncQdrantClient") as mock_qdrant_cls:
         client = mock_qdrant_cls.return_value
+        client.get_aliases = AsyncMock(return_value=SimpleNamespace(aliases=[]))
         client.collection_exists = AsyncMock(return_value=False)
         client.create_collection = AsyncMock()
         client.create_payload_index = AsyncMock()
+        client.update_collection_aliases = AsyncMock()
+        client.get_collection = AsyncMock(return_value=_collection_info())
 
         with patch("app.domains.knowledge.rag.ScalewayEmbeddings"), \
              patch("app.domains.knowledge.rag.tiktoken.get_encoding"):
@@ -101,26 +135,8 @@ async def test_rag_ensure_collection_creates_new():
             await svc.ensure_collection()
             client.create_collection.assert_called_once()
             call_kwargs = client.create_collection.call_args
-            assert call_kwargs.kwargs["collection_name"] == COLLECTION_NAME
-
-
-async def test_rag_ensure_collection_already_exists_with_dense():
-    with patch("app.domains.knowledge.rag.AsyncQdrantClient") as mock_qdrant_cls:
-        client = mock_qdrant_cls.return_value
-        client.collection_exists = AsyncMock(return_value=True)
-
-        dense = MagicMock()
-        dense.size = DENSE_DIM
-        mock_info = MagicMock()
-        mock_info.config.params.vectors = {"dense": dense}
-        client.get_collection = AsyncMock(return_value=mock_info)
-
-        with patch("app.domains.knowledge.rag.ScalewayEmbeddings"), \
-             patch("app.domains.knowledge.rag.tiktoken.get_encoding"):
-            svc = RAGService()
-            await svc.ensure_collection()
-            client.create_collection.assert_not_called()
-            assert svc._collection_ready is True
+            assert call_kwargs.kwargs["collection_name"] == INITIAL_COLLECTION_NAME
+            client.update_collection_aliases.assert_called_once()
 
 
 async def test_rag_retrieve_only_checks_collection_once_across_calls():
@@ -130,12 +146,8 @@ async def test_rag_retrieve_only_checks_collection_once_across_calls():
     this process (nothing else ever deletes/recreates the collection)."""
     with patch("app.domains.knowledge.rag.AsyncQdrantClient") as mock_qdrant_cls:
         client = mock_qdrant_cls.return_value
-        client.collection_exists = AsyncMock(return_value=True)
-        dense = MagicMock()
-        dense.size = DENSE_DIM
-        mock_info = MagicMock()
-        mock_info.config.params.vectors = {"dense": dense}
-        client.get_collection = AsyncMock(return_value=mock_info)
+        client.get_aliases = AsyncMock(return_value=_aliases())
+        client.get_collection = AsyncMock(return_value=_collection_info())
         client.query_points = AsyncMock(return_value=MagicMock(points=[]))
 
         with patch("app.domains.knowledge.rag.ScalewayEmbeddings") as mock_emb_cls:
@@ -149,68 +161,40 @@ async def test_rag_retrieve_only_checks_collection_once_across_calls():
                 await svc.retrieve("first query")
                 await svc.retrieve("second query")
 
-        assert client.collection_exists.call_count == 1
+        assert client.get_aliases.call_count == 1
         assert client.get_collection.call_count == 1
         assert client.query_points.call_count == 2
 
 
-async def test_rag_ensure_collection_recreates_on_dimension_change():
-    """A collection whose vector size differs from DENSE_DIM must be rebuilt.
-
-    `ensure_collection` used to return as soon as it saw a vector *named*
-    'dense', without comparing its size — so a dimension change left the stale
-    collection in place and every insert then failed deep inside Qdrant, far
-    from the cause.
-
-    The guard is a single `if existing_dim == DENSE_DIM: return`, which reads
-    as redundant; this is what stops it being removed. The size below is
-    deliberately just "not DENSE_DIM" — the point is any mismatch, not the
-    particular value we happened to migrate away from.
-    """
+async def test_rag_ensure_collection_reports_dimension_mismatch_without_delete():
     with patch("app.domains.knowledge.rag.AsyncQdrantClient") as mock_qdrant_cls:
         client = mock_qdrant_cls.return_value
-        client.collection_exists = AsyncMock(return_value=True)
-
-        dense = MagicMock()
-        dense.size = DENSE_DIM // 2
-        mock_info = MagicMock()
-        mock_info.config.params.vectors = {"dense": dense}
-        client.get_collection = AsyncMock(return_value=mock_info)
+        client.get_aliases = AsyncMock(return_value=_aliases())
+        client.get_collection = AsyncMock(return_value=_collection_info(dense_dim=DENSE_DIM // 2))
         client.delete_collection = AsyncMock()
-        client.create_collection = AsyncMock()
-        client.create_payload_index = AsyncMock()
 
         with patch("app.domains.knowledge.rag.ScalewayEmbeddings"), \
              patch("app.domains.knowledge.rag.tiktoken.get_encoding"):
             svc = RAGService()
-            await svc.ensure_collection()
-            client.delete_collection.assert_called_once()
-            client.create_collection.assert_called_once()
-            assert client.create_collection.call_args.kwargs[
-                "vectors_config"]["dense"].size == DENSE_DIM
+            with pytest.raises(KnowledgeCollectionSchemaMismatch, match="dimension"):
+                await svc.ensure_collection()
+            client.delete_collection.assert_not_called()
+            assert svc.schema_error is not None
 
 
-async def test_rag_ensure_collection_old_schema_recreates():
+async def test_rag_ensure_collection_reports_missing_sparse_schema_without_delete():
     with patch("app.domains.knowledge.rag.AsyncQdrantClient") as mock_qdrant_cls:
         client = mock_qdrant_cls.return_value
-        client.collection_exists = AsyncMock(return_value=True)
-
-        mock_info = MagicMock()
-        mock_vectors = MagicMock()
-        del mock_vectors.get
-        mock_vectors.size = DENSE_DIM
-        mock_info.config.params.vectors = mock_vectors
-        client.get_collection = AsyncMock(return_value=mock_info)
+        client.get_aliases = AsyncMock(return_value=_aliases())
+        client.get_collection = AsyncMock(return_value=_collection_info(sparse=False))
         client.delete_collection = AsyncMock()
-        client.create_collection = AsyncMock()
-        client.create_payload_index = AsyncMock()
 
         with patch("app.domains.knowledge.rag.ScalewayEmbeddings"), \
              patch("app.domains.knowledge.rag.tiktoken.get_encoding"):
             svc = RAGService()
-            await svc.ensure_collection()
-            client.delete_collection.assert_called_once()
-            client.create_collection.assert_called_once()
+            with pytest.raises(KnowledgeCollectionSchemaMismatch, match="sparse"):
+                await svc.ensure_collection()
+            client.delete_collection.assert_not_called()
 
 
 async def test_rag_ingest_document_empty_content():

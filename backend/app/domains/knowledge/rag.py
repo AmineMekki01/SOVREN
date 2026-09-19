@@ -58,12 +58,85 @@ def _get_tokenizer() -> tiktoken.Encoding:
 
 logger = logging.getLogger(__name__)
 
-COLLECTION_NAME = "company_knowledge"
+COLLECTION_NAME = "knowledge_active"
+INITIAL_COLLECTION_NAME = "knowledge_v1"
 DENSE_DIM = EMBED_DIM
 TOP_K = 10
 RERANK_TOP_K = 5
 MIN_CHUNK_TOKENS = 800
 MAX_CHUNK_TOKENS = 1100
+
+
+@dataclass(frozen=True, slots=True)
+class KnowledgeCollectionSchema:
+    """The non-negotiable Qdrant schema for tenant knowledge points."""
+
+    dense_dim: int = DENSE_DIM
+    sparse_vector_name: str = "sparse"
+    dense_vector_name: str = "dense"
+    tenant_payload_key: str = TENANT_KEY
+
+
+EXPECTED_COLLECTION_SCHEMA = KnowledgeCollectionSchema()
+
+
+class KnowledgeCollectionSchemaMismatch(RuntimeError):
+    """A deployed index is incompatible and must be reindexed by an operator.
+
+    This is deliberately not repaired by startup.  Recreating a shared
+    collection here used to delete every tenant's knowledge silently.
+    """
+
+    def __init__(self, collection_name: str, reasons: list[str]) -> None:
+        self.collection_name = collection_name
+        self.reasons = reasons
+        super().__init__(
+            f"Knowledge collection {collection_name!r} has an incompatible schema: "
+            + "; ".join(reasons)
+        )
+
+
+def _collection_schema_mismatches(info: Any) -> list[str]:
+    """Return every incompatible schema detail without changing Qdrant."""
+    reasons: list[str] = []
+    params = getattr(getattr(info, "config", None), "params", None)
+    vectors = getattr(params, "vectors", None)
+    dense = vectors.get(EXPECTED_COLLECTION_SCHEMA.dense_vector_name) if hasattr(vectors, "get") else None
+    if dense is None:
+        reasons.append(f"missing named {EXPECTED_COLLECTION_SCHEMA.dense_vector_name!r} vector")
+    elif getattr(dense, "size", None) != EXPECTED_COLLECTION_SCHEMA.dense_dim:
+        reasons.append(
+            f"dense vector dimension is {getattr(dense, 'size', None)}, "
+            f"expected {EXPECTED_COLLECTION_SCHEMA.dense_dim}"
+        )
+
+    sparse_vectors = getattr(params, "sparse_vectors", None)
+    sparse = (
+        sparse_vectors.get(EXPECTED_COLLECTION_SCHEMA.sparse_vector_name)
+        if hasattr(sparse_vectors, "get")
+        else None
+    )
+    if sparse is None:
+        reasons.append(f"missing named {EXPECTED_COLLECTION_SCHEMA.sparse_vector_name!r} sparse vector")
+
+    quantization = getattr(getattr(info, "config", None), "quantization_config", None)
+    scalar = getattr(quantization, "scalar", None)
+    if getattr(scalar, "type", None) != models.ScalarType.INT8:
+        reasons.append("missing int8 scalar quantization")
+
+    payload_schema = getattr(info, "payload_schema", None)
+    tenant_index = (
+        payload_schema.get(EXPECTED_COLLECTION_SCHEMA.tenant_payload_key)
+        if hasattr(payload_schema, "get")
+        else None
+    )
+    tenant_params = getattr(tenant_index, "params", None)
+    if (
+        getattr(tenant_index, "data_type", None) != models.PayloadSchemaType.KEYWORD
+        or not getattr(tenant_params, "is_tenant", False)
+    ):
+        reasons.append("missing tenant keyword payload index")
+    return reasons
 
 
 def _merge_small_chunks(
@@ -148,7 +221,7 @@ class RetrievedChunk:
 
 
 class RAGService:
-    def __init__(self) -> None:
+    def __init__(self, *, collection_name: str = COLLECTION_NAME) -> None:
         self._raw_qdrant = AsyncQdrantClient(
             url=settings.qdrant_url, check_compatibility=False
         )
@@ -160,6 +233,16 @@ class RAGService:
         self._sparse_available: bool | None = None
         self._local_reranker: Any | None = None
         self._collection_ready = False
+        self._collection_name = collection_name
+        self._schema_error: KnowledgeCollectionSchemaMismatch | None = None
+
+    @property
+    def collection_name(self) -> str:
+        return self._collection_name
+
+    @property
+    def schema_error(self) -> KnowledgeCollectionSchemaMismatch | None:
+        return self._schema_error
 
     def _token_length(self, text: str) -> int:
         """Count tokens using the model-aware tokenizer."""
@@ -229,41 +312,74 @@ class RAGService:
         - dense: semantic embeddings (Scaleway qwen3-embedding-8b, 2048d)
         - sparse: keyword BM25-style sparse embeddings via fastembed Qdrant/bm25
 
-        If the collection exists but was created with an old unnamed vector
-        schema, it is dropped and recreated.
-
-        Caches success on this instance (_collection_ready) since nothing
-        outside this method ever deletes or recreates the collection at
-        runtime -- callers on the hot path (retrieve) should check that flag
-        first rather than re-verifying with Qdrant on every call.
+        A mismatched collection is never deleted or recreated.  Instead this
+        raises ``KnowledgeCollectionSchemaMismatch`` so readiness reports a
+        clear operator action: create a new version, reindex, validate, then
+        atomically move the alias.
         """
-        exists = await _qdrant_retry(self.qdrant.collection_exists, COLLECTION_NAME)
-        if exists:
-            info = await _qdrant_retry(self.qdrant.get_collection, COLLECTION_NAME)
-            vectors = info.config.params.vectors
+        if self._collection_ready:
+            return
 
-            if vectors is not None and hasattr(vectors, "get") and vectors.get("dense"):
-                existing_dim = getattr(vectors["dense"], "size", None)
-                if existing_dim == DENSE_DIM:
-                    self._collection_ready = True
-                    return
-                logger.warning(
-                    "Collection %s is %s-dim but the code expects %s. Recreating — "
-                    "ALL EMBEDDINGS WILL BE LOST AND MUST BE REINDEXED.",
-                    COLLECTION_NAME,
-                    existing_dim,
-                    DENSE_DIM,
-                )
-            else:
-                logger.warning(
-                    "Collection %s has an unrecognised vector schema. Recreating.",
-                    COLLECTION_NAME,
-                )
-            await _qdrant_retry(self.qdrant.delete_collection, COLLECTION_NAME)
+        target = await self._alias_target()
+        if target is None:
+            target = await self._bootstrap_alias_target()
 
+        info = await _qdrant_retry(self._raw_qdrant.get_collection, target)
+        reasons = _collection_schema_mismatches(info)
+        if reasons:
+            error = KnowledgeCollectionSchemaMismatch(target, reasons)
+            self._schema_error = error
+            raise error
+
+        self._schema_error = None
+        self._collection_ready = True
+        logger.info("Qdrant knowledge alias %s targets %s", self.collection_name, target)
+
+    async def _alias_target(self) -> str | None:
+        aliases = await _qdrant_retry(self._raw_qdrant.get_aliases)
+        for alias in aliases.aliases:
+            if alias.alias_name == self.collection_name:
+                return alias.collection_name
+        return None
+
+    async def _bootstrap_alias_target(self) -> str:
+        """Create the initial versioned collection and its stable alias."""
+        if self.collection_name != COLLECTION_NAME:
+            # Explicit target collections are used only by future operator
+            # reindexing work and must already exist; never invent aliases.
+            exists = await _qdrant_retry(
+                self._raw_qdrant.collection_exists, self.collection_name
+            )
+            if not exists:
+                await self._create_collection(self.collection_name)
+            return self.collection_name
+
+        target = INITIAL_COLLECTION_NAME
+        initial_exists = await _qdrant_retry(
+            self._raw_qdrant.collection_exists, INITIAL_COLLECTION_NAME
+        )
+        if not initial_exists:
+            await self._create_collection(INITIAL_COLLECTION_NAME)
+
+        # This does not move, mutate, or delete data. It makes the current
+        # physical collection reachable under the stable application alias.
         await _qdrant_retry(
-            self.qdrant.create_collection,
-            collection_name=COLLECTION_NAME,
+            self._raw_qdrant.update_collection_aliases,
+            change_aliases_operations=[
+                models.CreateAliasOperation(
+                    create_alias=models.CreateAlias(
+                        collection_name=target,
+                        alias_name=self.collection_name,
+                    )
+                )
+            ],
+        )
+        return target
+
+    async def _create_collection(self, collection_name: str) -> None:
+        await _qdrant_retry(
+            self._raw_qdrant.create_collection,
+            collection_name=collection_name,
             vectors_config={
                 "dense": models.VectorParams(
                     size=DENSE_DIM,
@@ -287,12 +403,11 @@ class RAGService:
         )
         await _qdrant_retry(
             self._raw_qdrant.create_payload_index,
-            collection_name=COLLECTION_NAME,
+            collection_name=collection_name,
             field_name=TENANT_KEY,
             field_schema=models.KeywordIndexParams(type="keyword", is_tenant=True),
         )
-        logger.info("Created Qdrant collection %s", COLLECTION_NAME)
-        self._collection_ready = True
+        logger.info("Created Qdrant knowledge collection %s", collection_name)
 
     async def ingest_document(
         self,
@@ -371,7 +486,7 @@ class RAGService:
                 )
             )
 
-        await _qdrant_retry(self.qdrant.upsert, collection_name=COLLECTION_NAME, points=points)
+        await _qdrant_retry(self.qdrant.upsert, collection_name=self.collection_name, points=points)
         return len(points)
 
     async def _rerank(
@@ -458,7 +573,7 @@ class RAGService:
             if sparse_available:
                 resp = await _qdrant_retry(
                     self.qdrant.query_points,
-                    collection_name=COLLECTION_NAME,
+                    collection_name=self.collection_name,
                     prefetch=[
                         models.Prefetch(
                             query=dense_query,
@@ -480,7 +595,7 @@ class RAGService:
             else:
                 resp = await _qdrant_retry(
                     self.qdrant.query_points,
-                    collection_name=COLLECTION_NAME,
+                    collection_name=self.collection_name,
                     prefetch=[
                         models.Prefetch(
                             query=dense_query,
@@ -533,7 +648,7 @@ class RAGService:
         while True:
             points, next_offset = await _qdrant_retry(
                 self.qdrant.scroll,
-                collection_name=COLLECTION_NAME,
+                collection_name=self.collection_name,
                 scroll_filter=models.Filter(
                     must=[
                         models.FieldCondition(
@@ -551,7 +666,7 @@ class RAGService:
             ids = [p.id for p in points]
             await _qdrant_retry(
                 self.qdrant.delete,
-                collection_name=COLLECTION_NAME,
+                collection_name=self.collection_name,
                 points_selector=models.PointIdsList(points=ids),
             )
             total_deleted += len(ids)
@@ -576,7 +691,7 @@ class RAGService:
         while True:
             points, next_offset = await _qdrant_retry(
                 self.qdrant.scroll,
-                collection_name=COLLECTION_NAME,
+                collection_name=self.collection_name,
                 scroll_filter=models.Filter(
                     must=[
                         models.FieldCondition(
@@ -598,7 +713,7 @@ class RAGService:
             ids = [p.id for p in points]
             await _qdrant_retry(
                 self.qdrant.delete,
-                collection_name=COLLECTION_NAME,
+                collection_name=self.collection_name,
                 points_selector=models.PointIdsList(points=ids),
             )
             total_deleted += len(ids)
@@ -619,7 +734,7 @@ class RAGService:
         while True:
             points, next_offset = await _qdrant_retry(
                 self.qdrant.scroll,
-                collection_name=COLLECTION_NAME,
+                collection_name=self.collection_name,
                 scroll_filter=models.Filter(
                     must=[
                         models.FieldCondition(
@@ -657,7 +772,7 @@ class RAGService:
         """
         points, _ = await _qdrant_retry(
             self.qdrant.scroll,
-            collection_name=COLLECTION_NAME,
+            collection_name=self.collection_name,
             scroll_filter=models.Filter(
                 must=[
                     models.FieldCondition(
