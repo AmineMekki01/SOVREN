@@ -12,6 +12,7 @@ it never survived back to the dispatch branch. run_execute_code() is the
 one real implementation; execute_code is a thin @tool wrapper around it
 that exists only so the LLM sees a bound tool schema to call."""
 import logging
+import re
 from typing import Annotated
 
 import httpx
@@ -21,10 +22,22 @@ from app.domains.agents.services.sandbox_client import call_sandbox
 
 logger = logging.getLogger(__name__)
 
+_MULTI_PANEL_CHART_CODE = re.compile(
+    r"\bmake_subplots\b|\bfacet_(?:row|col|col_wrap)\s*=",
+    re.IGNORECASE,
+)
+
 
 async def run_execute_code(code: str, dataframe_refs: list[dict]) -> tuple[str, dict]:
     """Returns (text_result, charts). text_result is the code's stdout, or
     a Python traceback/clean error message if it failed."""
+    if _MULTI_PANEL_CHART_CODE.search(code):
+        return (
+            "Execution rejected: charts in chat must be separate figures. "
+            "Create one Plotly figure and one save_chart call for each requested chart; "
+            "do not use subplots or facets.",
+            {},
+        )
     try:
         result = await call_sandbox(code=code, dataframe_refs=dataframe_refs)
     except httpx.HTTPError:

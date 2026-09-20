@@ -100,9 +100,42 @@ CHAT_SYSTEM_PROMPT = (
     "needed. Be genuine, thoughtful, and helpful."
 )
 
+_VISUAL_REQUEST = re.compile(
+    r"\b(?:chart|charts|graph|graphs|plot|plots|dashboard|visuali[sz](?:e|es|ed|ation)|"
+    r"visual|graphique|graphiques|visualisation|tableau de bord)\b",
+    re.IGNORECASE,
+)
+
+_DATA_ANALYSIS_VISUAL_CONTRACT = """
+
+## Required visual deliverables
+
+The user explicitly asked for visual analysis. Treat every requested chart as
+a required deliverable, not a suggestion. Before giving the final answer:
+
+1. Use `execute_code` to calculate the values and create the requested
+   Plotly figures. Do not substitute a text-only answer.
+2. Use one figure and one `save_chart(fig, id="...")` call per analytical
+   question. Never use `make_subplots`, facets, or multiple panels in a
+   single figure.
+3. Give every figure a specific title, meaningful axis labels and units, a
+   readable legend where relevant, and a sensible chronological or value
+   sort order.
+4. In the final answer, write a short heading and one or two plain-language
+   sentences explaining what each chart shows and why it matters, then place
+   exactly one `![descriptive title](chart:chart_id)` directly below it.
+5. Start with a brief key-takeaway section. Do not place all visuals in a
+   single gallery at the end. If a chart cannot be produced, say which one
+   failed and why rather than implying it was created.
+
+If a chart tool call returns an error, correct the code and retry before
+answering where possible.
+"""
 
 
-
+def _requests_visuals(text: str) -> bool:
+    """Whether the current user turn explicitly asks the analyst for visuals."""
+    return bool(_VISUAL_REQUEST.search(text))
 
 def _extract_and_record_tokens(
     response,
@@ -268,6 +301,8 @@ def _build_standard_agent_node(
                 break
 
         dynamic_prompt = prompt
+        if agent_type == "data_analysis" and _requests_visuals(last_user_msg):
+            dynamic_prompt += _DATA_ANALYSIS_VISUAL_CONTRACT
         if skills:
             skill_names = [s["name"] for s in skills]
             logger.info("Agent[%s] skills injected into prompt: %s", spec.slug, skill_names)

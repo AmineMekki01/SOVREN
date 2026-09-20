@@ -99,6 +99,28 @@ describe("MessageList", () => {
     expect(screen.getByText("You get 25 days per year.")).toBeInTheDocument();
   });
 
+  it("presents each saved chart in a titled report card", () => {
+    const messages: DisplayMessage[] = [
+      {
+        id: "m1",
+        role: "assistant",
+        content: "### Revenue trend\n\n![Revenue trend](chart:monthly_revenue)",
+        agent_id: "hr",
+        chart_data: {
+          monthly_revenue: {
+            data: [],
+            layout: { title: { text: "Monthly revenue" } },
+          },
+        },
+      },
+    ];
+
+    renderList({ messages });
+
+    expect(screen.getByTestId("chat-chart-monthly_revenue")).toBeInTheDocument();
+    expect(screen.getByText("Monthly revenue")).toBeInTheDocument();
+  });
+
   it("renders an error-status assistant message with a warning style", () => {
     const messages: DisplayMessage[] = [
       { id: "m1", role: "user", content: "What is the vacation policy?", agent_id: null },

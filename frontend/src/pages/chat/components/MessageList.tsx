@@ -76,6 +76,18 @@ function agentName(agents: Agent[], slug: string | null): string {
   return agents.find((a) => a.slug === slug)?.name ?? slug;
 }
 
+type SavedChart = { data: unknown[]; layout?: Record<string, unknown> };
+
+function savedChartTitle(chart: SavedChart, alt: string | undefined, chartId: string): string {
+  const title = chart.layout?.title;
+  if (typeof title === "string" && title.trim()) return title.trim();
+  if (title && typeof title === "object" && "text" in title) {
+    const text = (title as { text?: unknown }).text;
+    if (typeof text === "string" && text.trim()) return text.trim();
+  }
+  return alt?.trim() || chartId.replace(/[_-]+/g, " ");
+}
+
 const TOOL_STEP_KEYS: Record<string, string> = {
   web_search: "chat.messages.stepToolWebSearch",
   retrieve: "chat.messages.stepToolRetrieve",
@@ -398,16 +410,38 @@ function AssistantMessage({
           img: ({ src, alt }) => {
             const chartId = typeof src === "string" && src.startsWith("chart:") ? src.slice("chart:".length) : null;
             if (chartId) {
-              const chart = m.chart_data?.[chartId] as { data: unknown[]; layout: Record<string, unknown> } | undefined;
+              const chart = m.chart_data?.[chartId] as SavedChart | undefined;
               if (!chart) return null;
+              const title = savedChartTitle(chart, alt, chartId);
+              const savedMargin = chart.layout?.margin;
               return (
-                <Plot
-                  data={chart.data as any}
-                  layout={{ ...chart.layout, autosize: true }}
-                  useResizeHandler
-                  style={{ width: "100%", height: "400px" }}
-                  config={{ displaylogo: false }}
-                />
+                <div className="my-5 overflow-hidden rounded-xl border border-line bg-card" data-testid={`chat-chart-${chartId}`}>
+                  <div className="border-b border-line px-4 py-3">
+                    <p className="eyebrow">Chart</p>
+                    <p className="mt-1 text-sm font-semibold text-primary">{title}</p>
+                  </div>
+                  <div className="p-2 sm:p-4">
+                    <Plot
+                      data={chart.data as any}
+                      layout={{
+                        ...chart.layout,
+                        autosize: true,
+                        paper_bgcolor: "transparent",
+                        plot_bgcolor: "transparent",
+                        margin: {
+                          l: 48,
+                          r: 24,
+                          t: 36,
+                          b: 48,
+                          ...(savedMargin && typeof savedMargin === "object" ? savedMargin : {}),
+                        },
+                      }}
+                      useResizeHandler
+                      style={{ width: "100%", height: "400px" }}
+                      config={{ displaylogo: false, responsive: true }}
+                    />
+                  </div>
+                </div>
               );
             }
             return <img src={src} alt={alt} />;

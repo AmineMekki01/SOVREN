@@ -55,6 +55,26 @@ class ScriptedChatModel(BaseChatModel):
         return ChatResult(generations=[ChatGeneration(message=self._next_message())])
 
 
+async def test_explicit_visual_requests_activate_the_visual_delivery_contract():
+    assert graph_module._requests_visuals("Build a dashboard with charts and graphs")
+    assert graph_module._requests_visuals("Fais des graphiques mensuels")
+    assert not graph_module._requests_visuals("Summarise the monthly revenue")
+
+
+async def test_saved_charts_missing_from_model_text_are_appended_with_clear_headings():
+    content = chat_module._append_unreferenced_charts(
+        "## Key takeaways\nRevenue grew.",
+        {
+            "monthly_revenue": {"layout": {"title": {"text": "Monthly revenue"}}},
+            "segment_mix": {"layout": {"title": "Revenue by segment"}},
+        },
+    )
+    assert "## Charts" in content
+    assert "### Monthly revenue" in content
+    assert "![Monthly revenue](chart:monthly_revenue)" in content
+    assert "![Revenue by segment](chart:segment_mix)" in content
+
+
 @pytest.fixture
 async def data_analysis_env(monkeypatch, session_factory):
     monkeypatch.setattr(chat_module, "tenant_scoped_session", session_factory)
@@ -323,10 +343,11 @@ async def test_prompt_names_the_exact_dataframe_keys(
         res = await client.post(
             f"/api/chat/{convo['id']}/stream",
             headers=auth_headers,
-            json={"content": "analyse these", "agent": "data-analyst-test"},
+            json={"content": "Create separate charts for these datasets", "agent": "data-analyst-test"},
         )
     assert res.status_code == 200
 
     system_text = "\n".join(prompts)
     assert 'dataframes["df_1"] (customers.csv)' in system_text
     assert 'dataframes["df_2"] (orders.csv)' in system_text
+    assert "## Required visual deliverables" in system_text

@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 import uuid
 from datetime import UTC, datetime
 
@@ -59,6 +60,7 @@ _SPREADSHEET_MIMES = (
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 )
 
+_CHART_REFERENCE = re.compile(r"\]\(chart:([A-Za-z][A-Za-z0-9_-]{0,63})\)")
 
 def _spreadsheet_refs(attachments) -> list[dict]:
     """The subset of attachments the sandbox can load as dataframes."""
@@ -141,6 +143,40 @@ def _chunk_text(chunk) -> str:
                     parts.append(part.get("text", ""))
         return "".join(parts)
     return ""
+
+
+def _chart_display_title(chart_id: str, chart: object) -> str:
+    """Extract a safe, useful fallback heading from a Plotly chart payload."""
+    title: object = None
+    if isinstance(chart, dict):
+        layout = chart.get("layout")
+        if isinstance(layout, dict):
+            title = layout.get("title")
+    if isinstance(title, dict):
+        title = title.get("text")
+    if isinstance(title, str):
+        normalized = " ".join(title.split())
+        if normalized:
+            return normalized[:160]
+    return chart_id.replace("_", " ").replace("-", " ").title()
+
+
+def _append_unreferenced_charts(assistant_text: str, charts: dict) -> str:
+    """Never persist a generated chart that the user cannot see.
+
+    The model is instructed to place each chart beside its explanation. This
+    small fallback covers a model that successfully saved a chart but omitted
+    its markdown reference in the final text.
+    """
+    referenced = set(_CHART_REFERENCE.findall(assistant_text))
+    missing = [(chart_id, chart) for chart_id, chart in charts.items() if chart_id not in referenced]
+    if not missing:
+        return assistant_text
+    blocks = ["## Charts"]
+    for chart_id, chart in missing:
+        title = _chart_display_title(chart_id, chart)
+        blocks.append(f"### {title}\n\n![{title}](chart:{chart_id})")
+    return assistant_text.rstrip() + "\n\n" + "\n\n".join(blocks)
 
 
 def _describe_tool_call(tool_name: str, args: dict) -> str | None:
@@ -446,6 +482,9 @@ def _make_stream_response(
                             if text:
                                 assistant_text = clean_citations(text)
                                 break
+
+            if charts:
+                assistant_text = _append_unreferenced_charts(assistant_text, charts)
 
             if assistant_text:
                 logger.warning(

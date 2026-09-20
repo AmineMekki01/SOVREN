@@ -42,3 +42,17 @@ async def test_execute_code_returns_clean_message_when_sandbox_unreachable():
     ):
         result = await execute_code.ainvoke({"code": "print(1)", "task": "Print a number", "dataframe_refs": []})
         assert "unavailable" in result.lower()
+
+
+async def test_execute_code_rejects_multi_panel_charts_before_the_sandbox():
+    from app.domains.agents.tools_analysis import execute_code
+
+    with patch("app.domains.agents.tools_analysis.call_sandbox", new=AsyncMock()) as call_sandbox:
+        result = await execute_code.ainvoke({
+            "code": "from plotly.subplots import make_subplots\nfig = make_subplots(rows=2, cols=1)",
+            "task": "Build a dashboard",
+            "dataframe_refs": [],
+        })
+
+    assert "separate figures" in result
+    call_sandbox.assert_not_awaited()
