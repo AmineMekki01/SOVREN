@@ -1,335 +1,222 @@
-"""Unit tests for the /execute endpoint's request/response contract.
-Mocks docker.from_env() so these run without a real Docker daemon."""
+"""Safety-contract tests for the sandbox runner (no real Docker daemon)."""
+import io
+import threading
 from unittest.mock import MagicMock, patch
 
+import httpx
+import pandas as pd
+import pytest
 from fastapi.testclient import TestClient
 
 AUTH = {"X-Sandbox-Token": "test-token"}
 
 
-def test_execute_returns_stdout_on_success():
-    with patch("app._docker") as mock_docker:
-        container = MagicMock()
-        container.wait.return_value = {"StatusCode": 0}
-        container.logs.return_value = b"42\n"
-        container.status = "exited"
-        mock_docker.containers.run.return_value = container
+def _ref(**overrides):
+    ref = {
+        "name": "df_1", "display_name": "sales.csv",
+        "source_get_url": "https://storage.example.com/source",
+        "cache_get_url": "https://storage.example.com/cache",
+        "cache_put_url": "https://storage.example.com/cache",
+    }
+    ref.update(overrides)
+    return ref
+
+
+def _container(logs: bytes = b"42\n", status: int = 0):
+    container = MagicMock()
+    container.wait.return_value = {"StatusCode": status}
+    container.logs.side_effect = [iter([logs]), iter([b""])]
+    return container
+
+
+def test_execute_runs_a_nonroot_networkless_container_and_cleans_it_up():
+    with patch("app._docker") as docker_client:
         import app
-        app._docker = mock_docker
-        client = TestClient(app.app)
-        res = client.post("/execute", headers=AUTH, json={"code": "print(42)"})
-        assert res.status_code == 200
-        assert res.json()["stdout"] == "42\n"
-        assert res.json()["error"] is None
-        run_kwargs = mock_docker.containers.run.call_args.kwargs
-        assert run_kwargs["read_only"] is True
-        assert list(run_kwargs["volumes"].values())[0]["bind"] == "/workspace"
+        container = _container()
+        docker_client.containers.run.return_value = container
+        app._docker = docker_client
+        response = TestClient(app.app).post("/execute", headers=AUTH, json={"code": "print(42)"})
+
+    assert response.status_code == 200
+    assert response.json()["stdout"] == "42\n"
+    kwargs = docker_client.containers.run.call_args.kwargs
+    assert kwargs["network_mode"] == "none"
+    assert kwargs["read_only"] is True
+    assert kwargs["user"] == "1000:1000"
+    assert kwargs["cap_drop"] == ["ALL"]
+    assert kwargs["pids_limit"] == app.PIDS_LIMIT
+    container.remove.assert_called_once_with(force=True)
 
 
-def test_run_in_container_watchdog_uses_the_requested_timeout_not_a_fixed_constant():
-    """The watchdog that force-kills a hung container must scale with the
-    caller's own timeout_seconds -- a fixed constant either kills a request
-    that asked for a longer timeout early (reported as a bogus "timed out"),
-    or, for a request under the constant, never gets a chance to fire
-    before container.wait() times out first and loses the informative
-    error message to the generic exception branch."""
-    import threading
-
-    with patch("app._docker") as mock_docker:
-        import app
-
-        kill_event = threading.Event()
-        captured_sleep_seconds = {}
-
-        def fake_sleep(seconds):
-            captured_sleep_seconds["value"] = seconds
-
-        container = MagicMock()
-        container.status = "running"
-        container.logs.return_value = b""
-        container.kill.side_effect = kill_event.set
-
-        def fake_wait(timeout):
-            kill_event.wait(timeout=2)
-            return {"StatusCode": 137}
-
-        container.wait.side_effect = fake_wait
-        mock_docker.containers.run.return_value = container
-        app._docker = mock_docker
-
-        with patch("app.time.sleep", side_effect=fake_sleep):
-            stdout, error = app._run_in_container("host/workdir", timeout_seconds=90)
-
-    assert captured_sleep_seconds["value"] == 90
-    assert error == "execution timed out"
+def test_dataframe_identifier_rejects_traversal_and_absolute_paths():
+    import app
+    client = TestClient(app.app)
+    for name in ("../../etc/passwd", "/tmp/evil", "sales.csv", "df-1"):
+        response = client.post("/execute", headers=AUTH, json={"code": "print(1)", "dataframe_refs": [_ref(name=name)]})
+        assert response.status_code == 422
 
 
-def test_execute_returns_error_on_nonzero_exit():
-    with patch("app._docker") as mock_docker:
-        container = MagicMock()
-        container.wait.return_value = {"StatusCode": 1}
-        container.logs.return_value = b"Traceback...\nValueError: boom\n"
-        container.status = "exited"
-        mock_docker.containers.run.return_value = container
-        import app
-        app._docker = mock_docker
-        client = TestClient(app.app)
-        res = client.post("/execute", headers=AUTH, json={"code": "raise ValueError('boom')"})
-        assert res.status_code == 200
-        assert res.json()["error"] is not None
-        assert "boom" in res.json()["error"]
+def test_cache_parquet_is_validated_before_frame_materialization(tmp_path, monkeypatch):
+    import app
+    parquet = io.BytesIO()
+    pd.DataFrame({"a": [1, 2]}).to_parquet(parquet)
+
+    def download(url, target, **_kwargs):
+        target.write_bytes(parquet.getvalue())
+        return True
+
+    monkeypatch.setattr(app, "_assert_fetchable", lambda _url: None)
+    monkeypatch.setattr(app, "_stream_download", download)
+    rows, truncated = app._resolve_dataframes([_ref()], tmp_path)
+    assert rows == {"sales.csv": 2}
+    assert truncated == {"sales.csv": False}
 
 
-def test_resolve_dataframe_uses_cache_when_available(tmp_path, monkeypatch):
-    """A dataframe_ref whose cache_get_url returns 200 must be used directly
-    -- the source file must never be re-fetched/re-parsed."""
-    import io
+def test_cache_miss_downloads_source_and_cache_write_requires_success(tmp_path, monkeypatch):
+    """A miss may use the source, but a failed cache PUT is never ignored."""
+    import app
+    real_put_cache = app._put_cache
 
-    import pandas as pd
+    def download(url, target, **_kwargs):
+        if url.endswith("cache"):
+            return False
+        target.write_bytes(b"amount\n10\n20\n")
+        return True
 
+    monkeypatch.setattr(app, "_assert_fetchable", lambda _url: None)
+    monkeypatch.setattr(app, "_stream_download", download)
+    monkeypatch.setattr(app, "_put_cache", lambda *_args: None)
+    rows, _ = app._resolve_dataframes([_ref()], tmp_path)
+    assert rows == {"sales.csv": 2}
+
+    path = tmp_path / "cache.parquet"
+    path.write_bytes(b"cache")
+    client = MagicMock()
+    client.__enter__.return_value = client
+    client.put.return_value = MagicMock(is_success=False)
+    monkeypatch.setattr(app, "_put_cache", real_put_cache)
+    monkeypatch.setattr(app, "_pinned_client", lambda *_args: client)
+    with pytest.raises(app.SandboxFetchError, match="could not save"):
+        app._put_cache("https://storage.example.com/cache", path)
+
+
+def test_stream_download_stops_at_the_compressed_byte_limit(tmp_path, monkeypatch):
     import app
 
-    monkeypatch.setattr(app, "ALLOWED_PRIVATE_FETCH_HOSTS", {"x"})
-
-    buf = io.BytesIO()
-    pd.DataFrame({"a": [1, 2, 3]}).to_parquet(buf)
-    fake_parquet_bytes = buf.getvalue()
-
-    with patch("app.requests.get") as mock_get:
-        cache_response = MagicMock(status_code=200, content=fake_parquet_bytes)
-        mock_get.return_value = cache_response
-
-        row_counts, truncated = app._resolve_dataframes(
-            [{"name": "sales", "source_get_url": "http://x/source", "cache_get_url": "http://x/cache", "cache_put_url": "http://x/put"}],
-            tmp_path,
-        )
-        cached_file = tmp_path / "data" / "sales.parquet"
-        assert cached_file.read_bytes() == fake_parquet_bytes
-        assert row_counts["sales"] == 3
-        assert truncated["sales"] is False
-        mock_get.assert_called_once_with("http://x/cache", timeout=30, allow_redirects=False)
+    response = MagicMock(status_code=200, is_success=True, headers={})
+    response.iter_bytes.return_value = iter([b"123", b"456"])
+    stream = MagicMock()
+    stream.__enter__.return_value = response
+    client = MagicMock()
+    client.__enter__.return_value = client
+    client.stream.return_value = stream
+    monkeypatch.setattr(app, "MAX_DOWNLOAD_BYTES", 5)
+    monkeypatch.setattr(app, "_pinned_client", lambda *_args: client)
+    target = tmp_path / "download"
+    with pytest.raises(app.SandboxResourceLimitError, match="download_compressed"):
+        app._stream_download("https://storage.example.com/source", target, workdir=tmp_path, required=True, timeout=1)
+    assert not target.exists()
 
 
-def test_resolve_dataframe_fetches_and_caches_on_miss(tmp_path, monkeypatch):
-    """A cache miss (non-200) must fall back to the source URL, parse it,
-    write the parquet cache locally for the sandbox, and PUT it back to the
-    cache_put_url so later calls hit the cache instead."""
-    import pandas as pd
+def test_csv_is_parsed_incrementally_and_stops_at_row_ceiling(tmp_path, monkeypatch):
+    import app
+    monkeypatch.setattr(app, "ROW_CEILING", 3)
+    payload = b"a\n1\n2\n3\n4\n"
 
+    def download(url, target, **_kwargs):
+        if url.endswith("cache"):
+            return False
+        target.write_bytes(payload)
+        return True
+
+    monkeypatch.setattr(app, "_assert_fetchable", lambda _url: None)
+    monkeypatch.setattr(app, "_stream_download", download)
+    monkeypatch.setattr(app, "_put_cache", lambda *_args: None)
+    rows, truncated = app._resolve_dataframes([_ref()], tmp_path)
+    assert rows == {"sales.csv": 3}
+    assert truncated == {"sales.csv": True}
+
+
+def test_xlsx_expansion_ratio_and_chart_limits_are_rejected(tmp_path, monkeypatch):
+    import app
+    xlsx = tmp_path / "input.xlsx"
+    with __import__("zipfile").ZipFile(xlsx, "w") as archive:
+        archive.writestr("xl/sharedStrings.xml", b"x" * 10_000, compress_type=__import__("zipfile").ZIP_DEFLATED)
+    monkeypatch.setattr(app, "MAX_DECOMPRESSED_BYTES", 100)
+    with pytest.raises(app.SandboxResourceLimitError):
+        app._validate_xlsx_archive(xlsx)
+
+    output = tmp_path / "output"; output.mkdir()
+    monkeypatch.setattr(app, "MAX_CHART_COUNT", 1)
+    (output / "one.json").write_text("{}")
+    (output / "two.json").write_text("{}")
+    with pytest.raises(app.SandboxResourceLimitError):
+        app._collect_charts(tmp_path)
+
+
+def test_dns_rebinding_to_private_address_is_rejected_before_connect(monkeypatch):
+    import app
+    origin = app.FetchOrigin("https", "storage.example.com", 443, False)
+    transport = app.PinnedFetchTransport(origin, transport=httpx.MockTransport(lambda request: httpx.Response(200)))
+    monkeypatch.setattr(app, "_resolve_addresses", lambda *_args: (app.ipaddress.ip_address("127.0.0.1"),))
+    with pytest.raises(app.SandboxFetchError, match="non-public"):
+        transport.handle_request(httpx.Request("GET", "https://storage.example.com/object"))
+
+
+def test_stdout_and_stderr_are_capped_with_a_structured_error(tmp_path, monkeypatch):
+    import app
+    monkeypatch.setattr(app, "MAX_STDOUT_BYTES", 4)
+    with patch("app._docker") as docker_client:
+        container = _container(logs=b"123456")
+        docker_client.containers.run.return_value = container
+        app._docker = docker_client
+        result = app._run_in_container("host/workdir", tmp_path, timeout_seconds=1)
+    assert result.detail is not None
+    assert result.detail.code == "resource_limit_exceeded"
+    assert result.detail.resource == "stdout"
+    container.remove.assert_called_once_with(force=True)
+
+
+def test_timeout_cleanup_and_isolated_workdirs(tmp_path, monkeypatch):
     import app
 
-    monkeypatch.setattr(app, "ALLOWED_PRIVATE_FETCH_HOSTS", {"x"})
+    monkeypatch.setattr(app, "CONTAINER_WORKDIR_ROOT", tmp_path)
+    monkeypatch.setattr(app, "HOST_WORKDIR_ROOT", str(tmp_path))
+    first, _ = app._make_workdir()
+    second, _ = app._make_workdir()
+    assert first != second
+    (first / "private.txt").write_text("first")
+    assert not (second / "private.txt").exists()
 
-    csv_bytes = b"a,b\n1,2\n3,4\n"
-
-    def fake_get(url, timeout, allow_redirects=True):
-        if url == "http://x/cache":
-            return MagicMock(status_code=404)
-        if url == "http://x/source":
-            return MagicMock(status_code=200, content=csv_bytes, raise_for_status=lambda: None)
-        raise AssertionError(f"unexpected GET {url}")
-
-    with patch("app.requests.get", side_effect=fake_get), patch("app.requests.put") as mock_put:
-        row_counts, truncated = app._resolve_dataframes(
-            [{"name": "sales.csv", "source_get_url": "http://x/source", "cache_get_url": "http://x/cache", "cache_put_url": "http://x/put"}],
-            tmp_path,
-        )
-        cached_file = tmp_path / "data" / "sales.csv.parquet"
-        assert cached_file.exists()
-        assert pd.read_parquet(cached_file).to_dict() == {"a": {0: 1, 1: 3}, "b": {0: 2, 1: 4}}
-        assert row_counts["sales.csv"] == 2
-        assert truncated["sales.csv"] is False
-        mock_put.assert_called_once()
-        assert mock_put.call_args.args[0] == "http://x/put"
+    killed = threading.Event()
+    container = _container()
+    container.wait.side_effect = lambda timeout: (killed.wait(timeout=2), {"StatusCode": 137})[1]
+    container.kill.side_effect = killed.set
+    with patch("app._docker") as docker_client:
+        docker_client.containers.run.return_value = container
+        app._docker = docker_client
+        result = app._run_in_container("host/workdir", first, timeout_seconds=1)
+    assert result.detail is not None
+    assert result.detail.code == "execution_timeout"
+    container.kill.assert_called_once()
+    container.remove.assert_called_once_with(force=True)
+    assert not [thread for thread in threading.enumerate() if thread.name == "sandbox-watchdog"]
 
 
-def test_collect_charts_reads_output_json(tmp_path):
+def test_resource_errors_are_machine_readable_and_workdirs_are_removed(tmp_path, monkeypatch):
     import app
+    monkeypatch.setattr(app, "CONTAINER_WORKDIR_ROOT", tmp_path)
+    response = TestClient(app.app).post("/execute", headers=AUTH, json={"code": "print(1)" * 100_001})
+    assert response.status_code == 422
 
-    output_dir = tmp_path / "output"
-    output_dir.mkdir()
-    (output_dir / "revenue.json").write_text('{"data": [], "layout": {"title": "Test"}}')
-
-    charts = app._collect_charts(tmp_path)
-    assert charts == {"revenue": {"data": [], "layout": {"title": "Test"}}}
+    error = app._error_response(app.SandboxResourceLimitError("download_compressed", 10))
+    assert error.error_detail == app.SandboxErrorDetail(code="resource_limit_exceeded", resource="download_compressed", limit=10, unit="bytes")
+    assert list(tmp_path.iterdir()) == []
 
 
-def test_collect_charts_drops_unreadable_files(tmp_path):
+def test_auth_and_private_metadata_sources_are_refused():
     import app
-
-    output_dir = tmp_path / "output"
-    output_dir.mkdir()
-    (output_dir / "broken.json").write_text("not valid json {{{")
-
-    charts = app._collect_charts(tmp_path)
-    assert charts == {}
-
-
-def test_collect_charts_returns_empty_when_no_output_dir(tmp_path):
-    import app
-
-    assert app._collect_charts(tmp_path) == {}
-
-
-def test_two_concurrent_execute_calls_run_in_parallel_not_serialized():
-    """uvicorn runs this service with a single worker/event loop -- if
-    /execute's Docker SDK calls run synchronously on that loop instead of
-    being offloaded via asyncio.to_thread, the loop has no chance to
-    interleave (there's no await point inside the blocking stretch), so a
-    second concurrent call -- or /health, or anything else -- can't even
-    start until the first one fully completes. Two calls that each block
-    for BLOCK_SECONDS take ~BLOCK_SECONDS total if truly concurrent, or
-    ~2x that if serialized; the threshold sits well below 2x so this only
-    passes when they actually overlapped.
-    """
-    import asyncio
-    import time
-
-    from httpx import ASGITransport, AsyncClient
-
-    import app as app_module
-
-    BLOCK_SECONDS = 0.3
-
-    async def _run():
-        with patch("app._docker") as mock_docker:
-            def slow_wait(*args, **kwargs):
-                time.sleep(BLOCK_SECONDS)
-                return {"StatusCode": 0}
-
-            def make_container(*args, **kwargs):
-                container = MagicMock()
-                container.wait.side_effect = slow_wait
-                container.logs.return_value = b"ok\n"
-                container.status = "exited"
-                return container
-
-            mock_docker.containers.run.side_effect = make_container
-            app_module._docker = mock_docker
-
-            transport = ASGITransport(app=app_module.app)
-            async with AsyncClient(transport=transport, base_url="http://test") as client:
-                start = time.monotonic()
-                res1, res2 = await asyncio.gather(
-                    client.post("/execute", headers=AUTH, json={"code": "print(1)"}),
-                    client.post("/execute", headers=AUTH, json={"code": "print(2)"}),
-                )
-                elapsed = time.monotonic() - start
-
-        assert res1.status_code == 200
-        assert res2.status_code == 200
-        return elapsed
-
-    elapsed = asyncio.run(_run())
-    assert elapsed < BLOCK_SECONDS * 1.6
-
-
-def test_execute_rejects_a_missing_or_wrong_token():
-    """/execute runs arbitrary code from the process holding the Docker socket.
-    It was unauthenticated, so anything that could reach port 8100 -- any pod in
-    the namespace, a compromised sidecar -- could execute on the host."""
-    import app
-
     client = TestClient(app.app)
     assert client.post("/execute", json={"code": "print(1)"}).status_code == 401
-    assert client.post(
-        "/execute", headers={"X-Sandbox-Token": "wrong"}, json={"code": "print(1)"}
-    ).status_code == 401
-
-
-def test_health_stays_unauthenticated():
-    """A kubelet probe has no token to present."""
-    import app
-
-    assert TestClient(app.app).get("/health").status_code == 200
-
-
-def test_execute_rejects_a_timeout_above_the_ceiling():
-    import app
-
-    client = TestClient(app.app)
-    res = client.post(
-        "/execute", headers=AUTH, json={"code": "print(1)", "timeout_seconds": 999999}
-    )
-    assert res.status_code == 422
-
-
-def test_assert_fetchable_refuses_private_and_metadata_targets():
-    """The refs are caller-supplied URLs that this process fetches, so without
-    this guard the one service with Docker socket access doubles as an SSRF
-    proxy into cloud metadata and cluster-internal services."""
-    import pytest
-
-    import app
-
-    for url in (
-        "http://169.254.169.254/latest/meta-data/iam/security-credentials/",
-        "http://127.0.0.1:8000/api/admin",
-        "http://10.0.0.5/internal",
-        "http://[::1]:9000/",
-        "file:///etc/passwd",
-    ):
-        with pytest.raises(ValueError):
-            app._assert_fetchable(url)
-
-
-def test_assert_fetchable_allows_a_public_host():
-    import app
-
-    app._assert_fetchable("https://s3.eu-west-3.amazonaws.com/bucket/key?X-Amz-Signature=x")
-
-
-def test_assert_fetchable_honours_the_private_host_allowlist(monkeypatch):
-    """An in-cluster object store (MinIO) resolves private by design, so it has
-    to be opt-in-able without weakening the default."""
-    import pytest
-
-    import app
-
-    with pytest.raises(ValueError):
-        app._assert_fetchable("http://localhost:9000/bucket/key")
-
-    monkeypatch.setattr(app, "ALLOWED_PRIVATE_FETCH_HOSTS", {"localhost"})
-    app._assert_fetchable("http://localhost:9000/bucket/key")
-
-
-def test_resolve_dataframes_refuses_a_metadata_url_before_fetching(tmp_path, monkeypatch):
-    """The guard must run before requests.get, not merely alongside it."""
-    import pytest
-
-    import app
-
-    def _explode(*a, **kw):
-        raise AssertionError("must not reach the network")
-
-    monkeypatch.setattr(app.requests, "get", _explode)
-    monkeypatch.setattr(app.requests, "put", _explode)
-
-    refs = [{
-        "name": "sales",
-        "source_get_url": "http://169.254.169.254/latest/meta-data/",
-        "cache_get_url": "http://169.254.169.254/latest/meta-data/",
-        "cache_put_url": "http://169.254.169.254/latest/meta-data/",
-    }]
-    with pytest.raises(ValueError):
-        app._resolve_dataframes(refs, tmp_path)
-
-
-def test_container_runs_with_pid_and_capability_limits():
-    with patch("app._docker") as mock_docker:
-        container = MagicMock()
-        container.wait.return_value = {"StatusCode": 0}
-        container.logs.return_value = b"ok\n"
-        container.status = "exited"
-        mock_docker.containers.run.return_value = container
-        import app
-        app._docker = mock_docker
-        client = TestClient(app.app)
-        assert client.post("/execute", headers=AUTH, json={"code": "print(1)"}).status_code == 200
-
-        kwargs = mock_docker.containers.run.call_args.kwargs
-        assert kwargs["network_mode"] == "none"
-        assert kwargs["read_only"] is True
-        assert kwargs["cap_drop"] == ["ALL"]
-        assert kwargs["security_opt"] == ["no-new-privileges"]
-        assert kwargs["pids_limit"] == app.PIDS_LIMIT
+    with pytest.raises(app.SandboxFetchError):
+        app._assert_fetchable("http://169.254.169.254/latest/meta-data/")

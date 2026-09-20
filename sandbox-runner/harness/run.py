@@ -4,6 +4,7 @@ network-disabled container: loads any parquet files staged at
 submitted script."""
 import sys
 import traceback
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -11,13 +12,36 @@ import pandas as pd
 DATA_DIR = Path("/workspace/data")
 SCRIPT_PATH = Path("/workspace/script.py")
 OUTPUT_DIR = Path("/workspace/output")
+MAX_CHART_COUNT = 10
+MAX_CHART_BYTES = 512 * 1024
+MAX_TOTAL_CHART_BYTES = 2 * 1024 * 1024
+CHART_ID = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
 
 
 def _make_save_chart():
     OUTPUT_DIR.mkdir(exist_ok=True)
+    saved_bytes = 0
+    saved_ids: set[str] = set()
 
     def save_chart(fig, id: str = "chart") -> None:
-        (OUTPUT_DIR / f"{id}.json").write_text(fig.to_json())
+        nonlocal saved_bytes
+        if not CHART_ID.fullmatch(id):
+            raise ValueError("chart id must be a simple identifier")
+        if id not in saved_ids and len(saved_ids) >= MAX_CHART_COUNT:
+            raise ValueError(f"chart count exceeds {MAX_CHART_COUNT}")
+        payload = fig.to_json()
+        payload_bytes = len(payload.encode("utf-8"))
+        if payload_bytes > MAX_CHART_BYTES:
+            raise ValueError(f"chart JSON exceeds {MAX_CHART_BYTES} bytes")
+        next_total = saved_bytes + payload_bytes
+        if id in saved_ids:
+            previous = (OUTPUT_DIR / f"{id}.json").stat().st_size
+            next_total -= previous
+        if next_total > MAX_TOTAL_CHART_BYTES:
+            raise ValueError(f"total chart JSON exceeds {MAX_TOTAL_CHART_BYTES} bytes")
+        (OUTPUT_DIR / f"{id}.json").write_text(payload, encoding="utf-8")
+        saved_ids.add(id)
+        saved_bytes = next_total
 
     return save_chart
 

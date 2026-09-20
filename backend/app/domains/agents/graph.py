@@ -42,6 +42,7 @@ from app.domains.agents.state import AgentState
 from app.domains.agents.services.sandbox_client import (
     MAX_EXECUTE_CALLS_PER_TURN,
     build_dataframe_refs,
+    dataframe_internal_ids,
     call_sandbox,
     resolve_s3_upload_client,
 )
@@ -287,15 +288,16 @@ def _build_standard_agent_node(
         if agent_type == "data_analysis" and pending_attachments:
             schema_summary = await run_schema_inspect(pending_attachments)
             frame_keys = ", ".join(
-                f'dataframes["{a["filename"]}"]' for a in pending_attachments
+                f'dataframes["{internal_id}"] ({attachment["filename"]})'
+                for internal_id, attachment in zip(dataframe_internal_ids(pending_attachments), pending_attachments, strict=True)
             )
             dynamic_prompt = dynamic_prompt + (
                 "\n\n## Uploaded Data Schema\n"
                 "The user uploaded spreadsheet(s). Here is their real structure -- "
                 "use these exact column names, never guess:\n\n"
                 f"{schema_summary}\n"
-                f"\nAccess the data as: {frame_keys}. The key is the filename "
-                "including its extension. `df` is bound only when exactly one "
+                f"\nAccess the data as: {frame_keys}. The key is the generated "
+                "dataframe ID, not the user filename. `df` is bound only when exactly one "
                 "file was uploaded; with more than one it is None.\n"
             )
         user_allowed = state.get("user_allowed_slugs")

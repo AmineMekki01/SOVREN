@@ -198,7 +198,8 @@ async def test_followup_turn_still_sees_the_conversations_spreadsheets(
 
     assert res.status_code == 200
     assert seen.get("refs"), "follow-up turn reached the sandbox with no dataframe_refs"
-    assert [r["name"] for r in seen["refs"]] == ["orders.csv"]
+    assert [r["name"] for r in seen["refs"]] == ["df_1"]
+    assert [r["display_name"] for r in seen["refs"]] == ["orders.csv"]
 
 
 async def test_regenerate_passes_the_conversations_spreadsheets(
@@ -260,12 +261,11 @@ async def test_regenerate_passes_the_conversations_spreadsheets(
 async def test_prompt_names_the_exact_dataframe_keys(
     client, auth_headers, data_analysis_env, session_factory, monkeypatch
 ):
-    """With more than one upload the sandbox binds `df` to None and exposes
-    the frames only as dataframes["<filename with extension>"]. The schema
-    block used to print "--- orders.csv ---" headers without ever stating the
-    access pattern, so the model guessed -- writing `df` or
-    dataframes["orders"] -- and burned retries until it gave up and told the
-    user the environment had not exposed the data."""
+    """Multiple uploads use generated dataframe IDs, never user filenames.
+
+    Displaying the generated access pattern prevents the model from guessing
+    and prevents an untrusted filename from becoming a filesystem key.
+    """
     import uuid as _uuid
 
     from sqlalchemy import select as _select
@@ -328,5 +328,5 @@ async def test_prompt_names_the_exact_dataframe_keys(
     assert res.status_code == 200
 
     system_text = "\n".join(prompts)
-    assert 'dataframes["customers.csv"]' in system_text, "prompt never states the real dataframe key"
-    assert 'dataframes["orders.csv"]' in system_text
+    assert 'dataframes["df_1"] (customers.csv)' in system_text
+    assert 'dataframes["df_2"] (orders.csv)' in system_text

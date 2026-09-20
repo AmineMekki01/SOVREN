@@ -22,15 +22,23 @@ def build_dataframe_refs(
     get_url/put_url: (bucket, key) -> presigned URL, injected so this stays
     pure and testable without real boto3 credentials."""
     refs = []
-    for att in attachments:
+    for index, att in enumerate(attachments, start=1):
         cache_key = derive_parquet_cache_key(att["s3_key"])
         refs.append({
-            "name": att["filename"],
+            # User filenames are display-only. The runner accepts only this
+            # generated identifier as a dataframe/filesystem key.
+            "name": f"df_{index}",
+            "display_name": att["filename"],
             "source_get_url": get_url(att["s3_bucket"], att["s3_key"]),
             "cache_get_url": get_url(att["s3_bucket"], cache_key),
             "cache_put_url": put_url(att["s3_bucket"], cache_key),
         })
     return refs
+
+
+def dataframe_internal_ids(attachments: list[dict]) -> list[str]:
+    """The stable keys exposed to agent-authored sandbox code."""
+    return [f"df_{index}" for index, _ in enumerate(attachments, start=1)]
 
 
 async def call_sandbox(code: str, dataframe_refs: list[dict], timeout_seconds: int = 30) -> dict:

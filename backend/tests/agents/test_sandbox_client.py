@@ -29,7 +29,8 @@ def test_build_dataframe_refs_shape():
     attachments = [{"id": "abc", "filename": "sales.xlsx", "s3_bucket": "b", "s3_key": "k/sales.xlsx"}]
     refs = build_dataframe_refs(attachments, get_url=lambda bucket, key: f"get://{bucket}/{key}", put_url=lambda bucket, key: f"put://{bucket}/{key}")
     assert refs == [{
-        "name": "sales.xlsx",
+        "name": "df_1",
+        "display_name": "sales.xlsx",
         "source_get_url": "get://b/k/sales.xlsx",
         "cache_get_url": "get://b/k/sales.xlsx.parsed.parquet",
         "cache_put_url": "put://b/k/sales.xlsx.parsed.parquet",

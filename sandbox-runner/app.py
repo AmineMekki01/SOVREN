@@ -1,29 +1,8 @@
-"""sandbox-runner: the only service with Docker socket access. Spawns one
-network-isolated container per /execute call, never touches S3 credentials
-or the database -- callers pass presigned URLs (see Task 2).
+"""Isolated, resource-bounded executor for dataframe analysis.
 
-Files go in/out of the sandboxed container via a bind-mounted scratch
-directory, not the Docker API's put_archive (put_archive refuses to write
-when the target container's rootfs is marked read-only, which conflicts
-with this service's deliberate --read-only + one-writable-scratch-mount
-security posture -- bind mounts are exempt from that restriction, which is
-the standard Docker pattern for this).
-
-sandbox-runner reaches the daemon over a mounted host socket, so it and the
-containers it spawns are siblings, not parent/child: a bind-mount source
-path must be a HOST path, not a path inside sandbox-runner's own container
-filesystem (the daemon resolves bind-mount sources against the host, not
-against sandbox-runner's view). CONTAINER_WORKDIR_ROOT and HOST_WORKDIR_ROOT
-below are therefore two different paths to the *same* underlying directory:
-CONTAINER_WORKDIR_ROOT is how this process reads/writes it (bind-mounted at
-/workdirs, see docker-compose.yml), HOST_WORKDIR_ROOT is how the daemon
-resolves it when told to bind-mount that directory into a sandboxed
-container.
-
-execute() owns the workdir's full lifecycle (create, populate, run, read
-outputs back, delete) rather than _run_in_container -- output collection
-(chart JSON files the code wrote) has to happen after the container exits
-but before the workdir is destroyed.
+The runner is the only service permitted to create Docker containers. Treat
+every URL, filename, byte stream, log line, and chart produced around that
+boundary as untrusted.
 """
 import asyncio
 import io
@@ -31,250 +10,445 @@ import ipaddress
 import json
 import logging
 import os
+import re
 import secrets
 import shutil
 import socket
 import threading
 import time
 import uuid
+import zipfile
+from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlsplit
 
 import docker
+import httpx
 import pandas as pd
-import requests
+import pyarrow.parquet as pq
 from fastapi import Depends, FastAPI, Header, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 logger = logging.getLogger(__name__)
 app = FastAPI(title="sandbox-runner")
-_docker = docker.from_env()
+_docker = docker.from_env(timeout=5)
 
 HARNESS_IMAGE = "sovren-analysis-harness:latest"
 CONTAINER_WORKDIR_ROOT = Path("/workdirs")
 HOST_WORKDIR_ROOT = os.environ["HOST_WORKDIR_ROOT"]
 SANDBOX_TOKEN = os.environ["SANDBOX_TOKEN"]
 
-
 MAX_TIMEOUT_SECONDS = int(os.environ.get("SANDBOX_MAX_TIMEOUT_SECONDS", "120"))
 MAX_CONCURRENT_EXECUTIONS = int(os.environ.get("SANDBOX_MAX_CONCURRENT", "4"))
 PIDS_LIMIT = int(os.environ.get("SANDBOX_PIDS_LIMIT", "256"))
-ALLOWED_PRIVATE_FETCH_HOSTS = {
-    h.strip().lower()
-    for h in os.environ.get("SANDBOX_ALLOWED_FETCH_HOSTS", "").split(",")
-    if h.strip()
-}
+MEMORY_LIMIT = os.environ.get("SANDBOX_MEMORY_LIMIT", "1g")
+MAX_WORKDIR_BYTES = int(os.environ.get("SANDBOX_MAX_WORKDIR_BYTES", str(256 * 1024 * 1024)))
+MAX_DOWNLOAD_BYTES = int(os.environ.get("SANDBOX_MAX_DOWNLOAD_BYTES", str(50 * 1024 * 1024)))
+MAX_DECOMPRESSED_BYTES = int(os.environ.get("SANDBOX_MAX_DECOMPRESSED_BYTES", str(200 * 1024 * 1024)))
+MAX_CACHE_PUT_BYTES = int(os.environ.get("SANDBOX_MAX_CACHE_PUT_BYTES", str(50 * 1024 * 1024)))
+MAX_STDOUT_BYTES = int(os.environ.get("SANDBOX_MAX_STDOUT_BYTES", str(256 * 1024)))
+MAX_STDERR_BYTES = int(os.environ.get("SANDBOX_MAX_STDERR_BYTES", str(256 * 1024)))
+MAX_CHART_COUNT = int(os.environ.get("SANDBOX_MAX_CHART_COUNT", "10"))
+MAX_CHART_BYTES = int(os.environ.get("SANDBOX_MAX_CHART_BYTES", str(512 * 1024)))
+MAX_TOTAL_CHART_BYTES = int(os.environ.get("SANDBOX_MAX_TOTAL_CHART_BYTES", str(2 * 1024 * 1024)))
+ROW_CEILING = int(os.environ.get("SANDBOX_MAX_ROWS", "200000"))
+CSV_CHUNK_ROWS = 10_000
+_IDENTIFIER = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
 
+ALLOWED_PRIVATE_FETCH_HOSTS = {
+    host.strip().rstrip(".").lower()
+    for host in os.environ.get("SANDBOX_ALLOWED_FETCH_HOSTS", "").split(",")
+    if host.strip()
+}
 _execution_slots = asyncio.Semaphore(MAX_CONCURRENT_EXECUTIONS)
 
 
-ROW_CEILING = 200_000
+class SandboxResourceLimitError(ValueError):
+    def __init__(self, resource: str, limit: int, unit: str = "bytes") -> None:
+        self.resource, self.limit, self.unit = resource, limit, unit
+        super().__init__(f"Sandbox {resource} limit exceeded ({limit} {unit}).")
+
+    @property
+    def code(self) -> str:
+        return "resource_limit_exceeded"
 
 
-async def require_token(x_sandbox_token: str = Header(default="")) -> None:
-    """Gate /execute on a shared secret the backend holds.
-
-    Deliberately not applied to /health, which has to answer an unauthenticated
-    kubelet probe. Compared with compare_digest so a wrong token can't be
-    recovered a byte at a time from response timing.
-    """
-    if not secrets.compare_digest(x_sandbox_token, SANDBOX_TOKEN):
-        raise HTTPException(status_code=401, detail="Invalid or missing sandbox token")
+class SandboxFetchError(ValueError):
+    def __init__(self, code: str, message: str) -> None:
+        self.code = code
+        super().__init__(message)
 
 
-def _assert_fetchable(url: str) -> None:
-    """Check if the URL is fetchable. Raises ValueError if not."""
-    parsed = urlparse(url)
-    if parsed.scheme not in ("http", "https"):
-        raise ValueError(f"sandbox fetch refused: unsupported scheme {parsed.scheme!r}")
-    host = parsed.hostname
-    if not host:
-        raise ValueError("sandbox fetch refused: URL has no host")
-    if host.lower() in ALLOWED_PRIVATE_FETCH_HOSTS:
-        return
-    try:
-        addresses = {info[4][0] for info in socket.getaddrinfo(host, None)}
-    except socket.gaierror as exc:
-        raise ValueError(f"sandbox fetch refused: cannot resolve {host!r}") from exc
-    for address in addresses:
-        ip = ipaddress.ip_address(address)
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
-            raise ValueError(
-                f"sandbox fetch refused: {host!r} resolves to non-public address {address}"
-            )
+class SandboxErrorDetail(BaseModel):
+    code: str
+    resource: str | None = None
+    limit: int | None = None
+    unit: str | None = None
 
 
 class DataframeRef(BaseModel):
+    # `name` is a generated safe ID, never a filename.
     name: str
-    source_get_url: str
-    cache_get_url: str
-    cache_put_url: str
+    display_name: str = Field(min_length=1, max_length=255)
+    source_get_url: str = Field(min_length=1, max_length=8192)
+    cache_get_url: str = Field(min_length=1, max_length=8192)
+    cache_put_url: str = Field(min_length=1, max_length=8192)
+
+    @field_validator("name")
+    @classmethod
+    def _internal_name_only(cls, value: str) -> str:
+        if not _IDENTIFIER.fullmatch(value):
+            raise ValueError("dataframe name must be a generated identifier")
+        return value
 
 
 class ExecuteRequest(BaseModel):
-    code: str
+    code: str = Field(min_length=1, max_length=100_000)
     timeout_seconds: int = Field(default=30, ge=1, le=MAX_TIMEOUT_SECONDS)
-    dataframe_refs: list[DataframeRef] = []
+    dataframe_refs: list[DataframeRef] = Field(default_factory=list, max_length=25)
 
 
 class ExecuteResponse(BaseModel):
     stdout: str
     error: str | None = None
-    row_counts: dict[str, int] = {}
-    truncated: dict[str, bool] = {}
-    charts: dict[str, dict] = {}
+    error_detail: SandboxErrorDetail | None = None
+    row_counts: dict[str, int] = Field(default_factory=dict)
+    truncated: dict[str, bool] = Field(default_factory=dict)
+    charts: dict[str, dict] = Field(default_factory=dict)
 
 
-def _collect_charts(container_workdir: Path) -> dict[str, dict]:
-    """Reads back any /workspace/output/*.json files the code wrote via
-    save_chart(). A malformed/unreadable chart is dropped with a logged
-    warning rather than failing the whole execution."""
-    output_dir = container_workdir / "output"
-    if not output_dir.exists():
-        return {}
-    charts: dict[str, dict] = {}
-    for f in output_dir.glob("*.json"):
+async def require_token(x_sandbox_token: str = Header(default="")) -> None:
+    if not secrets.compare_digest(x_sandbox_token, SANDBOX_TOKEN):
+        raise HTTPException(status_code=401, detail="Invalid or missing sandbox token")
+
+
+def _canonical_hostname(hostname: str) -> str:
+    try:
+        return hostname.rstrip(".").encode("idna").decode("ascii").lower()
+    except UnicodeError as exc:
+        raise SandboxFetchError("invalid_source_url", "Sandbox fetch refused: invalid hostname.") from exc
+
+
+def _is_public(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    return address.is_global and not any((address.is_private, address.is_loopback, address.is_link_local, address.is_multicast, address.is_reserved, address.is_unspecified))
+
+
+def _resolve_addresses(hostname: str, port: int) -> tuple[ipaddress.IPv4Address | ipaddress.IPv6Address, ...]:
+    try:
+        records = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
+        addresses = {ipaddress.ip_address(record[4][0]) for record in records}
+    except (OSError, ValueError) as exc:
+        raise SandboxFetchError("unresolvable_source_host", "Sandbox fetch refused: hostname cannot be resolved.") from exc
+    if not addresses:
+        raise SandboxFetchError("unresolvable_source_host", "Sandbox fetch refused: hostname has no addresses.")
+    return tuple(sorted(addresses, key=lambda address: (address.version, address.packed)))
+
+
+@dataclass(frozen=True)
+class FetchOrigin:
+    scheme: str
+    hostname: str
+    port: int
+    private_host_allowed: bool
+
+
+def _fetch_origin(url: str) -> FetchOrigin:
+    try:
+        parsed = urlsplit(url)
+        hostname, port = parsed.hostname, parsed.port
+    except ValueError as exc:
+        raise SandboxFetchError("invalid_source_url", "Sandbox fetch refused: invalid URL.") from exc
+    if not hostname or parsed.username is not None or parsed.password is not None:
+        raise SandboxFetchError("invalid_source_url", "Sandbox fetch refused: URL host or credentials are invalid.")
+    hostname = _canonical_hostname(hostname)
+    private_host_allowed = hostname in ALLOWED_PRIVATE_FETCH_HOSTS
+    if parsed.scheme == "https":
+        effective_port = port or 443
+        if not private_host_allowed and effective_port != 443:
+            raise SandboxFetchError("invalid_source_url", "Sandbox fetch refused: public HTTPS must use port 443.")
+    elif parsed.scheme == "http" and private_host_allowed:
+        # Explicitly opted-in internal object stores (e.g. local MinIO) may use HTTP.
+        effective_port = port or 80
+    else:
+        raise SandboxFetchError("invalid_source_url", "Sandbox fetch refused: sources must use HTTPS.")
+    addresses = _resolve_addresses(hostname, effective_port)
+    if not private_host_allowed and any(not _is_public(address) for address in addresses):
+        raise SandboxFetchError("unsafe_source_host", "Sandbox fetch refused: source resolves to a non-public address.")
+    return FetchOrigin(parsed.scheme, hostname, effective_port, private_host_allowed)
+
+
+def _assert_fetchable(url: str) -> None:
+    """Validate before I/O. The transport repeats this at connect time and
+    pins the resulting IP, closing the DNS-rebinding window."""
+    _fetch_origin(url)
+
+
+class PinnedFetchTransport(httpx.BaseTransport):
+    """Connect to a just-validated IP while preserving Host and TLS SNI."""
+    def __init__(self, origin: FetchOrigin, transport: httpx.BaseTransport | None = None) -> None:
+        self.origin = origin
+        self.transport = transport or httpx.HTTPTransport(trust_env=False, retries=0)
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        request_host = _canonical_hostname(request.url.host)
+        request_port = request.url.port or (443 if request.url.scheme == "https" else 80)
+        if request.url.scheme != self.origin.scheme or request_host != self.origin.hostname or request_port != self.origin.port:
+            raise SandboxFetchError("unsafe_source_redirect", "Sandbox fetch refused: request changed origin.")
+        addresses = _resolve_addresses(self.origin.hostname, self.origin.port)
+        if not self.origin.private_host_allowed and any(not _is_public(address) for address in addresses):
+            raise SandboxFetchError("unsafe_source_host", "Sandbox fetch refused: source resolves to a non-public address.")
+        host_header = self.origin.hostname if self.origin.port in (80, 443) else f"{self.origin.hostname}:{self.origin.port}"
+        request.headers["host"] = host_header
+        request.url = request.url.copy_with(host=str(addresses[0]))
+        if self.origin.scheme == "https":
+            request.extensions["sni_hostname"] = self.origin.hostname
+        return self.transport.handle_request(request)
+
+    def close(self) -> None:
+        self.transport.close()
+
+
+def _pinned_client(url: str, timeout: float) -> httpx.Client:
+    return httpx.Client(transport=PinnedFetchTransport(_fetch_origin(url)), timeout=timeout, follow_redirects=False)
+
+
+def _workdir_size(workdir: Path) -> int:
+    total = 0
+    for path in workdir.rglob("*"):
         try:
-            charts[f.stem] = json.loads(f.read_text())
-        except (json.JSONDecodeError, OSError):
-            logger.warning("Dropping unreadable chart output: %s", f.name)
-    return charts
+            if path.is_file(): total += path.stat().st_size
+        except OSError:
+            continue
+    return total
 
 
-def _parse_to_dataframe(name: str, content: bytes) -> pd.DataFrame:
-    if name.lower().endswith((".xlsx", ".xls")):
-        return pd.read_excel(io.BytesIO(content))
-    return pd.read_csv(io.BytesIO(content))
+def _assert_workdir_quota(workdir: Path) -> None:
+    if _workdir_size(workdir) > MAX_WORKDIR_BYTES:
+        raise SandboxResourceLimitError("workdir_disk", MAX_WORKDIR_BYTES)
+
+
+def _stream_download(url: str, target: Path, *, workdir: Path, required: bool, timeout: float) -> bool:
+    """Stream a source/cache object to disk. False is only a cache miss."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with _pinned_client(url, timeout) as client, client.stream("GET", url) as response:
+            if response.status_code == 404 and not required: return False
+            if not response.is_success:
+                raise SandboxFetchError("source_download_failed", "Sandbox fetch failed to download a source.")
+            content_length = response.headers.get("content-length")
+            if content_length and int(content_length) > MAX_DOWNLOAD_BYTES:
+                raise SandboxResourceLimitError("download_compressed", MAX_DOWNLOAD_BYTES)
+            total = 0
+            with target.open("wb") as output:
+                for chunk in response.iter_bytes():
+                    total += len(chunk)
+                    if total > MAX_DOWNLOAD_BYTES:
+                        raise SandboxResourceLimitError("download_compressed", MAX_DOWNLOAD_BYTES)
+                    output.write(chunk)
+                    _assert_workdir_quota(workdir)
+        return True
+    except Exception:
+        target.unlink(missing_ok=True)
+        raise
+
+
+def _validate_parquet(path: Path) -> int:
+    try:
+        metadata = pq.ParquetFile(path).metadata
+    except Exception as exc:
+        raise SandboxFetchError("invalid_parquet_cache", "Sandbox cache contains invalid Parquet data.") from exc
+    if metadata.num_rows > ROW_CEILING:
+        raise SandboxResourceLimitError("parquet_rows", ROW_CEILING, "rows")
+    decompressed = sum(metadata.row_group(i).total_byte_size for i in range(metadata.num_row_groups))
+    if decompressed > MAX_DECOMPRESSED_BYTES:
+        raise SandboxResourceLimitError("parquet_decompressed", MAX_DECOMPRESSED_BYTES)
+    return metadata.num_rows
+
+
+def _validate_xlsx_archive(path: Path) -> None:
+    try:
+        with zipfile.ZipFile(path) as archive:
+            entries = archive.infolist()
+            if len(entries) > 1_000: raise SandboxResourceLimitError("xlsx_entries", 1_000, "entries")
+            compressed = sum(entry.compress_size for entry in entries)
+            uncompressed = sum(entry.file_size for entry in entries)
+    except zipfile.BadZipFile as exc:
+        raise SandboxFetchError("invalid_xlsx", "Sandbox source is not a valid XLSX archive.") from exc
+    if uncompressed > MAX_DECOMPRESSED_BYTES: raise SandboxResourceLimitError("xlsx_decompressed", MAX_DECOMPRESSED_BYTES)
+    if uncompressed and (compressed == 0 or uncompressed / compressed > 100):
+        raise SandboxFetchError("suspicious_xlsx", "Sandbox refused an XLSX with a suspicious expansion ratio.")
+
+
+def _parse_csv(path: Path) -> tuple[pd.DataFrame, bool]:
+    chunks: list[pd.DataFrame] = []
+    rows, truncated = 0, False
+    try:
+        for chunk in pd.read_csv(path, chunksize=CSV_CHUNK_ROWS):
+            remaining = ROW_CEILING - rows
+            if remaining <= 0:
+                truncated = True; break
+            if len(chunk) > remaining:
+                chunks.append(chunk.head(remaining)); rows += remaining; truncated = True; break
+            chunks.append(chunk); rows += len(chunk)
+    except Exception as exc:
+        raise SandboxFetchError("invalid_csv", "Sandbox could not parse the CSV source.") from exc
+    return (pd.concat(chunks, ignore_index=True) if chunks else pd.DataFrame()), truncated
+
+
+def _parse_source(path: Path, display_name: str) -> tuple[pd.DataFrame, bool]:
+    suffix = Path(display_name).suffix.lower()
+    if suffix == ".csv": return _parse_csv(path)
+    if suffix == ".xlsx": _validate_xlsx_archive(path)
+    if suffix not in {".xlsx", ".xls"}:
+        raise SandboxFetchError("unsupported_source_format", "Sandbox supports CSV, XLSX, and XLS data sources.")
+    try:
+        frame = pd.read_excel(path)
+    except Exception as exc:
+        raise SandboxFetchError("invalid_spreadsheet", "Sandbox could not parse the spreadsheet source.") from exc
+    return frame.head(ROW_CEILING), len(frame) > ROW_CEILING
+
+
+def _write_parquet(frame: pd.DataFrame, target: Path, workdir: Path) -> None:
+    buffer = io.BytesIO(); frame.to_parquet(buffer); payload = buffer.getvalue()
+    if len(payload) > MAX_CACHE_PUT_BYTES: raise SandboxResourceLimitError("parquet_cache", MAX_CACHE_PUT_BYTES)
+    target.write_bytes(payload); _assert_workdir_quota(workdir)
+
+
+def _put_cache(url: str, path: Path) -> None:
+    if path.stat().st_size > MAX_CACHE_PUT_BYTES: raise SandboxResourceLimitError("cache_put", MAX_CACHE_PUT_BYTES)
+    with path.open("rb") as payload, _pinned_client(url, 60) as client:
+        response = client.put(url, content=payload)
+    if not response.is_success: raise SandboxFetchError("cache_put_failed", "Sandbox could not save the dataframe cache.")
 
 
 def _resolve_dataframes(refs: list[dict], container_workdir: Path) -> tuple[dict[str, int], dict[str, bool]]:
-    """Fetch each ref's parquet cache if present, else fetch+parse the
-    original file and populate the cache. Writes {container_workdir}/data/
-    {name}.parquet for every ref -- never touches the network from inside
-    the isolated container, only from this (network-enabled) process.
-    Returns (row_counts, truncated) so callers can surface a truncation
-    note when a dataset exceeded ROW_CEILING."""
-    data_dir = container_workdir / "data"
-    data_dir.mkdir(parents=True, exist_ok=True)
-    row_counts: dict[str, int] = {}
-    truncated: dict[str, bool] = {}
-
+    data_dir = container_workdir / "data"; data_dir.mkdir(parents=True, exist_ok=True)
+    row_counts: dict[str, int] = {}; truncated: dict[str, bool] = {}
     for ref in refs:
-        for key in ("cache_get_url", "source_get_url", "cache_put_url"):
-            _assert_fetchable(ref[key])
-
+        for key in ("cache_get_url", "source_get_url", "cache_put_url"): _assert_fetchable(ref[key])
         target = data_dir / f"{ref['name']}.parquet"
-        cache_resp = requests.get(ref["cache_get_url"], timeout=30, allow_redirects=False)
-        if cache_resp.status_code == 200:
-            target.write_bytes(cache_resp.content)
-            cached_df = pd.read_parquet(target)
-            row_counts[ref["name"]] = len(cached_df)
-            truncated[ref["name"]] = len(cached_df) >= ROW_CEILING
-            continue
-
-        source_resp = requests.get(ref["source_get_url"], timeout=60, allow_redirects=False)
-        source_resp.raise_for_status()
-        df = _parse_to_dataframe(ref["name"], source_resp.content)
-        original_rows = len(df)
-        if original_rows > ROW_CEILING:
-            df = df.head(ROW_CEILING)
-        row_counts[ref["name"]] = len(df)
-        truncated[ref["name"]] = original_rows > ROW_CEILING
-        buf = io.BytesIO()
-        df.to_parquet(buf)
-        parquet_bytes = buf.getvalue()
-        target.write_bytes(parquet_bytes)
-        requests.put(ref["cache_put_url"], data=parquet_bytes, timeout=60, allow_redirects=False)
-
+        if _stream_download(ref["cache_get_url"], target, workdir=container_workdir, required=False, timeout=30):
+            row_counts[ref["display_name"]] = _validate_parquet(target); truncated[ref["display_name"]] = False; continue
+        source_path = data_dir / f"{ref['name']}.source"
+        _stream_download(ref["source_get_url"], source_path, workdir=container_workdir, required=True, timeout=60)
+        try:
+            frame, was_truncated = _parse_source(source_path, ref["display_name"])
+            _write_parquet(frame, target, container_workdir)
+        finally:
+            source_path.unlink(missing_ok=True)
+        _put_cache(ref["cache_put_url"], target)
+        row_counts[ref["display_name"]] = len(frame); truncated[ref["display_name"]] = was_truncated
     return row_counts, truncated
 
 
+def _collect_charts(container_workdir: Path) -> dict[str, dict]:
+    output_dir = container_workdir / "output"
+    if not output_dir.exists(): return {}
+    files = sorted(output_dir.glob("*.json"))
+    if len(files) > MAX_CHART_COUNT: raise SandboxResourceLimitError("chart_count", MAX_CHART_COUNT, "charts")
+    charts: dict[str, dict] = {}; total = 0
+    for file in files:
+        size = file.stat().st_size
+        if size > MAX_CHART_BYTES: raise SandboxResourceLimitError("chart_json", MAX_CHART_BYTES)
+        total += size
+        if total > MAX_TOTAL_CHART_BYTES: raise SandboxResourceLimitError("chart_total", MAX_TOTAL_CHART_BYTES)
+        try: charts[file.stem] = json.loads(file.read_text())
+        except (json.JSONDecodeError, OSError): logger.warning("Dropping malformed chart output id=%s", file.stem)
+    return charts
+
+
 def _make_workdir() -> tuple[Path, str]:
-    """Returns (container_side_path, host_side_path) for a fresh
-    per-execution scratch directory -- both point at the same directory."""
     name = f"sandbox-{uuid.uuid4().hex}"
-    container_path = CONTAINER_WORKDIR_ROOT / name
-    container_path.mkdir(parents=True, exist_ok=True)
-    host_path = f"{HOST_WORKDIR_ROOT}/{name}"
-    return container_path, host_path
+    container_path = CONTAINER_WORKDIR_ROOT / name; container_path.mkdir(parents=True, exist_ok=False)
+    return container_path, f"{HOST_WORKDIR_ROOT}/{name}"
 
 
-def _run_in_container(host_workdir: str, timeout_seconds: int) -> tuple[str, str | None]:
-    """Runs the harness image against an already-populated workdir. Does not
-    create or clean up the workdir -- that's execute()'s job, since it needs
-    to read output files back after this returns but before cleanup."""
+def _read_limited_logs(container, *, stdout: bool, limit: int) -> tuple[str, bool]:
+    chunks: list[bytes] = []; total = 0
+    stream = container.logs(stdout=stdout, stderr=not stdout, stream=True)
+    if isinstance(stream, bytes): stream = (stream,)
+    for chunk in stream:
+        total += len(chunk)
+        if total > limit:
+            chunks.append(chunk[:max(0, limit - (total - len(chunk)))])
+            return b"".join(chunks).decode("utf-8", errors="replace"), True
+        chunks.append(chunk)
+    return b"".join(chunks).decode("utf-8", errors="replace"), False
+
+
+@dataclass
+class RunResult:
+    stdout: str
+    error: str | None = None
+    detail: SandboxErrorDetail | None = None
+
+
+def _run_in_container(host_workdir: str, container_workdir: Path, timeout_seconds: int) -> RunResult:
     container = _docker.containers.run(
-        HARNESS_IMAGE,
-        detach=True,
-        network_mode="none",
-        mem_limit="1g",
-        nano_cpus=1_000_000_000,
-        read_only=True,
-        volumes={host_workdir: {"bind": "/workspace", "mode": "rw"}},
-        tmpfs={"/tmp": ""},
-        pids_limit=PIDS_LIMIT,
-        cap_drop=["ALL"],
-        security_opt=["no-new-privileges"],
+        HARNESS_IMAGE, detach=True, network_mode="none", mem_limit=MEMORY_LIMIT, nano_cpus=1_000_000_000,
+        read_only=True, volumes={host_workdir: {"bind": "/workspace", "mode": "rw"}},
+        tmpfs={"/tmp": "rw,noexec,nosuid,size=64m"}, pids_limit=PIDS_LIMIT, cap_drop=["ALL"],
+        security_opt=["no-new-privileges"], user="1000:1000",
+        log_config=docker.types.LogConfig(type="json-file", config={"max-size": "256k", "max-file": "1"}),
     )
+    stop = threading.Event(); state = {"timeout": False, "disk": False}
+    def watchdog() -> None:
+        deadline = time.monotonic() + timeout_seconds
+        while not stop.wait(0.2):
+            if time.monotonic() >= deadline: state["timeout"] = True
+            elif _workdir_size(container_workdir) > MAX_WORKDIR_BYTES: state["disk"] = True
+            else: continue
+            try: container.kill()
+            except docker.errors.NotFound: pass
+            return
+    watcher = threading.Thread(target=watchdog, name="sandbox-watchdog"); watcher.start()
     try:
-        killed = {"value": False}
-
-        def _watchdog():
-            time.sleep(timeout_seconds)
-            try:
-                container.reload()
-                if container.status == "running":
-                    killed["value"] = True
-                    container.kill()
-            except docker.errors.NotFound:
-                pass
-
-        watchdog = threading.Thread(target=_watchdog, daemon=True)
-        watchdog.start()
-
-        try:
-            result = container.wait(timeout=timeout_seconds + 5)
-            exit_code = result.get("StatusCode", 1)
-            logs = container.logs(stdout=True, stderr=True).decode("utf-8", errors="replace")
-        except Exception as exc:
-            return "", f"sandbox execution failed to complete: {exc}"
-
-        if killed["value"]:
-            return "", "execution timed out"
-        if exit_code != 0:
-            return "", logs
-        return logs, None
+        try: result = container.wait(timeout=timeout_seconds + 5)
+        except Exception:
+            try: container.kill()
+            except docker.errors.NotFound: pass
+            return RunResult("", "Sandbox execution timed out.", SandboxErrorDetail(code="execution_timeout", resource="execution_time", limit=timeout_seconds, unit="seconds"))
+        if state["timeout"]: return RunResult("", "Sandbox execution timed out.", SandboxErrorDetail(code="execution_timeout", resource="execution_time", limit=timeout_seconds, unit="seconds"))
+        if state["disk"]: return RunResult("", f"Sandbox workdir limit exceeded ({MAX_WORKDIR_BYTES} bytes).", SandboxErrorDetail(code="resource_limit_exceeded", resource="workdir_disk", limit=MAX_WORKDIR_BYTES, unit="bytes"))
+        stdout, stdout_limited = _read_limited_logs(container, stdout=True, limit=MAX_STDOUT_BYTES)
+        stderr, stderr_limited = _read_limited_logs(container, stdout=False, limit=MAX_STDERR_BYTES)
+        if stdout_limited or stderr_limited:
+            resource = "stdout" if stdout_limited else "stderr"; limit = MAX_STDOUT_BYTES if stdout_limited else MAX_STDERR_BYTES
+            return RunResult(stdout, f"Sandbox {resource} limit exceeded.", SandboxErrorDetail(code="resource_limit_exceeded", resource=resource, limit=limit, unit="bytes"))
+        if result.get("StatusCode", 1) != 0: return RunResult("", stderr or stdout or "Sandbox process failed.")
+        return RunResult(stdout)
     finally:
-        try:
-            container.remove(force=True)
-        except docker.errors.NotFound:
-            pass
+        stop.set(); watcher.join()
+        try: container.remove(force=True)
+        except docker.errors.NotFound: pass
+
+
+def _error_response(error: Exception) -> ExecuteResponse:
+    if isinstance(error, SandboxResourceLimitError):
+        return ExecuteResponse(stdout="", error=str(error), error_detail=SandboxErrorDetail(code=error.code, resource=error.resource, limit=error.limit, unit=error.unit))
+    if isinstance(error, SandboxFetchError): return ExecuteResponse(stdout="", error=str(error), error_detail=SandboxErrorDetail(code=error.code))
+    logger.exception("Sandbox execution setup failed")
+    return ExecuteResponse(stdout="", error="Sandbox could not prepare this execution.", error_detail=SandboxErrorDetail(code="sandbox_setup_failed"))
 
 
 @app.post("/execute", response_model=ExecuteResponse, dependencies=[Depends(require_token)])
 async def execute(body: ExecuteRequest) -> ExecuteResponse:
-    """Every blocking call below (network I/O, pandas parsing, Docker SDK
-    calls) runs in a thread via asyncio.to_thread -- uvicorn runs this
-    service with a single worker/event loop, so a synchronous call here
-    would freeze /health and every other in-flight request (including a
-    second user's concurrent tool call) for the duration of this one."""
-    async with _execution_slots:
-        return await _execute(body)
+    async with _execution_slots: return await _execute(body)
 
 
 async def _execute(body: ExecuteRequest) -> ExecuteResponse:
     container_workdir, host_workdir = _make_workdir()
     try:
-        Path(container_workdir, "script.py").write_text(body.code)
-        row_counts, truncated = {}, {}
+        (container_workdir / "script.py").write_text(body.code, encoding="utf-8"); _assert_workdir_quota(container_workdir)
+        row_counts: dict[str, int] = {}; truncated: dict[str, bool] = {}
         if body.dataframe_refs:
-            row_counts, truncated = await asyncio.to_thread(
-                _resolve_dataframes,
-                [r.model_dump() for r in body.dataframe_refs], container_workdir,
-            )
-        stdout, error = await asyncio.to_thread(_run_in_container, host_workdir, body.timeout_seconds)
+            row_counts, truncated = await asyncio.to_thread(_resolve_dataframes, [ref.model_dump() for ref in body.dataframe_refs], container_workdir)
+        result = await asyncio.to_thread(_run_in_container, host_workdir, container_workdir, body.timeout_seconds)
+        if result.error: return ExecuteResponse(stdout=result.stdout, error=result.error, error_detail=result.detail, row_counts=row_counts, truncated=truncated)
         charts = await asyncio.to_thread(_collect_charts, container_workdir)
-        return ExecuteResponse(stdout=stdout, error=error, row_counts=row_counts, truncated=truncated, charts=charts)
+        return ExecuteResponse(stdout=result.stdout, row_counts=row_counts, truncated=truncated, charts=charts)
+    except Exception as exc:
+        return _error_response(exc)
     finally:
         shutil.rmtree(container_workdir, ignore_errors=True)
 

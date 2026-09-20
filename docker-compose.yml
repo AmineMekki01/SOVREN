@@ -352,6 +352,8 @@ services:
 
   sandbox-runner:
     build: ./sandbox-runner
+    entrypoint: ["/bin/sh", "/app/docker-entrypoint.sh"]
+    command: ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8100"]
     environment:
       HOST_WORKDIR_ROOT: "${PROJECT_ROOT:?Set PROJECT_ROOT in .env to this repo's absolute path on the host}/sandbox-runner/.workdirs"
       SANDBOX_TOKEN: "${SANDBOX_TOKEN:?Set SANDBOX_TOKEN in .env (generate with: openssl rand -hex 32)}"
