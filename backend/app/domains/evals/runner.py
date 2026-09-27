@@ -101,7 +101,7 @@ def _get_ragas_llm(model_id: str):
     from ragas.llms import LangchainLLMWrapper
     llm = get_chat_model(model_id, temperature=0.0)
     raw = getattr(llm, "_model", llm)
-    raw.callbacks = [UsageMeterCallback(model_id)]
+    raw.callbacks = [UsageMeterCallback(model_id, operation="eval_judge")]
     return LangchainLLMWrapper(raw)
 
 

@@ -49,6 +49,7 @@ async def test_record_usage_attributes_to_the_current_context(record_spy):
     assert record_spy == [{
         "user_id": "u1", "agent_slug": "hr", "model": "gpt-4",
         "input_tokens": 5, "output_tokens": 3, "conversation_id": "c1",
+        "operation": "llm_call",
     }]
 
 
@@ -157,6 +158,7 @@ async def test_usage_meter_callback_records_wrapped_calls(record_spy):
     assert record_spy == [{
         "user_id": "u1", "agent_slug": "eval-agent", "model": "judge-model",
         "input_tokens": 20, "output_tokens": 4, "conversation_id": None,
+        "operation": "llm_call",
     }]
 
 

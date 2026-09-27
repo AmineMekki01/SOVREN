@@ -5,6 +5,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from app.domains.agents.catalogue import get_entry, is_available
 from app.domains.agents.content import as_text
 from app.domains.agents.llm import get_chat_model, resolve_internal_model
+from app.core.execution_context import record_usage_from_context
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +50,7 @@ async def generate_title(first_message: str) -> str:
         response = await llm.ainvoke(
             [SystemMessage(content=_TITLE_PROMPT), HumanMessage(content=first_message[:2000])]
         )
+        record_usage_from_context(response, model_id, operation="conversation_title")
         title = as_text(response.content).strip().strip('"').strip()
         return _truncate(title) if title else _truncate(first_message)
     except Exception:

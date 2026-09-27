@@ -50,6 +50,14 @@ async def call_sandbox(code: str, dataframe_refs: list[dict], timeout_seconds: i
             json={"code": code, "dataframe_refs": dataframe_refs, "timeout_seconds": timeout_seconds},
             headers={"X-Sandbox-Token": settings.sandbox_token},
         )
+        from app.domains.usage.services.token_tracker import record_unpriced_operation
+
+        await record_unpriced_operation(
+            operation="sandbox_execution",
+            provider="sandbox_runner",
+            model="sandbox-runner",
+            resource_unit="execution",
+        )
         resp.raise_for_status()
         return resp.json()
 

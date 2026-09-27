@@ -144,48 +144,71 @@ def derive_context(**overrides) -> ExecutionContext:
     return replace(base, **overrides)
 
 
-def record_token_usage(*, input_tokens: int, output_tokens: int, model: str,
-                       agent_slug: str | None = None,
-                       operation: str = "llm_call") -> None:
-    """Persist one provider call's token usage against the current context.
-    No-op outside a turn or when the call reported no tokens."""
+def record_token_usage(
+    *,
+    input_tokens: int,
+    output_tokens: int,
+    model: str,
+    agent_slug: str | None = None,
+    operation: str = "llm_call",
+    user_id: str | None = None,
+    conversation_id: str | None = None,
+) -> None:
+    """Queue one provider call's measured token usage for durable recording."""
     ctx = current_context()
     if ctx is None or (not input_tokens and not output_tokens):
         return
     from app.domains.agents.background import spawn_background
     from app.domains.usage.services.token_tracker import record_usage
 
+    resolved_user_id = user_id or ctx.user_id
+    resolved_conversation_id = conversation_id or ctx.conversation_id
     task = spawn_background(
         record_usage(
-            user_id=ctx.user_id,
+            user_id=resolved_user_id,
             agent_slug=agent_slug or ctx.agent_slug or "unknown",
             model=model,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
-            conversation_id=ctx.conversation_id,
+            conversation_id=resolved_conversation_id,
+            operation=operation,
         )
     )
     ctx.usage.track(
-        task, operation=operation, model=model,
-        input_tokens=input_tokens, output_tokens=output_tokens,
+        task,
+        operation=operation,
+        model=model,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
     )
 
 
-def record_usage_from_context(response, model_name: str,
-                              *, agent_slug: str | None = None,
-                              operation: str = "llm_call") -> None:
+def record_usage_from_context(
+    response,
+    model_name: str,
+    *,
+    agent_slug: str | None = None,
+    operation: str = "llm_call",
+    user_id: str | None = None,
+    conversation_id: str | None = None,
+) -> None:
     """Extract usage_metadata from a LangChain response and record it against
     the current execution context."""
     try:
         usage = getattr(response, "usage_metadata", None)
         if not usage:
+            metadata = getattr(response, "response_metadata", None) or {}
+            usage = metadata.get("token_usage") or metadata.get("usage")
+        if not usage:
             return
         record_token_usage(
-            input_tokens=usage.get("input_tokens", 0),
-            output_tokens=usage.get("output_tokens", 0),
+            input_tokens=usage.get("input_tokens", usage.get("prompt_tokens", 0)),
+            output_tokens=usage.get("output_tokens", usage.get("completion_tokens", 0)),
             model=model_name,
             agent_slug=agent_slug,
             operation=operation,
+            user_id=user_id,
+            conversation_id=conversation_id,
         )
     except Exception:
         logger.warning("Could not extract/record token usage for internal call", exc_info=True)
@@ -206,12 +229,20 @@ class UsageMeterCallback(AsyncCallbackHandler):
     Not attached globally -- call sites that already record from the response
     would double-count if it were."""
 
-    def __init__(self, model: str, *, agent_slug: str | None = None) -> None:
+    def __init__(
+        self,
+        model: str,
+        *,
+        agent_slug: str | None = None,
+        operation: str = "llm_call",
+    ) -> None:
         self._model = model
         self._agent_slug = agent_slug
+        self._operation = operation
 
     async def on_llm_end(self, response, **kwargs) -> None:
         try:
+            recorded = False
             for gens in getattr(response, "generations", []) or []:
                 for gen in gens:
                     usage = getattr(getattr(gen, "message", None), "usage_metadata", None)
@@ -221,8 +252,20 @@ class UsageMeterCallback(AsyncCallbackHandler):
                             output_tokens=usage.get("output_tokens", 0),
                             model=self._model,
                             agent_slug=self._agent_slug,
-                            operation="llm_call",
+                            operation=self._operation,
                         )
+                        recorded = True
+            if not recorded:
+                output = getattr(response, "llm_output", None) or {}
+                usage = output.get("token_usage") or output.get("usage")
+                if usage:
+                    record_token_usage(
+                        input_tokens=usage.get("input_tokens", usage.get("prompt_tokens", 0)),
+                        output_tokens=usage.get("output_tokens", usage.get("completion_tokens", 0)),
+                        model=self._model,
+                        agent_slug=self._agent_slug,
+                        operation=self._operation,
+                    )
         except Exception:
             logger.warning("Could not meter wrapped LLM call", exc_info=True)
 

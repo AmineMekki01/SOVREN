@@ -153,6 +153,12 @@ export default function PlatformUsage() {
           <SummaryCard icon={Building2} label={t("usage.tenantsWithUsage")} value={String(summary.by_tenant.length)} sub={periodLabel} />
         </div>
       )}
+      {summary && summary.unpriced_records > 0 && (
+        <div role="alert" className="flex items-center gap-2 rounded-lg border border-warning/30 bg-warning-soft px-4 py-3 text-sm text-warning">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          {t("usage.unpricedCostsWarning", { count: summary.unpriced_records })}
+        </div>
+      )}
 
       <div className="rounded-xl border border-line/60 bg-card p-5">
         <div className="flex items-center justify-between mb-4">
@@ -217,6 +223,46 @@ export default function PlatformUsage() {
                       </span>
                     </td>
                     <td className="py-2 text-right text-secondary">{row.requests}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="text-sm text-tertiary py-8 text-center">{t("usage.noDataForPeriod")}</p>
+        )}
+      </div>
+
+      <div className="rounded-xl border border-line/60 bg-card p-5">
+        <div className="mb-4 flex items-baseline justify-between gap-2">
+          <h3 className="text-sm font-semibold text-primary">{t("usage.byProvider")}</h3>
+          <span className="text-xs text-tertiary">{periodLabel}</span>
+        </div>
+        {summary && summary.by_provider.length > 0 ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs text-tertiary border-b border-line/60">
+                  <th className="pb-2 pr-4 font-medium">{t("usage.colProviderOperation")}</th>
+                  <th className="pb-2 pr-4 font-medium text-right">{t("usage.colRequests")}</th>
+                  <th className="pb-2 pr-4 font-medium text-right">{t("usage.colProviderCostUsd")}</th>
+                  <th className="pb-2 pr-4 font-medium text-right">{t("usage.colProviderCostEur")}</th>
+                  <th className="pb-2 font-medium text-right">{t("usage.colCredits")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {summary.by_provider.map((row) => (
+                  <tr key={`${row.provider}:${row.operation}:${row.billing_class}:${row.cost_status}`} className="border-b border-line/60 hover:bg-hover">
+                    <td className="py-2 pr-4">
+                      <span className="font-medium text-primary">{row.provider} / {row.operation}</span>
+                      <span className="ml-2 text-xs text-tertiary">{row.billing_class}</span>
+                      {row.cost_status === "unpriced" && <span className="ml-2 text-xs text-warning">{t("usage.unpricedStatus")}</span>}
+                      {row.cost_status === "free_tier" && <span className="ml-2 text-xs text-tertiary">{t("usage.freeTier")}</span>}
+                    </td>
+                    <td className="py-2 pr-4 text-right text-secondary">{row.requests}</td>
+                    <td className="py-2 pr-4 text-right text-secondary">{formatCost(row.provider_cost_usd)}</td>
+                    <td className="py-2 pr-4 text-right text-secondary">{formatEur(row.provider_cost_eur)}</td>
+                    <td className="py-2 text-right text-secondary">{row.credits}</td>
                   </tr>
                 ))}
               </tbody>

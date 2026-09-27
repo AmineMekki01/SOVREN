@@ -16,15 +16,22 @@ function makeSummary(overrides: Partial<PlatformUsageSummary> = {}): PlatformUsa
   return {
     total_tokens: 1_500_000,
     total_cost_usd: 42.5,
+    total_billed_cost_eur: 39.1,
     total_requests: 320,
     input_tokens: 1_000_000,
     output_tokens: 500_000,
     credits_used: 4250,
     credits_value_eur: 39.1,
+    unpriced_records: 0,
+    by_provider: [{
+      provider: "openai", operation: "agent_completion", billing_class: "managed", cost_status: "priced",
+      requests: 300, provider_cost_usd: 42.5, provider_cost_eur: 39.1,
+      billed_cost_eur: 78.2, credits: 7820, unpriced_records: 0,
+    }],
     by_tenant: [
       {
         tenant_id: "tenant-1", tenant_slug: "acme", tenant_name: "Acme Ltd",
-        tokens: 900_000, cost: 20, requests: 150, credits: 2000, credits_value_eur: 18.4,
+        tokens: 900_000, cost: 20, provider_cost_eur: 18.4, billed_cost_eur: 36.8, requests: 150, credits: 2000, credits_value_eur: 18.4,
       },
     ],
     ...overrides,
@@ -57,9 +64,10 @@ describe("PlatformUsagePage", () => {
     render(<PlatformUsagePage />);
 
     expect(await screen.findByText("1.50M")).toBeInTheDocument();
-    expect(screen.getByText("$42.50")).toBeInTheDocument();
+    expect(screen.getAllByText("$42.50").length).toBeGreaterThan(0);
     expect(screen.getByText("320")).toBeInTheDocument();
     expect(screen.getByText("Acme Ltd")).toBeInTheDocument();
+    expect(screen.getByText("openai / agent_completion")).toBeInTheDocument();
   });
 
   it("shows the Sovren-credit equivalent paired with the real cost, overall and per tenant", async () => {

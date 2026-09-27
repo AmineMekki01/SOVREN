@@ -6,20 +6,38 @@ export interface PlatformUsageByTenant {
   tenant_name: string;
   tokens: number;
   cost: number;
+  provider_cost_eur: number;
+  billed_cost_eur: number;
   requests: number;
   credits: number;
   credits_value_eur: number;
 }
 
+export interface PlatformUsageByProvider {
+  provider: string;
+  operation: string;
+  billing_class: string;
+  cost_status: string;
+  requests: number;
+  provider_cost_usd: number;
+  provider_cost_eur: number;
+  billed_cost_eur: number;
+  credits: number;
+  unpriced_records: number;
+}
+
 export interface PlatformUsageSummary {
   total_tokens: number;
   total_cost_usd: number;
+  total_billed_cost_eur: number;
   total_requests: number;
   input_tokens: number;
   output_tokens: number;
   credits_used: number;
   credits_value_eur: number;
+  unpriced_records: number;
   by_tenant: PlatformUsageByTenant[];
+  by_provider: PlatformUsageByProvider[];
 }
 
 export interface PlatformUsageTimeseriesPoint {

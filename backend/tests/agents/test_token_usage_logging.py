@@ -16,16 +16,13 @@ from app.core.execution_context import (
 from app.domains.agents.graph import _extract_and_record_tokens
 
 
-def test_extract_and_record_tokens_failure_logs_at_warning_not_debug(caplog):
+def test_extract_and_record_tokens_is_a_noop_outside_a_turn(caplog):
     response = SimpleNamespace(usage_metadata={"input_tokens": 5, "output_tokens": 3})
 
     with caplog.at_level("WARNING", logger="app.domains.agents.graph"):
         _extract_and_record_tokens(response, "chat", "gpt-4", None)
 
-    assert any(
-        record.levelname == "WARNING" and "Could not extract/record token usage" in record.message
-        for record in caplog.records
-    )
+    assert not caplog.records
 
 
 def test_record_usage_from_context_failure_logs_at_warning_not_debug(caplog):
@@ -44,31 +41,25 @@ def test_record_usage_from_context_failure_logs_at_warning_not_debug(caplog):
     )
 
 
-async def test_extract_and_record_tokens_holds_a_reference_via_spawn_background(monkeypatch):
-    """A bare asyncio.create_task(...) with no reference held can be
-    garbage-collected before it completes (per asyncio's own docs) -- these
-    tasks feed TokenUsage rows that drive tenant credit billing, so a GC'd
-    task here is a silent billing-accuracy gap. Must go through
-    spawn_background, which holds it in _BACKGROUND_TASKS until done."""
+def test_extract_and_record_tokens_forwards_agent_identity(monkeypatch):
     recorded = {}
 
-    async def fake_record_token_usage(**kwargs):
-        recorded.update(kwargs)
+    def fake_record_usage(response, model_name, **kwargs):
+        recorded.update(response=response, model=model_name, **kwargs)
 
-    monkeypatch.setattr(graph_module, "_record_token_usage", fake_record_token_usage)
-
+    monkeypatch.setattr(graph_module, "record_usage_from_context", fake_record_usage)
     response = SimpleNamespace(usage_metadata={"input_tokens": 5, "output_tokens": 3})
     state = {"user_id": "u1", "conversation_id": "c1"}
 
-    before = set(background_module._BACKGROUND_TASKS)
     _extract_and_record_tokens(response, "chat", "gpt-4", state)
-    new_tasks = background_module._BACKGROUND_TASKS - before
-    assert len(new_tasks) == 1
 
-    await asyncio.gather(*new_tasks)
     assert recorded == {
-        "user_id": "u1", "agent_slug": "chat", "model": "gpt-4",
-        "input_tokens": 5, "output_tokens": 3, "conversation_id": "c1",
+        "response": response,
+        "model": "gpt-4",
+        "agent_slug": "chat",
+        "operation": "agent_completion",
+        "user_id": "u1",
+        "conversation_id": "c1",
     }
 
 
@@ -96,4 +87,5 @@ async def test_record_usage_from_context_holds_a_reference_via_spawn_background(
     assert recorded == {
         "user_id": "u1", "agent_slug": "chat", "model": "gpt-4",
         "input_tokens": 7, "output_tokens": 2, "conversation_id": "c1",
+        "operation": "llm_call",
     }

@@ -200,6 +200,27 @@ def sync_s3_prefix(
                         await rag.delete_by_source_id(ks_id, sid_str)
 
                     content = _download_object(client, bucket, key)
+                    from app.domains.usage.services.token_tracker import record_usage
+
+                    await record_usage(
+                        user_id=None,
+                        agent_slug="knowledge",
+                        model="s3-compatible",
+                        input_tokens=0,
+                        output_tokens=0,
+                        operation="storage_object_download",
+                        provider="s3_compatible",
+                        billing_class="customer_hosted",
+                        cost_status="customer_hosted",
+                        cost_source="customer_storage_connector",
+                        provider_cost_usd=0.0,
+                        resource_units=float(len(content)),
+                        resource_unit="bytes",
+                        actor_type="system",
+                        actor_id=str(self.request.id or "knowledge_sync"),
+                        channel="knowledge_sync",
+                        run_id=str(self.request.id) if self.request.id else None,
+                    )
                     text = await parse_upload(content, None, key)
                     if not text.strip():
                         logger.info("Empty content for %s, skipping", key)

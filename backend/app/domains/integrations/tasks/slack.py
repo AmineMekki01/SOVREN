@@ -20,11 +20,19 @@ from app.core.execution_context import (
     reset_execution_context,
     set_execution_context,
 )
+from app.core.errors import ErrorCode
 from app.core.tenant_context import get_current_tenant
 from app.core.tenant_task import TenantTask
+from app.domains.chat.services.credits import (
+    BLOCKED_MESSAGE as CREDIT_BLOCKED_MESSAGE,
+    check_and_reserve_credit,
+    estimate_reservation_eur,
+    release_tenant_credit_reservation,
+)
 from app.core.tracing import new_langfuse_handler, trace_config, trace_url_from_id
 from app.db.celery_session import run_async, tenant_scoped_session
 from app.domains.agents.content import as_text
+from app.domains.agents.context import auto_select_mode
 from app.domains.agents.graph import CHAT_AGENT_SLUG, build_graph, clean_citations, extract_mention, get_builtin_chat_spec
 from app.domains.agents.runtime import build_graph_config
 from app.domains.agents.services.visibility import agent_allowed, agent_visible
@@ -330,6 +338,30 @@ async def _handle(connector_id: str, event: dict) -> None:
             agent_slug=agent_slug, trace_id=trace_id,
         )
         ctx_token = set_execution_context(turn_ctx)
+        agent_spec = registry[agent_slug]
+        credit_check = await check_and_reserve_credit(
+            get_current_tenant(),
+            estimate_reservation_eur(
+                agent_spec.default_model,
+                mode=auto_select_mode(llm_content),
+                web_search_calls=int("web_search" in (agent_spec.tools or [])),
+            ),
+        )
+        if credit_check.hard_blocked:
+            await slack.update_message(channel, placeholder_ts, CREDIT_BLOCKED_MESSAGE)
+            db.add(Message(
+                conversation_id=conversation.id,
+                role="assistant",
+                content=CREDIT_BLOCKED_MESSAGE,
+                agent_id=agent_slug,
+                status="blocked",
+                error_category=ErrorCode.CREDIT_EXHAUSTED.value,
+            ))
+            await db.commit()
+            await flush_usage()
+            reset_execution_context(ctx_token)
+            return
+        reserved_credit_eur = credit_check.reserved_eur
 
         assistant_text = ""
         routed_agent = agent_slug
@@ -400,6 +432,8 @@ async def _handle(connector_id: str, event: dict) -> None:
             )
             await slack.update_message(channel, placeholder_ts, ":warning: Something went wrong answering that. Please try again.")
             await flush_usage()
+            if reserved_credit_eur is not None:
+                await release_tenant_credit_reservation(get_current_tenant(), reserved_credit_eur)
             reset_execution_context(ctx_token)
             return
 
@@ -444,4 +478,6 @@ async def _handle(connector_id: str, event: dict) -> None:
                 logger.warning("Slack title generation failed conv=%s", conversation.id, exc_info=True)
         await db.commit()
         await flush_usage()
+        if reserved_credit_eur is not None:
+            await release_tenant_credit_reservation(get_current_tenant(), reserved_credit_eur)
         reset_execution_context(ctx_token)

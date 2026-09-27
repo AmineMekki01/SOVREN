@@ -120,10 +120,15 @@ async def test_usage_summary_marks_customer_hosted_models_as_excluded_from_sovre
     assert res.status_code == 200
     assert res.json()["by_model"] == [{
         "model": f"local:{local_model.id}",
-        "display_name": "Qwen3 32B (Private)",
-        "requests": 1,
-        "credits": 0,
+        "provider": "customer_hosted",
         "billing_class": "customer_hosted",
+        "cost_status": "customer_hosted",
+        "requests": 1,
+        "provider_cost_usd": 0.0,
+        "provider_cost_eur": 0.0,
+        "unpriced_records": 0,
+        "credits": 0,
+        "display_name": "Qwen3 32B (Private)",
     }]
 
     recent = await client.get("/api/admin/usage/recent", headers=admin_headers)
@@ -284,6 +289,7 @@ async def test_recent_usage_shows_distinct_model_count_when_a_conversation_used_
     items = res.json()
     assert len(items) == 1
     assert items[0]["model"] == "2 models"
+    assert items[0]["models"] == ["gpt-5.6-luna", "mistral-large-2512"]
 
 
 async def test_recent_usage_calls_without_a_conversation_do_not_collapse_together(

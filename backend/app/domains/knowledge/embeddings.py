@@ -44,7 +44,7 @@ class ScalewayEmbeddings(Embeddings):
             "Content-Type": "application/json",
         }
 
-    def _post(self, texts: list[str]) -> list[list[float]]:
+    def _post_with_usage(self, texts: list[str]) -> tuple[list[list[float]], int | None]:
         payload: dict[str, Any] = {
             "model": EMBED_MODEL,
             "input": texts,
@@ -54,22 +54,59 @@ class ScalewayEmbeddings(Embeddings):
             self._url, headers=self._headers, json=payload, timeout=_TIMEOUT
         )
         resp.raise_for_status()
-        vectors = [d["embedding"] for d in resp.json()["data"]]
+        data = resp.json()
+        vectors = [item["embedding"] for item in data["data"]]
+        usage = data.get("usage") or {}
+        token_count = usage.get("prompt_tokens", usage.get("total_tokens"))
 
-        for v in vectors:
-            if len(v) != EMBED_DIM:
+        for vector in vectors:
+            if len(vector) != EMBED_DIM:
                 raise ValueError(
-                    f"Scaleway returned {len(v)}-dim vectors, expected {EMBED_DIM}. "
+                    f"Scaleway returned {len(vector)}-dim vectors, expected {EMBED_DIM}. "
                     f"The `dimensions` parameter is no longer being honoured; "
                     f"Qdrant will reject these inserts."
                 )
-        return vectors
+        return vectors, int(token_count) if token_count is not None else None
+
+    def _post(self, texts: list[str]) -> list[list[float]]:
+        return self._post_with_usage(texts)[0]
+
+    def _embed_documents_with_usage(self, texts: list[str]) -> tuple[list[list[float]], int | None]:
+        vectors: list[list[float]] = []
+        total_tokens = 0
+        has_usage = False
+        for i in range(0, len(texts), _BATCH):
+            batch_vectors, token_count = self._post_with_usage(texts[i : i + _BATCH])
+            vectors.extend(batch_vectors)
+            if token_count is not None:
+                total_tokens += token_count
+                has_usage = True
+        return vectors, total_tokens if has_usage else None
+
+    async def _record_embedding_usage(self, operation: str, input_count: int, token_count: int | None) -> None:
+        from app.core.execution_context import current_context
+        from app.domains.usage.services.token_tracker import record_usage
+
+        ctx = current_context()
+        units = token_count if token_count is not None else input_count
+        await record_usage(
+            user_id=ctx.user_id if ctx else None,
+            agent_slug=ctx.agent_slug if ctx and ctx.agent_slug else "knowledge",
+            model=EMBED_MODEL,
+            input_tokens=token_count or 0,
+            output_tokens=0,
+            conversation_id=ctx.conversation_id if ctx else None,
+            operation=operation,
+            provider="scaleway",
+            billing_class="managed",
+            cost_status="free_tier",
+            cost_source="scaleway_generative_apis_beta",
+            resource_units=float(units),
+            resource_unit="tokens" if token_count is not None else "input_items",
+        )
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
-        out: list[list[float]] = []
-        for i in range(0, len(texts), _BATCH):
-            out.extend(self._post(texts[i : i + _BATCH]))
-        return out
+        return self._embed_documents_with_usage(texts)[0]
 
     def embed_query(self, text: str) -> list[float]:
         return self._post([text])[0]
@@ -77,9 +114,17 @@ class ScalewayEmbeddings(Embeddings):
     async def aembed_documents(self, texts: list[str]) -> list[list[float]]:
         import anyio
 
-        return await anyio.to_thread.run_sync(self.embed_documents, texts)
+        vectors = []
+        for offset in range(0, len(texts), _BATCH):
+            batch = texts[offset : offset + _BATCH]
+            batch_vectors, token_count = await anyio.to_thread.run_sync(self._post_with_usage, batch)
+            vectors.extend(batch_vectors)
+            await self._record_embedding_usage("document_embedding", len(batch), token_count)
+        return vectors
 
     async def aembed_query(self, text: str) -> list[float]:
         import anyio
 
-        return await anyio.to_thread.run_sync(self.embed_query, text)
+        vectors, token_count = await anyio.to_thread.run_sync(self._post_with_usage, [text])
+        await self._record_embedding_usage("query_embedding", 1, token_count)
+        return vectors[0]

@@ -32,12 +32,17 @@ async def test_record_usage_perspects(session_factory, monkeypatch):
         assert records[0].total_tokens == 150
 
 
-async def test_record_usage_skips_none_user(session_factory, monkeypatch):
+async def test_record_usage_keeps_service_actor_calls_without_a_user(session_factory, monkeypatch):
     monkeypatch.setattr("app.domains.usage.services.token_tracker.tenant_scoped_session", session_factory)
-    await record_usage(None, "hr", "glm-5.2", 100, 50)
+    await record_usage(None, "hr", "glm-5.2", 100, 50, operation="evaluation_generation")
     async with session_factory() as session:
-        rows = await session.scalars(select(TokenUsage))
-        assert len(rows.all()) == 0
+        row = await session.scalar(select(TokenUsage))
+        assert row is not None
+        assert row.user_id is None
+        assert row.actor_type == "system"
+        assert row.operation == "evaluation_generation"
+        assert row.billing_class == "managed"
+        assert row.cost_status == "priced"
 
 
 async def test_record_usage_skips_zero_tokens(session_factory, monkeypatch):
@@ -66,6 +71,65 @@ async def test_record_usage_calculates_cost(session_factory, monkeypatch):
         assert row.estimated_cost_usd > 0
 
 
+async def test_record_usage_snapshots_provider_and_execution_identity(session_factory, monkeypatch):
+    from app.core.config import settings
+    from app.core.execution_context import ExecutionContext, reset_execution_context, set_execution_context
+    from app.core.pricing import COST_MARKUP, PRICING_TABLE_VERSION
+    from app.core.security import hash_password
+    from app.core.tenant_context import reset_current_tenant, set_current_tenant
+    from app.db import session as db_session
+    from app.models import Tenant, User
+
+    monkeypatch.setattr(db_session, "async_session_factory", session_factory)
+    tenant_id = uuid.uuid4()
+    async with session_factory() as session:
+        session.add(Tenant(id=tenant_id, slug="metered-tenant", name="Metered Tenant"))
+        user = User(
+            email="metered@example.com",
+            password_hash=hash_password("x"),
+            tenant_id=tenant_id,
+        )
+        session.add(user)
+        await session.commit()
+        await session.refresh(user)
+
+    tenant_token = set_current_tenant(tenant_id)
+    context_token = set_execution_context(ExecutionContext(
+        tenant_id=str(tenant_id),
+        actor_type="api_key",
+        actor_id="key-123",
+        user_id=str(user.id),
+        agent_slug="hr",
+        channel="api",
+        run_id="run-123",
+    ))
+    try:
+        await record_usage(user.id, "hr", "gpt-5.6-luna", 1000, 500, operation="agent_completion")
+    finally:
+        reset_execution_context(context_token)
+        reset_current_tenant(tenant_token)
+
+    async with session_factory() as session:
+        row = await session.scalar(select(TokenUsage))
+        assert row is not None
+        assert row.tenant_id == tenant_id
+        assert row.user_id == user.id
+        assert row.actor_type == "api_key"
+        assert row.actor_id == "key-123"
+        assert row.agent_slug == "hr"
+        assert row.channel == "api"
+        assert row.run_id == "run-123"
+        assert row.operation == "agent_completion"
+        assert row.provider == "openai"
+        assert row.billing_class == "managed"
+        assert row.cost_status == "priced"
+        assert row.pricing_version == PRICING_TABLE_VERSION
+        assert row.usd_to_eur_rate_snapshot == settings.usd_to_eur_rate
+        assert row.billing_markup_snapshot == COST_MARKUP
+        assert row.provider_cost_eur == row.estimated_cost_usd * settings.usd_to_eur_rate
+        assert row.billed_cost_eur == row.provider_cost_eur * COST_MARKUP
+
+
 async def test_record_tool_usage_charges_the_configured_flat_cost(session_factory, monkeypatch):
     async with session_factory() as session:
         from app.models.user import User
@@ -82,16 +146,25 @@ async def test_record_tool_usage_charges_the_configured_flat_cost(session_factor
         row = await session.scalar(select(TokenUsage))
         assert row is not None
         assert row.model == "web_search"
-        assert row.estimated_cost_usd == 0.006
+        assert row.estimated_cost_usd == 0.005
+        assert row.billed_cost_eur > 0
+        assert row.provider == "linkup"
+        assert row.operation == "web_search"
+        assert row.resource_units == 1
+        assert row.resource_unit == "request"
         assert row.total_tokens == 0
 
 
-async def test_record_tool_usage_is_a_noop_for_unpriced_tools(session_factory, monkeypatch):
+async def test_record_tool_usage_marks_unknown_tool_prices_unpriced(session_factory, monkeypatch):
     monkeypatch.setattr("app.domains.usage.services.token_tracker.tenant_scoped_session", session_factory)
-    await record_tool_usage(uuid.uuid4(), "hr", "retrieve")
+    await record_tool_usage(None, "hr", "unknown_provider_tool")
     async with session_factory() as session:
-        rows = await session.scalars(select(TokenUsage))
-        assert len(rows.all()) == 0
+        row = await session.scalar(select(TokenUsage))
+        assert row is not None
+        assert row.estimated_cost_usd is None
+        assert row.billing_class == "unpriced"
+        assert row.cost_status == "unpriced"
+        assert row.operation == "unknown_provider_tool"
 
 
 async def test_record_usage_persists_with_the_current_tenant_when_context_is_set(session_factory, monkeypatch):

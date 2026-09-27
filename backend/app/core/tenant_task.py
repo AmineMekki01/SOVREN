@@ -4,6 +4,14 @@ import uuid
 
 from celery import Task
 
+from app.core.execution_context import (
+    ExecutionContext,
+    current_context,
+    flush_usage,
+    new_run_id,
+    reset_execution_context,
+    set_execution_context,
+)
 from app.core.tenant_context import reset_current_tenant, set_current_tenant
 from app.core.tracing import reset_tracing_mode, set_tracing_mode
 
@@ -42,6 +50,7 @@ class TenantTask(Task):
     def __call__(self, *args, **kwargs):
         tid = kwargs.get("tenant_id")
         tokens = []
+        tenant_uuid = None
 
         if tid is not None:
             tenant_uuid = uuid.UUID(str(tid))
@@ -51,9 +60,26 @@ class TenantTask(Task):
             mode = runtime.tracing_mode if runtime is not None else FAILSAFE_TRACING_MODE
             tokens.append((reset_tracing_mode, set_tracing_mode(mode)))
 
+        request_id = str(self.request.id or new_run_id())
+        context_token = set_execution_context(ExecutionContext(
+            tenant_id=str(tenant_uuid) if tenant_uuid else None,
+            actor_type="system",
+            actor_id=request_id,
+            run_id=request_id,
+            channel="system",
+        ))
         try:
             return super().__call__(*args, **kwargs)
         finally:
+            try:
+                if current_context().usage.records:
+                    from app.db.celery_session import run_async
+
+                    run_async(flush_usage())
+            except Exception:
+                logger.exception("Failed to flush task provider usage")
+            finally:
+                reset_execution_context(context_token)
             for reset, token in reversed(tokens):
                 try:
                     reset(token)

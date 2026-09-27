@@ -66,7 +66,7 @@ function TenantUsagePanel({ tenant }: { tenant: TenantOut }) {
     {loading && !summary ? <div className="flex justify-center py-16"><Loader2 className="h-5 w-5 animate-spin text-tertiary" /></div> : summary && <>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Card label="Total tokens" value={compact(summary.total_tokens)} />
-        <Card label="Provider cost" value={usd(summary.total_cost_usd)} />
+        <Card label="Estimated provider cost" value={usd(summary.total_cost_usd)} />
         <Card label="Billed credits" value={`${summary.credits_used.toLocaleString()} (${eur(summary.credits_value_eur)})`} />
         <Card label="Requests" value={summary.total_requests.toLocaleString()} />
       </div>

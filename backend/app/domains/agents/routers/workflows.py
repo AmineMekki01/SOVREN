@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 
 from app.api.deps import AIAdminUser, DbSession
 from app.core.config import settings as app_settings
+from app.core.execution_context import flush_usage, new_turn_context, reset_execution_context, set_execution_context
 from app.core.tenant_settings_cache import get_tenant_runtime
 from app.core.rate_limit import limiter
 from app.core.security import (
@@ -22,6 +23,7 @@ from app.core.tenant_context import get_current_tenant
 from app.domains.chat.services.credits import (
     BLOCKED_MESSAGE as CREDIT_BLOCKED_MESSAGE,
     check_and_reserve_credit,
+    estimate_reservation_eur,
     release_tenant_credit_reservation,
 )
 from app.domains.agents.workflows import _execute_workflow, _synthesize_input_output_nodes, resume_workflow_run
@@ -118,24 +120,46 @@ def _validate_assigned_agents(assigned: list[str], accessible: set[str]) -> list
     return unique
 
 
-async def _ensure_tenant_has_credit() -> None:
-    """Workflow test-runs make real, billed LLM/tool calls -- same root gap
-    as the deep-research WS path before it was fixed, narrower blast radius
-    (admin-only, rate-limited) but a tenant with credits exhausted could
-    still have an admin burn spend testing workflows indefinitely.
-
-    A workflow can chain many nodes across different models, so unlike a
-    normal chat turn there's no single estimate to reserve -- this only
-    checks whether the tenant is already fully exhausted (estimate_eur=0.0
-    reserves nothing, it's a pure headroom check) rather than capping this
-    call's own cost.
-    """
+async def _reserve_workflow_test_credit(estimate_eur: float) -> float | None:
     tenant_id = get_current_tenant()
-    check = await check_and_reserve_credit(tenant_id, 0.0)
+    check = await check_and_reserve_credit(tenant_id, estimate_eur)
     if check.hard_blocked:
         raise HTTPException(status_code=402, detail=CREDIT_BLOCKED_MESSAGE)
-    if check.reserved_eur is not None:
-        await release_tenant_credit_reservation(tenant_id, check.reserved_eur)
+    return check.reserved_eur
+
+
+def _estimate_workflow_reservation_eur(
+    definition: dict[str, Any],
+    registry: dict[str, Any],
+    internal_model: str,
+    *,
+    paused_at_node_id: str | None = None,
+    skipped_node_ids: set[str] | None = None,
+) -> float:
+    from app.domains.agents.workflow_validation import topological_levels
+
+    nodes = {node["id"]: node for node in definition.get("nodes", [])}
+    levels = topological_levels(nodes, definition.get("edges", []))
+    if paused_at_node_id:
+        pause_level = next((i for i, level in enumerate(levels) if paused_at_node_id in level), None)
+        if pause_level is not None:
+            levels = levels[pause_level + 1:]
+    skipped = skipped_node_ids or set()
+    estimate_eur = 0.0
+    for node_id in (node_id for level in levels for node_id in level if node_id not in skipped):
+        node = nodes[node_id]
+        if node.get("type") == "agent":
+            agent = registry.get(node.get("agent_slug"))
+            if agent:
+                estimate_eur += estimate_reservation_eur(
+                    agent.default_model,
+                    web_search_calls=int("web_search" in (agent.tools or [])),
+                )
+        elif node.get("type") == "summarize":
+            estimate_eur += estimate_reservation_eur(internal_model)
+        elif node.get("type") == "tool" and node.get("tool_slug") == "web_search":
+            estimate_eur += estimate_reservation_eur(internal_model, calls=0, web_search_calls=1)
+    return estimate_eur
 
 
 def _check_enable_gate(agent: AgentSettings, enabled: bool) -> None:
@@ -410,8 +434,6 @@ async def test_run_agent_workflow(
     if agent is None:
         raise HTTPException(status_code=404, detail="Agent not found")
 
-    await _ensure_tenant_has_credit()
-
     accessible = await _accessible_agent_slugs(db)
     accessible_tools = await _accessible_tool_slugs(db)
     try:
@@ -424,23 +446,46 @@ async def test_run_agent_workflow(
         raise HTTPException(status_code=422, detail="The workflow definition is invalid.") from exc
 
     registry, settings_map, _ = await build_graph_config(db)
-    result = await _execute_workflow(
-        workflow_def=body.definition.model_dump(),
-        user_message="",
-        registry=registry,
-        settings_map=settings_map,
-        input_values=body.input,
+    workflow_def = body.definition.model_dump()
+    from app.domains.agents.llm import resolve_internal_model
+
+    turn_ctx = await new_turn_context(
+        db=db,
+        tenant_id=get_current_tenant(),
+        channel="workflow",
+        actor_id=user.id,
+        user_id=user.id,
+        agent_slug=agent_slug,
     )
-    if result.status == "paused":
-        token = create_workflow_test_run_continuation_token(
-            variables=result.variables, skipped_node_ids=result.skipped_node_ids or [],
-            paused_at_node_id=result.paused_at_node_id,
+    ctx_token = set_execution_context(turn_ctx)
+    reserved_eur = None
+    try:
+        internal_model = await resolve_internal_model()
+        reserved_eur = await _reserve_workflow_test_credit(
+            _estimate_workflow_reservation_eur(workflow_def, registry, internal_model)
         )
-        return WorkflowTestRunResult(
-            status="paused", steps=result.step_trace,
-            pending_question=result.pending_question, continuation_token=token,
+        result = await _execute_workflow(
+            workflow_def=workflow_def,
+            user_message="",
+            registry=registry,
+            settings_map=settings_map,
+            input_values=body.input,
         )
-    return WorkflowTestRunResult(status="completed", output=result.output, steps=result.step_trace)
+        if result.status == "paused":
+            token = create_workflow_test_run_continuation_token(
+                variables=result.variables, skipped_node_ids=result.skipped_node_ids or [],
+                paused_at_node_id=result.paused_at_node_id,
+            )
+            return WorkflowTestRunResult(
+                status="paused", steps=result.step_trace,
+                pending_question=result.pending_question, continuation_token=token,
+            )
+        return WorkflowTestRunResult(status="completed", output=result.output, steps=result.step_trace)
+    finally:
+        await flush_usage()
+        reset_execution_context(ctx_token)
+        if reserved_eur is not None:
+            await release_tenant_credit_reservation(get_current_tenant(), reserved_eur)
 
 
 class _TestRunPausedState:
@@ -474,8 +519,6 @@ async def continue_test_run_agent_workflow(
     if agent is None:
         raise HTTPException(status_code=404, detail="Agent not found")
 
-    await _ensure_tenant_has_credit()
-
     try:
         state = decode_workflow_test_run_continuation_token(body.continuation_token)
     except Exception as exc:
@@ -497,20 +540,52 @@ async def continue_test_run_agent_workflow(
         variables=state["variables"], paused_at_node_id=state["paused_at_node_id"],
         skipped_node_ids=state["skipped_node_ids"],
     )
-    result = await resume_workflow_run(
-        paused_run=paused_state, answer=body.answer, workflow_def=body.definition.model_dump(),
-        registry=registry, settings_map=settings_map,
+    workflow_def = body.definition.model_dump()
+    from app.domains.agents.llm import resolve_internal_model
+
+    turn_ctx = await new_turn_context(
+        db=db,
+        tenant_id=get_current_tenant(),
+        channel="workflow",
+        actor_id=user.id,
+        user_id=user.id,
+        agent_slug=agent_slug,
     )
-    if result.status == "paused":
-        token = create_workflow_test_run_continuation_token(
-            variables=result.variables, skipped_node_ids=result.skipped_node_ids or [],
-            paused_at_node_id=result.paused_at_node_id,
+    ctx_token = set_execution_context(turn_ctx)
+    reserved_eur = None
+    try:
+        internal_model = await resolve_internal_model()
+        reserved_eur = await _reserve_workflow_test_credit(
+            _estimate_workflow_reservation_eur(
+                workflow_def,
+                registry,
+                internal_model,
+                paused_at_node_id=state["paused_at_node_id"],
+                skipped_node_ids=set(state["skipped_node_ids"]),
+            )
         )
-        return WorkflowTestRunResult(
-            status="paused", steps=result.step_trace,
-            pending_question=result.pending_question, continuation_token=token,
+        result = await resume_workflow_run(
+            paused_run=paused_state,
+            answer=body.answer,
+            workflow_def=workflow_def,
+            registry=registry,
+            settings_map=settings_map,
         )
-    return WorkflowTestRunResult(status="completed", output=result.output, steps=result.step_trace)
+        if result.status == "paused":
+            token = create_workflow_test_run_continuation_token(
+                variables=result.variables, skipped_node_ids=result.skipped_node_ids or [],
+                paused_at_node_id=result.paused_at_node_id,
+            )
+            return WorkflowTestRunResult(
+                status="paused", steps=result.step_trace,
+                pending_question=result.pending_question, continuation_token=token,
+            )
+        return WorkflowTestRunResult(status="completed", output=result.output, steps=result.step_trace)
+    finally:
+        await flush_usage()
+        reset_execution_context(ctx_token)
+        if reserved_eur is not None:
+            await release_tenant_credit_reservation(get_current_tenant(), reserved_eur)
 
 
 @router.get("/{agent_slug}/workflows/{workflow_slug}/versions", response_model=list[AgentWorkflowVersionOut])

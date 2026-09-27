@@ -8,6 +8,7 @@ import base64
 from langchain_core.messages import HumanMessage
 
 from app.domains.agents.llm import get_chat_model, resolve_vision_model
+from app.core.execution_context import record_usage_from_context
 
 _DESCRIBE_IMAGE_PROMPT = (
     "Describe this image in detail for someone who cannot see it. If it is a "
@@ -33,8 +34,10 @@ async def describe_image(image_bytes: bytes, mime_type: str = "image/png") -> st
         {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{encoded}"}},
     ])
     try:
-        model = get_chat_model(await resolve_vision_model())
+        model_id = await resolve_vision_model()
+        model = get_chat_model(model_id)
         resp = await model.ainvoke([message])
+        record_usage_from_context(resp, model_id, operation="vision_image_description")
         return resp.content
     except Exception as exc:
         raise VLMError(f"VLM image description failed: {exc}") from exc

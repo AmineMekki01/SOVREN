@@ -580,7 +580,7 @@ async def test_test_run_continue_is_rate_limited(client, admin_headers, agent, m
 
 @pytest.mark.asyncio
 async def test_test_run_blocked_when_tenant_credits_exhausted(
-    client, admin_headers, agent, session_factory, monkeypatch,
+    client, admin_headers, agent, helper_agent, session_factory, monkeypatch,
 ):
     """Workflow test-runs make real, billed LLM calls -- same root gap as
     the deep-research WS bypass fixed earlier: a tenant with credits

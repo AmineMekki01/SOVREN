@@ -27,6 +27,7 @@ async def test_run_evaluation_agent_not_found():
     run_id = uuid.uuid4()
     mock_run = MagicMock()
     mock_run.id = run_id
+    mock_run.tenant_id = uuid.uuid4()
     mock_run.agent_id = uuid.uuid4()
 
     mock_session = AsyncMock()
@@ -51,6 +52,7 @@ async def test_run_evaluation_no_tests():
     agent_id = uuid.uuid4()
     mock_run = MagicMock()
     mock_run.id = run_id
+    mock_run.tenant_id = uuid.uuid4()
     mock_run.agent_id = agent_id
     mock_run.config_snapshot = EMPTY_SNAPSHOT
     mock_run.test_snapshot = None
@@ -90,6 +92,7 @@ async def test_run_evaluation_with_tests():
     agent_id = uuid.uuid4()
     mock_run = MagicMock()
     mock_run.id = run_id
+    mock_run.tenant_id = uuid.uuid4()
     mock_run.agent_id = agent_id
     mock_run.config_snapshot = EMPTY_SNAPSHOT
     mock_run.test_snapshot = None
@@ -157,6 +160,7 @@ async def test_run_evaluation_uses_draft_config_when_present():
     agent_id = uuid.uuid4()
     mock_run = MagicMock()
     mock_run.id = run_id
+    mock_run.tenant_id = uuid.uuid4()
     mock_run.agent_id = agent_id
     mock_run.config_snapshot = None
     mock_run.test_snapshot = None
@@ -224,6 +228,7 @@ async def test_run_evaluation_test_exception_handled():
     agent_id = uuid.uuid4()
     mock_run = MagicMock()
     mock_run.id = run_id
+    mock_run.tenant_id = uuid.uuid4()
     mock_run.agent_id = agent_id
     mock_run.config_snapshot = EMPTY_SNAPSHOT
     mock_run.test_snapshot = None
@@ -284,6 +289,7 @@ async def test_run_evaluation_outer_exception_marks_failed_and_reraises():
     run_id = uuid.uuid4()
     mock_run = MagicMock()
     mock_run.id = run_id
+    mock_run.tenant_id = uuid.uuid4()
     mock_run.status = "running"
 
     mock_session = AsyncMock()
@@ -313,6 +319,7 @@ async def test_run_evaluation_outer_exception_non_retryable_does_not_raise():
     run_id = uuid.uuid4()
     mock_run = MagicMock()
     mock_run.id = run_id
+    mock_run.tenant_id = uuid.uuid4()
     mock_run.status = "running"
 
     mock_session = AsyncMock()
@@ -337,6 +344,7 @@ async def test_run_evaluation_exits_early_when_run_already_cancelled():
     run_id = uuid.uuid4()
     mock_run = MagicMock()
     mock_run.id = run_id
+    mock_run.tenant_id = uuid.uuid4()
     mock_run.status = "cancelled"
 
     mock_session = AsyncMock()
@@ -360,6 +368,7 @@ async def test_run_evaluation_stops_after_cancel_between_tests():
     run_id = uuid.uuid4()
     mock_run = MagicMock()
     mock_run.id = run_id
+    mock_run.tenant_id = uuid.uuid4()
     mock_run.agent_id = uuid.uuid4()
     mock_run.config_snapshot = EMPTY_SNAPSHOT
     mock_run.test_snapshot = None
@@ -439,6 +448,7 @@ def _mock_session_for_run(mock_run, mock_agent, tests, done_ids=()):
 def _mock_run_obj(snapshot=EMPTY_SNAPSHOT):
     mock_run = MagicMock()
     mock_run.id = uuid.uuid4()
+    mock_run.tenant_id = uuid.uuid4()
     mock_run.agent_id = uuid.uuid4()
     mock_run.status = "pending"
     mock_run.config_snapshot = snapshot

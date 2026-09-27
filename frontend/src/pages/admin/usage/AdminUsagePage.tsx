@@ -12,7 +12,7 @@ import Input from "@/components/ui/Input";
 import Tag from "@/components/ui/Tag";
 import { Table, THead, TH, TRow, TCell } from "@/components/ui/Table";
 
-type BreakdownTab = "agent" | "user" | "model" | "credits";
+type BreakdownTab = "agent" | "user" | "model" | "provider" | "credits";
 
 const RECENT_PAGE_SIZE = 15;
 
@@ -103,22 +103,62 @@ function MiniBarChart({ data }: { data: UsageTimeseriesPoint[] }) {
 
 function BreakdownTable({ tab, summary }: { tab: Exclude<BreakdownTab, "credits">; summary: UsageSummary }) {
   const { t } = useTranslation("admin");
-  const rows: { id: string; label: string; credits: number; billingClass?: "customer_hosted" | "unpriced" | "managed" }[] =
-    tab === "agent"
-      ? summary.by_agent.map((r) => ({ id: r.agent_slug, label: r.agent_slug, credits: r.credits }))
-      : tab === "user"
-      ? summary.by_user.map((r) => ({ id: r.user_id, label: r.user_email || r.user_id.slice(0, 8), credits: r.credits }))
-      : summary.by_model.map((r) => ({ id: r.model, label: r.display_name ?? r.model, credits: r.credits, billingClass: r.billing_class }));
+  const rows: {
+    id: string;
+    label: string;
+    requests: number;
+    credits: number;
+    providerCostUsd?: number;
+    billingClass?: string;
+    costStatus?: string;
+    unpricedRecords?: number;
+  }[] = tab === "agent"
+    ? summary.by_agent.map((r) => ({ id: r.agent_slug, label: r.agent_slug, requests: r.requests, credits: r.credits }))
+    : tab === "user"
+    ? summary.by_user.map((r) => ({
+        id: `${r.actor_type}:${r.actor_id ?? r.user_id ?? "service"}`,
+        label: r.user_email || `${r.actor_type}${r.actor_id ? ` (${r.actor_id.slice(0, 8)})` : ""}`,
+        requests: r.requests,
+        credits: r.credits,
+      }))
+    : tab === "model"
+    ? summary.by_model.map((r) => ({
+        id: `${r.model}:${r.billing_class}:${r.cost_status}`,
+        label: r.display_name ?? r.model,
+        requests: r.requests,
+        credits: r.credits,
+        providerCostUsd: r.provider_cost_usd,
+        billingClass: r.billing_class,
+        costStatus: r.cost_status,
+        unpricedRecords: r.unpriced_records,
+      }))
+    : summary.by_provider.map((r) => ({
+        id: `${r.provider}:${r.operation}:${r.billing_class}:${r.cost_status}`,
+        label: `${r.provider} / ${r.operation}`,
+        requests: r.requests,
+        credits: r.credits,
+        providerCostUsd: r.provider_cost_usd,
+        billingClass: r.billing_class,
+        costStatus: r.cost_status,
+        unpricedRecords: r.unpriced_records,
+      }));
 
   if (rows.length === 0) {
     return <p className="py-8 text-center text-sm text-tertiary">{t("usage.noDataForPeriod")}</p>;
   }
 
+  const label = tab === "agent" ? t("usage.colAgent")
+    : tab === "user" ? t("usage.colUser")
+    : tab === "model" ? t("usage.colModel")
+    : t("usage.colProvider");
+
   return (
     <div className="overflow-x-auto">
       <Table>
         <THead>
-          <TH>{tab === "agent" ? t("usage.colAgent") : tab === "user" ? t("usage.colUser") : t("usage.colModel")}</TH>
+          <TH>{label}</TH>
+          <TH align="right">{t("usage.colCalls")}</TH>
+          {(tab === "model" || tab === "provider") && <TH align="right">{t("usage.colProviderCost")}</TH>}
           <TH align="right">{t("usage.colCredits")}</TH>
         </THead>
         <tbody>
@@ -127,11 +167,14 @@ function BreakdownTable({ tab, summary }: { tab: Exclude<BreakdownTab, "credits"
               <TCell className="font-medium text-primary">
                 {r.label}
                 {r.billingClass === "customer_hosted" && <span className="ml-2 text-xs font-normal text-tertiary">{t("usage.customerHostedExcluded")}</span>}
-                {r.billingClass === "unpriced" && <span className="ml-2 text-xs font-normal text-warning">{t("usage.unpricedExcluded")}</span>}
+                {r.billingClass === "unpriced" && <span className="ml-2 text-xs font-normal text-warning">{t("usage.unpricedExcluded", { count: r.unpricedRecords ?? 0 })}</span>}
+                {r.costStatus === "free_tier" && <span className="ml-2 text-xs font-normal text-tertiary">{t("usage.freeTier")}</span>}
               </TCell>
-              <TCell align="right" numeric className="text-secondary">
-                {r.credits}
-              </TCell>
+              <TCell align="right" numeric className="text-secondary">{r.requests}</TCell>
+              {(tab === "model" || tab === "provider") && (
+                <TCell align="right" numeric className="text-secondary">${Number(r.providerCostUsd || 0).toFixed(6)}</TCell>
+              )}
+              <TCell align="right" numeric className="text-secondary">{formatUsageCredits(r.credits)}</TCell>
             </TRow>
           ))}
         </tbody>
@@ -328,6 +371,12 @@ export default function AdminUsage() {
 
       {/* Credit status - always visible, the most consequential number on this page */}
       {summary && <CreditStatusBanner summary={summary} plan={plan} />}
+      {summary && summary.unpriced_records > 0 && (
+        <div role="alert" className="flex items-center gap-2 border border-warning/30 bg-warning-soft px-4 py-3 text-sm text-warning">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          {t("usage.unpricedCostWarning", { count: summary.unpriced_records })}
+        </div>
+      )}
 
       {/* Secondary stats */}
       {summary && (
@@ -338,7 +387,7 @@ export default function AdminUsage() {
               <span className="eyebrow">{t("usage.activeAgents")}</span>
             </div>
             <p className="text-2xl font-extrabold tabular-nums tracking-tight text-primary">{summary.by_agent.length}</p>
-            <p className="mt-1 text-xs text-tertiary">{t("usage.usersCount", { count: summary.by_user.length })}</p>
+            <p className="mt-1 text-xs text-tertiary">{t("usage.usersCount", { count: summary.by_user.filter((row) => row.user_id !== null).length })}</p>
           </Card>
         </div>
       )}
@@ -370,6 +419,7 @@ export default function AdminUsage() {
                 { value: "agent", label: t("usage.byAgent") },
                 { value: "user", label: t("usage.byUser") },
                 { value: "model", label: t("usage.byModel") },
+                { value: "provider", label: t("usage.byProvider") },
                 ...(auth.isAdmin() || auth.isAIAdmin()
                   ? [{ value: "credits", label: t("usage.planSettingsTab") }]
                   : []),
@@ -409,8 +459,8 @@ export default function AdminUsage() {
               className="h-8 w-auto text-xs"
             >
               <option value="">{t("usage.allUsers")}</option>
-              {summary.by_user.map((u) => (
-                <option key={u.user_id} value={u.user_id}>{u.user_email || u.user_id.slice(0, 8)}</option>
+              {summary.by_user.filter((row) => row.user_id !== null).map((row) => (
+                <option key={row.user_id!} value={row.user_id!}>{row.user_email || row.user_id!.slice(0, 8)}</option>
               ))}
             </Select>
             <Select
@@ -453,9 +503,21 @@ export default function AdminUsage() {
                 {recent.map((r) => (
                   <TRow key={r.id} className="hover:bg-hover">
                     <TCell className="text-xs text-secondary">{formatDate(r.created_at)}</TCell>
-                    <TCell className="text-xs text-secondary">{r.user_email || "—"}</TCell>
+                    <TCell className="text-xs text-secondary">{r.user_email || `${r.actor_type}${r.actor_id ? ` (${r.actor_id.slice(0, 8)})` : ""}`}</TCell>
                     <TCell className="text-secondary">{r.agent_slug}</TCell>
-                    <TCell className="text-xs text-secondary">{r.display_name ?? r.model}</TCell>
+                    <TCell className="text-xs text-secondary">
+                      {r.models.length > 1 ? (
+                        <div className="flex max-w-sm flex-wrap gap-1">
+                          {r.models.map((modelName) => (
+                            <span key={modelName} className="rounded border border-line bg-hover px-1.5 py-0.5">{modelName}</span>
+                          ))}
+                        </div>
+                      ) : r.models.length === 1 ? (
+                        r.display_name ?? r.models[0]
+                      ) : (
+                        t("usage.noModelCalls")
+                      )}
+                    </TCell>
                     <TCell align="right" numeric className="text-xs text-secondary">{r.call_count}</TCell>
                     <TCell align="right" numeric className="text-xs text-secondary">{formatUsageCredits(r.credits)}</TCell>
                   </TRow>

@@ -3,14 +3,32 @@ import { request } from "@/lib/api-client";
 export interface UsageSummary {
   total_requests: number;
   by_agent: { agent_slug: string; requests: number; credits: number }[];
-  by_user: { user_id: string; user_email: string | null; requests: number; credits: number }[];
+  by_user: { user_id: string | null; user_email: string | null; actor_type: string; actor_id: string | null; requests: number; credits: number }[];
   by_model: {
     model: string;
+    provider: string;
     display_name?: string;
     requests: number;
     credits: number;
-    billing_class?: "managed" | "customer_hosted" | "unpriced";
+    provider_cost_usd: number;
+    provider_cost_eur: number;
+    unpriced_records: number;
+    cost_status: string;
+    billing_class: "legacy" | "managed" | "customer_hosted" | "unpriced";
   }[];
+  by_provider: {
+    provider: string;
+    operation: string;
+    billing_class: string;
+    cost_status: string;
+    requests: number;
+    provider_cost_usd: number;
+    provider_cost_eur: number;
+    billed_cost_eur: number;
+    credits: number;
+    unpriced_records: number;
+  }[];
+  unpriced_records: number;
   credits_used: number;
   credits_included: number;
   used_pct: number;
@@ -32,8 +50,11 @@ export interface UsageTimeseriesPoint {
 export interface RecentUsageItem {
   id: string;
   user_email: string | null;
+  actor_type: string;
+  actor_id: string | null;
   agent_slug: string;
   model: string;
+  models: string[];
   display_name?: string | null;
   created_at: string;
   call_count: number;

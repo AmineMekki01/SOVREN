@@ -1,8 +1,12 @@
 """Model pricing lookup for cost estimation (USD per 1K tokens)."""
 
+import hashlib
+import json
 import logging
+from dataclasses import dataclass
+from typing import Literal
 
-from app.domains.agents.catalogue import get_entry
+from app.domains.agents.catalogue import CATALOGUE, get_entry
 
 logger = logging.getLogger(__name__)
 
@@ -15,8 +19,14 @@ account likely doesn't clear the cost of landing and supporting it. Zero
 stays valid separately (see TenantBillingUpdate validation): it means "no
 contract negotiated yet", not "the cheapest possible plan"."""
 TOOL_COST_USD = {
-    "web_search": 0.006,
+    "web_search": 0.005,
 }
+FREE_TIER_MODELS = {"qwen3-embedding-8b": "scaleway_generative_apis_beta"}
+PRICING_TABLE_VERSION = hashlib.sha256(json.dumps({
+    "models": sorted((entry.id, entry.litellm_model, entry.cost_per_1k_in, entry.cost_per_1k_out) for entry in CATALOGUE),
+    "tools": TOOL_COST_USD,
+    "free_tier_models": FREE_TIER_MODELS,
+}, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:16]
 COST_MARKUP = 2.0
 """Tenants are billed 2x real provider cost (~50% gross margin before any
 unused-allowance headroom). Applied once, here, in usd_cost_to_billed_eur --
@@ -24,6 +34,20 @@ every credit-debit path (enforcement, dashboards) must route through it so
 what blocks a conversation matches what a tenant's usage page shows as
 "used". Never applied to eur_to_credits, which is the sell side: a
 tenant's contract price buys credits at face value, 1 credit = EUR 0.01."""
+
+@dataclass(frozen=True)
+class UsagePrice:
+    """Provider classification and cost snapshot for a metered call."""
+
+    provider: str
+    billing_class: Literal["managed", "customer_hosted", "unpriced"]
+    cost_status: Literal["priced", "free_tier", "customer_hosted", "unpriced"]
+    cost_source: str
+    estimated_cost_usd: float | None
+    pricing_version: str
+
+
+_unpriced_usage_warned: set[str] = set()
 
 TYPICAL_MESSAGE_INPUT_TOKENS = 800
 TYPICAL_MESSAGE_OUTPUT_TOKENS = 400
@@ -101,6 +125,56 @@ def estimate_cost(model: str, input_tokens: int, output_tokens: int) -> float:
     price_in, price_out = _lookup_pricing(model)
     cost = (input_tokens / 1000.0) * price_in + (output_tokens / 1000.0) * price_out
     return round(cost, 6)
+
+
+def usage_price(model: str, input_tokens: int, output_tokens: int) -> UsagePrice:
+    """Classify a measured model call and price it from the versioned catalogue."""
+    if model in FREE_TIER_MODELS:
+        return UsagePrice(
+            provider="scaleway",
+            billing_class="managed",
+            cost_status="free_tier",
+            cost_source=FREE_TIER_MODELS[model],
+            estimated_cost_usd=0.0,
+            pricing_version=PRICING_TABLE_VERSION,
+        )
+    if model.startswith("local:"):
+        return UsagePrice(
+            provider="customer_hosted",
+            billing_class="customer_hosted",
+            cost_status="customer_hosted",
+            cost_source="customer_credentials",
+            estimated_cost_usd=0.0,
+            pricing_version=PRICING_TABLE_VERSION,
+        )
+
+    entry = get_entry(model)
+    provider = (
+        entry.litellm_model.split("/", 1)[0]
+        if entry
+        else model.split("/", 1)[0] if "/" in model else "unknown"
+    )
+    if entry is None or entry.cost_per_1k_in is None or entry.cost_per_1k_out is None:
+        if model not in _unpriced_usage_warned:
+            _unpriced_usage_warned.add(model)
+            logger.error("Provider usage has no catalogue price, model=%s", model)
+        return UsagePrice(
+            provider=provider,
+            billing_class="unpriced",
+            cost_status="unpriced",
+            cost_source="missing_catalogue_price",
+            estimated_cost_usd=None,
+            pricing_version=PRICING_TABLE_VERSION,
+        )
+
+    return UsagePrice(
+        provider=provider,
+        billing_class="managed",
+        cost_status="priced",
+        cost_source="model_catalogue",
+        estimated_cost_usd=estimate_cost(model, input_tokens, output_tokens),
+        pricing_version=PRICING_TABLE_VERSION,
+    )
 
 
 def estimate_message_cost_usd(model: str, mode: str) -> float:

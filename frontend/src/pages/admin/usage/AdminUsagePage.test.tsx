@@ -21,8 +21,10 @@ function makeSummary(overrides: Partial<UsageSummary> = {}): UsageSummary {
   return {
     total_requests: 120,
     by_agent: [{ agent_slug: "hr", requests: 80, credits: 40 }],
-    by_user: [{ user_id: "user-1", user_email: "jane@example.com", requests: 60, credits: 30 }],
-    by_model: [{ model: "gpt-mini", requests: 100, credits: 50 }],
+    by_user: [{ user_id: "user-1", user_email: "jane@example.com", actor_type: "user", actor_id: "user-1", requests: 60, credits: 30 }],
+    by_model: [{ model: "gpt-mini", provider: "openai", requests: 100, credits: 50, provider_cost_usd: 0.25, provider_cost_eur: 0.23, unpriced_records: 0, cost_status: "priced", billing_class: "managed" }],
+    by_provider: [{ provider: "linkup", operation: "web_search", billing_class: "managed", cost_status: "priced", requests: 12, provider_cost_usd: 0.06, provider_cost_eur: 0.055, billed_cost_eur: 0.11, credits: 11, unpriced_records: 0 }],
+    unpriced_records: 0,
     credits_used: 250,
     credits_included: 1000,
     used_pct: 25,
@@ -43,9 +45,11 @@ function makeTimeseries(): UsageTimeseriesPoint[] {
 }
 
 function makeRecentItem(overrides: Partial<RecentUsageItem> = {}): RecentUsageItem {
-  return {
+  const item = {
     id: "req-1",
     user_email: "jane@example.com",
+    actor_type: "user",
+    actor_id: "user-1",
     agent_slug: "hr",
     model: "gpt-mini",
     created_at: "2026-01-01T00:00:00Z",
@@ -53,6 +57,7 @@ function makeRecentItem(overrides: Partial<RecentUsageItem> = {}): RecentUsageIt
     credits: 3,
     ...overrides,
   };
+  return { ...item, models: overrides.models ?? [item.display_name ?? item.model] };
 }
 
 describe("AdminUsagePage", () => {
@@ -128,7 +133,8 @@ describe("AdminUsagePage", () => {
     vi.mocked(api.getUsageSummary).mockResolvedValue(makeSummary({
       by_model: [{
         model: "local:fb947e87-dddc-4e3d-b4f3-aec20863c013", display_name: "Qwen3 32B (Private)",
-        requests: 1, credits: 0, billing_class: "customer_hosted",
+        requests: 1, credits: 0, provider: "customer_hosted", billing_class: "customer_hosted",
+        cost_status: "customer_hosted", provider_cost_usd: 0, provider_cost_eur: 0, unpriced_records: 0,
       }],
     }));
     render(<AdminUsage />);
@@ -139,6 +145,25 @@ describe("AdminUsagePage", () => {
     expect(screen.getAllByText("Qwen3 32B (Private)").length).toBeGreaterThanOrEqual(2);
     expect(screen.queryByText("local:fb947e87-dddc-4e3d-b4f3-aec20863c013")).not.toBeInTheDocument();
     expect(screen.getByText("usage.customerHostedExcluded")).toBeInTheDocument();
+  });
+
+  it("shows provider costs and warns when an operation is unpriced", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getUsageSummary).mockResolvedValue(makeSummary({
+      unpriced_records: 1,
+      by_provider: [{
+        provider: "sandbox_runner", operation: "sandbox_execution", billing_class: "unpriced",
+        cost_status: "unpriced", requests: 1, provider_cost_usd: 0, provider_cost_eur: 0,
+        billed_cost_eur: 0, credits: 0, unpriced_records: 1,
+      }],
+    }));
+    render(<AdminUsage />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("usage.unpricedCostWarning");
+    await user.click(screen.getByRole("button", { name: "usage.byProvider" }));
+    expect(screen.getByText("sandbox_runner / sandbox_execution")).toBeInTheDocument();
+    expect(screen.getByText("usage.colProviderCost")).toBeInTheDocument();
+    expect(screen.getByText("usage.unpricedExcluded")).toBeInTheDocument();
   });
 
   it("changing the chart-days select refetches the timeseries with the new value", async () => {
@@ -168,6 +193,21 @@ describe("AdminUsagePage", () => {
     await screen.findByText("gpt-5.6-luna");
     expect(screen.getByText("11")).toBeInTheDocument();
     expect(screen.getByText("6")).toBeInTheDocument();
+  });
+
+  it("shows every model used in a grouped request", async () => {
+    vi.mocked(api.getRecentUsage).mockResolvedValue([
+      makeRecentItem({
+        model: "2 models",
+        models: ["gpt-5.6-luna", "mistral-large-2512"],
+        call_count: 5,
+      }),
+    ]);
+    render(<AdminUsage />);
+
+    expect(await screen.findByText("gpt-5.6-luna")).toBeInTheDocument();
+    expect(screen.getByText("mistral-large-2512")).toBeInTheDocument();
+    expect(screen.queryByText("2 models")).not.toBeInTheDocument();
   });
 
   it("selecting an agent filter refetches recent usage scoped to that agent and resets to page 1", async () => {

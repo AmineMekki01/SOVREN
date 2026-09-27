@@ -45,7 +45,7 @@ async def upload_chat_file(
     The file is stored in S3 under the configured bucket/prefix.
     Extracted text is returned so the frontend can inline it into the message.
     """
-    await get_owned_conversation(conversation_id, user.id, db)
+    conversation = await get_owned_conversation(conversation_id, user.id, db)
 
     settings = await db.scalar(select(UploadSettings))
     if settings is None or not settings.enabled:
@@ -134,6 +134,29 @@ async def upload_chat_file(
     db.add(attachment)
     await db.commit()
     await db.refresh(attachment)
+
+    from app.domains.usage.services.token_tracker import record_usage
+
+    await record_usage(
+        user_id=user.id,
+        agent_slug=conversation.entry_agent or "chat",
+        model="s3-compatible",
+        input_tokens=0,
+        output_tokens=0,
+        conversation_id=conversation_id,
+        operation="storage_object_upload",
+        provider="s3_compatible",
+        billing_class="customer_hosted",
+        cost_status="customer_hosted",
+        cost_source="customer_storage_connector",
+        provider_cost_usd=0.0,
+        resource_units=float(len(content)),
+        resource_unit="bytes",
+        actor_type="user",
+        actor_id=str(user.id),
+        channel=conversation.channel,
+        run_id=str(attachment.id),
+    )
 
     return ChatAttachmentOut(
         id=attachment.id,

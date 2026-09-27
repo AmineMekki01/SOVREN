@@ -1014,7 +1014,7 @@ async def test_execute_summarize_step_records_token_usage_when_a_workflow_is_run
 
     record_usage.assert_called_once_with(
         user_id="user-1", agent_slug="hr", model="test-model",
-        input_tokens=40, output_tokens=8, conversation_id="conv-1",
+        input_tokens=40, output_tokens=8, conversation_id="conv-1", operation="llm_call",
     )
 
 

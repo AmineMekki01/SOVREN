@@ -30,6 +30,7 @@ from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 
 from app.domains.agents.content import as_text
 from app.domains.agents.llm import get_chat_model, resolve_internal_model
+from app.core.execution_context import record_usage_from_context
 from app.db.session import tenant_scoped_session
 from app.models import Conversation
 
@@ -65,10 +66,12 @@ def _format(messages: list[BaseMessage]) -> str:
 
 
 async def _summarize(system_prompt: str, body: str) -> str:
-    llm = get_chat_model(await resolve_internal_model(), temperature=0.0)
+    model = await resolve_internal_model()
+    llm = get_chat_model(model, temperature=0.0)
     response = await llm.ainvoke(
         [SystemMessage(content=system_prompt), HumanMessage(content=body)]
     )
+    record_usage_from_context(response, model, operation="history_summary")
     return as_text(getattr(response, "content", response)).strip()
 
 

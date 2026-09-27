@@ -64,7 +64,6 @@ from app.core.tracing import (
 )
 from app.domains.chat.services.history_summary import maintain_history_summary
 from app.domains.usage.services.token_tracker import record_tool_usage as _record_tool_usage
-from app.domains.usage.services.token_tracker import record_usage as _record_token_usage
 from app.integrations.s3 import presigned_get_url, presigned_put_url
 
 logger = logging.getLogger(__name__)
@@ -146,32 +145,20 @@ def _extract_and_record_tokens(
     response,
     agent_slug: str,
     model_name: str,
-    state: AgentState,
+    state: AgentState | None,
 ) -> None:
-    """Extract usage_metadata from an LLM response and fire-and-forget record it."""
+    """Record one agent completion through the turn's usage ledger."""
     try:
-        usage = getattr(response, "usage_metadata", None)
-        if usage is None:
-            return
-        input_tokens = usage.get("input_tokens", 0)
-        output_tokens = usage.get("output_tokens", 0)
-        if input_tokens == 0 and output_tokens == 0:
-            return
-        ctx = current_context()
-        user_id = ctx.user_id if ctx else state.get("user_id")
-        conv_id = ctx.conversation_id if ctx else state.get("conversation_id")
-        spawn_background(
-            _record_token_usage(
-                user_id=user_id,
-                agent_slug=agent_slug,
-                model=model_name,
-                input_tokens=input_tokens,
-                output_tokens=output_tokens,
-                conversation_id=conv_id,
-            )
+        record_usage_from_context(
+            response,
+            model_name,
+            agent_slug=agent_slug,
+            operation="agent_completion",
+            user_id=state.get("user_id") if state else None,
+            conversation_id=state.get("conversation_id") if state else None,
         )
     except Exception:
-        logger.warning("Could not extract/record token usage", exc_info=True)
+        logger.warning("Could not record agent completion usage", exc_info=True)
 
 
 def get_builtin_chat_spec() -> AgentSpec:

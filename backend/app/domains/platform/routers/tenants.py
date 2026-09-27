@@ -20,13 +20,7 @@ from app.models import (
     User,
 )
 from app.core.config import settings
-from app.core.pricing import (
-    MIN_CONTRACT_PRICE_EUR,
-    credits_to_eur,
-    eur_to_credits,
-    usd_cost_to_billed_eur,
-    usd_cost_to_credits,
-)
+from app.core.pricing import COST_MARKUP, MIN_CONTRACT_PRICE_EUR, credits_to_eur, eur_to_credits
 from app.domains.platform.schemas import (
     TenantBilling,
     TenantBillingUpdate,
@@ -72,16 +66,27 @@ async def list_tenants(user: PlatformStaff, db: DbSession, pdb: PlatformDb) -> l
     documents = await _counts_by_tenant(pdb, KnowledgeSource)
 
     since = datetime.now(timezone.utc) - timedelta(days=_USAGE_WINDOW_DAYS)
+    provider_cost_eur_expr = func.coalesce(
+        TokenUsage.provider_cost_eur,
+        TokenUsage.estimated_cost_usd * settings.usd_to_eur_rate,
+    )
+    billed_cost_eur_expr = func.coalesce(
+        TokenUsage.billed_cost_eur,
+        TokenUsage.estimated_cost_usd * settings.usd_to_eur_rate * COST_MARKUP,
+    )
     usage_rows = await pdb.execute(
         select(
             TokenUsage.tenant_id,
             func.coalesce(func.sum(TokenUsage.total_tokens), 0),
             func.coalesce(func.sum(TokenUsage.estimated_cost_usd), 0.0),
+            func.coalesce(func.sum(provider_cost_eur_expr), 0.0),
+            func.coalesce(func.sum(billed_cost_eur_expr), 0.0),
         )
         .where(TokenUsage.created_at >= since)
         .group_by(TokenUsage.tenant_id)
     )
-    usage = {tid: (int(tok), float(cost)) for tid, tok, cost in usage_rows.all() if tid}
+    usage = {tid: (int(tok), float(cost), float(provider_eur), float(billed_eur))
+             for tid, tok, cost, provider_eur, billed_eur in usage_rows.all() if tid}
 
     activity_rows = await pdb.execute(
         select(Message.tenant_id, func.max(Message.created_at)).group_by(Message.tenant_id)
@@ -97,12 +102,11 @@ async def list_tenants(user: PlatformStaff, db: DbSession, pdb: PlatformDb) -> l
 
     out: list[TenantOut] = []
     for t in tenants:
-        tokens, cost = usage.get(t.id, (0, 0.0))
+        tokens, cost, cogs_eur, billed_eur = usage.get(t.id, (0, 0.0, 0.0, 0.0))
         seats = users.get(t.id, 0)
         mrr = t.contract_price_eur
-        cogs_eur = cost * fx
         margin = mrr - cogs_eur
-        credits_used = usd_cost_to_credits(cost, fx)
+        credits_used = eur_to_credits(billed_eur)
         credits_value_eur = round(credits_to_eur(credits_used), 2)
         out.append(
             TenantOut(
@@ -165,14 +169,18 @@ async def preview_tenant_credit_change(
         raise HTTPException(status_code=404, detail="Tenant not found")
 
     month_start = datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    used_usd = await db.scalar(
-        select(func.coalesce(func.sum(TokenUsage.estimated_cost_usd), 0.0)).where(
+    fx = settings.usd_to_eur_rate
+    billed_cost_eur_expr = func.coalesce(
+        TokenUsage.billed_cost_eur,
+        TokenUsage.estimated_cost_usd * fx * COST_MARKUP,
+    )
+    used_eur = await db.scalar(
+        select(func.coalesce(func.sum(billed_cost_eur_expr), 0.0)).where(
             TokenUsage.tenant_id == tenant_id,
             TokenUsage.created_at >= month_start,
         )
     )
-    fx = settings.usd_to_eur_rate
-    used_eur = usd_cost_to_billed_eur(float(used_usd or 0.0), fx)
+    used_eur = float(used_eur or 0.0)
 
     plan = await db.scalar(select(TenantCreditPlan).where(TenantCreditPlan.tenant_id == tenant_id))
     current_cap_eur = credits_to_eur(plan.monthly_credits) if plan else 0.0

@@ -27,6 +27,11 @@ from app.domains.evals.runner import (
 )
 from app.core.errors import ErrorCode, classify_exception
 from app.core.tenant_task import TenantTask
+from app.domains.chat.services.credits import (
+    check_and_reserve_credit,
+    estimate_reservation_eur,
+    release_tenant_credit_reservation,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +62,7 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
     from app.domains.evals.runner import EvalJudgeError
 
     ctx_token = None
+    reserved_credit_eur = None
     try:
         async with tenant_scoped_session() as db:
             run = await db.get(AgentEvalRun, uuid.UUID(run_id))
@@ -66,13 +72,6 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
             if run.status == "cancelled":
                 return
 
-            turn_ctx = await new_turn_context(
-                db=db, tenant_id=run.tenant_id, channel="evaluation",
-                actor_type="evaluation", actor_id=run.created_by,
-                run_id=run_id,
-            )
-            ctx_token = set_execution_context(turn_ctx)
-
             agent = await db.get(AgentSettings, run.agent_id)
             if agent is None:
                 logger.error("Agent %s not found for eval run %s", run.agent_id, run_id)
@@ -81,6 +80,17 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
                 run.completed_at = datetime.now(timezone.utc)
                 await db.commit()
                 return
+
+            turn_ctx = await new_turn_context(
+                db=None,
+                tenant_id=run.tenant_id,
+                channel="evaluation",
+                actor_type="evaluation",
+                actor_id=run.created_by,
+                run_id=run_id,
+                agent_slug=agent.slug,
+            )
+            ctx_token = set_execution_context(turn_ctx)
 
             judge_model = await resolve_eval_judge_model()
             run.judge_model = judge_model
@@ -128,6 +138,35 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
                 return
 
             registry, settings_map, workflows = compile_graph_config(graph_data)
+            agent_spec = registry.get(agent.slug)
+            generation_model = settings_map.get(agent.slug, {}).get("model") or (
+                agent_spec.default_model if agent_spec else None
+            )
+            if generation_model:
+                router_calls = int(bool(agent_spec and agent_spec.is_router))
+                orchestrator_calls = int(bool(agent_spec and agent_spec.is_orchestrator))
+                search_calls = len(tests) if agent_spec and "web_search" in (agent_spec.tools or []) else 0
+                estimate_eur = estimate_reservation_eur(
+                    generation_model,
+                    mode="deep",
+                    calls=len(tests) * (1 + router_calls + orchestrator_calls),
+                    web_search_calls=search_calls,
+                ) + estimate_reservation_eur(
+                    judge_model,
+                    mode="deep",
+                    calls=len(tests) * 3,
+                )
+            else:
+                estimate_eur = 0.0
+            credit_check = await check_and_reserve_credit(run.tenant_id, estimate_eur)
+            if credit_check.hard_blocked:
+                run.status = "failed"
+                run.error_code = ErrorCode.CREDIT_EXHAUSTED.value
+                run.completed_at = datetime.now(timezone.utc)
+                await db.commit()
+                return
+            reserved_credit_eur = credit_check.reserved_eur
+
             graph = build_graph(
                 checkpointer=None,
                 agent_registry=registry,
@@ -269,6 +308,8 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
             raise
     finally:
         await flush_usage()
+        if reserved_credit_eur is not None:
+            await release_tenant_credit_reservation(run.tenant_id, reserved_credit_eur)
         if ctx_token is not None:
             reset_execution_context(ctx_token)
 

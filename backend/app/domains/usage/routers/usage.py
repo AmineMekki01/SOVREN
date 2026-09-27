@@ -24,6 +24,8 @@ class UsageSummary(BaseModel):
     by_agent: list[dict[str, Any]]
     by_user: list[dict[str, Any]]
     by_model: list[dict[str, Any]]
+    by_provider: list[dict[str, Any]] = Field(default_factory=list)
+    unpriced_records: int = 0
     credits_used: int = 0
     credits_included: int = 0
     used_pct: float = 0.0
@@ -53,8 +55,11 @@ class TimeseriesPoint(BaseModel):
 class RecentUsageItem(BaseModel):
     id: str
     user_email: str | None
+    actor_type: str
+    actor_id: str | None
     agent_slug: str
     model: str
+    models: list[str] = Field(default_factory=list)
     display_name: str | None = None
     created_at: str
     call_count: int = 1
@@ -109,6 +114,18 @@ async def get_usage_summary(
     start = datetime.fromisoformat(start_date) if start_date else _month_start()
     end = datetime.fromisoformat(end_date) if end_date else datetime.now(UTC)
 
+    from app.core.config import settings
+    from app.core.pricing import COST_MARKUP, eur_to_credits
+    from app.core.tenant_context import get_current_tenant
+
+    billed_cost_expr = func.coalesce(
+        TokenUsage.billed_cost_eur,
+        TokenUsage.estimated_cost_usd * settings.usd_to_eur_rate * COST_MARKUP,
+    )
+    provider_cost_eur_expr = func.coalesce(
+        TokenUsage.provider_cost_eur,
+        TokenUsage.estimated_cost_usd * settings.usd_to_eur_rate,
+    )
     base_filter = TokenUsage.created_at >= start, TokenUsage.created_at < end
 
     requests = await db.scalar(
@@ -119,7 +136,7 @@ async def get_usage_summary(
         select(
             TokenUsage.agent_slug,
             func.count(TokenUsage.id).label("requests"),
-            func.coalesce(func.sum(TokenUsage.estimated_cost_usd), 0.0).label("cost_usd"),
+            func.coalesce(func.sum(billed_cost_expr), 0.0).label("billed_eur"),
         )
         .where(*base_filter)
         .group_by(TokenUsage.agent_slug)
@@ -131,12 +148,14 @@ async def get_usage_summary(
         select(
             TokenUsage.user_id,
             User.email.label("user_email"),
+            TokenUsage.actor_type,
+            TokenUsage.actor_id,
             func.count(TokenUsage.id).label("requests"),
-            func.coalesce(func.sum(TokenUsage.estimated_cost_usd), 0.0).label("cost_usd"),
+            func.coalesce(func.sum(billed_cost_expr), 0.0).label("billed_eur"),
         )
         .outerjoin(User, TokenUsage.user_id == User.id)
         .where(*base_filter)
-        .group_by(TokenUsage.user_id, User.email)
+        .group_by(TokenUsage.user_id, User.email, TokenUsage.actor_type, TokenUsage.actor_id)
         .order_by(text("requests DESC"))
     )
     by_user = [dict(r._mapping) for r in by_user_rows]
@@ -144,31 +163,56 @@ async def get_usage_summary(
     by_model_rows = await db.execute(
         select(
             TokenUsage.model,
+            TokenUsage.provider,
+            TokenUsage.billing_class,
+            TokenUsage.cost_status,
             func.count(TokenUsage.id).label("requests"),
-            func.coalesce(func.sum(TokenUsage.estimated_cost_usd), 0.0).label("cost_usd"),
+            func.coalesce(func.sum(TokenUsage.estimated_cost_usd), 0.0).label("provider_cost_usd"),
+            func.coalesce(func.sum(provider_cost_eur_expr), 0.0).label("provider_cost_eur"),
+            func.coalesce(func.sum(billed_cost_expr), 0.0).label("billed_eur"),
+            func.sum(case((TokenUsage.cost_status == "unpriced", 1), else_=0)).label("unpriced_records"),
         )
         .where(*base_filter)
-        .group_by(TokenUsage.model)
+        .group_by(TokenUsage.model, TokenUsage.provider, TokenUsage.billing_class, TokenUsage.cost_status)
         .order_by(text("requests DESC"))
     )
     by_model = [dict(r._mapping) for r in by_model_rows]
 
-    from app.core.config import settings
-    from app.core.pricing import usd_cost_to_credits
-    from app.core.tenant_context import get_current_tenant
+    by_provider_rows = await db.execute(
+        select(
+            TokenUsage.provider,
+            TokenUsage.operation,
+            TokenUsage.billing_class,
+            TokenUsage.cost_status,
+            func.count(TokenUsage.id).label("requests"),
+            func.coalesce(func.sum(TokenUsage.estimated_cost_usd), 0.0).label("provider_cost_usd"),
+            func.coalesce(func.sum(provider_cost_eur_expr), 0.0).label("provider_cost_eur"),
+            func.coalesce(func.sum(billed_cost_expr), 0.0).label("billed_cost_eur"),
+            func.sum(case((TokenUsage.cost_status == "unpriced", 1), else_=0)).label("unpriced_records"),
+        )
+        .where(*base_filter)
+        .group_by(TokenUsage.provider, TokenUsage.operation, TokenUsage.billing_class, TokenUsage.cost_status)
+        .order_by(text("requests DESC"))
+    )
+    by_provider = [
+        {
+            **dict(row._mapping),
+            "credits": eur_to_credits(float(row.billed_cost_eur or 0.0)),
+        }
+        for row in by_provider_rows
+    ]
 
-    fx = settings.usd_to_eur_rate
     tenant_id = get_current_tenant()
     plan = None
-    tenant_spend_usd = 0.0
+    tenant_billed_eur = 0.0
     if tenant_id:
         plan = await db.scalar(select(TenantCreditPlan).where(TenantCreditPlan.tenant_id == tenant_id))
-        tenant_spend_usd = await db.scalar(
-            select(func.coalesce(func.sum(TokenUsage.estimated_cost_usd), 0.0)).where(
+        tenant_billed_eur = await db.scalar(
+            select(func.coalesce(func.sum(billed_cost_expr), 0.0)).where(
                 TokenUsage.tenant_id == tenant_id, TokenUsage.created_at >= _month_start()
             )
         )
-    credits_used = usd_cost_to_credits(float(tenant_spend_usd or 0.0), fx)
+    credits_used = eur_to_credits(float(tenant_billed_eur or 0.0))
     credits_included = plan.monthly_credits if plan else 0
 
     if plan and plan.monthly_credits <= 0:
@@ -191,30 +235,49 @@ async def get_usage_summary(
     )
 
     def _row_with_credits(row: dict) -> dict:
-        cost_usd = row.pop("cost_usd")
-        return {**row, "requests": int(row["requests"]), "credits": usd_cost_to_credits(float(cost_usd), fx)}
+        billed_eur = row.pop("billed_eur", 0.0)
+        row.pop("cost_usd", None)
+        return {**row, "requests": int(row["requests"]), "credits": eur_to_credits(float(billed_eur or 0.0))}
 
     def _model_row_with_billing_class(row: dict) -> dict:
         model = str(row["model"])
+        billing_class = row.get("billing_class")
+        cost_status = row.get("cost_status")
+        provider = row.get("provider")
+        if billing_class == "legacy":
+            from app.domains.agents.catalogue import get_entry
+
+            entry = get_entry(model)
+            billing_class = (
+                "customer_hosted" if model.startswith("local:")
+                else "managed" if model == "web_search" or entry is not None
+                else "unpriced"
+            )
+            cost_status = "customer_hosted" if billing_class == "customer_hosted" else "priced" if billing_class == "managed" else "unpriced"
+            provider = "customer_hosted" if model.startswith("local:") else "linkup" if model == "web_search" else entry.litellm_model.split("/", 1)[0] if entry else "unknown"
         result = _row_with_credits(row)
+        result.update(
+            billing_class=billing_class,
+            cost_status=cost_status,
+            provider=provider,
+            unpriced_records=int(row.get("unpriced_records") or (row["requests"] if cost_status == "unpriced" else 0)),
+        )
         if model.startswith("local:"):
-            return {
-                **result,
-                "billing_class": "customer_hosted",
-                "display_name": local_model_labels.get(
-                    model, "Customer-hosted model (no longer configured)"
-                ),
-            }
-        from app.domains.agents.catalogue import get_entry
-        if model == "web_search" or get_entry(model) is not None:
-            return {**result, "billing_class": "managed"}
-        return {**result, "billing_class": "unpriced"}
+            result["display_name"] = local_model_labels.get(
+                model, "Customer-hosted model (no longer configured)"
+            )
+        return result
+
+    by_model = [_model_row_with_billing_class(row) for row in by_model]
+    unpriced_records = sum(row["unpriced_records"] for row in by_model)
 
     return UsageSummary(
         total_requests=int(requests or 0),
         by_agent=[_row_with_credits(a) for a in by_agent],
         by_user=[_row_with_credits(u) for u in by_user],
-        by_model=[_model_row_with_billing_class(m) for m in by_model],
+        by_model=by_model,
+        by_provider=by_provider,
+        unpriced_records=unpriced_records,
         credits_used=credits_used,
         credits_included=credits_included,
         used_pct=used_pct,
@@ -270,6 +333,13 @@ async def get_usage_timeseries(
     start = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     start = start - timedelta(days=days)
 
+    from app.core.config import settings
+    from app.core.pricing import COST_MARKUP, eur_to_credits
+
+    billed_cost_expr = func.coalesce(
+        TokenUsage.billed_cost_eur,
+        TokenUsage.estimated_cost_usd * settings.usd_to_eur_rate * COST_MARKUP,
+    )
     filters = [TokenUsage.created_at >= start]
     if agent_slug:
         filters.append(TokenUsage.agent_slug == agent_slug)
@@ -278,23 +348,18 @@ async def get_usage_timeseries(
         select(
             func.date(TokenUsage.created_at).label("date"),
             func.count(TokenUsage.id).label("request_count"),
-            func.coalesce(func.sum(TokenUsage.estimated_cost_usd), 0.0).label("cost_usd"),
+            func.coalesce(func.sum(billed_cost_expr), 0.0).label("billed_eur"),
         )
         .where(*filters)
         .group_by(text("date"))
         .order_by(text("date"))
     )
 
-    from app.core.config import settings
-    from app.core.pricing import usd_cost_to_credits
-
-    fx = settings.usd_to_eur_rate
-
     return [
         TimeseriesPoint(
             date=str(r.date),
             request_count=int(r.request_count),
-            credits=usd_cost_to_credits(float(r.cost_usd), fx),
+            credits=eur_to_credits(float(r.billed_eur or 0.0)),
         )
         for r in rows
     ]
@@ -411,26 +476,29 @@ async def get_usage_model_breakdown_by_agent(
     end = datetime.fromisoformat(end_date) if end_date else datetime.now(UTC)
 
     from app.core.config import settings
-    from app.core.pricing import usd_cost_to_credits
+    from app.core.pricing import COST_MARKUP, eur_to_credits
 
+    billed_cost_expr = func.coalesce(
+        TokenUsage.billed_cost_eur,
+        TokenUsage.estimated_cost_usd * settings.usd_to_eur_rate * COST_MARKUP,
+    )
     rows = await db.execute(
         select(
             TokenUsage.agent_slug,
             TokenUsage.model,
             func.count(TokenUsage.id).label("requests"),
-            func.coalesce(func.sum(TokenUsage.estimated_cost_usd), 0.0).label("cost_usd"),
+            func.coalesce(func.sum(billed_cost_expr), 0.0).label("billed_eur"),
         )
         .where(TokenUsage.created_at >= start, TokenUsage.created_at < end)
         .group_by(TokenUsage.agent_slug, TokenUsage.model)
         .order_by(text("requests DESC"))
     )
-    fx = settings.usd_to_eur_rate
     return [
         AgentModelBreakdown(
             agent_slug=r.agent_slug,
             model=r.model,
             requests=int(r.requests),
-            credits=usd_cost_to_credits(float(r.cost_usd), fx),
+            credits=eur_to_credits(float(r.billed_eur or 0.0)),
         )
         for r in rows
     ]
@@ -581,9 +649,13 @@ async def get_recent_usage(
     collapse into each other.
     """
     from app.core.config import settings
-    from app.core.pricing import usd_cost_to_fractional_credits
+    from app.core.pricing import COST_MARKUP, CREDIT_VALUE_EUR
     from app.core.tenant_context import get_current_tenant
 
+    billed_cost_expr = func.coalesce(
+        TokenUsage.billed_cost_eur,
+        TokenUsage.estimated_cost_usd * settings.usd_to_eur_rate * COST_MARKUP,
+    )
     group_key = func.coalesce(TokenUsage.conversation_id, TokenUsage.id)
 
     q = (
@@ -591,14 +663,14 @@ async def get_recent_usage(
             group_key.label("group_id"),
             TokenUsage.agent_slug,
             User.email.label("user_email"),
+            TokenUsage.actor_type,
+            TokenUsage.actor_id,
             func.max(TokenUsage.created_at).label("created_at"),
             func.count(TokenUsage.id).label("call_count"),
-            func.sum(TokenUsage.estimated_cost_usd).label("cost_usd"),
-            func.max(TokenUsage.model).label("a_model"),
-            func.count(distinct(TokenUsage.model)).label("model_count"),
+            func.sum(billed_cost_expr).label("billed_eur"),
         )
         .outerjoin(User, TokenUsage.user_id == User.id)
-        .group_by(group_key, TokenUsage.agent_slug, User.email)
+        .group_by(group_key, TokenUsage.agent_slug, User.email, TokenUsage.actor_type, TokenUsage.actor_id)
     )
     if agent_slug:
         q = q.where(TokenUsage.agent_slug == agent_slug)
@@ -609,22 +681,51 @@ async def get_recent_usage(
     q = q.order_by(func.max(TokenUsage.created_at).desc()).limit(limit).offset(offset)
 
     rows = (await db.execute(q)).all()
-    local_model_labels = await _local_model_display_names(
-        db,
-        get_current_tenant(),
-        [str(r.a_model) for r in rows if r.model_count == 1],
-    )
-    fx = settings.usd_to_eur_rate
-    return [
-        RecentUsageItem(
-            id=str(r.group_id),
-            user_email=r.user_email,
-            agent_slug=r.agent_slug,
-            model=r.a_model if r.model_count == 1 else f"{r.model_count} models",
-            display_name=local_model_labels.get(r.a_model) if r.model_count == 1 else None,
-            created_at=r.created_at.isoformat() if r.created_at else "",
-            call_count=int(r.call_count),
-            credits=usd_cost_to_fractional_credits(float(r.cost_usd or 0.0), fx),
+    model_keys_by_group: dict[tuple, set[str]] = {}
+    group_ids = [row.group_id for row in rows]
+    if group_ids:
+        model_query = (
+            select(
+                group_key.label("group_id"),
+                TokenUsage.agent_slug,
+                User.email.label("user_email"),
+                TokenUsage.actor_type,
+                TokenUsage.actor_id,
+                TokenUsage.model,
+            )
+            .outerjoin(User, TokenUsage.user_id == User.id)
+            .where(group_key.in_(group_ids), TokenUsage.total_tokens > 0)
+            .distinct()
         )
-        for r in rows
-    ]
+        if agent_slug:
+            model_query = model_query.where(TokenUsage.agent_slug == agent_slug)
+        if user_id:
+            model_query = model_query.where(TokenUsage.user_id == user_id)
+        if model:
+            model_query = model_query.where(TokenUsage.model == model)
+        model_rows = (await db.execute(model_query)).all()
+        for group_id, agent, email, actor, actor_identifier, model_name in model_rows:
+            key = (str(group_id), agent, email, actor, actor_identifier)
+            model_keys_by_group.setdefault(key, set()).add(model_name)
+
+    model_keys = sorted({name for names in model_keys_by_group.values() for name in names})
+    local_model_labels = await _local_model_display_names(db, get_current_tenant(), model_keys)
+    recent_items = []
+    for row in rows:
+        key = (str(row.group_id), row.agent_slug, row.user_email, row.actor_type, row.actor_id)
+        names = sorted(model_keys_by_group.get(key, set()))
+        display_names = [local_model_labels.get(name, name) for name in names]
+        recent_items.append(RecentUsageItem(
+            id=str(row.group_id),
+            user_email=row.user_email,
+            actor_type=row.actor_type,
+            actor_id=row.actor_id,
+            agent_slug=row.agent_slug,
+            model=names[0] if len(names) == 1 else f"{len(names)} models",
+            models=display_names,
+            display_name=local_model_labels.get(names[0]) if len(names) == 1 else None,
+            created_at=row.created_at.isoformat() if row.created_at else "",
+            call_count=int(row.call_count),
+            credits=round(float(row.billed_eur or 0.0) / CREDIT_VALUE_EUR, 3),
+        ))
+    return recent_items

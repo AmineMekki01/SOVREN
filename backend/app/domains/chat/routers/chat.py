@@ -11,7 +11,6 @@ from sse_starlette.sse import EventSourceResponse
 
 from app.domains.agents.citations import unmatched_citation_ranks
 from app.domains.agents.content import as_text
-from app.core.pricing import estimate_message_cost_usd, usd_cost_to_billed_eur
 from app.domains.agents.catalogue import DEFAULT_MODEL
 from app.domains.agents.context import auto_select_mode
 from app.domains.agents.graph import build_graph, clean_citations
@@ -22,6 +21,7 @@ from app.domains.chat.routers.uploads import _sanitize_filename
 from app.domains.chat.services.credits import (
     BLOCKED_MESSAGE as CREDIT_BLOCKED_MESSAGE,
     check_and_reserve_credit,
+    estimate_reservation_eur,
     release_tenant_credit_reservation,
 )
 from app.domains.chat.services.markdown_to_docx import markdown_to_docx
@@ -35,6 +35,7 @@ from app.core.errors import ErrorCode, classify_exception
 from app.core.execution_context import (
     flush_usage,
     new_turn_context,
+    record_usage_from_context,
     reset_execution_context,
     set_execution_context,
 )
@@ -353,9 +354,10 @@ def _make_stream_response(
             spec = draft_registry.get(agent) or draft_registry.get(entry_agent)
             model_for_estimate = spec.default_model if spec else DEFAULT_MODEL
             estimate_mode = auto_select_mode(llm_content) if mode == "auto" else mode
-            estimate_eur = usd_cost_to_billed_eur(
-                estimate_message_cost_usd(model_for_estimate, estimate_mode),
-                app_settings.usd_to_eur_rate,
+            estimate_eur = estimate_reservation_eur(
+                model_for_estimate,
+                mode=estimate_mode,
+                web_search_calls=int("web_search" in (spec.tools or [])) if spec else 0,
             )
             credit_check = await check_and_reserve_credit(tenant_id, estimate_eur)
             reserved_credit_eur = credit_check.reserved_eur
@@ -1295,22 +1297,45 @@ async def generate_jira_ticket_draft(
     from app.domains.agents.content import as_text
     from app.domains.agents.llm import get_chat_model, resolve_internal_model
 
-    llm = get_chat_model(await resolve_internal_model())
+    model_id = await resolve_internal_model()
+    turn_ctx = await new_turn_context(
+        db=db,
+        tenant_id=get_current_tenant(),
+        channel="chat",
+        actor_id=user.id,
+        user_id=user.id,
+        conversation_id=conversation.id,
+        agent_slug=conversation.entry_agent or "chat",
+    )
+    ctx_token = set_execution_context(turn_ctx)
+    reserved_credit_eur = None
+    try:
+        credit_check = await check_and_reserve_credit(
+            get_current_tenant(), estimate_reservation_eur(model_id)
+        )
+        if credit_check.hard_blocked:
+            raise HTTPException(status_code=402, detail=CREDIT_BLOCKED_MESSAGE)
+        reserved_credit_eur = credit_check.reserved_eur
+        llm = get_chat_model(model_id)
+        prompt = f"""
+            Based on the following conversation, generate a Jira ticket summary (title) and description.
+            The summary should be a short, clear title (max 80 chars).
+            The description should be a detailed but concise explanation of the issue or request, including any relevant context from the conversation.
 
-    prompt = f"""
-        Based on the following conversation, generate a Jira ticket summary (title) and description.
-        The summary should be a short, clear title (max 80 chars).
-        The description should be a detailed but concise explanation of the issue or request, including any relevant context from the conversation.
+            Conversation:
+            {transcript}
 
-        Conversation:
-        {transcript}
-
-        Return ONLY valid JSON with this exact shape:
-        {{"summary": "...", "description": "..."}}
-    """
-    response = await llm.ainvoke([HumanMessage(content=prompt)])
-
-    text = as_text(response.content) if hasattr(response, "content") else str(response)
+            Return ONLY valid JSON with this exact shape:
+            {{"summary": "...", "description": "..."}}
+        """
+        response = await llm.ainvoke([HumanMessage(content=prompt)])
+        record_usage_from_context(response, model_id, operation="jira_ticket_draft")
+        text = as_text(response.content) if hasattr(response, "content") else str(response)
+    finally:
+        await flush_usage()
+        reset_execution_context(ctx_token)
+        if reserved_credit_eur is not None:
+            await release_tenant_credit_reservation(get_current_tenant(), reserved_credit_eur)
 
     import re
     json_match = re.search(r'\{{.*?"summary".*?"description".*?\}}', text, re.DOTALL)

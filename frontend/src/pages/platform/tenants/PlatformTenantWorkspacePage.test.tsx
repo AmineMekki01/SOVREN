@@ -69,10 +69,10 @@ describe("PlatformTenantWorkspacePage", () => {
   it("shows tenant-scoped operational usage separately from billing", async () => {
     const user = userEvent.setup();
     vi.mocked(api.getPlatformUsageSummary).mockResolvedValue({
-      total_tokens: 900_000, total_cost_usd: 42.5, total_requests: 340,
+      total_tokens: 900_000, total_cost_usd: 42.5, total_billed_cost_eur: 78.2, total_requests: 340,
       input_tokens: 700_000, output_tokens: 200_000,
-      credits_used: 7820, credits_value_eur: 78.2,
-      by_tenant: [{ tenant_id: "tenant-1", tenant_slug: "acme", tenant_name: "Acme Ltd", tokens: 900_000, cost: 42.5, requests: 340, credits: 7820, credits_value_eur: 78.2 }],
+      credits_used: 7820, credits_value_eur: 78.2, unpriced_records: 0, by_provider: [],
+      by_tenant: [{ tenant_id: "tenant-1", tenant_slug: "acme", tenant_name: "Acme Ltd", tokens: 900_000, cost: 42.5, provider_cost_eur: 39.1, billed_cost_eur: 78.2, requests: 340, credits: 7820, credits_value_eur: 78.2 }],
     });
     vi.mocked(api.getPlatformUsageTimeseries).mockResolvedValue([
       { date: "2026-09-18", total_tokens: 300_000, total_cost_usd: 14.5, request_count: 100 },

@@ -8,11 +8,11 @@ from typing import Any
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel
-from sqlalchemy import func, select, text
+from sqlalchemy import case, func, select, text
 
 from app.api.deps import PlatformDb, PlatformStaff
 from app.core.config import settings
-from app.core.pricing import credits_to_eur, usd_cost_to_credits
+from app.core.pricing import COST_MARKUP, credits_to_eur, eur_to_credits
 from app.models import Tenant, TokenUsage
 
 router = APIRouter(prefix="/platform/usage", tags=["platform"])
@@ -21,12 +21,15 @@ router = APIRouter(prefix="/platform/usage", tags=["platform"])
 class PlatformUsageSummary(BaseModel):
     total_tokens: int
     total_cost_usd: float
+    total_billed_cost_eur: float = 0.0
     total_requests: int
     input_tokens: int
     output_tokens: int
     credits_used: int = 0
     credits_value_eur: float = 0.0
+    unpriced_records: int = 0
     by_tenant: list[dict[str, Any]]
+    by_provider: list[dict[str, Any]]
 
 
 class PlatformUsageTimeseriesPoint(BaseModel):
@@ -58,11 +61,23 @@ async def get_platform_usage_summary(
     if tenant_id is not None:
         filters.append(TokenUsage.tenant_id == tenant_id)
 
+    billed_cost_expr = func.coalesce(
+        TokenUsage.billed_cost_eur,
+        TokenUsage.estimated_cost_usd * settings.usd_to_eur_rate * COST_MARKUP,
+    )
+    provider_cost_eur_expr = func.coalesce(
+        TokenUsage.provider_cost_eur,
+        TokenUsage.estimated_cost_usd * settings.usd_to_eur_rate,
+    )
     total = await pdb.scalar(select(func.coalesce(func.sum(TokenUsage.total_tokens), 0)).where(*filters))
     cost = await pdb.scalar(select(func.coalesce(func.sum(TokenUsage.estimated_cost_usd), 0.0)).where(*filters))
+    billed_cost = await pdb.scalar(select(func.coalesce(func.sum(billed_cost_expr), 0.0)).where(*filters))
     requests = await pdb.scalar(select(func.count(TokenUsage.id)).where(*filters))
     input_total = await pdb.scalar(select(func.coalesce(func.sum(TokenUsage.input_tokens), 0)).where(*filters))
     output_total = await pdb.scalar(select(func.coalesce(func.sum(TokenUsage.output_tokens), 0)).where(*filters))
+    unpriced_records = await pdb.scalar(
+        select(func.count(TokenUsage.id)).where(*filters, TokenUsage.cost_status == "unpriced")
+    )
 
     by_tenant_rows = await pdb.execute(
         select(
@@ -71,6 +86,8 @@ async def get_platform_usage_summary(
             Tenant.name.label("tenant_name"),
             func.coalesce(func.sum(TokenUsage.total_tokens), 0).label("tokens"),
             func.coalesce(func.sum(TokenUsage.estimated_cost_usd), 0.0).label("cost"),
+            func.coalesce(func.sum(provider_cost_eur_expr), 0.0).label("provider_cost_eur"),
+            func.coalesce(func.sum(billed_cost_expr), 0.0).label("billed_eur"),
             func.count(TokenUsage.id).label("requests"),
         )
         .join(Tenant, Tenant.id == TokenUsage.tenant_id)
@@ -78,37 +95,58 @@ async def get_platform_usage_summary(
         .group_by(TokenUsage.tenant_id, Tenant.slug, Tenant.name)
         .order_by(text("cost DESC"))
     )
-    fx = settings.usd_to_eur_rate
 
-    def _credits_and_value(cost_usd: float) -> tuple[int, float]:
-        credits = usd_cost_to_credits(cost_usd, fx)
+    def _credits_and_value(billed_eur: float) -> tuple[int, float]:
+        credits = eur_to_credits(billed_eur)
         return credits, round(credits_to_eur(credits), 2)
 
     by_tenant = []
-    for tid, slug, name, tokens, cost_, reqs in by_tenant_rows.all():
-        tenant_credits, tenant_credits_value_eur = _credits_and_value(float(cost_))
+    for tid, slug, name, tokens, cost_, provider_eur, billed_eur, reqs in by_tenant_rows.all():
+        tenant_credits, tenant_credits_value_eur = _credits_and_value(float(billed_eur or 0.0))
         by_tenant.append({
             "tenant_id": str(tid),
             "tenant_slug": slug,
             "tenant_name": name,
             "tokens": int(tokens),
             "cost": round(float(cost_), 6),
+            "provider_cost_eur": round(float(provider_eur or 0.0), 6),
+            "billed_cost_eur": round(float(billed_eur or 0.0), 6),
             "requests": int(reqs),
             "credits": tenant_credits,
             "credits_value_eur": tenant_credits_value_eur,
         })
 
-    credits_used, credits_value_eur = _credits_and_value(float(cost or 0.0))
+    by_provider_rows = await pdb.execute(
+        select(
+            TokenUsage.provider,
+            TokenUsage.operation,
+            TokenUsage.billing_class,
+            TokenUsage.cost_status,
+            func.count(TokenUsage.id).label("requests"),
+            func.coalesce(func.sum(TokenUsage.estimated_cost_usd), 0.0).label("provider_cost_usd"),
+            func.coalesce(func.sum(provider_cost_eur_expr), 0.0).label("provider_cost_eur"),
+            func.coalesce(func.sum(billed_cost_expr), 0.0).label("billed_cost_eur"),
+            func.sum(case((TokenUsage.cost_status == "unpriced", 1), else_=0)).label("unpriced_records"),
+        )
+        .where(*filters)
+        .group_by(TokenUsage.provider, TokenUsage.operation, TokenUsage.billing_class, TokenUsage.cost_status)
+        .order_by(text("requests DESC"))
+    )
+    by_provider = [dict(row._mapping) for row in by_provider_rows]
+    credits_used, credits_value_eur = _credits_and_value(float(billed_cost or 0.0))
 
     return PlatformUsageSummary(
         total_tokens=int(total or 0),
         total_cost_usd=round(float(cost or 0.0), 6),
+        total_billed_cost_eur=round(float(billed_cost or 0.0), 6),
         total_requests=int(requests or 0),
         input_tokens=int(input_total or 0),
         output_tokens=int(output_total or 0),
         credits_used=credits_used,
         credits_value_eur=credits_value_eur,
+        unpriced_records=int(unpriced_records or 0),
         by_tenant=by_tenant,
+        by_provider=by_provider,
     )
 
 

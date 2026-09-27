@@ -12,6 +12,12 @@ from sse_starlette.sse import EventSourceResponse
 
 from app.api.deps import ApiKeyDep, DbSession
 from app.core.errors import AppError, ErrorCode, classify_exception
+from app.domains.chat.services.credits import (
+    BLOCKED_MESSAGE as CREDIT_BLOCKED_MESSAGE,
+    check_and_reserve_credit,
+    estimate_reservation_eur,
+    release_tenant_credit_reservation,
+)
 from app.core.execution_context import (
     activate,
     flush_usage,
@@ -86,17 +92,32 @@ async def invoke_agent(
         user_id=api_key.created_by, conversation_id=conversation.id,
         agent_slug=slug,
     )
-    with activate(turn_ctx):
-        try:
-            content, sources = await _run_agent_collect(
-                graph=tenant_graph,
-                conversation_id=conversation.id,
-                agent_slug=slug,
-                message=body.message,
-                user_id=api_key.created_by,
-            )
-        finally:
-            await flush_usage()
+    spec = agent_registry[slug]
+    credit_check = await check_and_reserve_credit(
+        api_key.tenant_id,
+        estimate_reservation_eur(
+            spec.default_model,
+            web_search_calls=int("web_search" in (spec.tools or [])),
+        ),
+    )
+    if credit_check.hard_blocked:
+        raise AppError(ErrorCode.CREDIT_EXHAUSTED, detail=CREDIT_BLOCKED_MESSAGE)
+
+    try:
+        with activate(turn_ctx):
+            try:
+                content, sources = await _run_agent_collect(
+                    graph=tenant_graph,
+                    conversation_id=conversation.id,
+                    agent_slug=slug,
+                    message=body.message,
+                    user_id=api_key.created_by,
+                )
+            finally:
+                await flush_usage()
+    finally:
+        if credit_check.reserved_eur is not None:
+            await release_tenant_credit_reservation(api_key.tenant_id, credit_check.reserved_eur)
     response_content = content
     if sources:
         response_content = _strip_trailing_sources_block(content, True)
@@ -144,6 +165,7 @@ async def stream_agent(
         sources: list[dict] = []
         ctx_token = None
         tracing_token = None
+        reserved_credit_eur = None
         try:
             turn_ctx = await new_turn_context(
                 db=db, tenant_id=api_key.tenant_id, channel="api",
@@ -153,6 +175,17 @@ async def stream_agent(
             )
             ctx_token = set_execution_context(turn_ctx)
             tracing_token = set_tracing_mode(turn_ctx.tracing_mode)
+            spec = agent_registry[slug]
+            credit_check = await check_and_reserve_credit(
+                api_key.tenant_id,
+                estimate_reservation_eur(
+                    spec.default_model,
+                    web_search_calls=int("web_search" in (spec.tools or [])),
+                ),
+            )
+            if credit_check.hard_blocked:
+                raise AppError(ErrorCode.CREDIT_EXHAUSTED, detail=CREDIT_BLOCKED_MESSAGE)
+            reserved_credit_eur = credit_check.reserved_eur
             config = {"configurable": {"thread_id": str(conversation_id)}}
             input_state = _build_input_state(
                 conversation_id=conversation_id,
@@ -248,6 +281,8 @@ async def stream_agent(
         finally:
             if ctx_token is not None:
                 await flush_usage()
+                if reserved_credit_eur is not None:
+                    await release_tenant_credit_reservation(api_key.tenant_id, reserved_credit_eur)
                 if tracing_token is not None:
                     reset_tracing_mode(tracing_token)
                 reset_execution_context(ctx_token)

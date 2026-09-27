@@ -29,9 +29,8 @@ async def _current_used_pct_and_threshold(db: DbSession, tenant_id: uuid.UUID) -
     truth both places must agree on. None when there's no plan to check
     against: that's "can't verify", not "no longer active", so callers must
     leave those alerts alone rather than guess."""
-    from app.core.config import settings
-    from app.core.pricing import credits_to_eur, usd_cost_to_billed_eur
-    from app.domains.usage.services.token_tracker import get_tenant_month_spend
+    from app.core.pricing import credits_to_eur
+    from app.domains.usage.services.token_tracker import get_tenant_month_billed_eur
 
     plan = await db.scalar(select(TenantCreditPlan).where(TenantCreditPlan.tenant_id == tenant_id))
     if plan is None:
@@ -39,8 +38,7 @@ async def _current_used_pct_and_threshold(db: DbSession, tenant_id: uuid.UUID) -
     if plan.monthly_credits <= 0:
         return 100.0, plan.alert_threshold_pct
 
-    used_usd = await get_tenant_month_spend(tenant_id)
-    used_eur = usd_cost_to_billed_eur(used_usd, settings.usd_to_eur_rate)
+    used_eur = await get_tenant_month_billed_eur(tenant_id)
     cap_eur = credits_to_eur(plan.monthly_credits)
     used_pct = (used_eur / cap_eur * 100) if cap_eur else 0.0
     return used_pct, plan.alert_threshold_pct

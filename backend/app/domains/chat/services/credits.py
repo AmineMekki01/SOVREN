@@ -14,10 +14,10 @@ from datetime import UTC, datetime
 from sqlalchemy import or_, select, update
 
 from app.core.config import settings as app_settings
-from app.core.pricing import credits_to_eur, usd_cost_to_billed_eur
+from app.core.pricing import TOOL_COST_USD, credits_to_eur, estimate_message_cost_usd, usd_cost_to_billed_eur
 from app.db.session import tenant_scoped_session
 from app.domains.usage.services.credit_alerts import send_credit_alert
-from app.domains.usage.services.token_tracker import get_tenant_month_spend
+from app.domains.usage.services.token_tracker import get_tenant_month_billed_eur
 
 logger = logging.getLogger(__name__)
 
@@ -145,9 +145,22 @@ class CreditCheckResult:
 
 BLOCKED_MESSAGE = (
     "Your organization has used all of its included Sovren credits for this "
-    "billing period. An admin has been notified — wait for next month's "
+    "billing period. An admin has been notified. Wait for next month's "
     "renewal or contact them about your plan."
 )
+
+
+def estimate_reservation_eur(
+    model: str,
+    *,
+    mode: str = "quick",
+    calls: int = 1,
+    web_search_calls: int = 0,
+) -> float:
+    """Estimate the EUR reservation for typical model and search calls."""
+    provider_cost_usd = estimate_message_cost_usd(model, mode) * max(calls, 0)
+    provider_cost_usd += TOOL_COST_USD.get("web_search", 0.0) * max(web_search_calls, 0)
+    return usd_cost_to_billed_eur(provider_cost_usd, app_settings.usd_to_eur_rate)
 
 
 async def check_and_reserve_credit(tenant_id, estimate_eur: float) -> CreditCheckResult:
@@ -166,8 +179,7 @@ async def check_and_reserve_credit(tenant_id, estimate_eur: float) -> CreditChec
     if not plan:
         return CreditCheckResult(hard_blocked=False, reserved_eur=None, plan=None)
 
-    used_usd = await get_tenant_month_spend(tenant_id)
-    used_eur = usd_cost_to_billed_eur(used_usd, app_settings.usd_to_eur_rate)
+    used_eur = await get_tenant_month_billed_eur(tenant_id)
     cap_eur = credits_to_eur(plan.monthly_credits)
     used_pct = 100.0 if plan.monthly_credits <= 0 else (used_eur / cap_eur * 100)
 

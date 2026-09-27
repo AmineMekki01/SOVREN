@@ -358,6 +358,28 @@ async def upload_feedback_screenshot(
     await db.commit()
     await db.refresh(attachment)
 
+    from app.domains.usage.services.token_tracker import record_usage
+
+    await record_usage(
+        user_id=user.id,
+        agent_slug="feedback",
+        model="s3-compatible",
+        input_tokens=0,
+        output_tokens=0,
+        operation="feedback_screenshot_upload",
+        provider="s3_compatible",
+        billing_class="customer_hosted",
+        cost_status="customer_hosted",
+        cost_source="customer_storage_connector",
+        provider_cost_usd=0.0,
+        resource_units=float(len(content)),
+        resource_unit="bytes",
+        actor_type="user",
+        actor_id=str(user.id),
+        channel="feedback",
+        run_id=str(attachment.id),
+    )
+
     return ChatAttachmentOut(
         id=attachment.id,
         filename=attachment.filename,
