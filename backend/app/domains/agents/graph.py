@@ -15,10 +15,13 @@ from langgraph.graph import END, START, StateGraph
 from app.domains.agents.background import spawn_background
 from app.domains.agents.tool_registry import TOOL_REGISTRY
 from app.domains.agents.workflows import _create_pending_question_records, make_workflow_tool
-from app.domains.agents.usage_context import (
+from app.core.execution_context import (
+    ExecutionContext,
+    current_context,
+    derive_context,
     record_usage_from_context,
-    reset_workflow_usage_context,
-    set_workflow_usage_context,
+    reset_execution_context,
+    set_execution_context,
 )
 from app.domains.agents.catalogue import (
     DEFAULT_MODEL,
@@ -153,8 +156,9 @@ def _extract_and_record_tokens(
         output_tokens = usage.get("output_tokens", 0)
         if input_tokens == 0 and output_tokens == 0:
             return
-        user_id = state.get("user_id")
-        conv_id = state.get("conversation_id")
+        ctx = current_context()
+        user_id = ctx.user_id if ctx else state.get("user_id")
+        conv_id = ctx.conversation_id if ctx else state.get("conversation_id")
         spawn_background(
             _record_token_usage(
                 user_id=user_id,
@@ -215,7 +219,7 @@ async def _expand_query(query: str, model: str | None = None) -> str:
         f"User question: {query}\nSearch query:"
     )
     response = await llm.ainvoke([SystemMessage(content=prompt)], config={"callbacks": llm_callbacks()})
-    record_usage_from_context(response, resolved_model)
+    record_usage_from_context(response, resolved_model, operation="query_expansion")
     expanded = as_text(getattr(response, "content", response)).strip()
     return expanded if expanded else query
 
@@ -549,9 +553,6 @@ def make_agent_node(
         async def _deep_research_node(state: AgentState) -> dict:
             run_config = replace(
                 dr_config,
-                user_id=state.get("user_id"),
-                conversation_id=state.get("conversation_id"),
-                agent_slug=spec.slug,
                 connected_sources=resolve_allowed_source_ids(
                     state.get("user_id"), {"connected_sources": source_ids}
                 ),
@@ -714,8 +715,10 @@ async def _llm_route(user_msg: str, current_agent: str, registry: dict[str, Agen
         "slug:"
     )
 
-    llm = get_chat_model(await resolve_internal_model(), temperature=0.0)
+    internal_model = await resolve_internal_model()
+    llm = get_chat_model(internal_model, temperature=0.0)
     response = await llm.ainvoke([SystemMessage(content=prompt)])
+    record_usage_from_context(response, internal_model, operation="router")
     text = as_text(getattr(response, "content", response)).strip().lower()
 
     if text in registry:
@@ -757,8 +760,10 @@ async def _orchestrator_delegate(
         f"3. If the query is simple enough to answer directly, return 'SYNTHESIZE'.\n\n"
         f"Return ONLY the agent slug or the word SYNTHESIZE. No explanation."
     )
-    llm = get_chat_model(await resolve_internal_model(), temperature=0.1)
+    internal_model = await resolve_internal_model()
+    llm = get_chat_model(internal_model, temperature=0.1)
     response = await llm.ainvoke([SystemMessage(content=prompt)])
+    record_usage_from_context(response, internal_model, operation="orchestrator")
     text = as_text(getattr(response, "content", response)).strip().lower()
     if text == "synthesize":
         return "SYNTHESIZE"
@@ -1137,17 +1142,22 @@ def make_tools_node(
                     else:
                         workflow_tool = (workflow_tool_lookup or {}).get(current_agent, {}).get(name)
                         if workflow_tool is not None:
-                            usage_token = set_workflow_usage_context(
-                                user_id=state.get("user_id"),
-                                conversation_id=state.get("conversation_id"),
-                                agent_slug=current_agent,
-                            )
+                            if current_context() is not None:
+                                wf_ctx = derive_context(agent_slug=current_agent)
+                            else:
+                                wf_ctx = ExecutionContext(
+                                    user_id=state.get("user_id"),
+                                    conversation_id=state.get("conversation_id"),
+                                    agent_slug=current_agent,
+                                    channel="workflow",
+                                )
+                            ctx_token = set_execution_context(wf_ctx)
                             wf_trace_id = state.get("trace_id")
                             handler_token = set_trace_handler(new_langfuse_handler(trace_id=wf_trace_id)) if wf_trace_id else None
                             try:
                                 tool_message = await workflow_tool.ainvoke(tc)
                             finally:
-                                reset_workflow_usage_context(usage_token)
+                                reset_execution_context(ctx_token)
                                 if handler_token is not None:
                                     reset_trace_handler(handler_token)
                             artifact = tool_message.artifact
@@ -1243,8 +1253,10 @@ def make_reflect_node():
             Return ONLY one word: SATISFACTORY or INCOMPLETE.
         """
 
-        llm = get_chat_model(await resolve_internal_model(), temperature=0.1)
+        internal_model = await resolve_internal_model()
+        llm = get_chat_model(internal_model, temperature=0.1)
         verdict = await llm.ainvoke([SystemMessage(content=prompt)])
+        record_usage_from_context(verdict, internal_model, operation="reflection")
         text = as_text(getattr(verdict, "content", verdict)).strip().upper()
 
         if "INCOMPLETE" in text:

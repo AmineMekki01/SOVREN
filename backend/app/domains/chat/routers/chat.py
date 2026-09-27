@@ -31,6 +31,12 @@ from app.domains.chat.schemas import AgentOut, ChatRequest, EditMessageRequest, 
 from app.integrations.jira import get_first_jira_connector, get_jira_service_from_connector
 from app.core.config import settings as app_settings
 from app.core.errors import ErrorCode, classify_exception
+from app.core.execution_context import (
+    flush_usage,
+    new_turn_context,
+    reset_execution_context,
+    set_execution_context,
+)
 from app.core.rate_limit import limiter
 from app.core.tracing import new_langfuse_handler, trace_config, trace_url_from_id
 from app.domains.chat.services.titles import generate_title
@@ -273,6 +279,7 @@ def _make_stream_response(
     async def event_generator():
         collected: list[str] = []
         reserved_credit_eur: float | None = None
+        ctx_token = None
         routed_agent = agent
         try:
             message_id = str(uuid.uuid4())
@@ -324,6 +331,19 @@ def _make_stream_response(
             logger.warning("Chat stream start conv=%s agent=%s mode=%s", conversation_id, agent, mode)
 
             tenant_id = get_current_tenant()
+            async with tenant_scoped_session() as runtime_db:
+                turn_ctx = await new_turn_context(
+                    db=runtime_db,
+                    tenant_id=tenant_id,
+                    channel="chat",
+                    actor_id=user_id,
+                    user_id=user_id,
+                    conversation_id=conversation_id,
+                    message_id=message_id,
+                    agent_slug=agent,
+                    trace_id=trace_id,
+                )
+            ctx_token = set_execution_context(turn_ctx)
             spec = draft_registry.get(agent) or draft_registry.get(entry_agent)
             model_for_estimate = spec.default_model if spec else DEFAULT_MODEL
             estimate_mode = auto_select_mode(llm_content) if mode == "auto" else mode
@@ -594,6 +614,9 @@ def _make_stream_response(
                 "data": json.dumps(error.payload()),
             }
         finally:
+            await flush_usage()
+            if ctx_token is not None:
+                reset_execution_context(ctx_token)
             if reserved_credit_eur is not None:
                 release_tenant_id = get_current_tenant()
                 if release_tenant_id:
@@ -818,10 +841,6 @@ async def answer_pending_question(
         _persist_workflow_run_result,
         resume_workflow_run,
     )
-    from app.domains.agents.usage_context import (
-        reset_workflow_usage_context,
-        set_workflow_usage_context,
-    )
     from app.domains.agents.runtime import build_graph_config
     from app.core.tracing import new_langfuse_handler, reset_trace_handler, set_trace_handler
     from app.models import AgentWorkflow, WorkflowPausedRun
@@ -854,19 +873,23 @@ async def answer_pending_question(
     await db.commit()
 
     registry, settings_map, _ = await build_graph_config(db)
-    usage_token = set_workflow_usage_context(
-        user_id=user.id, conversation_id=conversation_id, agent_slug=agent_slug,
+    turn_ctx = await new_turn_context(
+        db=db, tenant_id=user.tenant_id, channel="workflow",
+        actor_id=user.id, user_id=user.id,
+        conversation_id=conversation_id, agent_slug=agent_slug,
+        trace_id=paused.message_id.hex,
     )
-    resume_trace_id = paused.message_id.hex
-    handler_token = set_trace_handler(new_langfuse_handler(trace_id=resume_trace_id))
+    ctx_token = set_execution_context(turn_ctx)
+    handler_token = set_trace_handler(new_langfuse_handler(trace_id=turn_ctx.trace_id))
     try:
         result = await resume_workflow_run(
             paused_run=paused, answer=body.answer, workflow_def=workflow_definition,
             registry=registry, settings_map=settings_map,
         )
     finally:
-        reset_workflow_usage_context(usage_token)
         reset_trace_handler(handler_token)
+        await flush_usage()
+        reset_execution_context(ctx_token)
 
     await db.delete(paused)
     await db.commit()

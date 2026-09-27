@@ -6,6 +6,12 @@ import uuid
 from sqlalchemy import select
 
 from app.celery_app import celery_app
+from app.core.execution_context import (
+    flush_usage,
+    new_turn_context,
+    reset_execution_context,
+    set_execution_context,
+)
 from app.db.celery_session import run_async, tenant_scoped_session
 from app.models import (
     AgentEvalRun, AgentEvalResult, AgentEvalSchedule, AgentEvalTest, AgentEvalTestSet,
@@ -39,12 +45,20 @@ def execute_eval_run(self, run_id: str, test_set_ids: list[str] | None = None, t
 async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
     from datetime import datetime, timezone
 
+    ctx_token = None
     try:
         async with tenant_scoped_session() as db:
             run = await db.get(AgentEvalRun, uuid.UUID(run_id))
             if run is None:
                 logger.error("Eval run %s not found", run_id)
                 return
+
+            turn_ctx = await new_turn_context(
+                db=db, tenant_id=run.tenant_id, channel="evaluation",
+                actor_type="evaluation", actor_id=run.created_by,
+                run_id=run_id,
+            )
+            ctx_token = set_execution_context(turn_ctx)
 
             agent = await db.get(AgentSettings, run.agent_id)
             if agent is None:
@@ -180,6 +194,10 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
                 run.error_code = classify_exception(exc).code.value
                 run.completed_at = datetime.now(timezone.utc)
                 await db.commit()
+    finally:
+        await flush_usage()
+        if ctx_token is not None:
+            reset_execution_context(ctx_token)
 
 
 @celery_app.task

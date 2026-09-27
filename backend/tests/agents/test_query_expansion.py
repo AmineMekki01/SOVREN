@@ -9,12 +9,12 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 import app.domains.agents.graph as graph_module
-from app.domains.agents import usage_context as usage_context_module
-from app.domains.agents.graph import (
-    _expand_query,
-    reset_workflow_usage_context,
-    set_workflow_usage_context,
+from app.core.execution_context import (
+    ExecutionContext,
+    reset_execution_context,
+    set_execution_context,
 )
+from app.domains.agents.graph import _expand_query
 
 pytestmark = pytest.mark.asyncio
 
@@ -59,8 +59,8 @@ async def test_expand_query_skips_short_queries_without_calling_the_model(monkey
 
 async def test_expand_query_records_token_usage_when_a_workflow_is_running(monkeypatch):
     """Regression: RAG query expansion calls the model directly, outside
-    make_agent_node's own tracking -- when it happens as part of a workflow
-    run (set_workflow_usage_context active), that cost must still be
+    make_agent_node's own tracking -- when it happens inside a turn
+    (execution context active), that cost must still be
     recorded, or a workflow's query-expansion calls are a free lunch."""
     llm = MagicMock()
     llm.ainvoke = AsyncMock(return_value=MagicMock(
@@ -72,13 +72,13 @@ async def test_expand_query_records_token_usage_when_a_workflow_is_running(monke
         graph_module, "resolve_internal_model", AsyncMock(return_value="mistral-small-2603"),
     )
     record_usage = AsyncMock()
-    monkeypatch.setattr(usage_context_module, "_record_token_usage", record_usage)
+    monkeypatch.setattr("app.domains.usage.services.token_tracker.record_usage", record_usage)
 
-    token = set_workflow_usage_context(user_id="user-1", conversation_id="conv-1", agent_slug="hr")
+    token = set_execution_context(ExecutionContext(user_id="user-1", conversation_id="conv-1", agent_slug="hr"))
     try:
         await _expand_query("what is the vacation policy")
     finally:
-        reset_workflow_usage_context(token)
+        reset_execution_context(token)
     await asyncio.sleep(0)
 
     record_usage.assert_called_once_with(
@@ -87,7 +87,7 @@ async def test_expand_query_records_token_usage_when_a_workflow_is_running(monke
     )
 
 
-async def test_expand_query_does_not_record_usage_outside_a_workflow_run(monkeypatch):
+async def test_expand_query_does_not_record_usage_outside_a_turn(monkeypatch):
     llm = MagicMock()
     llm.ainvoke = AsyncMock(return_value=MagicMock(
         content="vacation policy PTO days",
@@ -98,7 +98,7 @@ async def test_expand_query_does_not_record_usage_outside_a_workflow_run(monkeyp
         graph_module, "resolve_internal_model", AsyncMock(return_value="mistral-small-2603"),
     )
     record_usage = AsyncMock()
-    monkeypatch.setattr(usage_context_module, "_record_token_usage", record_usage)
+    monkeypatch.setattr("app.domains.usage.services.token_tracker.record_usage", record_usage)
 
     await _expand_query("what is the vacation policy")
     await asyncio.sleep(0)

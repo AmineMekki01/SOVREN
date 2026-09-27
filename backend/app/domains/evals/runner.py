@@ -20,6 +20,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.agents.llm import get_chat_model
+from app.core.execution_context import (
+    UsageMeterCallback,
+    derive_context,
+    reset_execution_context,
+    set_execution_context,
+)
 from app.core.tracing import new_langfuse_handler, trace_config, trace_url_for
 from app.models import AgentSkill
 
@@ -78,7 +84,11 @@ def hash_agent_config(config: dict[str, Any] | None) -> str:
 
 def _get_ragas_llm(model_id: str):
     from ragas.llms import LangchainLLMWrapper
-    return LangchainLLMWrapper(get_chat_model(model_id, temperature=0.0))
+    llm = get_chat_model(model_id, temperature=0.0)
+    # Ragas wraps the model and calls it internally, so the caller never sees
+    # raw responses -- meter those calls via a callback instead.
+    metered = llm.with_config(callbacks=[UsageMeterCallback(model_id)])
+    return LangchainLLMWrapper(metered)
 
 
 def _get_ragas_embeddings():
@@ -117,105 +127,110 @@ async def run_single_test(
     if handler is not None:
         config = trace_config(config, agent_slug=agent_slug, tags=["eval"], handler=handler)
 
-    initial_state = {"messages": [HumanMessage(content=question)], "forced_agent": agent_slug}
-    final_state = await graph.ainvoke(initial_state, config)
+    test_ctx = derive_context(agent_slug=agent_slug)
+    ctx_token = set_execution_context(test_ctx)
+    try:
+        initial_state = {"messages": [HumanMessage(content=question)], "forced_agent": agent_slug}
+        final_state = await graph.ainvoke(initial_state, config)
 
-    duration_ms = int(time.time() * 1000) - start_ms
+        duration_ms = int(time.time() * 1000) - start_ms
 
-    messages = final_state.get("messages", [])
-    actual_answer = ""
-    for msg in reversed(messages):
-        role = getattr(msg, "type", None) or getattr(msg, "role", None)
-        if role in ("ai", "assistant"):
-            content = getattr(msg, "content", "")
-            if isinstance(content, str):
-                actual_answer = content
-            elif isinstance(content, list):
-                actual_answer = "".join(
-                    part.get("text", "")
-                    for part in content
-                    if isinstance(part, dict) and part.get("type") == "text"
-                )
-            break
+        messages = final_state.get("messages", [])
+        actual_answer = ""
+        for msg in reversed(messages):
+            role = getattr(msg, "type", None) or getattr(msg, "role", None)
+            if role in ("ai", "assistant"):
+                content = getattr(msg, "content", "")
+                if isinstance(content, str):
+                    actual_answer = content
+                elif isinstance(content, list):
+                    actual_answer = "".join(
+                        part.get("text", "")
+                        for part in content
+                        if isinstance(part, dict) and part.get("type") == "text"
+                    )
+                break
 
-    retrieved_contexts: list[str] = []
-    for msg in messages:
-        if getattr(msg, "name", None) == "retrieve":
-            content = getattr(msg, "content", "") or ""
-            if content:
-                retrieved_contexts.append(str(content))
-                logger.debug("Retrieved context from tool msg: %d chars", len(content))
+        retrieved_contexts: list[str] = []
+        for msg in messages:
+            if getattr(msg, "name", None) == "retrieve":
+                content = getattr(msg, "content", "") or ""
+                if content:
+                    retrieved_contexts.append(str(content))
+                    logger.debug("Retrieved context from tool msg: %d chars", len(content))
 
-    if not retrieved_contexts:
-        sources = final_state.get("sources", []) or []
-        for src in sources:
-            if isinstance(src, dict):
-                chunk = src.get("chunk_text") or src.get("text", "")
-                if chunk:
-                    retrieved_contexts.append(str(chunk))
-            else:
-                text = getattr(src, "chunk_text", None) or getattr(src, "text", "")
-                if text:
-                    retrieved_contexts.append(str(text))
+        if not retrieved_contexts:
+            sources = final_state.get("sources", []) or []
+            for src in sources:
+                if isinstance(src, dict):
+                    chunk = src.get("chunk_text") or src.get("text", "")
+                    if chunk:
+                        retrieved_contexts.append(str(chunk))
+                else:
+                    text = getattr(src, "chunk_text", None) or getattr(src, "text", "")
+                    if text:
+                        retrieved_contexts.append(str(text))
 
-    logger.info(
-        "Eval contexts: count=%d, chars=%s",
-        len(retrieved_contexts),
-        [len(c) for c in retrieved_contexts],
-    )
+        logger.info(
+            "Eval contexts: count=%d, chars=%s",
+            len(retrieved_contexts),
+            [len(c) for c in retrieved_contexts],
+        )
 
-    from app.domains.agents.catalogue import DEFAULT_MODEL
-    from ragas.dataset_schema import SingleTurnSample
-    from ragas.metrics import AnswerCorrectness, AnswerRelevancy, Faithfulness
+        from app.domains.agents.catalogue import DEFAULT_MODEL
+        from ragas.dataset_schema import SingleTurnSample
+        from ragas.metrics import AnswerCorrectness, AnswerRelevancy, Faithfulness
 
-    llm = _get_ragas_llm(judge_model or DEFAULT_MODEL)
-    embeddings = _get_ragas_embeddings()
+        llm = _get_ragas_llm(judge_model or DEFAULT_MODEL)
+        embeddings = _get_ragas_embeddings()
 
-    sample = SingleTurnSample(
-        user_input=question,
-        response=actual_answer,
-        reference=expected_answer,
-        retrieved_contexts=retrieved_contexts,
-    )
+        sample = SingleTurnSample(
+            user_input=question,
+            response=actual_answer,
+            reference=expected_answer,
+            retrieved_contexts=retrieved_contexts,
+        )
 
-    async def _score_answer_correctness() -> float:
-        try:
-            from ragas.metrics._answer_similarity import AnswerSimilarity
-            answer_similarity = AnswerSimilarity(embeddings=embeddings)
-            ac = AnswerCorrectness(llm=llm, answer_similarity=answer_similarity)
-            return float(await ac.single_turn_ascore(sample) or 0.0)
-        except Exception:
-            logger.exception("AnswerCorrectness failed")
-            return 0.0
+        async def _score_answer_correctness() -> float:
+            try:
+                from ragas.metrics._answer_similarity import AnswerSimilarity
+                answer_similarity = AnswerSimilarity(embeddings=embeddings)
+                ac = AnswerCorrectness(llm=llm, answer_similarity=answer_similarity)
+                return float(await ac.single_turn_ascore(sample) or 0.0)
+            except Exception:
+                logger.exception("AnswerCorrectness failed")
+                return 0.0
 
-    async def _score_answer_relevancy() -> float:
-        try:
-            ar = AnswerRelevancy(llm=llm, embeddings=embeddings)
-            return float(await ar.single_turn_ascore(sample) or 0.0)
-        except Exception:
-            logger.exception("AnswerRelevancy failed")
-            return 0.0
+        async def _score_answer_relevancy() -> float:
+            try:
+                ar = AnswerRelevancy(llm=llm, embeddings=embeddings)
+                return float(await ar.single_turn_ascore(sample) or 0.0)
+            except Exception:
+                logger.exception("AnswerRelevancy failed")
+                return 0.0
 
-    async def _score_faithfulness() -> float:
-        try:
-            f = Faithfulness(llm=llm)
-            return float(await f.single_turn_ascore(sample) or 0.0)
-        except Exception:
-            logger.exception("Faithfulness failed")
-            return 0.0
+        async def _score_faithfulness() -> float:
+            try:
+                f = Faithfulness(llm=llm)
+                return float(await f.single_turn_ascore(sample) or 0.0)
+            except Exception:
+                logger.exception("Faithfulness failed")
+                return 0.0
 
-    metric_names = ["answer_correctness", "answer_relevancy"]
-    scorers = [_score_answer_correctness(), _score_answer_relevancy()]
-    if retrieved_contexts:
-        metric_names.append("faithfulness")
-        scorers.append(_score_faithfulness())
-    else:
-        logger.info("No retrieved contexts, skipping Faithfulness")
+        metric_names = ["answer_correctness", "answer_relevancy"]
+        scorers = [_score_answer_correctness(), _score_answer_relevancy()]
+        if retrieved_contexts:
+            metric_names.append("faithfulness")
+            scorers.append(_score_faithfulness())
+        else:
+            logger.info("No retrieved contexts, skipping Faithfulness")
 
-    scores = await asyncio.gather(*scorers)
-    metrics: dict[str, float] = dict(zip(metric_names, scores))
+        scores = await asyncio.gather(*scorers)
+        metrics: dict[str, float] = dict(zip(metric_names, scores))
 
-    score = round(sum(metrics.values()) / len(metrics), 3) if metrics else 0.0
+        score = round(sum(metrics.values()) / len(metrics), 3) if metrics else 0.0
+    finally:
+        reset_execution_context(ctx_token)
 
     return {
         "actual_answer": actual_answer,

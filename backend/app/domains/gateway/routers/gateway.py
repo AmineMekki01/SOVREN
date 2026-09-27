@@ -12,6 +12,14 @@ from sse_starlette.sse import EventSourceResponse
 
 from app.api.deps import ApiKeyDep, DbSession
 from app.core.errors import AppError, ErrorCode, classify_exception
+from app.core.execution_context import (
+    activate,
+    flush_usage,
+    new_turn_context,
+    reset_execution_context,
+    set_execution_context,
+)
+from app.core.tracing import reset_tracing_mode, set_tracing_mode
 from app.domains.agents.content import as_text
 from app.domains.agents.graph import clean_citations
 from app.domains.agents.runtime import get_runtime
@@ -72,13 +80,23 @@ async def invoke_agent(
     if slug not in agent_registry:
         raise AppError(ErrorCode.AGENT_UNAVAILABLE)
 
-    content, sources = await _run_agent_collect(
-        graph=tenant_graph,
-        conversation_id=conversation.id,
+    turn_ctx = await new_turn_context(
+        db=db, tenant_id=api_key.tenant_id, channel="api",
+        actor_type="api_key", actor_id=api_key.id,
+        user_id=api_key.created_by, conversation_id=conversation.id,
         agent_slug=slug,
-        message=body.message,
-        user_id=api_key.created_by,
     )
+    with activate(turn_ctx):
+        try:
+            content, sources = await _run_agent_collect(
+                graph=tenant_graph,
+                conversation_id=conversation.id,
+                agent_slug=slug,
+                message=body.message,
+                user_id=api_key.created_by,
+            )
+        finally:
+            await flush_usage()
     response_content = content
     if sources:
         response_content = _strip_trailing_sources_block(content, True)
@@ -124,7 +142,17 @@ async def stream_agent(
         content_parts: list[str] = []
         assistant_text = ""
         sources: list[dict] = []
+        ctx_token = None
+        tracing_token = None
         try:
+            turn_ctx = await new_turn_context(
+                db=db, tenant_id=api_key.tenant_id, channel="api",
+                actor_type="api_key", actor_id=api_key.id,
+                user_id=api_key.created_by, conversation_id=conversation_id,
+                message_id=message_id, agent_slug=slug,
+            )
+            ctx_token = set_execution_context(turn_ctx)
+            tracing_token = set_tracing_mode(turn_ctx.tracing_mode)
             config = {"configurable": {"thread_id": str(conversation_id)}}
             input_state = _build_input_state(
                 conversation_id=conversation_id,
@@ -217,6 +245,12 @@ async def stream_agent(
                 )
             except Exception:
                 logger.exception("Failed to persist gateway error for agent=%s", slug)
+        finally:
+            if ctx_token is not None:
+                await flush_usage()
+                if tracing_token is not None:
+                    reset_tracing_mode(tracing_token)
+                reset_execution_context(ctx_token)
             yield {"event": "error", "data": json.dumps(error.payload())}
 
     return EventSourceResponse(event_generator())

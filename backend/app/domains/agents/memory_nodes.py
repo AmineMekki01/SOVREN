@@ -18,6 +18,7 @@ from app.domains.agents.background import spawn_background
 from app.domains.agents.content import as_text, strip_json_fence
 from app.domains.agents.llm import get_chat_model, resolve_internal_model
 from app.domains.agents.state import AgentState
+from app.core.execution_context import record_usage_from_context
 
 logger = logging.getLogger(__name__)
 
@@ -325,8 +326,10 @@ async def _check_response_consistency(
         'Return ONLY JSON: {"conflict": true|false, "reason": "..."}'
     )
     try:
-        llm = get_chat_model(await resolve_internal_model(), temperature=0.0)
+        internal_model = await resolve_internal_model()
+        llm = get_chat_model(internal_model, temperature=0.0)
         response = await llm.ainvoke([SystemMessage(content=prompt)])
+        record_usage_from_context(response, internal_model, operation="memory_consistency_check")
         text = as_text(getattr(response, "content", response)).strip()
         parsed = json.loads(strip_json_fence(text))
         return bool(parsed.get("conflict")), str(parsed.get("reason", ""))

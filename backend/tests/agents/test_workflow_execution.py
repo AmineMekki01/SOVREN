@@ -5,7 +5,6 @@ import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from app.domains.agents.catalogue import DEFAULT_MODEL
-from app.domains.agents import usage_context as usage_context_module
 from app.domains.agents import workflows as workflows_module
 
 
@@ -104,8 +103,10 @@ async def test_execute_workflow_passes_user_id_and_conversation_id_into_agent_st
     call was a silent no-op, because the nested step_graph.ainvoke(...)
     input state never carried user_id/conversation_id (record_usage returns
     immediately when user_id is None). Verify they now flow through from
-    set_workflow_usage_context()."""
-    from app.domains.agents.graph import reset_workflow_usage_context, set_workflow_usage_context
+    the turn's execution context."""
+    from app.core.execution_context import (
+        ExecutionContext, reset_execution_context, set_execution_context,
+    )
     from app.domains.agents.workflows import _execute_workflow
 
     workflow_def = {
@@ -125,11 +126,11 @@ async def test_execute_workflow_passes_user_id_and_conversation_id_into_agent_st
         mock_graph.ainvoke.return_value = fake_final_state
         mock_build.return_value = mock_graph
 
-        token = set_workflow_usage_context(user_id="user-1", conversation_id="conv-1", agent_slug="a")
+        token = set_execution_context(ExecutionContext(user_id="user-1", conversation_id="conv-1", agent_slug="a"))
         try:
             await _execute_workflow(workflow_def, "hello", registry, settings_map)
         finally:
-            reset_workflow_usage_context(token)
+            reset_execution_context(token)
 
     invoke_input_state = mock_graph.ainvoke.call_args.args[0]
     assert invoke_input_state["user_id"] == "user-1"
@@ -984,11 +985,13 @@ async def test_execute_workflow_summarize_node_failure_is_isolated():
 async def test_execute_summarize_step_records_token_usage_when_a_workflow_is_running():
     """Regression: a "summarize" node calls the model directly, outside
     make_agent_node's own tracking -- when running as part of a workflow
-    (set_workflow_usage_context active), that cost must still be recorded."""
+    (execution context active), that cost must still be recorded."""
     import asyncio
     from unittest.mock import MagicMock
 
-    from app.domains.agents.graph import reset_workflow_usage_context, set_workflow_usage_context
+    from app.core.execution_context import (
+        ExecutionContext, reset_execution_context, set_execution_context,
+    )
     from app.domains.agents.workflows import _execute_summarize_step
 
     node_def = {"summarize_config": {"instructions": "Summarize: {{step_1.out1}}"}}
@@ -1001,12 +1004,12 @@ async def test_execute_summarize_step_records_token_usage_when_a_workflow_is_run
     record_usage = AsyncMock()
     with patch("app.domains.agents.workflows.resolve_internal_model", new=AsyncMock(return_value="test-model")), \
          patch("app.domains.agents.workflows.get_chat_model", return_value=mock_llm), \
-         patch.object(usage_context_module, "_record_token_usage", record_usage):
-        token = set_workflow_usage_context(user_id="user-1", conversation_id="conv-1", agent_slug="hr")
+         patch("app.domains.usage.services.token_tracker.record_usage", record_usage):
+        token = set_execution_context(ExecutionContext(user_id="user-1", conversation_id="conv-1", agent_slug="hr"))
         try:
             await _execute_summarize_step(node_def, variables)
         finally:
-            reset_workflow_usage_context(token)
+            reset_execution_context(token)
         await asyncio.sleep(0)
 
     record_usage.assert_called_once_with(

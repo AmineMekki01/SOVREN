@@ -7,13 +7,13 @@ from types import SimpleNamespace
 
 from app.domains.agents import background as background_module
 from app.domains.agents import graph as graph_module
-from app.domains.agents import usage_context as usage_context_module
-from app.domains.agents.graph import _extract_and_record_tokens
-from app.domains.agents.usage_context import (
+from app.core.execution_context import (
+    ExecutionContext,
     record_usage_from_context,
-    reset_workflow_usage_context,
-    set_workflow_usage_context,
+    reset_execution_context,
+    set_execution_context,
 )
+from app.domains.agents.graph import _extract_and_record_tokens
 
 
 def test_extract_and_record_tokens_failure_logs_at_warning_not_debug(caplog):
@@ -29,14 +29,14 @@ def test_extract_and_record_tokens_failure_logs_at_warning_not_debug(caplog):
 
 
 def test_record_usage_from_context_failure_logs_at_warning_not_debug(caplog):
-    token = set_workflow_usage_context(user_id="u1", conversation_id="c1", agent_slug="chat")
+    token = set_execution_context(ExecutionContext(user_id="u1", conversation_id="c1", agent_slug="chat"))
     try:
         response = SimpleNamespace(usage_metadata=42)
 
-        with caplog.at_level("WARNING", logger="app.domains.agents.graph"):
+        with caplog.at_level("WARNING", logger="app.core.execution_context"):
             record_usage_from_context(response, "gpt-4")
     finally:
-        reset_workflow_usage_context(token)
+        reset_execution_context(token)
 
     assert any(
         record.levelname == "WARNING" and "Could not extract/record token usage for internal call" in record.message
@@ -78,9 +78,9 @@ async def test_record_usage_from_context_holds_a_reference_via_spawn_background(
     async def fake_record_token_usage(**kwargs):
         recorded.update(kwargs)
 
-    monkeypatch.setattr(usage_context_module, "_record_token_usage", fake_record_token_usage)
+    monkeypatch.setattr("app.domains.usage.services.token_tracker.record_usage", fake_record_token_usage)
 
-    token = set_workflow_usage_context(user_id="u1", conversation_id="c1", agent_slug="chat")
+    token = set_execution_context(ExecutionContext(user_id="u1", conversation_id="c1", agent_slug="chat"))
     try:
         response = SimpleNamespace(usage_metadata={"input_tokens": 7, "output_tokens": 2})
 
@@ -91,7 +91,7 @@ async def test_record_usage_from_context_holds_a_reference_via_spawn_background(
 
         await asyncio.gather(*new_tasks)
     finally:
-        reset_workflow_usage_context(token)
+        reset_execution_context(token)
 
     assert recorded == {
         "user_id": "u1", "agent_slug": "chat", "model": "gpt-4",

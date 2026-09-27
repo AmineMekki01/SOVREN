@@ -38,7 +38,7 @@ from app.domains.agents.llm import get_chat_model, resolve_internal_model
 from app.domains.agents.registry import AgentSpec
 from app.domains.agents.tool_registry import TOOL_REGISTRY
 from app.domains.agents.tools_snowflake import make_snowflake_definition_tools
-from app.domains.agents.usage_context import get_workflow_usage_context, record_usage_from_context
+from app.core.execution_context import current_context, record_usage_from_context
 
 logger = logging.getLogger(__name__)
 
@@ -460,15 +460,15 @@ async def _execute_agent_step(
     rendered = _build_step_prompt(node_def, variables, step_id)
     logger.info("Workflow step=%s agent=%s prompt_len=%d", step_id, agent_slug, len(rendered))
 
-    usage_ctx = get_workflow_usage_context()
+    ctx = current_context()
     result_state = await step_graph.ainvoke(
         {
             "messages": [HumanMessage(content=rendered)],
             "forced_agent": agent_slug,
             "mode": "auto",
             "step_count": 0,
-            "user_id": usage_ctx["user_id"] if usage_ctx else None,
-            "conversation_id": usage_ctx["conversation_id"] if usage_ctx else None,
+            "user_id": ctx.user_id if ctx else None,
+            "conversation_id": ctx.conversation_id if ctx else None,
         },
         config={"configurable": {"thread_id": str(uuid.uuid4())}, "callbacks": llm_callbacks()},
     )

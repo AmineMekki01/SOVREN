@@ -13,7 +13,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from langgraph.checkpoint.memory import MemorySaver
 
 from app.domains.agents import graph as graph_module
-from app.domains.agents.usage_context import get_workflow_usage_context
+from app.core.execution_context import current_context
 from app.domains.agents import llm as llm_module
 from app.domains.agents.registry import AgentSpec
 from app.domains.agents.runtime import AgentRuntime
@@ -288,17 +288,22 @@ async def test_resume_after_answer_keeps_the_original_forced_agent(client, auth_
     assert final["agent_id"] == "hr-ask-user-test"
 
 
-async def test_answer_endpoint_sets_usage_context_for_the_resume_call(client, auth_headers, ask_user_chat_env, monkeypatch):
+async def test_answer_endpoint_sets_execution_context_for_the_resume_call(client, auth_headers, ask_user_chat_env, monkeypatch):
     """Regression: nested LLM calls a workflow makes while resuming (RAG
     query expansion, summarize steps, agent-type steps) attribute their cost
-    via set_workflow_usage_context() -- the resume endpoint must set that
+    via the execution context -- the resume endpoint must set that
     context around resume_workflow_run(), the same way the tools node does
     for a fresh workflow call, or resumed workflows are a free lunch."""
     captured_context = {}
     real_resume = workflows_module.resume_workflow_run
 
     async def spying_resume(*args, **kwargs):
-        captured_context.update(get_workflow_usage_context() or {})
+        ctx = current_context()
+        if ctx is not None:
+            captured_context.update({
+                "agent_slug": ctx.agent_slug,
+                "conversation_id": ctx.conversation_id,
+            })
         return await real_resume(*args, **kwargs)
 
     monkeypatch.setattr(workflows_module, "resume_workflow_run", spying_resume)
@@ -316,7 +321,7 @@ async def test_answer_endpoint_sets_usage_context_for_the_resume_call(client, au
     assert res.status_code == 200
     assert captured_context["agent_slug"] == "hr-ask-user-test"
     assert str(captured_context["conversation_id"]) == convo["id"]
-    assert get_workflow_usage_context() is None
+    assert current_context() is None
 
 
 async def test_completed_resume_does_not_resurface_the_original_pending_question(client, auth_headers, ask_user_chat_env):

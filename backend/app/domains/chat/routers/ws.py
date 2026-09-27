@@ -18,12 +18,23 @@ from app.domains.agents.runtime import AgentRuntime
 from app.domains.agents.services.visibility import agent_visible
 from app.core.config import settings
 from app.core.errors import ErrorCode, PublicError, classify_exception, public_error
+from app.core.execution_context import (
+    flush_usage,
+    new_turn_context,
+    reset_execution_context,
+    set_execution_context,
+)
 from app.core.log_safety import redact_url
 from app.core.pricing import TOOL_COST_USD, estimate_message_cost_usd, usd_cost_to_billed_eur
 from app.core.rate_limit import check_rate_limit
 from app.core.redis_state import pop_exchange_code
 from app.core.tenant_context import get_current_tenant
-from app.core.tracing import new_langfuse_handler, trace_url_from_id
+from app.core.tracing import (
+    new_langfuse_handler,
+    reset_tracing_mode,
+    set_tracing_mode,
+    trace_url_from_id,
+)
 from app.db.session import async_session_factory, tenant_scoped_session
 from app.domains.chat.services.credits import (
     BLOCKED_MESSAGE as CREDIT_BLOCKED_MESSAGE,
@@ -339,9 +350,6 @@ async def _handle_message(
             research_config_dict.setdefault("search_tools", ["web_search"])
             research_config_dict["search_tools"].append("retrieve")
         dr_config = DeepResearchConfig.from_dict(research_config_dict)
-        dr_config.user_id = str(user.id)
-        dr_config.conversation_id = str(conversation_id)
-        dr_config.agent_slug = agent_slug
 
         tenant_id = get_current_tenant()
         estimate_eur = usd_cost_to_billed_eur(
@@ -364,6 +372,8 @@ async def _handle_message(
             )
             return None
         reserved_credit_eur = credit_check.reserved_eur
+        ctx_token = None
+        tracing_token = None
 
         try:
             # Persist only after authorization and credit checks pass.
@@ -388,6 +398,16 @@ async def _handle_message(
 
             message_id = str(uuid.uuid4())
             trace_id = message_id.replace("-", "")
+
+            turn_ctx = await new_turn_context(
+                db=db, tenant_id=tenant_id, channel="chat",
+                actor_id=user.id, user_id=user.id,
+                conversation_id=conversation_id, message_id=message_id,
+                agent_slug=agent_slug, trace_id=trace_id,
+            )
+            ctx_token = set_execution_context(turn_ctx)
+            tracing_token = set_tracing_mode(turn_ctx.tracing_mode)
+
             langfuse_handler = new_langfuse_handler(trace_id=trace_id)
             trace_url = trace_url_from_id(trace_id) if langfuse_handler is not None else None
 
@@ -520,6 +540,11 @@ async def _handle_message(
                 "has_trace": ai_msg.has_trace if report_text else False,
             }))
         finally:
+            if ctx_token is not None:
+                await flush_usage()
+                if tracing_token is not None:
+                    reset_tracing_mode(tracing_token)
+                reset_execution_context(ctx_token)
             if reserved_credit_eur is not None:
                 await release_tenant_credit_reservation(tenant_id, reserved_credit_eur)
     return None
@@ -598,9 +623,6 @@ async def _handle_clarification_response(
             research_config_dict.setdefault("search_tools", ["web_search"])
             research_config_dict["search_tools"].append("retrieve")
         dr_config = DeepResearchConfig.from_dict(research_config_dict)
-        dr_config.user_id = str(user.id)
-        dr_config.conversation_id = str(conversation_id)
-        dr_config.agent_slug = agent_slug
 
         tenant_id = get_current_tenant()
         estimate_eur = usd_cost_to_billed_eur(
@@ -623,6 +645,8 @@ async def _handle_clarification_response(
             )
             return
         reserved_credit_eur = credit_check.reserved_eur
+        ctx_token = None
+        tracing_token = None
 
         try:
             # Persist only after authorization and credit checks pass.
@@ -646,6 +670,16 @@ async def _handle_clarification_response(
 
             message_id = str(uuid.uuid4())
             trace_id = message_id.replace("-", "")
+
+            turn_ctx = await new_turn_context(
+                db=db, tenant_id=tenant_id, channel="chat",
+                actor_id=user.id, user_id=user.id,
+                conversation_id=conversation_id, message_id=message_id,
+                agent_slug=agent_slug, trace_id=trace_id,
+            )
+            ctx_token = set_execution_context(turn_ctx)
+            tracing_token = set_tracing_mode(turn_ctx.tracing_mode)
+
             langfuse_handler = new_langfuse_handler(trace_id=trace_id)
             trace_url = trace_url_from_id(trace_id) if langfuse_handler is not None else None
 
@@ -749,5 +783,10 @@ async def _handle_clarification_response(
                 "has_trace": ai_msg.has_trace if report_text else False,
             }))
         finally:
+            if ctx_token is not None:
+                await flush_usage()
+                if tracing_token is not None:
+                    reset_tracing_mode(tracing_token)
+                reset_execution_context(ctx_token)
             if reserved_credit_eur is not None:
                 await release_tenant_credit_reservation(tenant_id, reserved_credit_eur)

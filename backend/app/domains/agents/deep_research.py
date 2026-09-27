@@ -41,42 +41,37 @@ from app.domains.agents.content import as_text
 from app.domains.agents.llm import get_chat_model
 from app.domains.agents.source_policy import resolve_allowed_source_ids
 from app.domains.agents.tools import web_search
+from app.core.execution_context import current_context, record_usage_from_context
 from app.core.tracing import trace_config
 from app.core.errors import classify_exception
 from app.domains.usage.services.token_tracker import (
     record_tool_usage as _record_tool_usage,
-    record_usage as _record_token_usage,
 )
 
 logger = logging.getLogger(__name__)
 
 
-def _dr_record_tokens(response, agent_slug: str, model_name: str, user_id=None, conversation_id=None) -> None:
-    """Extract usage_metadata from a deep research LLM response and fire-and-forget record it."""
-    try:
-        usage = getattr(response, "usage_metadata", None)
-        if usage is None:
-            return
-        input_tokens = usage.get("input_tokens", 0)
-        output_tokens = usage.get("output_tokens", 0)
-        if input_tokens == 0 and output_tokens == 0:
-            return
-        import asyncio as _aio
-        _aio.create_task(_record_token_usage(
-            user_id=user_id,
-            agent_slug=agent_slug,
-            model=model_name,
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
-            conversation_id=conversation_id,
-        ))
-    except Exception:
-        logger.debug("Could not record DR token usage", exc_info=True)
+def _turn_identity() -> tuple[str | None, str | None, str]:
+    """user_id, conversation_id, agent slug for this turn's execution context.
+    Deep research runs inside a chat/gateway/ws turn, which always sets the
+    context; the fallback slug keeps billing attribution stable in tests."""
+    ctx = current_context()
+    if ctx is None:
+        return None, None, "deep_research"
+    return ctx.user_id, ctx.conversation_id, ctx.agent_slug or "deep_research"
+
+
+def _dr_record_tokens(response, model_name: str) -> None:
+    """Record a deep-research LLM call's tokens against the current turn."""
+    _, _, slug = _turn_identity()
+    record_usage_from_context(response, model_name, agent_slug=slug, operation="deep_research")
 
 
 @dataclass
 class DeepResearchConfig:
-    """Configuration for a deep research agent instance."""
+    """Configuration for a deep research agent instance. Carries agent config
+    only -- turn identity (user, conversation, agent slug) comes from the
+    execution context, never from this object."""
     max_researcher_iterations: int = 5
     max_concurrent_research_units: int = 3
     max_react_tool_calls: int = 8
@@ -86,9 +81,6 @@ class DeepResearchConfig:
     final_report_model: str = DEFAULT_MODEL
     search_tools: list[str] = field(default_factory=lambda: ["web_search"])
     connected_sources: list[str] = field(default_factory=list)
-    user_id: str | None = None
-    conversation_id: str | None = None
-    agent_slug: str | None = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> "DeepResearchConfig":
@@ -104,8 +96,6 @@ class DeepResearchConfig:
             final_report_model=data.get("final_report_model", DEFAULT_MODEL),
             search_tools=data.get("search_tools", ["web_search"]),
             connected_sources=data.get("connected_sources", []),
-            user_id=data.get("user_id"),
-            conversation_id=data.get("conversation_id"),
         )
 
 
@@ -221,7 +211,8 @@ def _get_research_tools(config: DeepResearchConfig) -> list:
         if t == "web_search":
             tools.append(web_search)
         elif t == "retrieve":
-            allowed_source_ids = resolve_allowed_source_ids(config.user_id, config)
+            user_id, _, _ = _turn_identity()
+            allowed_source_ids = resolve_allowed_source_ids(user_id, config)
 
             async def _retrieve_wrapper(query: str) -> str:
                 """Search the company knowledge base for relevant documents.
@@ -249,7 +240,7 @@ def _get_research_tools(config: DeepResearchConfig) -> list:
         "_get_research_tools: search_tools=%s, built tool names=%s, connected_source_count=%d",
         config.search_tools,
         [getattr(t, "name", str(t)) for t in tools],
-        len(resolve_allowed_source_ids(config.user_id, config)),
+        len(resolve_allowed_source_ids(_turn_identity()[0], config)),
     )
     return tools
 
@@ -271,13 +262,7 @@ async def clarify_with_user(state: ResearchState, dr_config: DeepResearchConfig)
         date=_get_today_str(),
     )
     response = await clarification_model.ainvoke([HumanMessage(content=prompt_content)])
-    _dr_record_tokens(
-        response,
-        dr_config.agent_slug or "deep_research",
-        dr_config.clarification_model,
-        dr_config.user_id,
-        dr_config.conversation_id,
-    )
+    _dr_record_tokens(response, dr_config.clarification_model)
 
     if response.need_clarification:
         question = response.question
@@ -310,7 +295,7 @@ async def write_research_brief(state: ResearchState, dr_config: DeepResearchConf
         date=_get_today_str(),
     )
     response = await research_model.ainvoke([HumanMessage(content=prompt_content)])
-    _dr_record_tokens(response, dr_config.agent_slug or "deep_research", dr_config.research_model, dr_config.user_id, dr_config.conversation_id)
+    _dr_record_tokens(response, dr_config.research_model)
 
     supervisor_capabilities = []
     if "retrieve" in dr_config.search_tools and dr_config.connected_sources:
@@ -356,7 +341,7 @@ async def supervisor(state: SupervisorState, dr_config: DeepResearchConfig) -> C
 
     supervisor_messages = state.get("supervisor_messages", [])
     response = await research_model.ainvoke(supervisor_messages)
-    _dr_record_tokens(response, dr_config.agent_slug or "deep_research", dr_config.research_model, dr_config.user_id, dr_config.conversation_id)
+    _dr_record_tokens(response, dr_config.research_model)
 
     return Command(
         goto="supervisor_tools",
@@ -409,11 +394,12 @@ async def supervisor_tools(state: SupervisorState, dr_config: DeepResearchConfig
         researcher_builder = _build_researcher_subgraph(dr_config)
         researcher_subgraph = researcher_builder.compile()
 
+        user_id, conv_id, slug = _turn_identity()
         researcher_config = trace_config(
             {},
-            conversation_id=dr_config.conversation_id,
-            user_id=dr_config.user_id,
-            agent_slug=dr_config.agent_slug or "deep_research",
+            conversation_id=conv_id,
+            user_id=user_id,
+            agent_slug=slug,
             tags=["researcher"],
         )
         research_tasks = [
@@ -509,7 +495,7 @@ async def researcher(state: ResearcherState, dr_config: DeepResearchConfig) -> C
     )
     messages = [SystemMessage(content=system_prompt)] + researcher_messages
     response = await research_model.ainvoke(messages)
-    _dr_record_tokens(response, dr_config.agent_slug or "deep_research", dr_config.research_model, dr_config.user_id, dr_config.conversation_id)
+    _dr_record_tokens(response, dr_config.research_model)
 
     return Command(
         goto="researcher_tools",
@@ -579,11 +565,12 @@ async def researcher_tools(state: ResearcherState, dr_config: DeepResearchConfig
                     new_sources.extend(parsed.get("sources", []))
                 if tool_name == "web_search":
                     if isinstance(parsed, dict) and parsed.get("billable"):
+                        uid, cid, slug = _turn_identity()
                         asyncio.create_task(_record_tool_usage(
-                            user_id=dr_config.user_id,
-                            agent_slug=dr_config.agent_slug or "deep_research",
+                            user_id=uid,
+                            agent_slug=slug,
                             tool_name="web_search",
-                            conversation_id=dr_config.conversation_id,
+                            conversation_id=cid,
                         ))
             except (ValueError, TypeError):
                 pass
@@ -630,7 +617,7 @@ async def compress_research(state: ResearcherState, dr_config: DeepResearchConfi
 
     try:
         response = await model.ainvoke(messages)
-        _dr_record_tokens(response, dr_config.agent_slug or "deep_research", dr_config.compression_model, dr_config.user_id, dr_config.conversation_id)
+        _dr_record_tokens(response, dr_config.compression_model)
         compressed = as_text(response.content)
     except Exception as e:
         logger.exception("Compression failed")
@@ -691,7 +678,7 @@ async def final_report_generation(state: ResearchState, dr_config: DeepResearchC
 
     try:
         response = await model.ainvoke([HumanMessage(content=prompt)])
-        _dr_record_tokens(response, dr_config.agent_slug or "deep_research", dr_config.final_report_model, dr_config.user_id, dr_config.conversation_id)
+        _dr_record_tokens(response, dr_config.final_report_model)
         report = as_text(response.content)
     except Exception as e:
         logger.exception("Final report generation failed")
@@ -767,7 +754,7 @@ async def _stream_final_report(state: dict, config: DeepResearchConfig) -> Async
             if token:
                 yield token
         if full_response is not None:
-            _dr_record_tokens(full_response, config.agent_slug or "deep_research", config.final_report_model, config.user_id, config.conversation_id)
+            _dr_record_tokens(full_response, config.final_report_model)
     except Exception as e:
         logger.exception("Final report streaming failed")
         yield f"Error generating final report: {e}"
@@ -809,12 +796,13 @@ async def run_deep_research(
     """
     graph = build_deep_research_graph(config, checkpointer=checkpointer)
     graph_config = {"configurable": {"thread_id": thread_id}}
-    allowed_source_ids = resolve_allowed_source_ids(config.user_id, config)
+    user_id, conv_id, slug = _turn_identity()
+    allowed_source_ids = resolve_allowed_source_ids(user_id, config)
     graph_config = trace_config(
         graph_config,
-        conversation_id=config.conversation_id,
-        user_id=config.user_id,
-        agent_slug=config.agent_slug or "deep_research",
+        conversation_id=conv_id,
+        user_id=user_id,
+        agent_slug=slug,
         protected_metadata={
             "allowed_knowledge_source_ids": allowed_source_ids,
             "allowed_knowledge_source_count": len(allowed_source_ids),

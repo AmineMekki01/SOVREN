@@ -14,6 +14,13 @@ from langchain_core.messages import AIMessage, HumanMessage
 from sqlalchemy import select
 
 from app.celery_app import celery_app
+from app.core.execution_context import (
+    flush_usage,
+    new_turn_context,
+    reset_execution_context,
+    set_execution_context,
+)
+from app.core.tenant_context import get_current_tenant
 from app.core.tenant_task import TenantTask
 from app.core.tracing import new_langfuse_handler, trace_config, trace_url_from_id
 from app.db.celery_session import run_async, tenant_scoped_session
@@ -317,6 +324,14 @@ async def _handle(connector_id: str, event: dict) -> None:
             "pending_attachments": None,
         }
 
+        turn_ctx = await new_turn_context(
+            db=db, tenant_id=get_current_tenant(), channel="slack",
+            actor_type="slack", actor_id=slack_user_id, user_id=user.id,
+            conversation_id=conversation.id, message_id=message_id,
+            agent_slug=agent_slug, trace_id=trace_id,
+        )
+        ctx_token = set_execution_context(turn_ctx)
+
         assistant_text = ""
         routed_agent = agent_slug
         sources: list[dict] = []
@@ -385,6 +400,8 @@ async def _handle(connector_id: str, event: dict) -> None:
                 _MAX_GRAPH_ATTEMPTS, conversation.id, agent_slug, exc_info=graph_error,
             )
             await slack.update_message(channel, placeholder_ts, ":warning: Something went wrong answering that. Please try again.")
+            await flush_usage()
+            reset_execution_context(ctx_token)
             return
 
         if not assistant_text:
@@ -427,3 +444,5 @@ async def _handle(connector_id: str, event: dict) -> None:
             except Exception:
                 logger.warning("Slack title generation failed conv=%s", conversation.id, exc_info=True)
         await db.commit()
+        await flush_usage()
+        reset_execution_context(ctx_token)

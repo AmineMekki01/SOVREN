@@ -12,7 +12,7 @@ import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 
 import app.domains.agents.graph as graph_module
-from app.domains.agents.usage_context import get_workflow_usage_context
+from app.core.execution_context import current_context
 from app.domains.agents import tool_registry as tool_registry_module
 
 pytestmark = pytest.mark.asyncio
@@ -314,19 +314,24 @@ async def test_workflow_tool_call_dispatches_via_the_lookup_not_unknown_tool():
     assert result["messages"][0].content == "Offboarding complete for employee 1."
 
 
-async def test_workflow_tool_call_sets_usage_context_from_state():
+async def test_workflow_tool_call_sets_execution_context_from_state():
     """Regression: nested LLM calls a workflow makes (RAG query expansion,
     summarize steps, agent-type steps) have no direct access to
-    user_id/conversation_id -- they read set_workflow_usage_context()
-    instead, since none of _execute_workflow's call chain takes those as
+    user_id/conversation_id -- they read the execution context instead,
+    since none of _execute_workflow's call chain takes those as
     parameters. The tools node must set that context (from state) around
     the workflow tool call, and reset it afterward, so those nested calls
     can attribute their cost and later turns aren't left with stale context."""
     captured_context = {}
 
     async def fake_ainvoke(tc):
-        ctx = get_workflow_usage_context()
-        captured_context.update(ctx or {})
+        ctx = current_context()
+        if ctx is not None:
+            captured_context.update({
+                "user_id": ctx.user_id,
+                "conversation_id": ctx.conversation_id,
+                "agent_slug": ctx.agent_slug,
+            })
         return ToolMessage(content="done", artifact=None, tool_call_id="call_1", name="run_offboarding")
 
     fake_tool = MagicMock()
@@ -348,7 +353,7 @@ async def test_workflow_tool_call_sets_usage_context_from_state():
     await node(state)
 
     assert captured_context == {"user_id": "user-1", "conversation_id": "conv-1", "agent_slug": "hr_specialist-1"}
-    assert get_workflow_usage_context() is None
+    assert current_context() is None
 
 
 async def test_unknown_tool_name_still_errors_when_not_in_the_workflow_lookup_either():

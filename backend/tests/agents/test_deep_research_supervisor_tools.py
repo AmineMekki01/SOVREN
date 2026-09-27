@@ -122,8 +122,10 @@ async def test_compress_research_falls_back_to_raw_findings_on_empty_output(monk
     assert "continuous batching" in result["compressed_research"]
 
 
-def test_deep_research_config_agent_slug_defaults_to_none():
-    assert DeepResearchConfig().agent_slug is None
+def test_deep_research_falls_back_to_generic_slug_outside_a_turn():
+    from app.domains.agents import deep_research
+
+    assert deep_research._turn_identity() == (None, None, "deep_research")
 
 
 @pytest.mark.asyncio
@@ -133,8 +135,12 @@ async def test_compress_research_records_tokens_under_the_agents_own_slug(monkey
     silently breaking any per-agent usage aggregation (the analytics
     dashboard's adoption/credits columns) for every deep-research agent,
     since every agent's real slug carries a numeric suffix (e.g.
-    "deep_research-1") that the literal never matched."""
+    "deep_research-1") that the literal never matched. The slug now comes
+    from the turn's execution context instead of the config object."""
     from app.domains.agents import deep_research
+    from app.core.execution_context import (
+        ExecutionContext, reset_execution_context, set_execution_context,
+    )
 
     class _FakeModel:
         async def ainvoke(self, _messages):
@@ -146,10 +152,10 @@ async def test_compress_research_records_tokens_under_the_agents_own_slug(monkey
 
     recorded = {}
 
-    def _fake_record_tokens(_response, agent_slug, _model_name, user_id=None, conversation_id=None):
+    def _fake_record_usage(_response, _model_name, *, agent_slug=None, operation=None):
         recorded["agent_slug"] = agent_slug
 
-    monkeypatch.setattr(deep_research, "_dr_record_tokens", _fake_record_tokens)
+    monkeypatch.setattr(deep_research, "record_usage_from_context", _fake_record_usage)
 
     state = {
         "researcher_messages": [
@@ -160,7 +166,11 @@ async def test_compress_research_records_tokens_under_the_agents_own_slug(monkey
         "sources": [],
     }
 
-    await compress_research(state, DeepResearchConfig(agent_slug="deep_research-1"))
+    ctx_token = set_execution_context(ExecutionContext(agent_slug="deep_research-1"))
+    try:
+        await compress_research(state, DeepResearchConfig())
+    finally:
+        reset_execution_context(ctx_token)
 
     assert recorded["agent_slug"] == "deep_research-1"
 
@@ -196,15 +206,22 @@ async def test_researcher_tools_records_each_billable_web_search_and_enforces_bu
         "sources": [],
     }
 
-    result = await researcher_tools(
-        state,
-        DeepResearchConfig(
-            agent_slug="research-1",
-            user_id="00000000-0000-0000-0000-000000000001",
-            conversation_id="00000000-0000-0000-0000-000000000002",
-            max_react_tool_calls=1,
-        ),
+    from app.core.execution_context import (
+        ExecutionContext, reset_execution_context, set_execution_context,
     )
+
+    ctx_token = set_execution_context(ExecutionContext(
+        agent_slug="research-1",
+        user_id="00000000-0000-0000-0000-000000000001",
+        conversation_id="00000000-0000-0000-0000-000000000002",
+    ))
+    try:
+        result = await researcher_tools(
+            state,
+            DeepResearchConfig(max_react_tool_calls=1),
+        )
+    finally:
+        reset_execution_context(ctx_token)
     await asyncio.sleep(0)
 
     assert recorded == [{

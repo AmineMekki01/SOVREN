@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.domains.knowledge.embeddings import EMBED_DIM, EMBED_MODEL, ScalewayEmbeddings
 from app.domains.agents.llm import get_chat_model, resolve_internal_model
 from app.core.config import settings
+from app.core.execution_context import record_usage_from_context
 from app.core.tracing import llm_callbacks
 from app.models.agent_memory import AgentMemory
 from app.models.message import Message
@@ -213,10 +214,12 @@ async def _same_underlying_memory(existing_content: str, new_content: str) -> bo
         "Return ONLY one word: same or different."
     )
     try:
-        llm = get_chat_model(await resolve_internal_model(), temperature=0.0)
+        internal_model = await resolve_internal_model()
+        llm = get_chat_model(internal_model, temperature=0.0)
         response = await llm.ainvoke(
             [SystemMessage(content=prompt)], config={"callbacks": llm_callbacks()}
         )
+        record_usage_from_context(response, internal_model, operation="memory_merge_check")
         text = as_text(getattr(response, "content", response)).strip().lower()
         return text.startswith("same")
     except Exception:
@@ -526,8 +529,10 @@ async def is_recall_query(user_message: str) -> bool:
         'Return ONLY JSON: {"is_recall_query": false}'
     )
     try:
-        llm = get_chat_model(await resolve_internal_model(), temperature=0.0)
+        internal_model = await resolve_internal_model()
+        llm = get_chat_model(internal_model, temperature=0.0)
         response = await llm.ainvoke([SystemMessage(content=prompt)])
+        record_usage_from_context(response, internal_model, operation="memory_recall_detect")
         text = as_text(getattr(response, "content", response)).strip()
         parsed = json.loads(strip_json_fence(text))
         return bool(parsed.get("is_recall_query", False))
@@ -585,10 +590,12 @@ async def extract_memories(
         "No other text."
     )
     try:
-        llm = get_chat_model(await resolve_internal_model(), temperature=0.1)
+        internal_model = await resolve_internal_model()
+        llm = get_chat_model(internal_model, temperature=0.1)
         response = await llm.ainvoke(
             [SystemMessage(content=prompt)], config={"callbacks": llm_callbacks()}
         )
+        record_usage_from_context(response, internal_model, operation="memory_extraction")
         text = as_text(getattr(response, "content", response)).strip()
         parsed = json.loads(strip_json_fence(text))
         if not isinstance(parsed, dict):
