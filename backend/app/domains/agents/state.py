@@ -20,7 +20,7 @@ class AgentState(TypedDict):
     reflection_done: bool | None
     step_count: int | None
     _needs_rethink: bool | None
-    source_offset: int | None
+    _citation_registry: dict[str, int] | None
     user_allowed_slugs: list[str] | None
     response_text: str | None
     orchestrator_history: list[dict] | None

@@ -50,6 +50,7 @@ from app.domains.agents.services.sandbox_client import (
     call_sandbox,
     resolve_s3_upload_client,
 )
+from app.domains.agents.citations import apply_citation_registry
 from app.domains.agents.tools import _retrieve_and_format, detect_prompt_injection
 from app.domains.agents.tools_snowflake import make_snowflake_definition_tools, make_snowflake_tools
 from app.domains.agents.tools_analysis import run_execute_code
@@ -557,6 +558,7 @@ def make_agent_node(
                     state.get("user_id"), {"connected_sources": source_ids}
                 ),
                 retrieval_top_k=retrieval_top_k,
+                citation_registry={},
             )
             last_user_msg = ""
             for m in reversed(state["messages"]):
@@ -968,6 +970,10 @@ def make_tools_node(
         allowed_source_ids = resolve_allowed_source_ids(state.get("user_id"), cfg)
         trace_id = state.get("trace_id")
 
+        # One registry per turn: a source keeps the same citation rank no
+        # matter how many searches surface it.
+        citation_registry: dict[str, int] = dict(state.get("_citation_registry") or {})
+
         # Reserve one sandbox slot per execute_code call, in tool-call order.
         # Concurrent dispatches would otherwise all see the same pre-batch
         # count and a single step could launch far more than the limit.
@@ -995,19 +1001,10 @@ def make_tools_node(
                     expanded_query,
                     source_ids=allowed_source_ids,
                     top_k=cfg.get("retrieval_top_k", 5),
+                    citation_registry=citation_registry,
                 )
                 parsed = {"text": text, "sources": sources}
 
-                offset = state.get("source_offset") or 0
-                if offset:
-                    for src in parsed.get("sources", []):
-                        src["rank"] = src.get("rank", 0) + offset
-
-                    text = parsed["text"]
-                    for src in reversed(parsed.get("sources", [])):
-                        old_rank = src["rank"] - offset
-                        text = text.replace(f"[{old_rank}]", f"[{src['rank']}]", 1)
-                    parsed["text"] = text
                 matched = detect_prompt_injection(parsed["text"])
                 if matched:
                     logger.warning("Injection heuristic matched in retrieve output: %s", matched)
@@ -1038,7 +1035,13 @@ def make_tools_node(
                     tool_name="web_search",
                     conversation_id=state.get("conversation_id"),
                 ))
+            web_sources = parsed.get("sources") or []
+            # Web results cite [n] in the same numbering space as retrieved
+            # documents -- renumber them through the shared registry so a
+            # marker can only ever resolve to one source.
+            text = apply_citation_registry(text, web_sources, citation_registry)
             outcome["result"] = text
+            outcome["sources"] = web_sources
 
         async def _handle_create_jira_ticket(args: dict, outcome: dict) -> None:
             tool_fn = TOOL_REGISTRY.get("create_jira_ticket")
@@ -1222,7 +1225,7 @@ def make_tools_node(
         seen = set()
         deduped = []
         for s in new_sources:
-            key = (s.get("rank"), s.get("id"))
+            key = s.get("id") or s.get("title")
             if key not in seen:
                 seen.add(key)
                 deduped.append(s)
@@ -1234,6 +1237,7 @@ def make_tools_node(
             "pending_workflow_runs": new_workflow_runs,
             "pending_new_question": new_pending_question,
             "_execute_code_calls": execute_calls,
+            "_citation_registry": citation_registry,
         }
 
     node.__name__ = "tools"

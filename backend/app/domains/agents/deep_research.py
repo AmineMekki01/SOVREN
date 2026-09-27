@@ -87,6 +87,10 @@ class DeepResearchConfig:
     search_tools: list[str] = field(default_factory=lambda: ["web_search"])
     connected_sources: list[str] = field(default_factory=list)
     retrieval_top_k: int = 5
+    # Per-run citation registry shared by all researchers of that run, so a
+    # source keeps one rank across every retrieve call. Replaced with a fresh
+    # map per invocation in graph.py -- never deserialize it.
+    citation_registry: dict = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> "DeepResearchConfig":
@@ -239,7 +243,10 @@ def _get_research_tools(config: DeepResearchConfig) -> list:
                         "sources": [],
                     })
                 text, srcs = await _retrieve_and_format(
-                    query, allowed_source_ids, top_k=config.retrieval_top_k
+                    query,
+                    allowed_source_ids,
+                    top_k=config.retrieval_top_k,
+                    citation_registry=config.citation_registry,
                 )
                 return json.dumps({"text": text, "sources": srcs})
             from langchain_core.tools import tool as tool_decorator
@@ -256,11 +263,16 @@ def _get_research_tools(config: DeepResearchConfig) -> list:
 
 
 async def _retrieve_and_format(
-    query: str, source_ids: list[str], top_k: int = 5
+    query: str,
+    source_ids: list[str],
+    top_k: int = 5,
+    citation_registry: dict | None = None,
 ) -> tuple[str, list[dict]]:
     """Retrieve from internal KB and format results."""
     from app.domains.agents.tools import _retrieve_and_format as _raf
-    return await _raf(query, source_ids=source_ids, top_k=top_k)
+    return await _raf(
+        query, source_ids=source_ids, top_k=top_k, citation_registry=citation_registry
+    )
 
 
 async def clarify_with_user(state: ResearchState, dr_config: DeepResearchConfig) -> Command:

@@ -314,7 +314,6 @@ async def _handle(connector_id: str, event: dict) -> None:
             "_needs_revision": False,
             "_memory_revised": False,
             "sources": [],
-            "source_offset": 0,
             "user_allowed_slugs": user_allowed_slugs,
             "user_id": str(user.id),
             "user_email": user.email,

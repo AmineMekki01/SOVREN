@@ -9,6 +9,7 @@ from langchain_core.tools import InjectedToolArg, tool
 
 from app.core.execution_context import current_context
 from app.core.tracing import record_retrieval_stats
+from app.domains.agents.citations import rank_for
 from app.domains.knowledge.rag import (
     RetrievedChunk,
     RetrievalResult,
@@ -68,6 +69,7 @@ async def _retrieve_and_format(
     query: str,
     source_ids: list[str],
     top_k: int = 5,
+    citation_registry: dict[str, int] | None = None,
 ) -> tuple[str, list[dict]]:
     """Retrieve chunks and return both formatted text and structured sources.
 
@@ -76,6 +78,9 @@ async def _retrieve_and_format(
         source_ids: Server-resolved knowledge-source IDs to filter by. An
             empty list is deny-by-default and never reaches Qdrant.
         top_k: Number of chunks to retrieve
+        citation_registry: The turn's source->rank map. Passed in by the
+            executor so a source keeps one citation number across several
+            searches; None falls back to a fresh per-call registry.
 
     Returns:
         Tuple of (formatted_text, source_metadata_list)
@@ -116,16 +121,16 @@ async def _retrieve_and_format(
     if not chunks:
         return "No relevant documents found in the knowledge base.", []
 
+    registry = citation_registry if citation_registry is not None else {}
     lines = []
     sources = []
-    citation_numbers: dict[str, int] = {}
     for c in chunks:
         source_key = c.source_id or c.source_title
-        citation_number = citation_numbers.setdefault(source_key, len(citation_numbers) + 1)
+        citation_number, is_new = rank_for(registry, source_key)
         lines.append(
             f"[{citation_number}] {c.source_title}\nScore: {c.score:.3f}\n{c.text}"
         )
-        if citation_number == len(sources) + 1:
+        if is_new:
             sources.append({
                 "rank": citation_number,
                 "title": c.source_title,

@@ -45,7 +45,7 @@ async def test_legacy_slug_is_resolved_to_the_tenant_scoped_source_uuid():
 async def test_deep_research_retrieve_uses_the_same_configured_source_policy(monkeypatch):
     captured = {}
 
-    async def fake_retrieve(_query, source_ids, top_k=5):
+    async def fake_retrieve(_query, source_ids, top_k=5, citation_registry=None):
         captured["source_ids"] = source_ids
         captured["top_k"] = top_k
         return "HR policy", []
@@ -66,7 +66,7 @@ async def test_deep_research_retrieve_uses_the_same_configured_source_policy(mon
 async def test_deep_research_with_no_configured_sources_does_not_retrieve(monkeypatch):
     called = False
 
-    async def should_not_run(_query, source_ids, top_k=5):
+    async def should_not_run(_query, source_ids, top_k=5, citation_registry=None):
         nonlocal called
         called = True
         return "unexpected", []

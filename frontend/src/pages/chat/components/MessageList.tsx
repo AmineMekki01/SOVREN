@@ -12,7 +12,8 @@ import type { StepPayload as StepEntry } from "@/pages/chat/hooks/useChatStream"
 import i18n from "@/lib/i18n";
 import WorkflowStepTraceCard from "@/pages/admin/agents/WorkflowStepTraceCard";
 import Tag from "@/components/ui/Tag";
-import { dedupeSources, linkifyCitations, openSourceDocument, stripTrailingSourcesBlock, type SourceInfo } from "@/pages/chat/citations";
+import { dedupeSources, openSourceDocument, stripTrailingSourcesBlock, type SourceInfo } from "@/pages/chat/citations";
+import { remarkCitations } from "@/pages/chat/remarkCitations";
 import { downloadReportAsDocx, downloadReportAsHtml, buildExportMarkdown } from "@/pages/chat/reportExport";
 import AskUserCard from "./AskUserCard";
 import ContractReviewReport from "./ContractReviewReport";
@@ -310,7 +311,7 @@ function AssistantMessage({
   const { dedupedSources, rankMap } = dedupeSources(m.sources);
 
   const trimmedContent = stripTrailingSourcesBlock(m.content, dedupedSources.length > 0);
-  const processed = linkifyCitations(trimmedContent, rankMap);
+  const validRanks = new Set(dedupedSources.map((s) => s.rank));
   const contentDuplicatesPendingQuestion = !!m.pending_question;
   const contentDuplicatesContractReview = !!m.contract_review;
 
@@ -387,7 +388,7 @@ function AssistantMessage({
       )}
       {!contentDuplicatesPendingQuestion && !contentDuplicatesContractReview && (
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={[remarkGfm, remarkCitations(validRanks)]}
         urlTransform={(url) => (url.startsWith("chart:") ? url : defaultUrlTransform(url))}
         components={{
           a: ({ href, children }) => {
@@ -448,7 +449,7 @@ function AssistantMessage({
           },
         }}
       >
-        {processed}
+        {trimmedContent}
       </ReactMarkdown>
       )}
       {dedupedSources.length > 0 && (

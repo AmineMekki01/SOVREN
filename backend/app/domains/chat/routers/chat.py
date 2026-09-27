@@ -9,6 +9,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 from sqlalchemy import func, select, update
 from sse_starlette.sse import EventSourceResponse
 
+from app.domains.agents.citations import unmatched_citation_ranks
 from app.domains.agents.content import as_text
 from app.core.pricing import estimate_message_cost_usd, usd_cost_to_billed_eur
 from app.domains.agents.catalogue import DEFAULT_MODEL
@@ -310,7 +311,11 @@ def _make_stream_response(
                 "_needs_revision": False,
                 "_memory_revised": False,
                 "sources": all_sources,
-                "source_offset": len(all_sources),
+                # Attachment sources own ranks 1..N; retrieved/web sources
+                # register behind them so numbers stay stable all turn.
+                "_citation_registry": {
+                    str(s["id"]): s["rank"] for s in all_sources if s.get("id")
+                },
                 "user_allowed_slugs": user_allowed_slugs,
                 "user_id": str(user_id),
                 "user_email": user_email,
@@ -516,6 +521,12 @@ def _make_stream_response(
                 yield {"event": "token", "data": json.dumps({"delta": assistant_text})}
 
             if sources:
+                unmatched = unmatched_citation_ranks("".join(collected), sources)
+                if unmatched:
+                    logger.warning(
+                        "conv=%s answer cited ranks absent from the registry: %s",
+                        conversation_id, unmatched,
+                    )
                 yield {"event": "sources", "data": json.dumps({"sources": sources})}
             if charts:
                 yield {"event": "chart", "data": json.dumps({"charts": charts})}

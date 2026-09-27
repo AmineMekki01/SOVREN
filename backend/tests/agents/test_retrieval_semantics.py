@@ -239,7 +239,7 @@ async def test_format_records_diagnostics_in_protected_trace(monkeypatch):
 async def test_tools_node_passes_configured_top_k(monkeypatch):
     captured = {}
 
-    async def fake_retrieve(_query, *, source_ids, top_k=5):
+    async def fake_retrieve(_query, *, source_ids, top_k=5, citation_registry=None):
         captured["top_k"] = top_k
         return "text", []
 
@@ -269,7 +269,7 @@ async def test_tools_node_passes_configured_top_k(monkeypatch):
 async def test_deep_research_retrieve_uses_configured_top_k(monkeypatch):
     captured = {}
 
-    async def fake_retrieve(_query, source_ids, top_k=5):
+    async def fake_retrieve(_query, source_ids, top_k=5, citation_registry=None):
         captured["top_k"] = top_k
         return "text", []
 
