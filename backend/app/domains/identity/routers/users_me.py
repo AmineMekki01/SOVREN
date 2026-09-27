@@ -1,6 +1,7 @@
 """
 Self-serve endpoints for a user's own conversational data export and erasure.
 """
+import logging
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, Request, status
@@ -32,11 +33,12 @@ from app.domains.chat.schemas import (
     UserDataExport,
 )
 from app.domains.usage.services.audit import record_audit
-from app.domains.agents.services.memory import delete_memory
+from app.domains.agents.services.memory import delete_memory, delete_user_memory_vectors
 from app.domains.connectors.secret_schemas import DEFAULT_S3_REGION
 from app.domains.connectors.service import get_connector_credentials
 
 router = APIRouter(prefix="/users", tags=["users"])
+logger = logging.getLogger(__name__)
 
 
 @router.get("/me/export-data", response_model=UserDataExport)
@@ -149,8 +151,18 @@ async def clear_my_data(
         await db.scalars(select(AgentMemory).where(AgentMemory.user_id == user.id))
     ).all()
     memory_count = len(memories)
+    unresolved_vectors = 0
     for memory in memories:
-        await delete_memory(db, str(memory.id))
+        if not await delete_memory(db, str(memory.id)):
+            unresolved_vectors += 1
+    if not await delete_user_memory_vectors(str(user.id)):
+        unresolved_vectors += 1
+    if unresolved_vectors:
+        logger.warning(
+            "Data erasure left %d unresolved memory-vector deletions for user %s; "
+            "reconciliation will retry them",
+            unresolved_vectors, user.id,
+        )
 
     feedback_rows = (
         await db.scalars(select(MessageFeedback).where(MessageFeedback.user_id == user.id))
@@ -189,6 +201,7 @@ async def clear_my_data(
         action="user.data_erasure_self", target_type="user", target_id=str(user.id),
         conversations_deleted=conversation_count,
         memories_deleted=memory_count,
+        memory_vectors_unresolved=unresolved_vectors,
         feedback_deleted=feedback_count,
     )
     await db.commit()

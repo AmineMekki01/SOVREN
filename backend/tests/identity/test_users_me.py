@@ -241,7 +241,9 @@ async def test_delete_removes_qdrant_vectors_for_memories(
         json={"password": "correctpass123"},
     )
     assert res.status_code == 204
-    mock_qdrant.delete.assert_called_once()
+    assert mock_qdrant.delete.await_count == 2
+    selectors = [c.kwargs["points_selector"] for c in mock_qdrant.delete.await_args_list]
+    assert any(getattr(s, "points", None) == ["test-point-id"] for s in selectors)
 
     async with session_factory() as session:
         assert (await session.scalar(

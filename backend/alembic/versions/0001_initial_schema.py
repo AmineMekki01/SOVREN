@@ -1022,6 +1022,13 @@ def upgrade() -> None:
         sa.Column("qdrant_point_id", sa.String(length=255), nullable=True),
         sa.Column("conversation_id", sa.Uuid(), sa.ForeignKey("conversations.id", ondelete="SET NULL"), nullable=True),
         sa.Column("source_message_id", sa.Uuid(), nullable=True),
+        # Postgres is the source of truth; Qdrant is a reconcilable projection.
+        # pending/synced/failed + attempts/error so a worker can retry and the
+        # reconciler can rebuild instead of silently diverging.
+        sa.Column("vector_sync_status", sa.String(length=16), nullable=False, server_default="pending"),
+        sa.Column("vector_sync_attempts", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("vector_sync_error", sa.Text(), nullable=True),
+        sa.Column("vector_synced_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("last_accessed_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("access_count", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("decay_count", sa.Integer(), nullable=False, server_default="0"),
@@ -1030,6 +1037,13 @@ def upgrade() -> None:
     )
     op.create_index("ix_agent_memories_user_agent", "agent_memories", ["user_id", "agent_slug"])
     op.create_index("ix_agent_memories_user_category", "agent_memories", ["user_id", "category"])
+    op.create_index("ix_agent_memories_vector_sync_status", "agent_memories", ["vector_sync_status"])
+    # Rows that already carry a Qdrant point were indexed before sync tracking
+    # existed; mark them synced so the reconciler doesn't re-embed history.
+    op.execute(
+        "UPDATE agent_memories SET vector_sync_status = 'synced' "
+        "WHERE qdrant_point_id IS NOT NULL"
+    )
 
 
 

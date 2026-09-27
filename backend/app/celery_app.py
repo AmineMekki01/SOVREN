@@ -46,6 +46,10 @@ celery_app.conf.update(
             "task": "app.domains.agents.tasks.decay_stale_memories",
             "schedule": 604800.0,  # weekly
         },
+        "reconcile-memory-vectors": {
+            "task": "app.domains.agents.tasks.reconcile_memory_vectors",
+            "schedule": 900.0,  # every 15 min
+        },
         "purge-old-traces": {
             "task": "app.domains.usage.tasks.purge_old_traces",
             "schedule": 86400.0,  # daily

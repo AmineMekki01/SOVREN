@@ -147,6 +147,10 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
+        from app.domains.agents.background import drain_background
+        leftover = await drain_background(timeout=10.0)
+        if leftover:
+            logger.warning("Shutdown: %d background tasks still running", leftover)
         try:
             await runtime.shutdown()
         finally:

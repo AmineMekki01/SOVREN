@@ -228,6 +228,7 @@ async def test_consolidate_and_store_memory_updates_provenance_on_merge(session_
 @pytest.mark.asyncio
 async def test_sync_memory_to_qdrant_payload_includes_provenance_metadata(session_factory, create_test_user):
     from app.domains.agents.services.memory import create_memory
+    from app.domains.agents.tasks import _project_memory_vector, sync_agent_memory_vector
 
     user = await create_test_user("qdrantpayloaduser@example.com", "pass123")
     convo_id, _, assistant_msg_id = await _make_conversation_and_messages(session_factory, user.id)
@@ -235,16 +236,22 @@ async def test_sync_memory_to_qdrant_payload_includes_provenance_metadata(sessio
     mock_client = MagicMock()
     mock_client.upsert = AsyncMock()
 
-    async with session_factory() as session:
-        with patch("app.domains.agents.services.memory._get_qdrant", return_value=mock_client), patch(
-            "app.domains.agents.services.memory._get_embeddings"
-        ) as mock_get_embeddings:
-            mock_get_embeddings.return_value.aembed_query = AsyncMock(return_value=[0.1] * EMBED_DIM)
-            await create_memory(
+    with patch.object(sync_agent_memory_vector, "apply_async"):
+        async with session_factory() as session:
+            memory = await create_memory(
                 session, user.id, "chat", "event", "Fixed a K8s pod crash loop", 0.7, [],
                 conversation_id=convo_id, source_message_id=assistant_msg_id,
             )
-        await session.commit()
+            await session.commit()
+            memory_id = memory.id
+
+    with (
+        patch("app.db.celery_session.get_celery_session_factory", return_value=session_factory),
+        patch("app.domains.agents.services.memory._get_qdrant", return_value=mock_client),
+        patch("app.domains.agents.services.memory._get_embeddings") as mock_get_embeddings,
+    ):
+        mock_get_embeddings.return_value.aembed_query = AsyncMock(return_value=[0.1] * EMBED_DIM)
+        assert await _project_memory_vector(str(memory_id)) == "synced"
 
     payload = mock_client.upsert.call_args.kwargs["points"][0].payload
     assert payload["conversation_id"] == str(convo_id)
@@ -252,26 +259,42 @@ async def test_sync_memory_to_qdrant_payload_includes_provenance_metadata(sessio
 
 
 @pytest.mark.asyncio
-async def test_qdrant_sync_failure_logs_at_warning_not_debug(session_factory, create_test_user, caplog):
-    """A swallowed Qdrant failure used to log at debug, which is exactly what let
-    the feature go dark with zero signal (see memory.py's ensure_memories_collection
-    et al.) -- this must be visible at warning or above."""
+async def test_qdrant_sync_failure_is_durable_and_logged(session_factory, create_test_user, caplog):
+    """A failed projection must leave a durable signal: warning log AND the
+    row's vector_sync_status/vector_sync_error, so reconciliation can repair
+    it instead of it disappearing into a debug line."""
     from app.domains.agents.services.memory import create_memory
+    from app.domains.agents.tasks import _project_memory_vector, sync_agent_memory_vector
+    from app.models.agent_memory import AgentMemory
 
     user = await create_test_user("qdrantwarninguser@example.com", "pass123")
 
-    async with session_factory() as session:
-        with patch(
-            "app.domains.agents.services.memory._get_qdrant",
-            side_effect=RuntimeError("Qdrant unreachable"),
-        ), caplog.at_level("WARNING", logger="app.domains.agents.services.memory"):
-            await create_memory(session, user.id, "chat", "fact", "Uses Neovim", 0.5, [])
-        await session.commit()
+    with patch.object(sync_agent_memory_vector, "apply_async"):
+        async with session_factory() as session:
+            memory = await create_memory(session, user.id, "chat", "fact", "Uses Neovim", 0.5, [])
+            await session.commit()
+            memory_id = memory.id
 
+    mock_client = MagicMock()
+    mock_client.upsert = AsyncMock(side_effect=RuntimeError("Qdrant unreachable"))
+    with (
+        patch("app.db.celery_session.get_celery_session_factory", return_value=session_factory),
+        patch("app.domains.agents.services.memory._get_qdrant", return_value=mock_client),
+        patch("app.domains.agents.services.memory._get_embeddings") as mock_get_embeddings,
+        caplog.at_level("WARNING", logger="app.domains.agents.tasks"),
+    ):
+        mock_get_embeddings.return_value.aembed_query = AsyncMock(return_value=[0.1] * EMBED_DIM)
+        outcome = await _project_memory_vector(str(memory_id))
+
+    assert outcome == "retry"
     assert any(
-        record.levelname == "WARNING" and "Qdrant sync failed" in record.message
+        record.levelname == "WARNING" and "projection failed" in record.message
         for record in caplog.records
     )
+    async with session_factory() as session:
+        refreshed = await session.get(AgentMemory, memory_id)
+        assert refreshed.vector_sync_status == "pending"
+        assert "Qdrant unreachable" in refreshed.vector_sync_error
 
 
 @pytest.mark.asyncio

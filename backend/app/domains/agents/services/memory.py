@@ -93,35 +93,104 @@ def _get_embeddings() -> ScalewayEmbeddings:
     return _embeddings
 
 
+def _collection_mismatches(info: Any) -> list[str]:
+    """Return every incompatible detail of the memories collection schema."""
+    reasons: list[str] = []
+    params = getattr(getattr(info, "config", None), "params", None)
+    vectors = getattr(params, "vectors", None)
+    size = getattr(vectors, "size", None)
+    if size != EMBED_DIM:
+        reasons.append(f"vector dimension is {size}, expected {EMBED_DIM}")
+
+    payload_schema = getattr(info, "payload_schema", None) or {}
+    tenant_index = payload_schema.get(TENANT_KEY)
+    tenant_params = getattr(tenant_index, "params", None)
+    if (
+        getattr(tenant_index, "data_type", None) != models.PayloadSchemaType.KEYWORD
+        or not getattr(tenant_params, "is_tenant", False)
+    ):
+        reasons.append("missing tenant keyword payload index")
+    return reasons
+
+
 async def ensure_memories_collection() -> None:
     try:
         client = _get_raw_qdrant()
         collections = await client.get_collections()
         names = {c.name for c in collections.collections}
-        if MEMORIES_COLLECTION not in names:
-            await client.create_collection(
-                MEMORIES_COLLECTION,
-                vectors_config=models.VectorParams(
-                    size=EMBED_DIM, distance=models.Distance.COSINE
-                ),
-                quantization_config=models.ScalarQuantization(
-                    scalar=models.ScalarQuantizationConfig(
-                        type=models.ScalarType.INT8,
-                        quantile=0.99,
-                        always_ram=True,
-                    )
-                ),
-            )
-            await client.create_payload_index(
-                MEMORIES_COLLECTION,
-                field_name=TENANT_KEY,
-                field_schema=models.KeywordIndexParams(type="keyword", is_tenant=True),
-            )
-            logger.info("Created Qdrant collection: %s", MEMORIES_COLLECTION)
+        if MEMORIES_COLLECTION in names:
+            info = await client.get_collection(MEMORIES_COLLECTION)
+            mismatches = _collection_mismatches(info)
+            if mismatches:
+                raise RuntimeError(
+                    f"Qdrant collection {MEMORIES_COLLECTION!r} schema mismatch: "
+                    + "; ".join(mismatches)
+                    + ". Refusing to write into it - rebuild via "
+                    "reconcile_memory_vectors_for_tenant(rebuild=True) on a "
+                    "compatible collection."
+                )
+            return
+        await client.create_collection(
+            MEMORIES_COLLECTION,
+            vectors_config=models.VectorParams(
+                size=EMBED_DIM, distance=models.Distance.COSINE
+            ),
+            quantization_config=models.ScalarQuantization(
+                scalar=models.ScalarQuantizationConfig(
+                    type=models.ScalarType.INT8,
+                    quantile=0.99,
+                    always_ram=True,
+                )
+            ),
+        )
+        await client.create_payload_index(
+            MEMORIES_COLLECTION,
+            field_name=TENANT_KEY,
+            field_schema=models.KeywordIndexParams(type="keyword", is_tenant=True),
+        )
+        logger.info("Created Qdrant collection: %s", MEMORIES_COLLECTION)
     except Exception:
-        # warning, not debug: a swallowed failure here means memory silently
-        # no-ops for the whole tenant with nothing ever reaching an alert.
         logger.warning("Could not ensure memories collection", exc_info=True)
+        raise
+
+
+def _enqueue_memory_sync(memory: AgentMemory) -> None:
+    """Queue vector projection for a committed memory row. Fire-and-forget on
+    purpose: if the broker is down the row stays vector_sync_status='pending'
+    and the reconciliation task picks it up on its next run."""
+    if memory.tenant_id is None:
+        return
+    try:
+        from app.domains.agents.tasks import sync_agent_memory_vector
+
+        sync_agent_memory_vector.apply_async(
+            kwargs={
+                "tenant_id": str(memory.tenant_id),
+                "memory_id": str(memory.id),
+            },
+            countdown=2,
+        )
+    except Exception:
+        logger.warning(
+            "Could not enqueue vector sync for memory %s; reconciler will retry",
+            memory.id, exc_info=True,
+        )
+
+
+def _enqueue_vector_delete(tenant_id: Any, point_id: str) -> None:
+    """Queue a durable delete for a vector point. Orphans that slip past this
+    are still swept by reconcile_memory_vectors_for_tenant."""
+    try:
+        from app.domains.agents.tasks import delete_memory_vector
+
+        delete_memory_vector.apply_async(
+            kwargs={"tenant_id": str(tenant_id), "point_id": point_id},
+        )
+    except Exception:
+        logger.warning(
+            "Could not enqueue vector delete for point %s; reconciler will sweep it",
+            point_id, exc_info=True,
+        )
 
 
 async def create_memory(
@@ -152,11 +221,7 @@ async def create_memory(
         memory.id, agent_slug, user_id, category, len(content),
     )
 
-    try:
-        await _sync_memory_to_qdrant(memory, session)
-    except Exception:
-        logger.warning("Qdrant sync failed for memory %s", memory.id, exc_info=True)
-
+    _enqueue_memory_sync(memory)
     return memory
 
 
@@ -261,11 +326,10 @@ async def consolidate_and_store_memory(
                 existing.conversation_id = conversation_id
             if source_message_id:
                 existing.source_message_id = source_message_id
+
+            existing.vector_sync_status = "pending"
             await session.flush()
-            try:
-                await _sync_memory_to_qdrant(existing, session)
-            except Exception:
-                logger.warning("Qdrant re-sync failed for merged memory %s", existing.id, exc_info=True)
+            _enqueue_memory_sync(existing)
             logger.info(
                 "Consolidated memory %s for agent=%s (merged duplicate, score=%.3f)",
                 existing.id, agent_slug, score,
@@ -342,23 +406,62 @@ async def update_memory_access(session: AsyncSession, memory_id: str) -> None:
         await session.flush()
 
 
-async def delete_memory(session: AsyncSession, memory_id: str) -> None:
+async def delete_memory(session: AsyncSession, memory_id: str) -> bool:
+    """Delete the memory row and its vector projection.
+
+    Returns False when the point could not be deleted right now - the caller
+    decides how to report that unresolved cleanup. A durable delete task is
+    queued either way on failure, and the reconciler sweeps orphans the row
+    bookkeeping missed.
+    """
     memory = await session.get(AgentMemory, uuid.UUID(memory_id))
     if not memory:
-        return
+        return True
 
-    if memory.qdrant_point_id:
+    tenant_id = memory.tenant_id
+    point_id = memory.qdrant_point_id
+    resolved = True
+    if point_id:
         try:
             client = _get_qdrant()
             await client.delete(
                 collection_name=MEMORIES_COLLECTION,
-                points_selector=models.PointIdsList(points=[memory.qdrant_point_id]),
+                points_selector=models.PointIdsList(points=[point_id]),
             )
         except Exception:
-            logger.warning("Qdrant point delete failed for memory %s", memory_id, exc_info=True)
+            resolved = False
+            logger.warning(
+                "Qdrant point delete failed for memory %s; queued for retry",
+                memory_id, exc_info=True,
+            )
+            _enqueue_vector_delete(tenant_id, point_id)
 
     await session.delete(memory)
     await session.flush()
+    return resolved
+
+
+async def delete_user_memory_vectors(user_id: str) -> bool:
+    """Sweep every vector point belonging to a user regardless of row
+    bookkeeping - catches points orphaned by crashed deletes. Returns False if
+    the sweep itself failed so the caller can report unresolved cleanup."""
+    try:
+        client = _get_qdrant()
+
+        await client.delete(
+            collection_name=MEMORIES_COLLECTION,
+            points_selector=models.Filter(
+                must=[
+                    models.FieldCondition(
+                        key="user_id", match=models.MatchValue(value=str(user_id))
+                    )
+                ]
+            ),
+        )
+        return True
+    except Exception:
+        logger.warning("Qdrant user-vector sweep failed for user %s", user_id, exc_info=True)
+        return False
 
 
 async def retrieve_memories_sql(
