@@ -123,10 +123,11 @@ describe("EvalTab", () => {
   });
 
   it("shows the test sets heading and empty state by default", () => {
-    render(<EvalTab {...baseProps()} />);
+    const { container } = render(<EvalTab {...baseProps()} />);
 
     expect(screen.getByText("evalTab.testSetsHeading")).toBeInTheDocument();
     expect(screen.getByText("evalTab.noTestSetsYet")).toBeInTheDocument();
+    expect(container.firstElementChild).toHaveClass("w-full", "min-w-0");
   });
 
   it("clicking a tab button calls setEvalSubTab with the tab name", async () => {
@@ -145,6 +146,8 @@ describe("EvalTab", () => {
     render(<EvalTab {...baseProps()} onTestDataChanged={onTestDataChanged} />);
 
     await user.click(screen.getByRole("button", { name: "evalTab.newTestSet" }));
+    expect(screen.getByLabelText("evalTab.testSetNameLabel")).toBeInTheDocument();
+    expect(screen.getByLabelText("evalTab.descriptionLabel")).toBeInTheDocument();
     await user.type(screen.getByPlaceholderText("evalTab.testSetNamePlaceholder"), "Onboarding Set");
     await user.type(screen.getByPlaceholderText("evalTab.descriptionOptionalPlaceholder"), "Covers onboarding");
     await user.click(screen.getByRole("button", { name: "evalTab.create" }));
@@ -210,6 +213,19 @@ describe("EvalTab", () => {
     expect(screen.getByText(/What is the refund window\?/)).toBeInTheDocument();
   });
 
+  it("collapses long expected answers and expands them on request", async () => {
+    const user = userEvent.setup();
+    const answer = "Expected policy detail. ".repeat(20);
+    render(<EvalTab {...baseProps()} evalTestSets={[makeTestSet({ tests: [makeTest({ expected_answer: answer })] })]} />);
+
+    await user.click(screen.getByText("Core Set"));
+    const answerText = screen.getByText(/Expected policy detail\./);
+    expect(answerText).toHaveClass("line-clamp-3");
+
+    await user.click(screen.getByRole("button", { name: "evalTab.showFullAnswer" }));
+    expect(answerText).not.toHaveClass("line-clamp-3");
+  });
+
   it("adding a test to an expanded set calls api.createEvalTest", async () => {
     const user = userEvent.setup();
     const onTestDataChanged = vi.fn();
@@ -218,6 +234,8 @@ describe("EvalTab", () => {
 
     await user.click(screen.getByText("Core Set"));
     await user.click(screen.getByText("evalTab.addTestButton"));
+    expect(screen.getByLabelText("evalTab.questionLabel")).toBeInTheDocument();
+    expect(screen.getByLabelText("evalTab.expectedAnswerLabel")).toBeInTheDocument();
     await user.type(screen.getByPlaceholderText("evalTab.questionPlaceholder"), "Is shipping free?");
     await user.type(screen.getByPlaceholderText("evalTab.expectedAnswerPlaceholder"), "Yes, over $50");
     await user.click(screen.getByRole("button", { name: "evalTab.add" }));
@@ -302,6 +320,7 @@ describe("EvalTab", () => {
     );
 
     await user.click(screen.getByRole("button", { name: /evalTab.newSchedule/ }));
+    expect(screen.getByLabelText("evalTab.scheduleNameLabel")).toBeInTheDocument();
     await user.type(screen.getByPlaceholderText("evalTab.scheduleNamePlaceholder"), "Daily Check");
     await user.click(screen.getByRole("button", { name: "evalTab.create" }));
 

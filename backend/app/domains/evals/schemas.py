@@ -85,10 +85,13 @@ class AgentEvalResultOut(BaseModel):
     run_id: uuid.UUID
     test_id: uuid.UUID
     test_name: str = ""
+    question: str = ""
+    expected_answer: str | None = None
     actual_answer: str | None = None
     retrieved_contexts: list[str] | None = None
     metrics: dict[str, Any] | None = None
     metric_passes: dict[str, bool] | None = None
+    details: dict[str, Any] | None = None
     score: float | None = None
     passed: bool | None = None
     status: str = "completed"

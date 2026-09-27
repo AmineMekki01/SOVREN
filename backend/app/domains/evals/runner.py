@@ -196,26 +196,88 @@ async def run_single_test(
             retrieved_contexts=retrieved_contexts,
         )
 
-        async def _score_answer_correctness() -> float:
+        async def _score_answer_correctness() -> tuple[float, dict]:
             try:
+                from ragas.metrics._answer_correctness import CorrectnessClassifier
                 from ragas.metrics._answer_similarity import AnswerSimilarity
+
+                analysis: list = []
+
+                class CapturingClassifier(CorrectnessClassifier):
+                    async def generate(self, *a, **kw):
+                        out = await super().generate(*a, **kw)
+                        analysis.append(out)
+                        return out
+
                 answer_similarity = AnswerSimilarity(embeddings=embeddings)
                 ac = AnswerCorrectness(llm=llm, answer_similarity=answer_similarity)
-                return float(await ac.single_turn_ascore(sample) or 0.0)
+                ac.correctness_prompt = CapturingClassifier()
+                score = float(await ac.single_turn_ascore(sample) or 0.0)
+                detail: dict = {}
+                if analysis and analysis[-1] is not None:
+                    classification = analysis[-1]
+                    detail = {
+                        key: [
+                            {"statement": s.statement, "reason": s.reason}
+                            for s in getattr(classification, key)
+                        ]
+                        for key in ("TP", "FP", "FN")
+                    }
+                return score, detail
             except Exception as exc:
                 raise EvalJudgeError("answer_correctness") from exc
 
-        async def _score_answer_relevancy() -> float:
+        async def _score_answer_relevancy() -> tuple[float, dict]:
             try:
+                from ragas.metrics._answer_relevance import ResponseRelevancePrompt
+
+                outputs: list = []
+
+                class CapturingRelevancePrompt(ResponseRelevancePrompt):
+                    async def generate_multiple(self, *a, **kw):
+                        out = await super().generate_multiple(*a, **kw)
+                        outputs.extend(out or [])
+                        return out
+
                 ar = AnswerRelevancy(llm=llm, embeddings=embeddings)
-                return float(await ar.single_turn_ascore(sample) or 0.0)
+                ar.question_generation = CapturingRelevancePrompt()
+                score = float(await ar.single_turn_ascore(sample) or 0.0)
+                detail = {
+                    "inferred_questions": [o.question for o in outputs if o],
+                    "noncommittal": bool(outputs) and all(bool(o.noncommittal) for o in outputs),
+                } if outputs else {}
+                return score, detail
             except Exception as exc:
                 raise EvalJudgeError("answer_relevancy") from exc
 
-        async def _score_faithfulness() -> float:
+        async def _score_faithfulness() -> tuple[float, dict]:
             try:
+                from ragas.metrics._faithfulness import NLIStatementPrompt
+
+                verdicts_box: list = []
+
+                class CapturingNliPrompt(NLIStatementPrompt):
+                    async def generate(self, *a, **kw):
+                        out = await super().generate(*a, **kw)
+                        verdicts_box.append(out)
+                        return out
+
                 f = Faithfulness(llm=llm)
-                return float(await f.single_turn_ascore(sample) or 0.0)
+                f.nli_statements_prompt = CapturingNliPrompt()
+                score = float(await f.single_turn_ascore(sample) or 0.0)
+                detail: dict = {}
+                if verdicts_box and verdicts_box[-1] is not None:
+                    detail = {
+                        "claims": [
+                            {
+                                "statement": s.statement,
+                                "supported": bool(s.verdict),
+                                "reason": s.reason,
+                            }
+                            for s in verdicts_box[-1].statements
+                        ]
+                    }
+                return score, detail
             except Exception as exc:
                 raise EvalJudgeError("faithfulness") from exc
 
@@ -227,8 +289,11 @@ async def run_single_test(
         else:
             logger.info("No retrieved contexts, skipping Faithfulness")
 
-        scores = await asyncio.gather(*scorers)
-        metrics: dict[str, float] = dict(zip(metric_names, scores))
+        scored = await asyncio.gather(*scorers)
+        metrics: dict[str, float] = {name: s for name, (s, _d) in zip(metric_names, scored)}
+        details: dict[str, Any] = {
+            name: d for name, (_s, d) in zip(metric_names, scored) if d
+        }
 
         score = round(sum(metrics.values()) / len(metrics), 3) if metrics else 0.0
     finally:
@@ -238,6 +303,7 @@ async def run_single_test(
         "actual_answer": actual_answer,
         "retrieved_contexts": retrieved_contexts,
         "metrics": metrics,
+        "details": details,
         "score": score,
         "duration_ms": duration_ms,
         "trace_url": trace_url_for(handler),

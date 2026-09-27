@@ -823,6 +823,7 @@ def upgrade() -> None:
             "status", sa.String(length=24), nullable=False, server_default="completed"
         ),
         sa.Column("error", sa.Text(), nullable=True),
+        sa.Column("details", sa.JSON(), nullable=True),
         sa.Column("duration_ms", sa.Integer(), nullable=True),
         sa.Column("trace_url", sa.String(length=500), nullable=True),
         sa.Column(

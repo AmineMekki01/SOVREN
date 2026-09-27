@@ -161,6 +161,16 @@ describe("LaunchRunModal", () => {
 });
 
 describe("RunDetailModal", () => {
+  it("uses a wide viewport-sized dialog instead of the default narrow modal", () => {
+    render(
+      <MemoryRouter>
+        <RunDetailModal run={makeRunDetail()} agentSlug="hr" onClose={vi.fn()} onContextClick={vi.fn()} />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByRole("dialog").className).toContain("!max-w-[80rem]");
+  });
+
   it("shows the empty state when there are no results", () => {
     render(
       <MemoryRouter>
@@ -203,6 +213,79 @@ describe("RunDetailModal", () => {
 
     expect(screen.getByText("Handles refund policy")).toBeInTheDocument();
     expect(screen.getByText("evalModals.pass_badge")).toBeInTheDocument();
+  });
+
+  it("switches the detail pane when a result is selected from the list", async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <RunDetailModal
+          run={makeRunDetail({
+            results: [
+              {
+                id: "res-1", run_id: "run-1", test_id: "test-1", test_name: "First question",
+                question: "First question", actual_answer: "First answer", retrieved_contexts: null,
+                metrics: null, metric_passes: null, score: 0.9, passed: true, duration_ms: 120,
+                trace_url: null, created_at: "2026-01-01T00:00:00Z",
+              },
+              {
+                id: "res-2", run_id: "run-1", test_id: "test-2", test_name: "Second question",
+                question: "Second question", actual_answer: "Second answer", retrieved_contexts: null,
+                metrics: null, metric_passes: null, score: 0.4, passed: false, duration_ms: 250,
+                trace_url: null, created_at: "2026-01-01T00:00:00Z",
+              },
+            ],
+          })}
+          agentSlug="hr"
+          onClose={vi.fn()}
+          onContextClick={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByText("First answer")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /2\. Second question/ }));
+    expect(screen.getByText("Second answer")).toBeInTheDocument();
+  });
+
+  it("keeps judge reasoning concise and lets users reveal more claims", async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <RunDetailModal
+          run={makeRunDetail({
+            results: [{
+              id: "res-1", run_id: "run-1", test_id: "test-1", test_name: "Reimbursement question",
+              question: "What is covered?", actual_answer: "Dental care is covered.", retrieved_contexts: null,
+              metrics: { answer_correctness: 0.5 }, metric_passes: { answer_correctness: false },
+              details: {
+                answer_correctness: {
+                  FN: [1, 2, 3, 4, 5].map((n) => ({
+                    statement: `Missing claim ${n}`,
+                    reason: `Reason for missing claim ${n}`,
+                  })),
+                  FP: [], TP: [],
+                },
+              },
+              score: 0.5, passed: false, duration_ms: 120, trace_url: null,
+              created_at: "2026-01-01T00:00:00Z",
+            }],
+          })}
+          agentSlug="hr"
+          onClose={vi.fn()}
+          onContextClick={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByText("Missing claim 1")).not.toBeInTheDocument();
+    await user.click(screen.getByText("evalModals.whyThisScore"));
+    expect(screen.getByText("Missing claim 1")).toBeInTheDocument();
+    expect(screen.getByText("Missing claim 3")).toBeInTheDocument();
+    expect(screen.queryByText("Missing claim 4")).not.toBeInTheDocument();
+    await user.click(screen.getByText("evalModals.showMoreClaims"));
+    expect(screen.getByText("Missing claim 4")).toBeInTheDocument();
+    expect(screen.getByText("Missing claim 5")).toBeInTheDocument();
   });
 
   it("clicking the trace button navigates to the trace page", async () => {
@@ -273,6 +356,7 @@ describe("RunDetailModal", () => {
       </MemoryRouter>
     );
 
+    await user.click(screen.getByText(/retrievedContexts/));
     await user.click(screen.getByText(/Full context text here/));
 
     expect(onContextClick).toHaveBeenCalledWith("Full context text here");

@@ -78,6 +78,7 @@ export default function EvalTab({
   const { t } = useTranslation("adminAgents");
   const FREQUENCIES = getFrequencies(t);
   const [expandedSets, setExpandedSets] = useState<Set<string>>(new Set());
+  const [expandedAnswers, setExpandedAnswers] = useState<Set<string>>(new Set());
   const [showTestSetForm, setShowTestSetForm] = useState(false);
   const [editingTestSet, setEditingTestSet] = useState<string | null>(null);
   const [testSetForm, setTestSetForm] = useState({ name: "", description: "" });
@@ -102,6 +103,15 @@ export default function EvalTab({
 
   const toggleSet = (id: string) => {
     setExpandedSets((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleAnswer = (id: string) => {
+    setExpandedAnswers((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
@@ -250,7 +260,7 @@ export default function EvalTab({
   };
 
   return (
-    <div className="w-full max-w-[920px] space-y-5">
+    <div className="w-full min-w-0 space-y-5">
       <div className="flex items-center gap-1 border-b border-line">
         {(
           [
@@ -279,32 +289,49 @@ export default function EvalTab({
         </div>
       ) : evalSubTab === "tests" ? (
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <p className="eyebrow">{t("evalTab.testSetsHeading", { count: evalTestSets.length, total: totalTests })}</p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                <h3 className="text-base font-semibold text-primary">{t("evalTab.testSetsHeading")}</h3>
+                <span className="text-xs tabular-nums text-tertiary">{t("evalTab.testSetSummary", { sets: evalTestSets.length, total: totalTests })}</span>
+              </div>
+              <p className="mt-0.5 text-xs text-tertiary">{t("evalTab.testSetsIntro")}</p>
+            </div>
             <Button variant="secondary" size="sm" onClick={() => handleEditTestSet(null)}>
               <Plus className="h-3.5 w-3.5" /> {t("evalTab.newTestSet")}
             </Button>
           </div>
 
           {showTestSetForm && (
-            <div className="space-y-3 border border-line bg-card p-4">
-              <p className="text-sm font-semibold text-primary">{editingTestSet ? t("evalTab.editTestSet") : t("evalTab.newTestSet")}</p>
-              <Input
-                value={testSetForm.name}
-                onChange={(e) => setTestSetForm({ ...testSetForm, name: e.target.value })}
-                placeholder={t("evalTab.testSetNamePlaceholder")}
-              />
-              <Input
-                value={testSetForm.description}
-                onChange={(e) => setTestSetForm({ ...testSetForm, description: e.target.value })}
-                placeholder={t("evalTab.descriptionOptionalPlaceholder")}
-              />
-              <div className="flex items-center gap-2">
-                <Button variant="primary" size="sm" onClick={handleSaveTestSet} disabled={!testSetForm.name.trim()}>
-                  {editingTestSet ? t("evalTab.update") : t("evalTab.create")}
-                </Button>
+            <div className="space-y-4 rounded-lg border border-line bg-card p-4 sm:p-5">
+              <div>
+                <h4 className="text-sm font-semibold text-primary">{editingTestSet ? t("evalTab.editTestSet") : t("evalTab.newTestSet")}</h4>
+                <p className="mt-0.5 text-xs text-tertiary">{t("evalTab.testSetFormIntro")}</p>
+              </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field label={t("evalTab.testSetNameLabel")} htmlFor="eval-test-set-name">
+                  <Input
+                    id="eval-test-set-name"
+                    value={testSetForm.name}
+                    onChange={(e) => setTestSetForm({ ...testSetForm, name: e.target.value })}
+                    placeholder={t("evalTab.testSetNamePlaceholder")}
+                  />
+                </Field>
+                <Field label={t("evalTab.descriptionLabel")} htmlFor="eval-test-set-description">
+                  <Input
+                    id="eval-test-set-description"
+                    value={testSetForm.description}
+                    onChange={(e) => setTestSetForm({ ...testSetForm, description: e.target.value })}
+                    placeholder={t("evalTab.descriptionOptionalPlaceholder")}
+                  />
+                </Field>
+              </div>
+              <div className="flex justify-end gap-2 border-t border-line pt-3">
                 <Button variant="secondary" size="sm" onClick={() => setShowTestSetForm(false)}>
                   {t("evalTab.cancel")}
+                </Button>
+                <Button variant="primary" size="sm" onClick={handleSaveTestSet} disabled={!testSetForm.name.trim()}>
+                  {editingTestSet ? t("evalTab.update") : t("evalTab.create")}
                 </Button>
               </div>
             </div>
@@ -316,26 +343,33 @@ export default function EvalTab({
               <p className="mt-1 text-xs text-tertiary">{t("evalTab.createTestSetHint")}</p>
             </div>
           ) : (
-            <div className="border border-line">
+            <div className="space-y-3">
               {evalTestSets.map((ts) => (
-                <div key={ts.id} className="border-t border-line first:border-t-0">
-                  <div className="flex items-center justify-between px-3 py-2.5 transition hover:bg-hover">
-                    <div className="flex flex-1 cursor-pointer items-center gap-2" onClick={() => toggleSet(ts.id)}>
+                <section key={ts.id} className="overflow-hidden rounded-lg border border-line bg-card">
+                  <div className="flex items-center justify-between gap-3 px-4 py-3">
+                    <button
+                      type="button"
+                      aria-expanded={expandedSets.has(ts.id)}
+                      onClick={() => toggleSet(ts.id)}
+                      className="flex min-w-0 flex-1 items-center gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
+                    >
                       {expandedSets.has(ts.id) ? (
-                        <ChevronDown className="h-4 w-4 text-tertiary" />
+                        <ChevronDown className="h-4 w-4 shrink-0 text-tertiary" />
                       ) : (
-                        <ChevronRight className="h-4 w-4 text-tertiary" />
+                        <ChevronRight className="h-4 w-4 shrink-0 text-tertiary" />
                       )}
-                      <div>
-                        <span className="text-sm font-medium text-primary">{ts.name}</span>
-                        {ts.description && <span className="ml-2 text-xs text-tertiary">{ts.description}</span>}
-                        <span className="ml-2 text-xs text-tertiary">{t("evalTab.testsCount", { count: ts.tests.length })}</span>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-3">
+                      <span className="min-w-0">
+                        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <span className="text-sm font-semibold text-primary">{ts.name}</span>
+                          <span className="rounded bg-canvas px-1.5 py-0.5 text-[10px] text-tertiary">{t("evalTab.testsCount", { count: ts.tests.length })}</span>
+                        </span>
+                        {ts.description && <span className="mt-0.5 block truncate text-xs text-tertiary">{ts.description}</span>}
+                      </span>
+                    </button>
+                    <div className="flex shrink-0 items-center gap-2">
                       <button
                         onClick={() => handleAddTest(ts.id)}
-                        className="flex items-center gap-1 text-xs text-tertiary transition hover:text-brand"
+                        className="flex items-center gap-1 rounded px-2 py-1 text-xs text-secondary transition hover:bg-hover hover:text-brand"
                         title={t("evalTab.addTest")}
                       >
                         <Plus className="h-3.5 w-3.5" /> {t("evalTab.addTestButton")}
@@ -360,20 +394,41 @@ export default function EvalTab({
                   {expandedSets.has(ts.id) && (
                     <div className="border-t border-line">
                       {showTestForm === ts.id && (
-                        <div className="space-y-2 border-b border-line bg-canvas px-4 py-3">
-                          <Textarea
-                            value={testForm.question}
-                            onChange={(e) => setTestForm({ ...testForm, question: e.target.value })}
-                            placeholder={t("evalTab.questionPlaceholder")}
-                            rows={2}
-                          />
-                          <Textarea
-                            value={testForm.expected_answer}
-                            onChange={(e) => setTestForm({ ...testForm, expected_answer: e.target.value })}
-                            placeholder={t("evalTab.expectedAnswerPlaceholder")}
-                            rows={2}
-                          />
-                          <div className="flex items-center gap-2">
+                        <div className="space-y-4 border-b border-line bg-canvas/50 px-4 py-4 sm:px-5">
+                          <div>
+                            <h4 className="text-sm font-semibold text-primary">
+                              {editingTest ? t("evalTab.editTest") : t("evalTab.addTestButton")}
+                            </h4>
+                            <p className="mt-0.5 text-xs text-tertiary">{t("evalTab.testFormIntro")}</p>
+                          </div>
+                          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                            <Field label={t("evalTab.questionLabel")} htmlFor="eval-test-question">
+                              <Textarea
+                                id="eval-test-question"
+                                value={testForm.question}
+                                onChange={(e) => setTestForm({ ...testForm, question: e.target.value })}
+                                placeholder={t("evalTab.questionPlaceholder")}
+                                rows={3}
+                              />
+                            </Field>
+                            <Field label={t("evalTab.expectedAnswerLabel")} htmlFor="eval-test-answer">
+                              <Textarea
+                                id="eval-test-answer"
+                                value={testForm.expected_answer}
+                                onChange={(e) => setTestForm({ ...testForm, expected_answer: e.target.value })}
+                                placeholder={t("evalTab.expectedAnswerPlaceholder")}
+                                rows={3}
+                              />
+                            </Field>
+                          </div>
+                          <div className="flex justify-end gap-2 border-t border-line pt-3">
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => { setShowTestForm(null); setEditingTest(null); }}
+                            >
+                              {t("evalTab.cancel")}
+                            </Button>
                             <Button
                               variant="primary"
                               size="sm"
@@ -382,13 +437,6 @@ export default function EvalTab({
                             >
                               {editingTest ? t("evalTab.update") : t("evalTab.add")}
                             </Button>
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              onClick={() => { setShowTestForm(null); setEditingTest(null); }}
-                            >
-                              {t("evalTab.cancel")}
-                            </Button>
                           </div>
                         </div>
                       )}
@@ -396,38 +444,61 @@ export default function EvalTab({
                       {ts.tests.length === 0 && showTestForm !== ts.id ? (
                         <p className="px-4 py-3 text-xs text-tertiary">{t("evalTab.noTestsInSet")}</p>
                       ) : (
-                        ts.tests.map((tst) => (
-                          <div key={tst.id} className="flex items-start justify-between border-t border-line px-4 py-2.5 first:border-t-0 hover:bg-hover">
-                            <div className="min-w-0 flex-1">
-                              <p className="text-sm text-secondary">
-                                <span className="text-xs text-tertiary">{t("evalTab.qLabel")}</span> {tst.question}
-                              </p>
-                              <p className="mt-0.5 text-sm text-secondary">
-                                <span className="text-xs text-tertiary">{t("evalTab.aLabel")}</span> {tst.expected_answer}
-                              </p>
-                            </div>
-                            <div className="ml-2 flex shrink-0 items-center gap-2">
-                              <button
-                                onClick={() => handleEditTest(ts.id, tst.id, tst.question, tst.expected_answer)}
-                                className="text-tertiary transition hover:text-secondary"
-                                title={t("evalTab.edit")}
-                              >
-                                <Pencil className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                onClick={() => handleDeleteTest(ts.id, tst.id)}
-                                className="text-tertiary transition hover:text-danger"
-                                title={t("evalTab.delete")}
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                        ))
+                        ts.tests.map((tst, index) => {
+                          const answerExpanded = expandedAnswers.has(tst.id);
+                          const answerIsLong = tst.expected_answer.length > 240;
+                          return (
+                            <article key={tst.id} className="flex items-start gap-4 border-t border-line px-4 py-4 first:border-t-0 sm:px-5">
+                              <span className="mt-0.5 hidden h-6 w-6 shrink-0 items-center justify-center rounded-full bg-canvas text-[10px] font-medium tabular-nums text-tertiary sm:flex">
+                                {index + 1}
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <p className="eyebrow mb-1">{t("evalTab.qLabel")}</p>
+                                <p className="text-sm font-medium leading-relaxed text-primary">{tst.question}</p>
+                                <div className="mt-3 max-w-5xl border-l-2 border-brand/20 pl-3">
+                                  <p className="text-[10px] font-medium uppercase tracking-wide text-tertiary">{t("evalTab.expectedAnswerLabel")}</p>
+                                  <p className={`mt-1 whitespace-pre-wrap text-sm leading-relaxed text-secondary ${answerIsLong && !answerExpanded ? "line-clamp-3" : ""}`}>
+                                    {tst.expected_answer}
+                                  </p>
+                                  {answerIsLong && (
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleAnswer(tst.id)}
+                                      aria-expanded={answerExpanded}
+                                      className="mt-1 text-xs font-medium text-brand hover:underline"
+                                    >
+                                      {t(answerExpanded ? "evalTab.showLessAnswer" : "evalTab.showFullAnswer")}
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleEditTest(ts.id, tst.id, tst.question, tst.expected_answer)}
+                                  className="rounded p-1.5 text-tertiary transition hover:bg-hover hover:text-secondary"
+                                  title={t("evalTab.edit")}
+                                  aria-label={t("evalTab.edit")}
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteTest(ts.id, tst.id)}
+                                  className="rounded p-1.5 text-tertiary transition hover:bg-hover hover:text-danger"
+                                  title={t("evalTab.delete")}
+                                  aria-label={t("evalTab.delete")}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </article>
+                          );
+                        })
                       )}
                     </div>
                   )}
-                </div>
+                </section>
               ))}
             </div>
           )}
@@ -510,54 +581,61 @@ export default function EvalTab({
           </div>
 
           {showScheduleForm && (
-            <div className="space-y-3 border border-line bg-card p-4">
-              <p className="text-sm font-semibold text-primary">{editingSchedule ? t("evalTab.editSchedule") : t("evalTab.newSchedule")}</p>
-              <Input
-                value={scheduleForm.name}
-                onChange={(e) => setScheduleForm({ ...scheduleForm, name: e.target.value })}
-                placeholder={t("evalTab.scheduleNamePlaceholder")}
-              />
-              <Field label={t("evalTab.repeatEvery")}>
-                <div className="flex gap-2">
+            <div className="space-y-4 rounded-lg border border-line bg-card p-4 sm:p-5">
+              <div>
+                <h4 className="text-sm font-semibold text-primary">{editingSchedule ? t("evalTab.editSchedule") : t("evalTab.newSchedule")}</h4>
+                <p className="mt-0.5 text-xs text-tertiary">{t("evalTab.scheduleFormIntro")}</p>
+              </div>
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                <Field label={t("evalTab.scheduleNameLabel")} htmlFor="eval-schedule-name">
                   <Input
-                    type="number"
-                    min={1}
-                    value={scheduleForm.interval}
-                    onChange={(e) => setScheduleForm({ ...scheduleForm, interval: parseInt(e.target.value) || 1 })}
-                    className="w-20"
+                    id="eval-schedule-name"
+                    value={scheduleForm.name}
+                    onChange={(e) => setScheduleForm({ ...scheduleForm, name: e.target.value })}
+                    placeholder={t("evalTab.scheduleNamePlaceholder")}
                   />
-                  <Select
-                    value={scheduleForm.frequency}
-                    onChange={(e) => setScheduleForm({ ...scheduleForm, frequency: e.target.value })}
-                    className="flex-1"
-                  >
-                    {FREQUENCIES.map((f) => (
-                      <option key={f.value} value={f.value}>{f.label}</option>
-                    ))}
-                  </Select>
-                </div>
-              </Field>
-              <div className="grid grid-cols-2 gap-3">
-                <Field label={t("evalTab.startDate")}>
+                </Field>
+                <Field label={t("evalTab.repeatEvery")}>
+                  <div className="flex gap-2">
+                    <Input
+                      type="number"
+                      min={1}
+                      value={scheduleForm.interval}
+                      onChange={(e) => setScheduleForm({ ...scheduleForm, interval: parseInt(e.target.value) || 1 })}
+                      className="w-20 shrink-0"
+                    />
+                    <Select
+                      value={scheduleForm.frequency}
+                      onChange={(e) => setScheduleForm({ ...scheduleForm, frequency: e.target.value })}
+                      className="flex-1"
+                    >
+                      {FREQUENCIES.map((f) => (
+                        <option key={f.value} value={f.value}>{f.label}</option>
+                      ))}
+                    </Select>
+                  </div>
+                </Field>
+                <Field label={t("evalTab.startDate")} htmlFor="eval-schedule-start">
                   <Input
+                    id="eval-schedule-start"
                     type="datetime-local"
                     value={scheduleForm.start_date}
                     onChange={(e) => setScheduleForm({ ...scheduleForm, start_date: e.target.value })}
                   />
                 </Field>
-                <Field label={t("evalTab.endDateOptional")}>
+                <Field label={t("evalTab.endDateOptional")} htmlFor="eval-schedule-end">
                   <Input
+                    id="eval-schedule-end"
                     type="datetime-local"
                     value={scheduleForm.end_date ?? ""}
                     onChange={(e) => setScheduleForm({ ...scheduleForm, end_date: e.target.value || null })}
                   />
                 </Field>
               </div>
-              <div>
-                <p className="eyebrow mb-1.5">{t("evalTab.testSetsToRun")}</p>
-                <div className="max-h-32 space-y-1 overflow-y-auto border border-line bg-canvas p-2">
+              <Field label={t("evalTab.testSetsToRun")}>
+                <div className="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-line bg-canvas p-2">
                   {evalTestSets.map((ts) => (
-                    <label key={ts.id} className="flex cursor-pointer items-center gap-2 px-1.5 py-1 text-sm text-secondary transition hover:bg-hover">
+                    <label key={ts.id} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm text-secondary transition hover:bg-hover">
                       <input
                         type="checkbox"
                         checked={scheduleForm.test_set_ids?.includes(ts.id) ?? false}
@@ -573,8 +651,8 @@ export default function EvalTab({
                     </label>
                   ))}
                 </div>
-              </div>
-              <label className="flex items-center gap-2 text-sm text-secondary">
+              </Field>
+              <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-line bg-canvas px-3 py-2.5 text-sm text-secondary">
                 <input
                   type="checkbox"
                   checked={scheduleForm.enabled}
@@ -583,12 +661,12 @@ export default function EvalTab({
                 />
                 {t("evalTab.enabled")}
               </label>
-              <div className="flex items-center gap-2 pt-1">
-                <Button variant="primary" size="sm" onClick={handleSaveSchedule}>
-                  {editingSchedule ? t("evalTab.update") : t("evalTab.create")}
-                </Button>
+              <div className="flex justify-end gap-2 border-t border-line pt-3">
                 <Button variant="secondary" size="sm" onClick={() => setShowScheduleForm(false)}>
                   {t("evalTab.cancel")}
+                </Button>
+                <Button variant="primary" size="sm" onClick={handleSaveSchedule}>
+                  {editingSchedule ? t("evalTab.update") : t("evalTab.create")}
                 </Button>
               </div>
             </div>
