@@ -167,14 +167,16 @@ async def test_retrieve_and_format_wraps_chunks_as_untrusted_content(monkeypatch
     from unittest.mock import AsyncMock, MagicMock
 
     from app.domains.agents import tools
-    from app.domains.knowledge.rag import RetrievedChunk
+    from app.domains.knowledge.rag import RetrievedChunk, RetrievalResult, RetrievalStatus
 
     chunk = RetrievedChunk(
         id="chunk1", text="Vacation policy is 25 days.", score=0.9,
         source_id="src1", source_title="Doc 1", page=None, rank=1, source_url=None,
     )
     fake_rag = MagicMock()
-    fake_rag.retrieve = AsyncMock(return_value=[chunk])
+    fake_rag.retrieve = AsyncMock(
+        return_value=RetrievalResult(status=RetrievalStatus.OK, chunks=[chunk])
+    )
     monkeypatch.setattr(tools, "get_rag_service", lambda: fake_rag)
 
     text, sources = await tools._retrieve_and_format("vacation policy", source_ids=["hr-source"])
@@ -196,14 +198,16 @@ async def test_retrieve_and_format_deduplicates_source_citations(monkeypatch):
     from unittest.mock import AsyncMock, MagicMock
 
     from app.domains.agents import tools
-    from app.domains.knowledge.rag import RetrievedChunk
+    from app.domains.knowledge.rag import RetrievedChunk, RetrievalResult, RetrievalStatus
 
     chunks = [
         RetrievedChunk(id="chunk1", text="First passage", score=0.9, source_id="src1", source_title="Doc 1", page=None, rank=1),
         RetrievedChunk(id="chunk2", text="Second passage", score=0.8, source_id="src1", source_title="Doc 1", page=None, rank=2),
     ]
     fake_rag = MagicMock()
-    fake_rag.retrieve = AsyncMock(return_value=chunks)
+    fake_rag.retrieve = AsyncMock(
+        return_value=RetrievalResult(status=RetrievalStatus.OK, chunks=chunks)
+    )
     monkeypatch.setattr(tools, "get_rag_service", lambda: fake_rag)
 
     text, sources = await tools._retrieve_and_format("finance", source_ids=["finance-source"])

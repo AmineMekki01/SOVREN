@@ -265,6 +265,29 @@ def record_retrieval_source_policy(trace_id: str | None, source_ids: list[str]) 
         logger.debug("Failed to record retrieval source policy metadata", exc_info=True)
 
 
+def record_retrieval_stats(trace_id: str | None, stats: dict) -> None:
+    """Attach retrieval diagnostics to protected trace metadata.
+
+    Same channel as record_retrieval_source_policy: status, mode, counts,
+    scores, timing -- metadata only, never chunk text or queries.
+    """
+    if not trace_id or get_tracing_mode() == "off":
+        return
+    if not settings.langfuse_public_key or not settings.langfuse_secret_key:
+        return
+    try:
+        from langfuse import Langfuse
+
+        _init_client()
+        Langfuse().create_event(
+            trace_context={"trace_id": trace_id},
+            name="retrieval_stats",
+            metadata=stats,
+        )
+    except Exception:
+        logger.debug("Failed to record retrieval stats metadata", exc_info=True)
+
+
 def trace_url_for(handler) -> str | None:
     """Return a browser-viewable link to the trace this handler just recorded,
     or None if tracing is disabled, the handler never recorded a trace, or no

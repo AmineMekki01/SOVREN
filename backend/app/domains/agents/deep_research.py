@@ -86,6 +86,7 @@ class DeepResearchConfig:
     final_report_model: str = DEFAULT_MODEL
     search_tools: list[str] = field(default_factory=lambda: ["web_search"])
     connected_sources: list[str] = field(default_factory=list)
+    retrieval_top_k: int = 5
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> "DeepResearchConfig":
@@ -102,6 +103,7 @@ class DeepResearchConfig:
             final_report_model=data.get("final_report_model", DEFAULT_MODEL),
             search_tools=data.get("search_tools", ["web_search"]),
             connected_sources=data.get("connected_sources", []),
+            retrieval_top_k=data.get("retrieval_top_k", 5),
         )
 
 
@@ -236,7 +238,9 @@ def _get_research_tools(config: DeepResearchConfig) -> list:
                         "text": "No knowledge sources are configured for this agent.",
                         "sources": [],
                     })
-                text, srcs = await _retrieve_and_format(query, allowed_source_ids)
+                text, srcs = await _retrieve_and_format(
+                    query, allowed_source_ids, top_k=config.retrieval_top_k
+                )
                 return json.dumps({"text": text, "sources": srcs})
             from langchain_core.tools import tool as tool_decorator
             wrapper = tool_decorator(_retrieve_wrapper)
@@ -251,10 +255,12 @@ def _get_research_tools(config: DeepResearchConfig) -> list:
     return tools
 
 
-async def _retrieve_and_format(query: str, source_ids: list[str]) -> tuple[str, list[dict]]:
+async def _retrieve_and_format(
+    query: str, source_ids: list[str], top_k: int = 5
+) -> tuple[str, list[dict]]:
     """Retrieve from internal KB and format results."""
     from app.domains.agents.tools import _retrieve_and_format as _raf
-    return await _raf(query, source_ids=source_ids)
+    return await _raf(query, source_ids=source_ids, top_k=top_k)
 
 
 async def clarify_with_user(state: ResearchState, dr_config: DeepResearchConfig) -> Command:

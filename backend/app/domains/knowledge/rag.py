@@ -1,18 +1,23 @@
-"""RAG pipeline: ingestion, hybrid search, reranking, citations.
+"""RAG pipeline: ingestion, hybrid search, typed retrieval outcomes.
 
 Design
 ------
 - Qdrant collection stores **dense** (Scaleway qwen3-embedding-8b) and
   **sparse** (BM25-style) vectors, with int8 scalar quantization.
-- Retrieval = prefetch dense + sparse -> native Qdrant RRF fusion -> local rerank.
+- Retrieval = prefetch dense + sparse -> native Qdrant RRF fusion ->
+  relevance floor. Ordering is the fused RRF score; no separate reranker runs.
 - Each chunk carries metadata: source_id, title, page / chunk index so the
   assistant can cite sources.
+- retrieve() returns a typed RetrievalResult so an infrastructure outage is
+  never indistinguishable from an empty index.
 """
 
 import asyncio
 import logging
+import time
 import uuid
 from dataclasses import dataclass
+from enum import Enum
 from typing import Any, Callable, TypeVar
 
 import tiktoken
@@ -61,10 +66,9 @@ logger = logging.getLogger(__name__)
 COLLECTION_NAME = "knowledge_active"
 INITIAL_COLLECTION_NAME = "knowledge_v1"
 DENSE_DIM = EMBED_DIM
-TOP_K = 10
-RERANK_TOP_K = 5
 MIN_CHUNK_TOKENS = 800
 MAX_CHUNK_TOKENS = 1100
+MIN_RETRIEVAL_SCORE = 0.1
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,6 +224,31 @@ class RetrievedChunk:
     source_url: str | None = None
 
 
+class RetrievalStatus(str, Enum):
+    """Typed outcome so an outage never masquerades as an empty index."""
+
+    OK = "ok"
+    NO_MATCH = "no_match"
+    UNAVAILABLE = "unavailable"
+
+
+@dataclass
+class RetrievalResult:
+    """What a retrieve() call actually did.
+
+    chunks carries hits only when status is OK. ``mode``/``candidates``/
+    ``scores``/``duration_ms``/``detail`` are diagnostics for protected
+    traces -- none of it contains retrieved content.
+    """
+
+    status: RetrievalStatus
+    chunks: list[RetrievedChunk]
+    mode: str = "hybrid"
+    candidates: int = 0
+    duration_ms: float = 0.0
+    detail: str | None = None
+
+
 class RAGService:
     def __init__(self, *, collection_name: str = COLLECTION_NAME) -> None:
         self._raw_qdrant = AsyncQdrantClient(
@@ -231,7 +260,6 @@ class RAGService:
         self._tokenizer = _get_tokenizer()
         self._sparse_model: Any | None = None
         self._sparse_available: bool | None = None
-        self._local_reranker: Any | None = None
         self._collection_ready = False
         self._collection_name = collection_name
         self._schema_error: KnowledgeCollectionSchemaMismatch | None = None
@@ -254,19 +282,6 @@ class RAGService:
             await self.qdrant.close()
         except Exception:
             logger.warning("Error closing Qdrant client", exc_info=True)
-
-    def _get_local_reranker(self) -> Any | None:
-        """Lazily load a local cross-encoder reranker if sentence-transformers is available."""
-        if self._local_reranker is not None and self._local_reranker is not False:
-            return self._local_reranker
-        try:
-            from sentence_transformers import CrossEncoder
-            self._local_reranker = CrossEncoder("BAAI/bge-reranker-v2-m3")
-            logger.info("Loaded local reranker: BAAI/bge-reranker-v2-m3")
-        except Exception:
-            logger.debug("sentence-transformers not available for local reranking")
-            self._local_reranker = False
-        return self._local_reranker if self._local_reranker is not False else None
 
     def _get_sparse_model(self) -> Any | None:
         """Lazily load the fastembed Qdrant/bm25 sparse embedding model."""
@@ -462,7 +477,7 @@ class RAGService:
             )
 
         dense_vectors = await self.embeddings.aembed_documents(texts)
-        sparse_vectors = self._embed_sparse(texts)
+        sparse_vectors = await asyncio.to_thread(self._embed_sparse, texts)
 
         points = []
         for i, text in enumerate(texts):
@@ -489,35 +504,15 @@ class RAGService:
         await _qdrant_retry(self.qdrant.upsert, collection_name=self.collection_name, points=points)
         return len(points)
 
-    async def _rerank(
-        self, query: str, candidates: list[Any], top_n: int = RERANK_TOP_K
+    def _finalize_chunks(
+        self, candidates: list[Any], top_n: int, min_score: float
     ) -> list[RetrievedChunk]:
-        """Rerank candidates: local cross-encoder if available, else raw RRF scores."""
-        if not candidates:
-            return []
+        """Turn fused Qdrant points into chunks, dropping deep-tail noise.
 
-        local = self._get_local_reranker()
-        if local is not None:
-            texts = [p.payload["text"] for p in candidates if p.payload]
-            pairs = [(query, t) for t in texts]
-            scores = local.predict(pairs)
-            scored = sorted(
-                zip(candidates, scores), key=lambda x: x[1], reverse=True
-            )
-            return [
-                RetrievedChunk(
-                    id=c.id,
-                    text=c.payload["text"],
-                    score=float(s),
-                    source_id=c.payload.get("source_id", ""),
-                    source_title=c.payload.get("title", ""),
-                    page=c.payload.get("page"),
-                    rank=i + 1,
-                    source_url=_extract_source_url(c.payload or {}),
-                )
-                for i, (c, s) in enumerate(scored[:top_n])
-            ]
-
+        The fused RRF score already encodes relevance: a point below
+        ``min_score`` only matched far down a single prefetch list.
+        """
+        kept = [p for p in candidates if p.score >= min_score][:top_n]
         return [
             RetrievedChunk(
                 id=p.id,
@@ -529,29 +524,45 @@ class RAGService:
                 rank=i + 1,
                 source_url=_extract_source_url(p.payload or {}),
             )
-            for i, p in enumerate(candidates[:top_n])
+            for i, p in enumerate(kept)
         ]
 
     async def retrieve(
-        self, query: str, source_ids: list[str] | None = None, top_k: int = 5
-    ) -> list[RetrievedChunk]:
+        self,
+        query: str,
+        source_ids: list[str] | None = None,
+        top_k: int = 5,
+        min_score: float = MIN_RETRIEVAL_SCORE,
+    ) -> RetrievalResult:
         """
-        Hybrid search -> native Qdrant RRF fusion -> rerank.
+        Hybrid search -> native Qdrant RRF fusion -> relevance floor.
 
-        Uses Qdrant's built-in prefetch and reciprocal rank fusion, then reranks
-        the fused candidates with a local cross-encoder if available. If no
-        reranker is configured, returns the RRF-ranked results.
+        Returns a typed RetrievalResult: OK with chunks, NO_MATCH when the
+        index answered but nothing cleared the floor, or UNAVAILABLE when a
+        dependency (embeddings, vector store) failed -- callers must not
+        present an outage as "the knowledge base has no answer".
         """
-        if not self._collection_ready:
-            await self.ensure_collection()
+        started = time.monotonic()
 
-        prefetch_limit = top_k * 3
-        rrf_limit = top_k * 2
-        logger.debug("RAG retrieve top_k=%d (prefetch=%d, rrf=%d, allowed_sources=%d)", top_k, prefetch_limit, rrf_limit, len(source_ids or []))
+        def _elapsed_ms() -> float:
+            return (time.monotonic() - started) * 1000
 
+        stage = "vector_store"
         try:
+            if not self._collection_ready:
+                await self.ensure_collection()
+
+            prefetch_limit = top_k * 3
+            rrf_limit = top_k * 2
+            logger.debug("RAG retrieve top_k=%d (prefetch=%d, rrf=%d, allowed_sources=%d)", top_k, prefetch_limit, rrf_limit, len(source_ids or []))
+
+            stage = "embedding"
             dense_query = await self.embeddings.aembed_query(query)
-            sparse_query = self._embed_sparse([query])
+            try:
+                sparse_query = await asyncio.to_thread(self._embed_sparse, [query])
+            except Exception:
+                logger.warning("Sparse query embedding failed; dense-only search", exc_info=True)
+                sparse_query = None
             sparse_available = sparse_query is not None
             if not sparse_available:
                 logger.warning("RAG retrieve: sparse model unavailable, using dense-only search")
@@ -570,6 +581,7 @@ class RAGService:
             else:
                 logger.warning("RAG retrieve invoked without a knowledge-source filter")
 
+            stage = "vector_store"
             if sparse_available:
                 resp = await _qdrant_retry(
                     self.qdrant.query_points,
@@ -608,18 +620,32 @@ class RAGService:
                     with_payload=True,
                 )
         except Exception:
-            logger.exception("Qdrant retrieve failed after retries, returning empty results")
-            return []
+            logger.exception("RAG retrieve failed at %s stage", stage)
+            return RetrievalResult(
+                status=RetrievalStatus.UNAVAILABLE,
+                chunks=[],
+                mode="unavailable",
+                duration_ms=_elapsed_ms(),
+                detail=stage,
+            )
 
         raw_source_count = len({p.payload.get("source_id") for p in resp.points if p.payload})
         logger.debug("RAG Qdrant raw: %d points from %d sources", len(resp.points), raw_source_count)
 
-        result = await self._rerank(query, resp.points, top_n=top_k)
-        final_unique: dict[str, str] = {}
-        for c in result:
-            final_unique[c.source_id] = c.source_title
-        logger.debug("RAG reranked final: %d chunks from %d sources", len(result), len(final_unique))
-        return result
+        mode = "hybrid" if sparse_available else "dense"
+        result = self._finalize_chunks(resp.points, top_n=top_k, min_score=min_score)
+        status = RetrievalStatus.OK if result else RetrievalStatus.NO_MATCH
+        logger.debug(
+            "RAG final: %d chunks above floor (min_score=%.3f) from %d candidates",
+            len(result), min_score, len(resp.points),
+        )
+        return RetrievalResult(
+            status=status,
+            chunks=result,
+            mode=mode,
+            candidates=len(resp.points),
+            duration_ms=_elapsed_ms(),
+        )
 
     async def delete_by_knowledge_source(self, knowledge_source_id: str) -> int:
         """

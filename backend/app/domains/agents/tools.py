@@ -7,7 +7,14 @@ from typing import Annotated
 
 from langchain_core.tools import InjectedToolArg, tool
 
-from app.domains.knowledge.rag import RetrievedChunk, get_rag_service
+from app.core.execution_context import current_context
+from app.core.tracing import record_retrieval_stats
+from app.domains.knowledge.rag import (
+    RetrievedChunk,
+    RetrievalResult,
+    RetrievalStatus,
+    get_rag_service,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +56,14 @@ def detect_prompt_injection(text: str) -> str | None:
     return None
 
 
+_KNOWLEDGE_UNAVAILABLE_TEXT = (
+    "Knowledge base search is temporarily unavailable (internal service error). "
+    "Do not guess or fabricate internal company information to fill the gap. "
+    "Tell the user the knowledge search is currently unavailable and suggest "
+    "trying again shortly."
+)
+
+
 async def _retrieve_and_format(
     query: str,
     source_ids: list[str],
@@ -65,11 +80,38 @@ async def _retrieve_and_format(
     Returns:
         Tuple of (formatted_text, source_metadata_list)
     """
+    ctx = current_context()
+    trace_id = ctx.trace_id if ctx else None
+    stats: dict = {"allowed_source_count": len(source_ids), "top_k": top_k}
+
     if not source_ids:
+        stats["status"] = "policy_denied"
+        record_retrieval_stats(trace_id, stats)
         return "No knowledge sources are configured for this agent.", []
 
     rag = get_rag_service()
-    chunks: list[RetrievedChunk] = await rag.retrieve(query, source_ids=source_ids, top_k=top_k)
+    try:
+        result = await rag.retrieve(query, source_ids=source_ids, top_k=top_k)
+    except Exception:
+        logger.exception("Knowledge retrieval raised unexpectedly")
+        result = RetrievalResult(
+            status=RetrievalStatus.UNAVAILABLE, chunks=[], detail="unexpected"
+        )
+
+    chunks: list[RetrievedChunk] = result.chunks
+    stats.update({
+        "status": result.status.value,
+        "mode": result.mode,
+        "candidates": result.candidates,
+        "returned": len(chunks),
+        "scores": [round(c.score, 4) for c in chunks],
+        "duration_ms": round(result.duration_ms, 1),
+        "detail": result.detail,
+    })
+    record_retrieval_stats(trace_id, stats)
+
+    if result.status == RetrievalStatus.UNAVAILABLE:
+        return _KNOWLEDGE_UNAVAILABLE_TEXT, []
 
     if not chunks:
         return "No relevant documents found in the knowledge base.", []
@@ -101,10 +143,12 @@ async def retrieve(
 ) -> str:
     """
     Search the company knowledge base for relevant documents.
-    
+
     Use this when the user asks about company policies, procedures, HR topics,
     IT runbooks, or any internal document. Returns top relevant passages with
-    source titles and citation numbers.
+    source titles and citation numbers. If the result says the knowledge base
+    is temporarily unavailable, tell the user -- do not guess what internal
+    documents might contain.
     
     Args:
         query: The search query

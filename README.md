@@ -9,7 +9,7 @@ Internal AI platform for company use. A chat interface backed by LangGraph agent
 - **Backend:** FastAPI (Python 3.12), SQLAlchemy async ORM, Alembic migrations
 - **Frontend:** React 19, Vite, TailwindCSS, Zustand
 - **Agent engine:** LangGraph with PostgreSQL checkpointing
-- **Vector store:** Qdrant (dense + keyword search combined, then reranked)
+- **Vector store:** Qdrant (dense + sparse hybrid search, native RRF fusion)
 - **Task queue:** Celery with Redis
 - **LLMs:** OpenAI models plus tenant-configured, OpenAI-compatible customer endpoints
 - **Infra:** Docker Compose

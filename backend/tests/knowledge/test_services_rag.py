@@ -87,7 +87,6 @@ def test_rag_service_init_with_mocks():
         assert svc.emb_model == "qwen3-embedding-8b"
         assert svc._sparse_model is None
         assert svc._sparse_available is None
-        assert svc._local_reranker is None
 
 
 async def test_rag_token_length():
@@ -367,28 +366,29 @@ async def test_rag_ingest_document_merges_undersized_trailing_chunk_end_to_end()
                 assert "tiny0" in embedded_texts[0]
 
 
-async def test_rag_rerank_empty_candidates():
+def test_rag_finalize_empty_candidates():
     with patch("app.domains.knowledge.rag.AsyncQdrantClient"), \
          patch("app.domains.knowledge.rag.ScalewayEmbeddings"), \
          patch("app.domains.knowledge.rag.tiktoken.get_encoding"):
         svc = RAGService()
-        result = await svc._rerank("query", [], top_n=5)
-        assert result == []
+        assert svc._finalize_chunks([], top_n=5, min_score=0.1) == []
 
 
-async def test_rag_rerank_fallback_raw_scores():
+def test_rag_finalize_orders_by_rrf_score_and_applies_floor():
     with patch("app.domains.knowledge.rag.AsyncQdrantClient"), \
          patch("app.domains.knowledge.rag.ScalewayEmbeddings"), \
          patch("app.domains.knowledge.rag.tiktoken.get_encoding"):
         svc = RAGService()
-        svc._get_local_reranker = lambda: None
 
         candidate = MagicMock()
         candidate.id = "point-1"
         candidate.score = 0.85
         candidate.payload = {"text": "hello", "source_id": "s1", "title": "Doc1", "page": 1}
+        weak = MagicMock()
+        weak.score = 0.02
+        weak.payload = {"text": "tail", "source_id": "s2", "title": "Doc2"}
 
-        result = await svc._rerank("query", [candidate], top_n=5)
+        result = svc._finalize_chunks([candidate, weak], top_n=5, min_score=0.1)
         assert len(result) == 1
         assert result[0].text == "hello"
         assert result[0].score == 0.85

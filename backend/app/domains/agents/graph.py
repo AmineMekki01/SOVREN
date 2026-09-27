@@ -556,6 +556,7 @@ def make_agent_node(
                 connected_sources=resolve_allowed_source_ids(
                     state.get("user_id"), {"connected_sources": source_ids}
                 ),
+                retrieval_top_k=retrieval_top_k,
             )
             last_user_msg = ""
             for m in reversed(state["messages"]):
@@ -991,7 +992,9 @@ def make_tools_node(
                 )
                 record_retrieval_source_policy(trace_id, allowed_source_ids)
                 text, sources = await _retrieve_and_format(
-                    expanded_query, source_ids=allowed_source_ids
+                    expanded_query,
+                    source_ids=allowed_source_ids,
+                    top_k=cfg.get("retrieval_top_k", 5),
                 )
                 parsed = {"text": text, "sources": sources}
 
