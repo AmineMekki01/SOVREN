@@ -123,6 +123,11 @@ def token_was_revoked(issued_at: int | None, tokens_revoked_at: datetime | None)
     """
     if tokens_revoked_at is None or issued_at is None:
         return False
+    # Written in UTC at logout but read back naive by SQLite; treating naive
+    # as UTC keeps the cutoff correct -- otherwise the timestamp assumes
+    # local time and shifts by the host TZ offset, silently un-revoking tokens.
+    if tokens_revoked_at.tzinfo is None:
+        tokens_revoked_at = tokens_revoked_at.replace(tzinfo=UTC)
     return issued_at <= int(tokens_revoked_at.timestamp())
 
 

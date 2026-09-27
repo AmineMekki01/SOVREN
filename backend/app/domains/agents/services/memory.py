@@ -147,8 +147,8 @@ async def create_memory(
     session.add(memory)
     await session.flush()
     logger.info(
-        "Created memory %s for agent=%s user=%s category=%s: %r",
-        memory.id, agent_slug, user_id, category, content[:120],
+        "Created memory %s for agent=%s user=%s category=%s content_len=%d",
+        memory.id, agent_slug, user_id, category, len(content),
     )
 
     try:
@@ -617,8 +617,8 @@ async def extract_memories(
         ]
 
         logger.info(
-            "Memory extraction: %d memories, %d resolved commitments (raw model output: %s)",
-            len(memories), len(resolved_ids), text[:200],
+            "Memory extraction: %d memories, %d resolved commitments",
+            len(memories), len(resolved_ids),
         )
         return {"memories": memories, "resolved_commitment_ids": resolved_ids}
     except Exception:

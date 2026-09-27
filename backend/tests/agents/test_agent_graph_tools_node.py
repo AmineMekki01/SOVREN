@@ -182,7 +182,7 @@ async def test_web_search_branch_flags_injection_without_altering_content(monkey
 
     assert result["messages"][0].content == injected_text
     mock_score.assert_called_once_with(
-        "trace-123", tool_name="web_search", matched_pattern="Ignore all previous instructions"
+        "trace-123", tool_name="web_search", matched_pattern="injection_pattern_0"
     )
 
 
@@ -236,7 +236,7 @@ async def test_retrieve_branch_flags_injection_without_altering_content(monkeypa
 
     assert result["messages"][0].content == injected_text
     mock_score.assert_called_once_with(
-        "trace-2", tool_name="retrieve", matched_pattern="New instructions:"
+        "trace-2", tool_name="retrieve", matched_pattern="injection_pattern_3"
     )
 
 

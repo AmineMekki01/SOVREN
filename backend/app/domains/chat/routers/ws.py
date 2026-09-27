@@ -18,6 +18,7 @@ from app.domains.agents.runtime import AgentRuntime
 from app.domains.agents.services.visibility import agent_visible
 from app.core.config import settings
 from app.core.errors import ErrorCode, PublicError, classify_exception, public_error
+from app.core.log_safety import redact_url
 from app.core.pricing import TOOL_COST_USD, estimate_message_cost_usd, usd_cost_to_billed_eur
 from app.core.rate_limit import check_rate_limit
 from app.core.redis_state import pop_exchange_code
@@ -437,9 +438,9 @@ async def _handle_message(
                 elif evt_type == "sources":
                     collected_sources = event.get("sources", [])
                     logger.info(
-                        "Sources event (_handle_message): %d sources, sample=%s",
+                        "Sources event (_handle_message): %d sources, ids=%s",
                         len(collected_sources),
-                        [(s.get("title", "")[:40], s.get("url")) for s in collected_sources[:8]],
+                        [redact_url(str(s.get("id") or "")) for s in collected_sources[:8]],
                     )
                     await websocket.send_text(json.dumps({
                         "type": "sources",
@@ -669,9 +670,9 @@ async def _handle_clarification_response(
                 elif evt_type == "sources":
                     collected_sources = event.get("sources", [])
                     logger.info(
-                        "Sources event (_handle_clarification): %d sources, sample=%s",
+                        "Sources event (_handle_clarification): %d sources, ids=%s",
                         len(collected_sources),
-                        [(s.get("title", "")[:40], s.get("url")) for s in collected_sources[:8]],
+                        [redact_url(str(s.get("id") or "")) for s in collected_sources[:8]],
                     )
                     await websocket.send_text(json.dumps({
                         "type": "sources",

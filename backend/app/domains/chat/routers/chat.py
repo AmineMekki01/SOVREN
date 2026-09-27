@@ -468,10 +468,9 @@ def _make_stream_response(
                     if state_text:
                         assistant_text = clean_citations(as_text(state_text))
                         logger.warning(
-                            "Captured assistant text from final state conv=%s len=%d preview=%s",
+                            "Captured assistant text from final state conv=%s len=%d",
                             conversation_id,
                             len(assistant_text),
-                            assistant_text[:500],
                         )
                 if not assistant_text:
                     final_messages = final_values.get("messages", []) if isinstance(final_values, dict) else []
@@ -488,10 +487,9 @@ def _make_stream_response(
 
             if assistant_text:
                 logger.warning(
-                    "Final assistant text conv=%s len=%d preview=%s",
+                    "Final assistant text conv=%s len=%d",
                     conversation_id,
                     len(assistant_text),
-                    assistant_text[:1000],
                 )
                 collected.append(assistant_text)
                 yield {"event": "token", "data": json.dumps({"delta": assistant_text})}
@@ -762,12 +760,11 @@ async def chat_stream(
             )
 
     logger.warning(
-        "Chat request payload conv=%s agent=%s mode=%s content_len=%d content_preview=%s",
+        "Chat request payload conv=%s agent=%s mode=%s content_len=%d",
         conversation_id,
         agent,
         body.mode,
         len(llm_content),
-        llm_content[:500],
     )
 
     if is_data_analysis_agent and not pending_attachments:

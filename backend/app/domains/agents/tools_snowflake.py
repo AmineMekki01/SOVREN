@@ -10,6 +10,17 @@ from app.domains.connectors.snowflake import describe_table, list_tables, query_
 logger = logging.getLogger(__name__)
 
 
+def _log_failure(action: str, slug: str, exc: Exception) -> None:
+    """Connector exception text can embed the failing SQL statement and bound
+    literals, so only the error class and DB error codes go to the log."""
+    orig = getattr(exc, "orig", exc)
+    logger.warning(
+        "Snowflake %s failed for connector %s (%s errno=%s sqlstate=%s)",
+        action, slug, type(exc).__name__,
+        getattr(orig, "errno", None), getattr(orig, "sqlstate", None),
+    )
+
+
 def make_snowflake_definition_tools(slug: str, connector_slug: str, description: str, scope: dict | None = None) -> list[StructuredTool]:
     safe_slug = slug.replace("-", "_")
     return [
@@ -59,7 +70,7 @@ async def _list_tables(slug: str, scope: dict | None = None) -> str:
     try:
         return serialise_rows(await list_tables(slug, scope))
     except Exception as exc:
-        logger.exception("Snowflake table listing failed for connector %s", slug)
+        _log_failure("table listing", slug, exc)
         return f"Snowflake table listing failed: {exc}"
 
 
@@ -67,7 +78,7 @@ async def _describe_table(slug: str, schema: str, table: str, scope: dict | None
     try:
         return serialise_rows(await describe_table(slug, schema, table, scope))
     except Exception as exc:
-        logger.exception("Snowflake table description failed for connector %s", slug)
+        _log_failure("table description", slug, exc)
         return f"Snowflake table description failed: {exc}"
 
 
@@ -76,5 +87,5 @@ async def _query(slug: str, sql: Annotated[str, "A single read-only SELECT query
         rows = await query_snowflake(slug, sql, scope)
         return serialise_rows(rows)
     except Exception as exc:
-        logger.exception("Snowflake query failed for connector %s", slug)
+        _log_failure("query", slug, exc)
         return f"Snowflake query failed: {exc}"

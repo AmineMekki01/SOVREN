@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -407,7 +408,7 @@ def _build_standard_agent_node(
 
         if mode == "auto":
             mode = auto_select_mode(last_user_msg)
-            logger.info("Auto-selected mode=%s for query=%r", mode, last_user_msg[:60])
+            logger.info("Auto-selected mode=%s (query_len=%d)", mode, len(last_user_msg))
 
         _effort = _MODE_REASONING_EFFORT.get(mode)
         _effective_entry = get_entry(effective_model_name)
@@ -488,7 +489,7 @@ def _build_standard_agent_node(
                 if hasattr(response, attr):
                     kwargs[attr] = getattr(response, attr)
             response = msg_cls(**kwargs)
-        logger.warning("Agent=%s response_text_len=%d preview=%s", spec.slug, len(raw_text), raw_text[:1000])
+        logger.warning("Agent=%s response_text_len=%d", spec.slug, len(raw_text))
 
         result = {
             "messages": [response],
@@ -845,7 +846,7 @@ def make_router_node(
         if routed not in allowed_registry:
             routed = orchestrator
 
-        logger.info("Router: LLM routed -> %s (msg=%r)", routed, last_user_msg[:60])
+        logger.info("Router: LLM routed -> %s (msg_len=%d)", routed, len(last_user_msg))
         return {"current_agent": routed}
 
     node.__name__ = "router"
@@ -884,7 +885,10 @@ async def run_schema_inspect(attachments: list[dict]) -> str:
     )
     result = await call_sandbox(code=build_inspect_script(names), dataframe_refs=dataframe_refs)
     if result.get("error"):
-        logger.warning("Schema inspect failed for %s (%d refs): %s", names, len(dataframe_refs), result["error"])
+        logger.warning(
+            "Schema inspect failed for %s (%d refs), error_len=%d",
+            names, len(dataframe_refs), len(result["error"] or ""),
+        )
         return f"(Could not inspect uploaded data: {result['error']})"
     logger.info("Schema inspect ok for %s: %d chars", names, len(result.get("stdout") or ""))
     summary = result.get("stdout") or "(no schema information returned)"
@@ -915,7 +919,10 @@ async def _record_snowflake_tool_audit(state: AgentState, tool_name: str, args: 
             target_id=tool_name,
             agent_slug=state.get("current_agent"),
             conversation_id=state.get("conversation_id"),
-            query=str(args.get("sql", ""))[:4000],
+            # Never store the SQL text -- literals can embed user data. The
+            # fingerprint still lets an auditor confirm which query ran.
+            query_sha256=hashlib.sha256(str(args.get("sql", "")).encode()).hexdigest(),
+            query_len=len(str(args.get("sql", ""))),
         )
         await session.commit()
 
@@ -965,7 +972,10 @@ def make_tools_node(
                 outcome["result"] = "No knowledge sources are configured for this agent."
             else:
                 expanded_query = await _expand_query(query)
-                logger.info("Expanded query: %r -> %r", query, expanded_query)
+                logger.info(
+                    "Expanded query (orig_len=%d expanded_len=%d changed=%s)",
+                    len(query), len(expanded_query), expanded_query != query,
+                )
                 record_retrieval_source_policy(trace_id, allowed_source_ids)
                 text, sources = await _retrieve_and_format(
                     expanded_query, source_ids=allowed_source_ids
@@ -984,7 +994,7 @@ def make_tools_node(
                     parsed["text"] = text
                 matched = detect_prompt_injection(parsed["text"])
                 if matched:
-                    logger.warning("Injection heuristic matched in retrieve output: %r", matched)
+                    logger.warning("Injection heuristic matched in retrieve output: %s", matched)
                     score_injection_heuristic(trace_id, tool_name="retrieve", matched_pattern=matched)
                 outcome["result"] = parsed["text"]
                 outcome["sources"] = parsed.get("sources", [])
@@ -995,12 +1005,15 @@ def make_tools_node(
                 "query": args.get("query", ""),
                 "max_results": cfg.get("web_search_max_results", 5),
             })
-            logger.info("Web search result: %s", result)
             parsed = json.loads(str(result))
             text = parsed.get("text", str(result))
+            logger.info(
+                "Web search returned %d chars, %d sources",
+                len(text), len(parsed.get("sources") or []),
+            )
             matched = detect_prompt_injection(text)
             if matched:
-                logger.warning("Injection heuristic matched in web_search output: %r", matched)
+                logger.warning("Injection heuristic matched in web_search output: %s", matched)
                 score_injection_heuristic(trace_id, tool_name="web_search", matched_pattern=matched)
             if parsed.get("billable"):
                 spawn_background(_record_tool_usage(
@@ -1019,7 +1032,7 @@ def make_tools_node(
                 "issue_type": args.get("issue_type", "Task"),
                 "user_email": state.get("user_email"),
             })
-            logger.info("Jira ticket result: %s", result)
+            logger.info("Jira ticket tool returned %d chars", len(str(result)))
             outcome["result"] = str(result)
 
         async def _handle_get_my_jira_tickets(args: dict, outcome: dict) -> None:

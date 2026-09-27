@@ -31,6 +31,11 @@ class TenantRuntime:
 
 DEFAULT_RUNTIME = TenantRuntime()
 
+# A failed lookup is distinct from a tenant that simply has no settings row:
+# an error must never widen privacy, so traces stay masked until the read
+# succeeds again.
+FAILSAFE_RUNTIME = TenantRuntime(tracing_mode="masked")
+
 _cache: dict[uuid.UUID, tuple[TenantRuntime, float]] = {}
 
 
@@ -67,7 +72,7 @@ async def get_tenant_runtime(db: AsyncSession, tenant_id: uuid.UUID) -> TenantRu
             )
         ).first()
     except Exception:
-        return DEFAULT_RUNTIME
+        return FAILSAFE_RUNTIME
 
     if row is None:
         return DEFAULT_RUNTIME

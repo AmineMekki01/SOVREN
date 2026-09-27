@@ -39,12 +39,13 @@ def detect_prompt_injection(text: str) -> str | None:
     Detection only, not prevention: a match gets flagged (a Langfuse score,
     see graph.py's make_tools_node) for a human to review, never stripped or
     blocked -- a false positive here must never silently break a legitimate
-    answer. Returns the matched snippet, or None.
+    answer. Returns an opaque pattern label, or None -- never the matched
+    text, which is verbatim tool-retrieved content that would leak into logs
+    and unmasked Langfuse score comments.
     """
-    for pattern in _INJECTION_PATTERNS:
-        match = pattern.search(text)
-        if match:
-            return match.group(0)
+    for i, pattern in enumerate(_INJECTION_PATTERNS):
+        if pattern.search(text):
+            return f"injection_pattern_{i}"
     return None
 
 

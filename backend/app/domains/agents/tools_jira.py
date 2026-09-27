@@ -88,9 +88,9 @@ async def get_my_jira_tickets(
     try:
         account_id = await service.find_account_id(user_email)
     except Exception:
-        logger.exception("Jira account lookup failed for %s", user_email)
+        logger.exception("Jira account lookup failed")
         account_id = None
-    logger.info("get_my_jira_tickets: user_email=%s resolved account_id=%s", user_email, account_id)
+    logger.info("get_my_jira_tickets: resolved account_id=%s", account_id)
     if not account_id:
         return "You have no Jira tickets."
 
@@ -99,10 +99,10 @@ async def get_my_jira_tickets(
     try:
         issues = await service.search_issues(jql, max_results=max_results)
     except Exception as exc:
-        logger.exception("Jira ticket search failed, jql=%r", jql)
+        logger.exception("Jira ticket search failed")
         return f"Failed to fetch your Jira tickets: {exc}"
 
-    logger.info("get_my_jira_tickets: jql=%r returned %d issue(s)", jql, len(issues))
+    logger.info("get_my_jira_tickets: %d issue(s) returned", len(issues))
     if not issues:
         return "You have no Jira tickets."
 

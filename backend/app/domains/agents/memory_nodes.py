@@ -374,7 +374,9 @@ def make_memory_check_node(agent_slug: str, memory_enabled: bool = True):
             if not conflict:
                 return {"_needs_revision": False}
 
-            logger.info("Memory check flagged agent=%s reason=%s", agent_slug, reason)
+            logger.info(
+                "Memory check flagged agent=%s reason_len=%d", agent_slug, len(reason or "")
+            )
             return {
                 "messages": [SystemMessage(
                     content=(

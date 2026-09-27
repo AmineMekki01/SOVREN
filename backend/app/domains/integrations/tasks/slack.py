@@ -197,7 +197,9 @@ async def _handle(connector_id: str, event: dict) -> None:
     thread_ts = event.get("thread_ts") or event.get("ts")
 
     if not channel or not slack_user_id or not thread_ts:
-        logger.warning("Slack event missing channel/user/ts: %s", event)
+        logger.warning(
+            "Slack event missing channel/user/ts (keys=%s)", sorted(event.keys())
+        )
         return
 
     async with tenant_scoped_session() as db:

@@ -9,6 +9,10 @@ from app.core.tracing import reset_tracing_mode, set_tracing_mode
 
 logger = logging.getLogger(__name__)
 
+# Never widen privacy on failure: masked keeps latency/error structure for
+# debugging while withholding all content.
+FAILSAFE_TRACING_MODE = "masked"
+
 
 def _load_tenant_runtime(tenant_id: uuid.UUID):
     """Read the tenant's runtime settings on the Celery loop. None if unavailable."""
@@ -24,8 +28,8 @@ def _load_tenant_runtime(tenant_id: uuid.UUID):
         return run_async(_load())
     except Exception:
         logger.warning(
-            "Could not load runtime settings for tenant %s; falling back to defaults. "
-            "A tenant on tracing_mode 'masked'/'off' may be traced in full by this task.",
+            "Could not load runtime settings for tenant %s; masking traces "
+            "for this task run instead of failing open to full tracing.",
             tenant_id,
             exc_info=True,
         )
@@ -44,8 +48,8 @@ class TenantTask(Task):
             tokens.append((reset_current_tenant, set_current_tenant(tenant_uuid)))
 
             runtime = _load_tenant_runtime(tenant_uuid)
-            if runtime is not None:
-                tokens.append((reset_tracing_mode, set_tracing_mode(runtime.tracing_mode)))
+            mode = runtime.tracing_mode if runtime is not None else FAILSAFE_TRACING_MODE
+            tokens.append((reset_tracing_mode, set_tracing_mode(mode)))
 
         try:
             return super().__call__(*args, **kwargs)

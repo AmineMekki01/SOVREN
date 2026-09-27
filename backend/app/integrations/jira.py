@@ -1,6 +1,5 @@
 """Jira Service Desk integration for creating tickets from chat."""
 
-import json
 import logging
 from typing import Any
 
@@ -133,7 +132,10 @@ class JiraService:
             else:
                 logger.warning("No Jira account found for reporter email %s; issue will be unattributed", reporter_email)
 
-        logger.debug("Jira create payload: %s", json.dumps(payload))
+        logger.debug(
+            "Jira create issue project=%s issue_type=%s fields=%s",
+            pk, it_name, sorted(payload["fields"].keys()),
+        )
         data = await self._request("POST", "/issue", json=payload)
         logger.info("Created Jira issue %s in project %s", data.get("key"), pk)
         return data
@@ -152,7 +154,10 @@ class JiraService:
             "/search/jql",
             json={"jql": jql, "maxResults": max_results, "fields": ["summary", "status", "updated"]},
         )
-        logger.info("Jira search_issues jql=%r raw_response_keys=%s", jql, list(data.keys()))
+        logger.info(
+            "Jira search_issues jql_len=%d raw_response_keys=%s",
+            len(jql), list(data.keys()),
+        )
         return data.get("issues", [])
 
     async def get_comments(self, issue_key: str) -> list[dict[str, Any]]:

@@ -77,7 +77,9 @@ def test_tenant_task_applies_tenant_runtime(monkeypatch):
     assert get_tracing_mode() == "full"
 
 
-def test_tenant_task_tolerates_runtime_lookup_failure(monkeypatch):
+def test_tenant_task_runtime_lookup_failure_masks_tracing(monkeypatch):
+    """A failed runtime lookup must never widen privacy: the task runs
+    masked, not in the 'full' process default."""
     from app.celery_app import celery_app
     from app.core.tracing import get_tracing_mode
     from app.core.tenant_task import TenantTask
@@ -90,4 +92,6 @@ def test_tenant_task_tolerates_runtime_lookup_failure(monkeypatch):
         seen["mode"] = get_tracing_mode()
 
     _probe(tenant_id=str(uuid.uuid4()))
-    assert seen["mode"] == "full"
+    assert seen["mode"] == "masked"
+    # And the contextvar is reset afterwards, so the next task starts clean.
+    assert get_tracing_mode() == "full"

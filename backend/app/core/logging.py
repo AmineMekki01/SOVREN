@@ -12,6 +12,8 @@ import logging
 import os
 from datetime import UTC, datetime
 
+from app.core.log_safety import SanitizingFormatter, scrub_log_text
+
 _RESERVED = frozenset({
     "name", "msg", "args", "levelname", "levelno", "pathname", "filename",
     "module", "exc_info", "exc_text", "stack_info", "lineno", "funcName",
@@ -45,7 +47,7 @@ class JsonFormatter(logging.Formatter):
         if record.exc_info:
             payload["exception"] = self.formatException(record.exc_info)
 
-        return json.dumps(payload, default=str, ensure_ascii=False)
+        return scrub_log_text(json.dumps(payload, default=str, ensure_ascii=False))
 
 
 def configure_logging() -> None:
@@ -60,7 +62,7 @@ def configure_logging() -> None:
         handler.setFormatter(JsonFormatter())
     else:
         handler.setFormatter(
-            logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+            SanitizingFormatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s")
         )
 
     root = logging.getLogger()

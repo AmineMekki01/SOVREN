@@ -281,7 +281,7 @@ async def clarify_with_user(state: ResearchState, dr_config: DeepResearchConfig)
 
     if response.need_clarification:
         question = response.question
-        logger.info("Deep research: asking clarification: %s", question)
+        logger.info("Deep research: asking clarification (question_len=%d)", len(question))
         return Command(
             goto="write_research_brief",
             update={
@@ -532,7 +532,7 @@ async def researcher_tools(state: ResearcherState, dr_config: DeepResearchConfig
     logger.info(
         "researcher_tools: %d tool calls: %s",
         len(tool_calls),
-        [(tc["name"], tc.get("args", {}).get("query", "")[:80]) for tc in tool_calls],
+        [tc["name"] for tc in tool_calls],
     )
 
     tools = _get_research_tools(dr_config)
@@ -868,7 +868,10 @@ async def run_deep_research(
             response = await clarification_model.ainvoke([HumanMessage(content=prompt_content)])
 
             if response.need_clarification:
-                logger.info("Deep research: asking clarification: %s", response.question)
+                logger.info(
+                    "Deep research: asking clarification (question_len=%d)",
+                    len(response.question),
+                )
                 yield {"type": "clarification", "question": response.question}
                 return
 
