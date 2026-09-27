@@ -152,6 +152,7 @@ async def _handle_tool_call(
 
     conversation = await _ensure_conversation(None, api_key, db)
     await _persist_user_message(conversation.id, message, db)
+    message_id = uuid.uuid4()
 
     runtime: AgentRuntime = await get_runtime(request)
     agent_registry, tenant_graph = await runtime.for_tenant()
@@ -166,6 +167,7 @@ async def _handle_tool_call(
         actor_id=api_key.id,
         user_id=api_key.created_by,
         conversation_id=conversation.id,
+        message_id=message_id,
         agent_slug=api_key.agent_slug,
     )
     spec = agent_registry[api_key.agent_slug]
@@ -190,6 +192,7 @@ async def _handle_tool_call(
                     agent_slug=api_key.agent_slug,
                     message=message,
                     user_id=api_key.created_by,
+                    message_id=message_id,
                 )
             finally:
                 await flush_usage()
@@ -201,7 +204,6 @@ async def _handle_tool_call(
         response_content = _strip_trailing_sources_block(content, True)
         response_content += _render_sources_markdown(sources, base_url=str(request.base_url))
 
-    message_id = uuid.uuid4()
     await _persist_assistant_message(conversation.id, message_id, api_key.agent_slug, content, db, citations=sources)
 
     return _result(req_id, {

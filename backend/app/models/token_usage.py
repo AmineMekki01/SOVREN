@@ -26,6 +26,7 @@ class TokenUsage(Base):
     conversation_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("conversations.id", ondelete="SET NULL"), index=True, nullable=True
     )
+    message_id: Mapped[uuid.UUID | None] = mapped_column(index=True, nullable=True)
     operation: Mapped[str] = mapped_column(String(80), nullable=False, default="legacy", server_default="legacy", index=True)
     provider: Mapped[str] = mapped_column(String(64), nullable=False, default="unknown", server_default="unknown", index=True)
     billing_class: Mapped[str] = mapped_column(String(24), nullable=False, default="legacy", server_default="legacy", index=True)

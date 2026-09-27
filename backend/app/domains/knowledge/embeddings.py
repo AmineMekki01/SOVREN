@@ -98,9 +98,6 @@ class ScalewayEmbeddings(Embeddings):
             conversation_id=ctx.conversation_id if ctx else None,
             operation=operation,
             provider="scaleway",
-            billing_class="managed",
-            cost_status="free_tier",
-            cost_source="scaleway_generative_apis_beta",
             resource_units=float(units),
             resource_unit="tokens" if token_count is not None else "input_items",
         )

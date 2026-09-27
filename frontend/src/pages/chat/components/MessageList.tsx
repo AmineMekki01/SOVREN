@@ -4,10 +4,10 @@ import { useTranslation } from "react-i18next";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import Plot from "react-plotly.js";
 import remarkGfm from "remark-gfm";
-import { Check, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Paperclip, Pencil, RotateCcw, ThumbsUp, ThumbsDown, ArrowRight, Share2, Workflow, X, SendHorizonal, Sparkles, Square } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Coins, Copy, Download, ExternalLink, Paperclip, Pencil, RotateCcw, ThumbsUp, ThumbsDown, ArrowRight, Share2, Workflow, X, SendHorizonal, Sparkles, Square } from "lucide-react";
 
 import type { Agent } from "@/lib/api";
-import type { ContractReview, PendingQuestion, WorkflowRunTrace } from "@/pages/chat/api";
+import { chatApi, type ContractReview, type MessageCostDetails as MessageCostData, type PendingQuestion, type WorkflowRunTrace } from "@/pages/chat/api";
 import type { StepPayload as StepEntry } from "@/pages/chat/hooks/useChatStream";
 import i18n from "@/lib/i18n";
 import WorkflowStepTraceCard from "@/pages/admin/agents/WorkflowStepTraceCard";
@@ -241,11 +241,127 @@ function ReasoningTrace({
 }
 
 
+function MessageCostBreakdown({
+  conversationId,
+  messageId,
+}: {
+  conversationId: string;
+  messageId: string;
+}) {
+  const { t } = useTranslation();
+  const [expanded, setExpanded] = useState(false);
+  const [details, setDetails] = useState<MessageCostData | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+
+  async function toggle() {
+    if (expanded) {
+      setExpanded(false);
+      return;
+    }
+    setExpanded(true);
+    if (details || loading) return;
+    setLoading(true);
+    setLoadError(false);
+    try {
+      setDetails(await chatApi.getMessageCost(conversationId, messageId));
+    } catch {
+      setLoadError(true);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function formatEur(value: number | null) {
+    return value === null
+      ? t("chat.messages.costUnavailable")
+      : new Intl.NumberFormat(undefined, { style: "currency", currency: "EUR", maximumFractionDigits: 6 }).format(value);
+  }
+
+  function formatCredits(value: number | null) {
+    return value === null
+      ? t("chat.messages.costUnavailable")
+      : `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 }).format(value)} ${t("chat.messages.creditsUnit")}`;
+  }
+
+  function operationLabel(operation: string) {
+    const key = `chat.messages.costOperations.${operation}`;
+    const translated = t(key);
+    return translated === key
+      ? operation.split("_").map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join(" ")
+      : translated;
+  }
+
+  return (
+    <section className="mt-2">
+      <button
+        type="button"
+        onClick={() => void toggle()}
+        disabled={loading}
+        aria-expanded={expanded}
+        className="inline-flex items-center gap-1.5 py-1 text-[11px] text-tertiary transition hover:text-secondary disabled:opacity-60"
+      >
+        <Coins className="h-3.5 w-3.5" />
+        <span>{t("chat.messages.costDetails")}</span>
+        {details?.has_usage_records && <span className="tabular-nums">· {formatCredits(details.billed_credits)}</span>}
+        {expanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+      </button>
+      {expanded && (
+        <div className="mt-1 max-w-2xl border border-line bg-card p-3">
+          {loading && <p className="text-xs text-tertiary">{t("chat.messages.costLoading")}</p>}
+          {loadError && <p role="alert" className="text-xs text-danger">{t("chat.messages.costLoadFailed")}</p>}
+          {details && !details.has_usage_records && <p className="text-xs text-tertiary">{t("chat.messages.noCostDetails")}</p>}
+          {details?.has_usage_records && (
+            <>
+              <div className="grid grid-cols-2 gap-3 border-b border-line pb-3">
+                <div>
+                  <p className="text-[10px] uppercase tracking-wide text-tertiary">{t("chat.messages.billedAmount")}</p>
+                  <p className="mt-1 text-sm font-medium tabular-nums text-primary">{formatEur(details.billed_cost_eur)}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] uppercase tracking-wide text-tertiary">{t("chat.messages.creditsCharged")}</p>
+                  <p className="mt-1 text-sm font-medium tabular-nums text-primary">{formatCredits(details.billed_credits)}</p>
+                </div>
+              </div>
+              {details.unpriced_operation_count > 0 && (
+                <p role="status" className="border-b border-line py-2 text-xs text-warning">
+                  {t("chat.messages.unpricedOperations", { count: details.unpriced_operation_count })}
+                </p>
+              )}
+              <ul className="divide-y divide-line">
+                {details.calls.map((call) => (
+                  <li key={call.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-2.5">
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-primary">{operationLabel(call.operation)}</p>
+                      <p className="mt-0.5 break-words text-[11px] text-secondary">{call.model_name} · {call.provider}</p>
+                      <p className="mt-0.5 text-[10px] text-tertiary">
+                        {call.input_tokens || call.output_tokens
+                          ? t("chat.messages.inputOutputTokens", { input: call.input_tokens, output: call.output_tokens })
+                          : `${call.resource_units} ${call.resource_unit}`}
+                      </p>
+                      {call.billing_class === "customer_hosted" && <p className="mt-0.5 text-[10px] text-tertiary">{t("chat.messages.customerHostedCost")}</p>}
+                    </div>
+                    <div className="shrink-0 text-right text-[10px] text-secondary">
+                      <p>{t("chat.messages.billedCredits")}: {formatEur(call.billed_cost_eur)}</p>
+                      <p className="mt-0.5">{formatCredits(call.billed_credits)}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function AssistantMessage({
   m,
   agents,
   renderAction,
   conversationId,
+  canViewCost,
   hasFeedback,
   feedbackUp,
   onFeedbackSubmitted,
@@ -258,6 +374,7 @@ function AssistantMessage({
   agents: Agent[];
   renderAction?: (message: DisplayMessage) => React.ReactNode;
   conversationId?: string;
+  canViewCost?: boolean;
   hasFeedback?: boolean;
   feedbackUp?: boolean;
   onFeedbackSubmitted?: (messageId: string, thumbsUp: boolean) => void;
@@ -647,6 +764,9 @@ function AssistantMessage({
           {downloadError && <span className="text-[11px] text-danger">{downloadError}</span>}
         </div>
       )}
+      {canViewCost && conversationId && !m.streaming && !m.draft && m.status !== "blocked" && (
+        <MessageCostBreakdown conversationId={conversationId} messageId={m.serverId || m.id} />
+      )}
       {showModal && conversationId && (
         <FeedbackModal
           conversationId={conversationId}
@@ -888,6 +1008,7 @@ export default function MessageList({
                     agents={agents}
                     renderAction={renderAction}
                     conversationId={conversationId}
+                    canViewCost={!!conversationId && (!sharedByName || sharedByMe)}
                     hasFeedback={!!feedbackMap?.[m.serverId || m.id]}
                     feedbackUp={feedbackMap?.[m.serverId || m.id]?.thumbs_up}
                     onFeedbackSubmitted={onFeedbackSubmitted}

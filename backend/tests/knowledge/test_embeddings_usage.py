@@ -43,9 +43,6 @@ async def test_async_query_embedding_records_tokens_and_execution_identity(monke
         conversation_id="conversation-1",
         operation="query_embedding",
         provider="scaleway",
-        billing_class="managed",
-        cost_status="free_tier",
-        cost_source="scaleway_generative_apis_beta",
         resource_units=17.0,
         resource_unit="tokens",
     )
@@ -79,9 +76,6 @@ async def test_async_document_embedding_records_item_count_when_usage_is_missing
         conversation_id=None,
         operation="document_embedding",
         provider="scaleway",
-        billing_class="managed",
-        cost_status="free_tier",
-        cost_source="scaleway_generative_apis_beta",
         resource_units=1.0,
         resource_unit="input_items",
     )

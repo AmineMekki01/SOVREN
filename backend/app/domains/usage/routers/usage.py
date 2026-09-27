@@ -122,10 +122,6 @@ async def get_usage_summary(
         TokenUsage.billed_cost_eur,
         TokenUsage.estimated_cost_usd * settings.usd_to_eur_rate * COST_MARKUP,
     )
-    provider_cost_eur_expr = func.coalesce(
-        TokenUsage.provider_cost_eur,
-        TokenUsage.estimated_cost_usd * settings.usd_to_eur_rate,
-    )
     base_filter = TokenUsage.created_at >= start, TokenUsage.created_at < end
 
     requests = await db.scalar(
@@ -167,8 +163,6 @@ async def get_usage_summary(
             TokenUsage.billing_class,
             TokenUsage.cost_status,
             func.count(TokenUsage.id).label("requests"),
-            func.coalesce(func.sum(TokenUsage.estimated_cost_usd), 0.0).label("provider_cost_usd"),
-            func.coalesce(func.sum(provider_cost_eur_expr), 0.0).label("provider_cost_eur"),
             func.coalesce(func.sum(billed_cost_expr), 0.0).label("billed_eur"),
             func.sum(case((TokenUsage.cost_status == "unpriced", 1), else_=0)).label("unpriced_records"),
         )
@@ -185,8 +179,6 @@ async def get_usage_summary(
             TokenUsage.billing_class,
             TokenUsage.cost_status,
             func.count(TokenUsage.id).label("requests"),
-            func.coalesce(func.sum(TokenUsage.estimated_cost_usd), 0.0).label("provider_cost_usd"),
-            func.coalesce(func.sum(provider_cost_eur_expr), 0.0).label("provider_cost_eur"),
             func.coalesce(func.sum(billed_cost_expr), 0.0).label("billed_cost_eur"),
             func.sum(case((TokenUsage.cost_status == "unpriced", 1), else_=0)).label("unpriced_records"),
         )

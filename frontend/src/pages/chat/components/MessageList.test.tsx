@@ -3,6 +3,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import MessageList, { type DisplayMessage } from "./MessageList";
+import { chatApi } from "@/pages/chat/api";
 import type { Agent } from "@/lib/api";
 
 const mockNavigate = vi.hoisted(() => vi.fn());
@@ -17,6 +18,11 @@ vi.mock("@/lib/api", () => ({
     submitMessageFeedback: vi.fn(),
     uploadFeedbackScreenshot: vi.fn(),
   },
+}));
+
+const mockGetMessageCost = vi.hoisted(() => vi.fn());
+vi.mock("@/pages/chat/api", () => ({
+  chatApi: { getMessageCost: mockGetMessageCost },
 }));
 
 const mockBuildExportMarkdown = vi.hoisted(() =>
@@ -97,6 +103,67 @@ describe("MessageList", () => {
 
     expect(screen.getByText("HR")).toBeInTheDocument();
     expect(screen.getByText("You get 25 days per year.")).toBeInTheDocument();
+  });
+
+  it("loads per-message cost details, including internal model operations", async () => {
+    const user = userEvent.setup();
+    vi.mocked(chatApi.getMessageCost).mockResolvedValue({
+      message_id: "message-1",
+      conversation_id: "conv-1",
+      has_usage_records: true,
+      billed_cost_eur: 0.000368,
+      billed_credits: 0.0368,
+      unpriced_operation_count: 0,
+      calls: [{
+        id: "usage-1",
+        operation: "memory_extraction",
+        provider: "openai",
+        model: "gpt-5.6-luna",
+        model_name: "GPT-5.6 Luna",
+        input_tokens: 100,
+        output_tokens: 20,
+        resource_units: 120,
+        resource_unit: "tokens",
+        billing_class: "managed",
+        cost_status: "priced",
+        billed_cost_eur: 0.000368,
+        billed_credits: 0.0368,
+        created_at: "2026-01-01T00:00:00Z",
+      }],
+    });
+    renderList({
+      conversationId: "conv-1",
+      messages: [{
+        id: "message-1",
+        serverId: "message-1",
+        role: "assistant",
+        content: "Answer",
+        agent_id: "hr",
+      }],
+    });
+
+    await user.click(screen.getByRole("button", { name: /chat\.messages\.costDetails/ }));
+
+    expect(chatApi.getMessageCost).toHaveBeenCalledWith("conv-1", "message-1");
+    expect(await screen.findByText("GPT-5.6 Luna · openai")).toBeInTheDocument();
+    expect(screen.getByText("Memory Extraction")).toBeInTheDocument();
+    expect(screen.getByText("chat.messages.billedAmount")).toBeInTheDocument();
+  });
+
+  it("hides cost details in conversations shared with the current user", () => {
+    renderList({
+      conversationId: "conv-1",
+      sharedByName: "A teammate",
+      messages: [{
+        id: "message-1",
+        serverId: "message-1",
+        role: "assistant",
+        content: "Shared answer",
+        agent_id: "hr",
+      }],
+    });
+
+    expect(screen.queryByRole("button", { name: /chat\.messages\.costDetails/ })).not.toBeInTheDocument();
   });
 
   it("presents each saved chart in a titled report card", () => {

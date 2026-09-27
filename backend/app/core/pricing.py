@@ -21,11 +21,11 @@ contract negotiated yet", not "the cheapest possible plan"."""
 TOOL_COST_USD = {
     "web_search": 0.005,
 }
-FREE_TIER_MODELS = {"qwen3-embedding-8b": "scaleway_generative_apis_beta"}
+EMBEDDING_COST_USD_PER_1K = {"qwen3-embedding-8b": 0.0001087}
 PRICING_TABLE_VERSION = hashlib.sha256(json.dumps({
     "models": sorted((entry.id, entry.litellm_model, entry.cost_per_1k_in, entry.cost_per_1k_out) for entry in CATALOGUE),
     "tools": TOOL_COST_USD,
-    "free_tier_models": FREE_TIER_MODELS,
+    "embedding_models": EMBEDDING_COST_USD_PER_1K,
 }, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:16]
 COST_MARKUP = 2.0
 """Tenants are billed 2x real provider cost (~50% gross margin before any
@@ -41,7 +41,7 @@ class UsagePrice:
 
     provider: str
     billing_class: Literal["managed", "customer_hosted", "unpriced"]
-    cost_status: Literal["priced", "free_tier", "customer_hosted", "unpriced"]
+    cost_status: Literal["priced", "customer_hosted", "unpriced"]
     cost_source: str
     estimated_cost_usd: float | None
     pricing_version: str
@@ -129,15 +129,6 @@ def estimate_cost(model: str, input_tokens: int, output_tokens: int) -> float:
 
 def usage_price(model: str, input_tokens: int, output_tokens: int) -> UsagePrice:
     """Classify a measured model call and price it from the versioned catalogue."""
-    if model in FREE_TIER_MODELS:
-        return UsagePrice(
-            provider="scaleway",
-            billing_class="managed",
-            cost_status="free_tier",
-            cost_source=FREE_TIER_MODELS[model],
-            estimated_cost_usd=0.0,
-            pricing_version=PRICING_TABLE_VERSION,
-        )
     if model.startswith("local:"):
         return UsagePrice(
             provider="customer_hosted",
@@ -145,6 +136,15 @@ def usage_price(model: str, input_tokens: int, output_tokens: int) -> UsagePrice
             cost_status="customer_hosted",
             cost_source="customer_credentials",
             estimated_cost_usd=0.0,
+            pricing_version=PRICING_TABLE_VERSION,
+        )
+    if model in EMBEDDING_COST_USD_PER_1K:
+        return UsagePrice(
+            provider="scaleway",
+            billing_class="managed",
+            cost_status="priced",
+            cost_source="scaleway_rate_card",
+            estimated_cost_usd=round(input_tokens / 1000 * EMBEDDING_COST_USD_PER_1K[model], 6),
             pricing_version=PRICING_TABLE_VERSION,
         )
 

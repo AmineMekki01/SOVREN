@@ -124,8 +124,6 @@ async def test_usage_summary_marks_customer_hosted_models_as_excluded_from_sovre
         "billing_class": "customer_hosted",
         "cost_status": "customer_hosted",
         "requests": 1,
-        "provider_cost_usd": 0.0,
-        "provider_cost_eur": 0.0,
         "unpriced_records": 0,
         "credits": 0,
         "display_name": "Qwen3 32B (Private)",

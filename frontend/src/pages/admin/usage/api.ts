@@ -10,8 +10,6 @@ export interface UsageSummary {
     display_name?: string;
     requests: number;
     credits: number;
-    provider_cost_usd: number;
-    provider_cost_eur: number;
     unpriced_records: number;
     cost_status: string;
     billing_class: "legacy" | "managed" | "customer_hosted" | "unpriced";
@@ -22,8 +20,6 @@ export interface UsageSummary {
     billing_class: string;
     cost_status: string;
     requests: number;
-    provider_cost_usd: number;
-    provider_cost_eur: number;
     billed_cost_eur: number;
     credits: number;
     unpriced_records: number;

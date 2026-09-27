@@ -47,6 +47,7 @@ async def record_usage(
     output_tokens: int,
     conversation_id: str | uuid.UUID | None = None,
     *,
+    message_id: str | uuid.UUID | None = None,
     operation: str = "llm_call",
     provider: str | None = None,
     billing_class: str | None = None,
@@ -123,6 +124,12 @@ async def record_usage(
         uid = uuid.UUID(str(resolved_user_id)) if resolved_user_id is not None and not isinstance(resolved_user_id, uuid.UUID) else resolved_user_id
         resolved_conversation_id = conversation_id if conversation_id is not None else ctx.conversation_id if ctx else None
         cid = uuid.UUID(str(resolved_conversation_id)) if resolved_conversation_id and not isinstance(resolved_conversation_id, uuid.UUID) else resolved_conversation_id
+        resolved_message_id = message_id if message_id is not None else ctx.message_id if ctx else None
+        try:
+            mid = uuid.UUID(str(resolved_message_id)) if resolved_message_id else None
+        except ValueError:
+            logger.warning("Ignoring invalid usage message identifier, operation=%s", operation)
+            mid = None
         resolved_actor_type = actor_type or (ctx.actor_type if ctx else ("user" if uid else "system"))
         resolved_actor_id = actor_id or (ctx.actor_id if ctx and ctx.actor_id else str(uid) if uid else None)
         resolved_channel = channel or (ctx.channel if ctx else "system")
@@ -137,6 +144,7 @@ async def record_usage(
                 channel=resolved_channel,
                 run_id=resolved_run_id,
                 conversation_id=cid or (uuid.UUID(str(ctx.conversation_id)) if ctx and ctx.conversation_id else None),
+                message_id=mid,
                 operation=operation,
                 provider=provider or price.provider,
                 billing_class=resolved_class,

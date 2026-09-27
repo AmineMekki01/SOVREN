@@ -102,6 +102,33 @@ class MessageOut(BaseModel):
     created_at: datetime
 
 
+class MessageCostCallOut(BaseModel):
+    id: uuid.UUID
+    operation: str
+    provider: str
+    model: str
+    model_name: str
+    input_tokens: int
+    output_tokens: int
+    resource_units: float
+    resource_unit: str
+    billing_class: str
+    cost_status: str
+    billed_cost_eur: float | None
+    billed_credits: float | None
+    created_at: datetime
+
+
+class MessageCostOut(BaseModel):
+    message_id: uuid.UUID
+    conversation_id: uuid.UUID
+    has_usage_records: bool
+    billed_cost_eur: float
+    billed_credits: float
+    unpriced_operation_count: int
+    calls: list[MessageCostCallOut]
+
+
 class ConversationDetail(ConversationOut):
     messages: list[MessageOut]
     shared_by_name: str | None = None

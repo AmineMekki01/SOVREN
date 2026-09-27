@@ -337,8 +337,6 @@
     "byModel": "By model",
     "byProvider": "By provider",
     "colProvider": "Provider / operation",
-    "colProviderCost": "Estimated provider cost (USD)",
-    "freeTier": "Provider free tier",
     "unpricedCostWarning": "{{count}} operations have no configured provider cost. They are not included in credit totals.",
     "recentRequests": "Recent Activity",
     "recentRequestsHint": "Grouped by conversation — a single message can trigger several real model calls behind the scenes (looking things up, double-checking an answer), shown here as one row with a call count.",

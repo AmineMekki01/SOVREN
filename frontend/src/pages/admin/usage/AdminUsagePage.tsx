@@ -108,7 +108,6 @@ function BreakdownTable({ tab, summary }: { tab: Exclude<BreakdownTab, "credits"
     label: string;
     requests: number;
     credits: number;
-    providerCostUsd?: number;
     billingClass?: string;
     costStatus?: string;
     unpricedRecords?: number;
@@ -127,7 +126,6 @@ function BreakdownTable({ tab, summary }: { tab: Exclude<BreakdownTab, "credits"
         label: r.display_name ?? r.model,
         requests: r.requests,
         credits: r.credits,
-        providerCostUsd: r.provider_cost_usd,
         billingClass: r.billing_class,
         costStatus: r.cost_status,
         unpricedRecords: r.unpriced_records,
@@ -137,7 +135,6 @@ function BreakdownTable({ tab, summary }: { tab: Exclude<BreakdownTab, "credits"
         label: `${r.provider} / ${r.operation}`,
         requests: r.requests,
         credits: r.credits,
-        providerCostUsd: r.provider_cost_usd,
         billingClass: r.billing_class,
         costStatus: r.cost_status,
         unpricedRecords: r.unpriced_records,
@@ -158,7 +155,6 @@ function BreakdownTable({ tab, summary }: { tab: Exclude<BreakdownTab, "credits"
         <THead>
           <TH>{label}</TH>
           <TH align="right">{t("usage.colCalls")}</TH>
-          {(tab === "model" || tab === "provider") && <TH align="right">{t("usage.colProviderCost")}</TH>}
           <TH align="right">{t("usage.colCredits")}</TH>
         </THead>
         <tbody>
@@ -168,12 +164,8 @@ function BreakdownTable({ tab, summary }: { tab: Exclude<BreakdownTab, "credits"
                 {r.label}
                 {r.billingClass === "customer_hosted" && <span className="ml-2 text-xs font-normal text-tertiary">{t("usage.customerHostedExcluded")}</span>}
                 {r.billingClass === "unpriced" && <span className="ml-2 text-xs font-normal text-warning">{t("usage.unpricedExcluded", { count: r.unpricedRecords ?? 0 })}</span>}
-                {r.costStatus === "free_tier" && <span className="ml-2 text-xs font-normal text-tertiary">{t("usage.freeTier")}</span>}
               </TCell>
               <TCell align="right" numeric className="text-secondary">{r.requests}</TCell>
-              {(tab === "model" || tab === "provider") && (
-                <TCell align="right" numeric className="text-secondary">${Number(r.providerCostUsd || 0).toFixed(6)}</TCell>
-              )}
               <TCell align="right" numeric className="text-secondary">{formatUsageCredits(r.credits)}</TCell>
             </TRow>
           ))}

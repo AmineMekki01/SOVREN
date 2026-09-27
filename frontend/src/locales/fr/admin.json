@@ -337,8 +337,6 @@
     "byModel": "Par modèle",
     "byProvider": "Par fournisseur",
     "colProvider": "Fournisseur / opération",
-    "colProviderCost": "Coût fournisseur estimé (USD)",
-    "freeTier": "Offre gratuite du fournisseur",
     "unpricedCostWarning": "{{count}} opérations n'ont pas de coût fournisseur configuré. Elles ne sont pas incluses dans le total des crédits.",
     "recentRequests": "Activité récente",
     "recentRequestsHint": "Regroupée par conversation — un seul message peut déclencher plusieurs appels de modèle réels en coulisses (recherche d'informations, double vérification d'une réponse), affichés ici comme une seule ligne avec un nombre d'appels.",

@@ -121,6 +121,33 @@ export interface Message {
   created_at: string;
 }
 
+export interface MessageCostCall {
+  id: string;
+  operation: string;
+  provider: string;
+  model: string;
+  model_name: string;
+  input_tokens: number;
+  output_tokens: number;
+  resource_units: number;
+  resource_unit: string;
+  billing_class: string;
+  cost_status: string;
+  billed_cost_eur: number | null;
+  billed_credits: number | null;
+  created_at: string;
+}
+
+export interface MessageCostDetails {
+  message_id: string;
+  conversation_id: string;
+  has_usage_records: boolean;
+  billed_cost_eur: number;
+  billed_credits: number;
+  unpriced_operation_count: number;
+  calls: MessageCostCall[];
+}
+
 export interface ConversationDetail extends Conversation {
   messages: Message[];
   shared_by_name?: string | null;
@@ -176,6 +203,8 @@ export const chatApi = {
   },
   createConversation: () => request<Conversation>("/conversations", { method: "POST" }),
   getConversation: (id: string) => request<ConversationDetail>(`/conversations/${id}`),
+  getMessageCost: (conversationId: string, messageId: string) =>
+    request<MessageCostDetails>(`/chat/${conversationId}/messages/${messageId}/cost`),
   deleteConversation: (id: string) =>
     request<void>(`/conversations/${id}`, { method: "DELETE" }),
   moveConversationToFolder: (id: string, folderId: string | null) =>

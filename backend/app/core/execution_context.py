@@ -163,17 +163,18 @@ def record_token_usage(
 
     resolved_user_id = user_id or ctx.user_id
     resolved_conversation_id = conversation_id or ctx.conversation_id
-    task = spawn_background(
-        record_usage(
-            user_id=resolved_user_id,
-            agent_slug=agent_slug or ctx.agent_slug or "unknown",
-            model=model,
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
-            conversation_id=resolved_conversation_id,
-            operation=operation,
-        )
-    )
+    usage = {
+        "user_id": resolved_user_id,
+        "agent_slug": agent_slug or ctx.agent_slug or "unknown",
+        "model": model,
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "conversation_id": resolved_conversation_id,
+        "operation": operation,
+    }
+    if ctx.message_id:
+        usage["message_id"] = ctx.message_id
+    task = spawn_background(record_usage(**usage))
     ctx.usage.track(
         task,
         operation=operation,

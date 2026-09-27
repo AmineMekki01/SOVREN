@@ -257,7 +257,6 @@ export default function PlatformUsage() {
                       <span className="font-medium text-primary">{row.provider} / {row.operation}</span>
                       <span className="ml-2 text-xs text-tertiary">{row.billing_class}</span>
                       {row.cost_status === "unpriced" && <span className="ml-2 text-xs text-warning">{t("usage.unpricedStatus")}</span>}
-                      {row.cost_status === "free_tier" && <span className="ml-2 text-xs text-tertiary">{t("usage.freeTier")}</span>}
                     </td>
                     <td className="py-2 pr-4 text-right text-secondary">{row.requests}</td>
                     <td className="py-2 pr-4 text-right text-secondary">{formatCost(row.provider_cost_usd)}</td>

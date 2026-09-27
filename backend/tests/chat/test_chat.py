@@ -797,3 +797,89 @@ async def test_chat_still_allows_the_builtin_chat_agent_with_no_settings_row(
         json={"content": "hello", "agent": CHAT_AGENT_SLUG},
     )
     assert res.status_code != 403, res.text
+
+
+async def test_message_cost_returns_only_owned_assistant_usage(
+    client, auth_headers, session_factory, create_test_user,
+):
+    import uuid
+
+    from app.core.security import create_access_token
+    from app.models import Conversation, Message, TokenUsage
+
+    conversation = (await client.post("/api/conversations", headers=auth_headers)).json()
+    conversation_id = uuid.UUID(conversation["id"])
+    message_id = uuid.uuid4()
+    async with session_factory() as session:
+        conversation_row = await session.get(Conversation, conversation_id)
+        session.add(Message(
+            id=message_id,
+            tenant_id=conversation_row.tenant_id,
+            conversation_id=conversation_id,
+            role="assistant",
+            content="Answer",
+            agent_id="hr",
+        ))
+        session.add_all([
+            TokenUsage(
+                tenant_id=conversation_row.tenant_id,
+                user_id=conversation_row.user_id,
+                agent_slug="hr",
+                conversation_id=conversation_id,
+                message_id=message_id,
+                operation="agent_completion",
+                provider="openai",
+                model="gpt-5.6-luna",
+                input_tokens=100,
+                output_tokens=50,
+                total_tokens=150,
+                estimated_cost_usd=0.001,
+                provider_cost_eur=0.00092,
+                billed_cost_eur=0.00184,
+                billing_class="managed",
+                cost_status="priced",
+            ),
+            TokenUsage(
+                tenant_id=conversation_row.tenant_id,
+                user_id=conversation_row.user_id,
+                agent_slug="hr",
+                conversation_id=conversation_id,
+                message_id=message_id,
+                operation="memory_extraction",
+                provider="unknown",
+                model="unknown/memory-model",
+                input_tokens=20,
+                output_tokens=5,
+                total_tokens=25,
+                estimated_cost_usd=None,
+                provider_cost_eur=None,
+                billed_cost_eur=None,
+                billing_class="unpriced",
+                cost_status="unpriced",
+            ),
+        ])
+        await session.commit()
+
+    response = await client.get(
+        f"/api/chat/{conversation_id}/messages/{message_id}/cost",
+        headers=auth_headers,
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["has_usage_records"] is True
+    assert body["billed_cost_eur"] == pytest.approx(0.00184)
+    assert body["billed_credits"] == pytest.approx(0.184)
+    assert body["unpriced_operation_count"] == 1
+    assert {call["operation"] for call in body["calls"]} == {"agent_completion", "memory_extraction"}
+    assert next(call for call in body["calls"] if call["model"] == "gpt-5.6-luna")["model_name"] == "GPT-5.6 Luna"
+    for call in body["calls"]:
+        assert "provider_cost_usd" not in call
+        assert "provider_cost_eur" not in call
+
+    other = await create_test_user("cost-viewer@example.com", "password123")
+    other_token = create_access_token(other.id, other.role, other.tenant_id)
+    foreign_response = await client.get(
+        f"/api/chat/{conversation_id}/messages/{message_id}/cost",
+        headers={"Authorization": f"Bearer {other_token}"},
+    )
+    assert foreign_response.status_code == 404

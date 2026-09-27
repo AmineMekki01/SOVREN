@@ -960,6 +960,7 @@ def upgrade() -> None:
         sa.Column("channel", sa.String(40), nullable=False, server_default="legacy"),
         sa.Column("run_id", sa.String(64), nullable=True, index=True),
         sa.Column("conversation_id", sa.Uuid(), sa.ForeignKey("conversations.id", ondelete="SET NULL"), nullable=True, index=True),
+        sa.Column("message_id", sa.Uuid(), nullable=True, index=True),
         sa.Column("operation", sa.String(80), nullable=False, server_default="legacy", index=True),
         sa.Column("provider", sa.String(64), nullable=False, server_default="unknown", index=True),
         sa.Column("billing_class", sa.String(24), nullable=False, server_default="legacy", index=True),

@@ -22,8 +22,8 @@ function makeSummary(overrides: Partial<UsageSummary> = {}): UsageSummary {
     total_requests: 120,
     by_agent: [{ agent_slug: "hr", requests: 80, credits: 40 }],
     by_user: [{ user_id: "user-1", user_email: "jane@example.com", actor_type: "user", actor_id: "user-1", requests: 60, credits: 30 }],
-    by_model: [{ model: "gpt-mini", provider: "openai", requests: 100, credits: 50, provider_cost_usd: 0.25, provider_cost_eur: 0.23, unpriced_records: 0, cost_status: "priced", billing_class: "managed" }],
-    by_provider: [{ provider: "linkup", operation: "web_search", billing_class: "managed", cost_status: "priced", requests: 12, provider_cost_usd: 0.06, provider_cost_eur: 0.055, billed_cost_eur: 0.11, credits: 11, unpriced_records: 0 }],
+    by_model: [{ model: "gpt-mini", provider: "openai", requests: 100, credits: 50, unpriced_records: 0, cost_status: "priced", billing_class: "managed" }],
+    by_provider: [{ provider: "linkup", operation: "web_search", billing_class: "managed", cost_status: "priced", requests: 12, billed_cost_eur: 0.11, credits: 11, unpriced_records: 0 }],
     unpriced_records: 0,
     credits_used: 250,
     credits_included: 1000,
@@ -134,7 +134,7 @@ describe("AdminUsagePage", () => {
       by_model: [{
         model: "local:fb947e87-dddc-4e3d-b4f3-aec20863c013", display_name: "Qwen3 32B (Private)",
         requests: 1, credits: 0, provider: "customer_hosted", billing_class: "customer_hosted",
-        cost_status: "customer_hosted", provider_cost_usd: 0, provider_cost_eur: 0, unpriced_records: 0,
+        cost_status: "customer_hosted", unpriced_records: 0,
       }],
     }));
     render(<AdminUsage />);
@@ -147,14 +147,13 @@ describe("AdminUsagePage", () => {
     expect(screen.getByText("usage.customerHostedExcluded")).toBeInTheDocument();
   });
 
-  it("shows provider costs and warns when an operation is unpriced", async () => {
+  it("shows provider breakdown without provider cost and warns when an operation is unpriced", async () => {
     const user = userEvent.setup();
     vi.mocked(api.getUsageSummary).mockResolvedValue(makeSummary({
       unpriced_records: 1,
       by_provider: [{
         provider: "sandbox_runner", operation: "sandbox_execution", billing_class: "unpriced",
-        cost_status: "unpriced", requests: 1, provider_cost_usd: 0, provider_cost_eur: 0,
-        billed_cost_eur: 0, credits: 0, unpriced_records: 1,
+        cost_status: "unpriced", requests: 1, billed_cost_eur: 0, credits: 0, unpriced_records: 1,
       }],
     }));
     render(<AdminUsage />);
@@ -162,7 +161,7 @@ describe("AdminUsagePage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("usage.unpricedCostWarning");
     await user.click(screen.getByRole("button", { name: "usage.byProvider" }));
     expect(screen.getByText("sandbox_runner / sandbox_execution")).toBeInTheDocument();
-    expect(screen.getByText("usage.colProviderCost")).toBeInTheDocument();
+    expect(screen.queryByText("usage.colProviderCost")).not.toBeInTheDocument();
     expect(screen.getByText("usage.unpricedExcluded")).toBeInTheDocument();
   });
 

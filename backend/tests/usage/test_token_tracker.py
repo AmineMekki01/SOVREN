@@ -94,6 +94,7 @@ async def test_record_usage_snapshots_provider_and_execution_identity(session_fa
         await session.refresh(user)
 
     tenant_token = set_current_tenant(tenant_id)
+    message_id = uuid.uuid4()
     context_token = set_execution_context(ExecutionContext(
         tenant_id=str(tenant_id),
         actor_type="api_key",
@@ -101,6 +102,7 @@ async def test_record_usage_snapshots_provider_and_execution_identity(session_fa
         user_id=str(user.id),
         agent_slug="hr",
         channel="api",
+        message_id=str(message_id),
         run_id="run-123",
     ))
     try:
@@ -119,6 +121,7 @@ async def test_record_usage_snapshots_provider_and_execution_identity(session_fa
         assert row.agent_slug == "hr"
         assert row.channel == "api"
         assert row.run_id == "run-123"
+        assert row.message_id == message_id
         assert row.operation == "agent_completion"
         assert row.provider == "openai"
         assert row.billing_class == "managed"

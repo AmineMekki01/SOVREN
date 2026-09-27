@@ -80,6 +80,7 @@ async def invoke_agent(
 
     conversation = await _ensure_conversation(body.conversation_id, api_key, db)
     await _persist_user_message(conversation.id, body.message, db)
+    message_id = uuid.uuid4()
 
     runtime = await get_runtime(request)
     agent_registry, tenant_graph = await runtime.for_tenant()
@@ -90,7 +91,7 @@ async def invoke_agent(
         db=db, tenant_id=api_key.tenant_id, channel="api",
         actor_type="api_key", actor_id=api_key.id,
         user_id=api_key.created_by, conversation_id=conversation.id,
-        agent_slug=slug,
+        message_id=message_id, agent_slug=slug,
     )
     spec = agent_registry[slug]
     credit_check = await check_and_reserve_credit(
@@ -112,6 +113,7 @@ async def invoke_agent(
                     agent_slug=slug,
                     message=body.message,
                     user_id=api_key.created_by,
+                    message_id=message_id,
                 )
             finally:
                 await flush_usage()
@@ -123,7 +125,6 @@ async def invoke_agent(
         response_content = _strip_trailing_sources_block(content, True)
         response_content += _render_sources_markdown(sources, base_url=str(request.base_url))
 
-    message_id = uuid.uuid4()
     await _persist_assistant_message(conversation.id, message_id, slug, content, db, citations=sources)
 
     return InvokeResponse(
@@ -458,7 +459,8 @@ def _chunk_text(chunk) -> str:
 
 
 async def _run_agent_collect(
-    *, graph, conversation_id: uuid.UUID, agent_slug: str, message: str, user_id: uuid.UUID
+    *, graph, conversation_id: uuid.UUID, agent_slug: str, message: str, user_id: uuid.UUID,
+    message_id: uuid.UUID | None = None,
 ) -> tuple[str, list[dict]]:
     """Run the agent graph and collect the response text plus cited sources.
 
@@ -468,7 +470,7 @@ async def _run_agent_collect(
     tokens (e.g. deep-research subgraphs), so relying on tokens alone returns
     empty content.
     """
-    message_id = str(uuid.uuid4())
+    message_id = str(message_id or uuid.uuid4())
     config = {"configurable": {"thread_id": str(conversation_id)}}
     input_state = _build_input_state(
         conversation_id=conversation_id,

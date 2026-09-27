@@ -182,7 +182,6 @@
     "colProviderCostEur": "Estimated provider cost (EUR)",
     "colCredits": "Billed credits",
     "unpricedStatus": "Unpriced",
-    "freeTier": "Provider free tier",
     "unpricedCostsWarning": "{{count}} provider operations have no configured price. They are not included in billing totals.",
     "colTenant": "Tenant",
     "colTokens": "Tokens",

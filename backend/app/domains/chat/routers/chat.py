@@ -11,7 +11,7 @@ from sse_starlette.sse import EventSourceResponse
 
 from app.domains.agents.citations import unmatched_citation_ranks
 from app.domains.agents.content import as_text
-from app.domains.agents.catalogue import DEFAULT_MODEL
+from app.domains.agents.catalogue import DEFAULT_MODEL, get_entry
 from app.domains.agents.context import auto_select_mode
 from app.domains.agents.graph import build_graph, clean_citations
 from app.domains.agents.runtime import RuntimeDep
@@ -27,8 +27,20 @@ from app.domains.chat.services.credits import (
 from app.domains.chat.services.markdown_to_docx import markdown_to_docx
 from app.api.deps import CurrentUser, DbSession
 from app.db.session import tenant_scoped_session
-from app.models import AgentSettings, ChatAttachment, Conversation, Message, UserRole
-from app.domains.chat.schemas import AgentOut, ChatRequest, EditMessageRequest, JiraTicketDraft, JiraTicketCreateRequest, JiraTicketOut, PendingQuestionAnswerRequest, RegenerateRequest, ReportExportRequest
+from app.models import AgentSettings, ChatAttachment, Conversation, LLMConnectionModel, Message, TokenUsage, UserRole
+from app.domains.chat.schemas import (
+    AgentOut,
+    ChatRequest,
+    EditMessageRequest,
+    JiraTicketDraft,
+    JiraTicketCreateRequest,
+    JiraTicketOut,
+    MessageCostCallOut,
+    MessageCostOut,
+    PendingQuestionAnswerRequest,
+    RegenerateRequest,
+    ReportExportRequest,
+)
 from app.integrations.jira import get_first_jira_connector, get_jira_service_from_connector
 from app.core.config import settings as app_settings
 from app.core.errors import ErrorCode, classify_exception
@@ -892,8 +904,8 @@ async def answer_pending_question(
     turn_ctx = await new_turn_context(
         db=db, tenant_id=user.tenant_id, channel="workflow",
         actor_id=user.id, user_id=user.id,
-        conversation_id=conversation_id, agent_slug=agent_slug,
-        trace_id=paused.message_id.hex,
+        conversation_id=conversation_id, message_id=paused.message_id,
+        agent_slug=agent_slug, trace_id=paused.message_id.hex,
     )
     ctx_token = set_execution_context(turn_ctx)
     handler_token = set_trace_handler(new_langfuse_handler(trace_id=turn_ctx.trace_id))
@@ -1257,6 +1269,104 @@ async def edit_message(
         title_content=body.content,
         input_messages=history_messages,
         pending_attachments=pending_attachments,
+    )
+
+
+@router.get(
+    "/chat/{conversation_id}/messages/{message_id}/cost",
+    response_model=MessageCostOut,
+)
+async def get_message_cost(
+    conversation_id: uuid.UUID,
+    message_id: uuid.UUID,
+    user: CurrentUser,
+    db: DbSession,
+) -> MessageCostOut:
+    """Return provider operations and billed credits for an owned assistant message."""
+    conversation = await get_owned_conversation(conversation_id, user.id, db)
+    message = await db.scalar(
+        select(Message).where(
+            Message.id == message_id,
+            Message.conversation_id == conversation.id,
+            Message.role == "assistant",
+        )
+    )
+    if message is None:
+        raise HTTPException(status_code=404, detail="Message not found")
+
+    rows = (
+        await db.scalars(
+            select(TokenUsage)
+            .where(
+                TokenUsage.tenant_id == user.tenant_id,
+                TokenUsage.conversation_id == conversation.id,
+                TokenUsage.message_id == message.id,
+            )
+            .order_by(TokenUsage.created_at, TokenUsage.id)
+        )
+    ).all()
+
+    local_model_ids: dict[str, uuid.UUID] = {}
+    for row in rows:
+        if row.model.startswith("local:"):
+            try:
+                local_model_ids[row.model] = uuid.UUID(row.model.removeprefix("local:"))
+            except ValueError:
+                continue
+    local_labels: dict[str, str] = {}
+    if local_model_ids:
+        label_rows = await db.execute(
+            select(LLMConnectionModel.id, LLMConnectionModel.label).where(
+                LLMConnectionModel.tenant_id == conversation.tenant_id,
+                LLMConnectionModel.id.in_(set(local_model_ids.values())),
+            )
+        )
+        labels_by_id = {model_id: label for model_id, label in label_rows}
+        local_labels = {
+            model: labels_by_id[model_id]
+            for model, model_id in local_model_ids.items()
+            if model_id in labels_by_id
+        }
+
+    def display_model(model: str) -> str:
+        if model.startswith("local:"):
+            return local_labels.get(model, "Customer-hosted model")
+        entry = get_entry(model)
+        return entry.label if entry else model
+
+    billed_eur = sum(row.billed_cost_eur or 0.0 for row in rows)
+    from app.core.pricing import CREDIT_VALUE_EUR
+
+    return MessageCostOut(
+        message_id=message.id,
+        conversation_id=conversation.id,
+        has_usage_records=bool(rows),
+        billed_cost_eur=round(billed_eur, 6),
+        billed_credits=round(billed_eur / CREDIT_VALUE_EUR, 3),
+        unpriced_operation_count=sum(row.cost_status == "unpriced" for row in rows),
+        calls=[
+            MessageCostCallOut(
+                id=row.id,
+                operation=row.operation,
+                provider=row.provider,
+                model=row.model,
+                model_name=display_model(row.model),
+                input_tokens=row.input_tokens,
+                output_tokens=row.output_tokens,
+                resource_units=row.resource_units,
+                resource_unit=row.resource_unit,
+                billing_class=row.billing_class,
+                cost_status=row.cost_status,
+                billed_cost_eur=row.billed_cost_eur,
+                billed_credits=(
+                    round(row.billed_cost_eur / CREDIT_VALUE_EUR, 3)
+                    if row.billed_cost_eur is not None
+                    else None
+                ),
+                created_at=row.created_at,
+            )
+            for row in rows
+        ],
     )
 
 

@@ -49,6 +49,12 @@ describe("chatApi", () => {
     expect(request).toHaveBeenCalledWith("/conversations/conv-1");
   });
 
+  it("getMessageCost GETs cost details for an owned assistant message", () => {
+    chatApi.getMessageCost("conv-1", "msg-1");
+
+    expect(request).toHaveBeenCalledWith("/chat/conv-1/messages/msg-1/cost");
+  });
+
   it("deleteConversation DELETEs the conversation by id", () => {
     chatApi.deleteConversation("conv-1");
 

@@ -182,7 +182,6 @@
     "colProviderCostEur": "Coût fournisseur estimé (EUR)",
     "colCredits": "Crédits facturés",
     "unpricedStatus": "Non tarifé",
-    "freeTier": "Offre gratuite du fournisseur",
     "unpricedCostsWarning": "{{count}} opérations fournisseur n'ont pas de tarif configuré. Elles ne sont pas incluses dans la facturation.",
     "colTenant": "Locataire",
     "colTokens": "Jetons",
