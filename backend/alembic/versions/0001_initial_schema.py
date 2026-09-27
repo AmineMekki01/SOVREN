@@ -779,6 +779,8 @@ def upgrade() -> None:
             server_default="published",
         ),
         sa.Column("config_hash", sa.String(length=64), nullable=True),
+        sa.Column("config_snapshot", sa.JSON(), nullable=True),
+        sa.Column("judge_model", sa.String(length=255), nullable=True),
         sa.Column(
             "agent_version_id",
             sa.Uuid(),
@@ -817,6 +819,10 @@ def upgrade() -> None:
         sa.Column("metric_passes", sa.JSON(), nullable=True),
         sa.Column("score", sa.Float(), nullable=True),
         sa.Column("passed", sa.Boolean(), nullable=True),
+        sa.Column(
+            "status", sa.String(length=24), nullable=False, server_default="completed"
+        ),
+        sa.Column("error", sa.Text(), nullable=True),
         sa.Column("duration_ms", sa.Integer(), nullable=True),
         sa.Column("trace_url", sa.String(length=500), nullable=True),
         sa.Column(
@@ -825,6 +831,7 @@ def upgrade() -> None:
             server_default=sa.text("now()"),
             nullable=False,
         ),
+        sa.UniqueConstraint("run_id", "test_id", name="uq_eval_results_run_test"),
     )
 
     # agent_eval_schedules

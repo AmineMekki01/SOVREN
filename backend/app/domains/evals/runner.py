@@ -32,6 +32,12 @@ from app.models import AgentSkill
 logger = logging.getLogger(__name__)
 
 
+class EvalJudgeError(Exception):
+    """A Ragas/judge call failed. Distinct from the agent producing a bad
+    answer: an infrastructure-level failure that must not be recorded as a
+    quality score of zero."""
+
+
 VERSION_SNAPSHOT_EXCLUDED_FIELDS = {
     "id", "tenant_id", "slug", "is_router", "beta_users",
     "created_at", "updated_at", "draft_config",
@@ -85,10 +91,9 @@ def hash_agent_config(config: dict[str, Any] | None) -> str:
 def _get_ragas_llm(model_id: str):
     from ragas.llms import LangchainLLMWrapper
     llm = get_chat_model(model_id, temperature=0.0)
-    # Ragas wraps the model and calls it internally, so the caller never sees
-    # raw responses -- meter those calls via a callback instead.
-    metered = llm.with_config(callbacks=[UsageMeterCallback(model_id)])
-    return LangchainLLMWrapper(metered)
+    raw = getattr(llm, "_model", llm)
+    raw.callbacks = [UsageMeterCallback(model_id)]
+    return LangchainLLMWrapper(raw)
 
 
 def _get_ragas_embeddings():
@@ -197,25 +202,22 @@ async def run_single_test(
                 answer_similarity = AnswerSimilarity(embeddings=embeddings)
                 ac = AnswerCorrectness(llm=llm, answer_similarity=answer_similarity)
                 return float(await ac.single_turn_ascore(sample) or 0.0)
-            except Exception:
-                logger.exception("AnswerCorrectness failed")
-                return 0.0
+            except Exception as exc:
+                raise EvalJudgeError("answer_correctness") from exc
 
         async def _score_answer_relevancy() -> float:
             try:
                 ar = AnswerRelevancy(llm=llm, embeddings=embeddings)
                 return float(await ar.single_turn_ascore(sample) or 0.0)
-            except Exception:
-                logger.exception("AnswerRelevancy failed")
-                return 0.0
+            except Exception as exc:
+                raise EvalJudgeError("answer_relevancy") from exc
 
         async def _score_faithfulness() -> float:
             try:
                 f = Faithfulness(llm=llm)
                 return float(await f.single_turn_ascore(sample) or 0.0)
-            except Exception:
-                logger.exception("Faithfulness failed")
-                return 0.0
+            except Exception as exc:
+                raise EvalJudgeError("faithfulness") from exc
 
         metric_names = ["answer_correctness", "answer_relevancy"]
         scorers = [_score_answer_correctness(), _score_answer_relevancy()]
@@ -256,6 +258,7 @@ class EvalStatus:
 
 async def get_latest_eval_status(
     db, agent_id: uuid.UUID, config_source: str, current_config: dict[str, Any] | None = None,
+    current_snapshot: dict[str, Any] | None = None,
 ) -> EvalStatus:
     """The most recent completed eval run for this agent + config_source, and
     whether it passed.
@@ -290,7 +293,10 @@ async def get_latest_eval_status(
     if run is None:
         return EvalStatus(has_run=False, passed=None, run_id=None, completed_at=None)
 
-    if current_config is not None and run.config_hash is not None:
+    if run.config_snapshot is not None:
+        if current_snapshot is not None and run.config_hash != hash_agent_config(current_snapshot):
+            return EvalStatus(has_run=False, passed=None, run_id=None, completed_at=None)
+    elif current_config is not None and run.config_hash is not None:
         if run.config_hash != hash_agent_config(current_config):
             return EvalStatus(has_run=False, passed=None, run_id=None, completed_at=None)
 

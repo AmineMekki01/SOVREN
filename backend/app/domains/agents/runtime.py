@@ -213,13 +213,19 @@ class AgentRuntime:
             )
             return registry, graph
 
+    def invalidate_local(self) -> None:
+        """Drop this process's cached graphs only - no shared-version bump, so
+        no other worker is forced to recompile. For callers that need a fresh
+        local compile without claiming a registry change."""
+        self._tenant_graphs.clear()
+
     async def refresh_graph(self) -> None:
         """
         Drop this process's cached graphs so they rebuild from current settings,
         and bump the shared version so every other worker process drops its own
         on its next request (see refresh_if_stale).
         """
-        self._tenant_graphs.clear()
+        self.invalidate_local()
         try:
             self._registry_version = await self._get_redis().incr(_REGISTRY_VERSION_KEY)
         except Exception:
@@ -240,7 +246,7 @@ class AgentRuntime:
             return
         remote_version = int(raw) if raw else 0
         if remote_version != self._registry_version:
-            self._tenant_graphs.clear()
+            self.invalidate_local()
             self._registry_version = remote_version
 
     async def shutdown(self) -> None:
@@ -322,17 +328,22 @@ async def _load_agent_skills(
     return skills_map
 
 
-async def build_graph_config(
+async def load_graph_config_data(
     session,
     slug: str | None = None,
-) -> tuple[dict[str, AgentSpec], dict[str, dict], dict[str, list[dict]]]:
+) -> dict:
+    """Read every input the graph compiler needs into a JSON-safe dict.
+
+    The returned value is the complete, serializable description of the
+    tenant's agent configuration at this moment: agent fields (with the
+    target slug's draft overlay recorded for compile-time application),
+    resolved skill assignments, enabled workflows, enabled tool definitions,
+    and per-agent connected sources already normalized to UUIDs. Evaluation
+    runs persist it as their config snapshot so the graph they execute is
+    reproducible from the stored value alone.
     """
-    Build (registry, settings_map, workflows) from the DB. workflows maps
-    agent slug -> list of enabled workflow rows assigned to that agent (a
-    workflow can be assigned to several agents, and an agent can have
-    several assigned), each exposed as a callable tool rather than a single
-    hijacking definition.
-    """
+    import json
+
     from app.models import AgentSettings as _AS
 
     result = await session.scalars(select(_AS))
@@ -371,8 +382,6 @@ async def build_graph_config(
         for assigned_slug in wf.assigned_agent_slugs or []:
             workflows.setdefault(assigned_slug, []).append(base_workflow)
 
-    registry: dict[str, AgentSpec] = {}
-    settings_map: dict[str, dict] = {}
     tool_definitions = {
         tool.slug: {
             "name": tool.name,
@@ -387,34 +396,71 @@ async def build_graph_config(
         for tool in (await session.scalars(select(ToolDefinition).where(ToolDefinition.is_enabled))).all()
     }
 
+    agents: list[dict] = []
+    normalizer = AgentRuntime()
     for row in rows:
         draft = row.draft_config if (slug and row.slug == slug and row.draft_config) else None
+        entry = {c.name: getattr(row, c.name) for c in row.__table__.columns}
+        entry["draft"] = draft
+        raw_sources = (
+            draft["connected_sources"]
+            if (draft and "connected_sources" in draft)
+            else row.connected_sources
+        )
+        entry["normalized_sources"] = await normalizer._normalize_sources(session, raw_sources)
+        agents.append(entry)
 
-        def _val(key: str, fallback):
-            if draft and key in draft:
-                return draft[key]
+    data = {
+        "agents": agents,
+        "skills_map": skills_map,
+        "workflows": workflows,
+        "tool_definitions": tool_definitions,
+    }
+    return json.loads(json.dumps(data, default=str))
+
+
+def compile_graph_config(
+    data: dict,
+) -> tuple[dict[str, AgentSpec], dict[str, dict], dict[str, list[dict]]]:
+    """Pure compile of (registry, settings_map, workflows) from
+    load_graph_config_data output. No DB access - a persisted snapshot
+    produces byte-identical settings to the live read it was captured from.
+    """
+    registry: dict[str, AgentSpec] = {}
+    settings_map: dict[str, dict] = {}
+    workflows = data["workflows"]
+    tool_definitions = data["tool_definitions"]
+    skills_map = data["skills_map"]
+
+    for row in data["agents"]:
+        draft = row.get("draft")
+
+        def _val(key: str, fallback, _draft=draft):
+            if _draft and key in _draft:
+                return _draft[key]
             return fallback
 
-        name = _val("name", row.name or row.slug)
-        description = _val("description", row.description or "")
-        system_prompt = _val("system_prompt", row.system_prompt)
-        model_name = _val("llm_model", row.llm_model)
-        tools = _val("tools", row.tools) if (draft and "tools" in draft) else row.tools
-        is_orchestrator = _val("is_orchestrator", row.is_orchestrator) if (draft and "is_orchestrator" in draft) else row.is_orchestrator
-        is_router = _val("is_router", row.is_router) if (draft and "is_router" in draft) else row.is_router
-        routes_to = _val("routes_to", row.routes_to) if (draft and "routes_to" in draft) else row.routes_to
-        connected_sources = _val("connected_sources", row.connected_sources) if (draft and "connected_sources" in draft) else row.connected_sources
-        connected_connectors = _val("connected_connectors", row.connected_connectors) if (draft and "connected_connectors" in draft) else row.connected_connectors
-        retrieval_top_k = _val("retrieval_top_k", row.retrieval_top_k)
-        web_search_max_results = _val("web_search_max_results", row.web_search_max_results)
-        jira_tickets_limit = _val("jira_tickets_limit", row.jira_tickets_limit)
-        agent_type = _val("agent_type", row.agent_type) if (draft and "agent_type" in draft) else (row.agent_type or "standard")
-        research_config = _val("research_config", row.research_config) if (draft and "research_config" in draft) else row.research_config
-        legal_config = _val("legal_config", row.legal_config) if (draft and "legal_config" in draft) else row.legal_config
-        memory_enabled = _val("memory_enabled", row.memory_enabled) if (draft and "memory_enabled" in draft) else (row.memory_enabled if row.memory_enabled is not None else False)
+        name = _val("name", row["name"] or row["slug"])
+        description = _val("description", row["description"] or "")
+        system_prompt = _val("system_prompt", row["system_prompt"])
+        model_name = _val("llm_model", row["llm_model"])
+        tools = _val("tools", row["tools"])
+        is_orchestrator = _val("is_orchestrator", row["is_orchestrator"])
+        is_router = _val("is_router", row["is_router"])
+        routes_to = _val("routes_to", row["routes_to"])
+        connected_connectors = _val("connected_connectors", row["connected_connectors"])
+        retrieval_top_k = _val("retrieval_top_k", row["retrieval_top_k"])
+        web_search_max_results = _val("web_search_max_results", row["web_search_max_results"])
+        jira_tickets_limit = _val("jira_tickets_limit", row["jira_tickets_limit"])
+        agent_type = _val("agent_type", row["agent_type"]) or "standard"
+        research_config = _val("research_config", row["research_config"])
+        legal_config = _val("legal_config", row["legal_config"])
+        memory_enabled = _val("memory_enabled", row["memory_enabled"])
+        if memory_enabled is None:
+            memory_enabled = False
 
-        registry[row.slug] = AgentSpec(
-            slug=row.slug,
+        registry[row["slug"]] = AgentSpec(
+            slug=row["slug"],
             name=name,
             description=description,
             system_prompt=system_prompt,
@@ -428,9 +474,8 @@ async def build_graph_config(
             legal_config=legal_config,
         )
 
-        raw_sources = connected_sources
-        sources = await AgentRuntime()._normalize_sources(session, raw_sources)
-        settings_map[row.slug] = {
+        sources = row.get("normalized_sources") or []
+        settings_map[row["slug"]] = {
             "model": model_name,
             "system_prompt": system_prompt,
             "retrieval_top_k": retrieval_top_k or 5,
@@ -443,14 +488,12 @@ async def build_graph_config(
             "agent_type": agent_type,
             "research_config": research_config,
             "legal_config": legal_config,
-            "skills": skills_map.get(row.slug, []),
+            "skills": skills_map.get(row["slug"], []),
             "memory_enabled": bool(memory_enabled),
         }
 
-        if slug and row.slug == slug and draft:
-            logger.info("build_graph_config: agent=%s using DRAFT config (draft keys=%s)", row.slug, list(draft.keys()))
-        else:
-            logger.debug("build_graph_config: agent=%s using published config", row.slug)
+        if draft:
+            logger.info("compile_graph_config: agent=%s using DRAFT config (draft keys=%s)", row["slug"], list(draft.keys()))
 
     if CHAT_AGENT_SLUG not in registry:
         chat_spec = get_builtin_chat_spec()
@@ -470,9 +513,23 @@ async def build_graph_config(
             "skills": [],
             "memory_enabled": True,
         }
-        logger.info("build_graph_config: injected built-in chat agent fallback")
+        logger.info("compile_graph_config: injected built-in chat agent fallback")
 
     return registry, settings_map, workflows
+
+
+async def build_graph_config(
+    session,
+    slug: str | None = None,
+) -> tuple[dict[str, AgentSpec], dict[str, dict], dict[str, list[dict]]]:
+    """
+    Build (registry, settings_map, workflows) from the DB. workflows maps
+    agent slug -> list of enabled workflow rows assigned to that agent (a
+    workflow can be assigned to several agents, and an agent can have
+    several assigned), each exposed as a callable tool rather than a single
+    hijacking definition.
+    """
+    return compile_graph_config(await load_graph_config_data(session, slug))
 
 
 async def get_runtime(request: Request) -> AgentRuntime:

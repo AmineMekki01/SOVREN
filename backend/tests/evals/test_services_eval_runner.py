@@ -226,8 +226,11 @@ async def test_run_single_test_with_sources_list():
         assert result["retrieved_contexts"][1] == "source chunk 2"
 
 
-async def test_run_single_test_metric_exception_returns_zero():
+async def test_run_single_test_metric_exception_raises_judge_error():
+    """A scorer/judge failure must surface as EvalJudgeError so the task
+    records status=judge_failed - never silently scored as 0."""
     from app.domains.evals import runner as eval_runner
+    from app.domains.evals.runner import EvalJudgeError
 
     fake_graph = MagicMock()
     fake_final_state = {
@@ -250,11 +253,10 @@ async def test_run_single_test_metric_exception_returns_zero():
         mock_ar_cls.return_value = mock_metric
         mock_as_cls.return_value = MagicMock()
 
-        result = await eval_runner.run_single_test(
-            fake_graph, "hr", "q", "a"
-        )
-        assert result["metrics"]["answer_correctness"] == 0.0
-        assert result["metrics"]["answer_relevancy"] == 0.0
+        with pytest.raises(EvalJudgeError):
+            await eval_runner.run_single_test(
+                fake_graph, "hr", "q", "a"
+            )
 
 
 async def test_run_single_test_content_as_list():

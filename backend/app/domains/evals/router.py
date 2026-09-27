@@ -1,5 +1,6 @@
 """Admin agent evaluation API."""
 
+import logging
 import uuid
 from datetime import datetime, timezone
 
@@ -37,6 +38,8 @@ from app.domains.evals.schemas import (
     AgentEvalTestUpdate,
 )
 from app.domains.evals.tasks import execute_eval_run
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/admin/agents", tags=["admin"])
 
@@ -244,6 +247,8 @@ async def list_eval_runs(
                     "error_code": run.error_code,
                     "thresholds": run.thresholds or {},
                     "config_source": run.config_source,
+                    "config_hash": run.config_hash,
+                    "judge_model": run.judge_model,
                     "agent_version_id": run.agent_version_id,
                     "started_at": run.started_at,
                     "completed_at": run.completed_at,
@@ -285,22 +290,30 @@ async def create_eval_run(
                 detail=f"Invalid test set IDs: {sorted(missing)}",
             )
 
-    run = AgentEvalRun(
-        agent_id=agent.id,
+    from app.domains.evals.tasks import create_eval_run as _create_eval_run
+
+    run = await _create_eval_run(
+        db,
+        agent=agent,
         name=body.name,
-        status="pending",
         thresholds=body.thresholds,
         created_by=user.email,
     )
-    db.add(run)
     await db.commit()
     await db.refresh(run)
 
-    execute_eval_run.delay(
-        str(run.id),
-        [str(tsid) for tsid in body.test_set_ids],
-        tenant_id=str(user.tenant_id),
-    )
+    try:
+        execute_eval_run.delay(
+            str(run.id),
+            [str(tsid) for tsid in body.test_set_ids],
+            tenant_id=str(user.tenant_id),
+        )
+    except Exception:
+        logger.exception("Failed to enqueue eval run %s", run.id)
+        run.status = "failed"
+        run.error_code = "queue_unavailable"
+        await db.commit()
+        await db.refresh(run)
 
     return AgentEvalRunOut.model_validate(
         {
@@ -311,6 +324,8 @@ async def create_eval_run(
             "error_code": run.error_code,
             "thresholds": run.thresholds or {},
             "config_source": run.config_source,
+            "config_hash": run.config_hash,
+            "judge_model": run.judge_model,
             "agent_version_id": run.agent_version_id,
             "started_at": run.started_at,
             "completed_at": run.completed_at,
@@ -441,6 +456,8 @@ async def cancel_eval_run(
             "error_code": run.error_code,
             "thresholds": run.thresholds or {},
             "config_source": run.config_source,
+            "config_hash": run.config_hash,
+            "judge_model": run.judge_model,
             "agent_version_id": run.agent_version_id,
             "started_at": run.started_at,
             "completed_at": run.completed_at,

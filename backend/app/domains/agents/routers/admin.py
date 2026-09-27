@@ -696,7 +696,11 @@ async def publish_agent(
 
     eval_config_source = "draft" if row.draft_config else "published"
     current_eval_config = row.draft_config if eval_config_source == "draft" else await snapshot_agent_config(db, row)
-    eval_status = await get_latest_eval_status(db, row.id, eval_config_source, current_eval_config)
+    from app.domains.agents.runtime import load_graph_config_data
+    current_snapshot = await load_graph_config_data(db, slug=slug)
+    eval_status = await get_latest_eval_status(
+        db, row.id, eval_config_source, current_eval_config, current_snapshot=current_snapshot
+    )
     force_override = (
         eval_status.has_run
         and not eval_status.passed

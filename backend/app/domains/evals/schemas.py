@@ -66,6 +66,8 @@ class AgentEvalRunOut(BaseModel):
     error_code: str | None = None
     thresholds: dict[str, float]
     config_source: str = "published"
+    config_hash: str | None = None
+    judge_model: str | None = None
     agent_version_id: uuid.UUID | None = None
     started_at: datetime | None
     completed_at: datetime | None
@@ -89,6 +91,8 @@ class AgentEvalResultOut(BaseModel):
     metric_passes: dict[str, bool] | None = None
     score: float | None = None
     passed: bool | None = None
+    status: str = "completed"
+    error: str | None = None
     duration_ms: int | None = None
     trace_url: str | None = None
     created_at: datetime

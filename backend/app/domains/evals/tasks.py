@@ -24,26 +24,31 @@ from app.core.tenant_task import TenantTask
 
 logger = logging.getLogger(__name__)
 
-_worker_runtime = None
-
-async def _get_worker_runtime():
-    """Return a singleton AgentRuntime for the Celery worker process."""
-    global _worker_runtime
-    if _worker_runtime is None or not _worker_runtime.ready:
-        from app.domains.agents.runtime import AgentRuntime
-        _worker_runtime = AgentRuntime()
-        await _worker_runtime.startup()
-    return _worker_runtime
+_DEPENDENCY_ERROR_CODES = {
+    ErrorCode.PROVIDER_UNAVAILABLE,
+    ErrorCode.KNOWLEDGE_UNAVAILABLE,
+    ErrorCode.CREDIT_EXHAUSTED,
+    ErrorCode.RUN_TIMED_OUT,
+}
 
 
 @celery_app.task(bind=True, base=TenantTask, max_retries=3)
 def execute_eval_run(self, run_id: str, test_set_ids: list[str] | None = None, tenant_id: str | None = None):
     """Execute an agent evaluation run in a background Celery task."""
-    run_async(_run_evaluation(run_id, test_set_ids))
+    try:
+        run_async(_run_evaluation(run_id, test_set_ids))
+    except Exception as exc:
+        raise self.retry(
+            exc=exc, countdown=min(60 * (2 ** self.request.retries), 600)
+        )
 
 
 async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
     from datetime import datetime, timezone
+
+    from app.domains.agents.graph import build_graph
+    from app.domains.agents.runtime import compile_graph_config, load_graph_config_data
+    from app.domains.evals.runner import EvalJudgeError
 
     ctx_token = None
     try:
@@ -72,19 +77,22 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
                 return
 
             judge_model = await resolve_eval_judge_model()
+            run.judge_model = judge_model
 
             use_draft = agent.draft_config is not None and len(agent.draft_config) > 0
-            logger.info(
-                "Agent %s is_published=%s use_draft=%s before eval run",
-                agent.slug, agent.is_published, use_draft,
-            )
             run.status = "running"
             run.error_code = None
             run.started_at = datetime.now(timezone.utc)
-            run.config_source = "draft" if use_draft else "published"
-            run.config_hash = hash_agent_config(
-                agent.draft_config if use_draft else await snapshot_agent_config(db, agent)
-            )
+
+            graph_data = run.config_snapshot
+            if graph_data is None:
+                graph_data = await load_graph_config_data(
+                    db, slug=agent.slug if use_draft else None
+                )
+                run.config_source = "draft" if use_draft else "published"
+                run.config_hash = hash_agent_config(
+                    agent.draft_config if use_draft else await snapshot_agent_config(db, agent)
+                )
             if not use_draft:
                 run.agent_version_id = agent.published_version_id
             await db.commit()
@@ -113,31 +121,32 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
                 await db.commit()
                 return
 
-            if use_draft:
-                from app.domains.agents.runtime import build_graph_config
-                from app.domains.agents.graph import build_graph
-                async with tenant_scoped_session() as cfg_session:
-                    registry, settings_map, workflows = await build_graph_config(cfg_session, slug=agent.slug)
-                graph = build_graph(
-                    checkpointer=None,
-                    agent_registry=registry,
-                    agent_settings=settings_map,
-                    workflows=workflows,
+            registry, settings_map, workflows = compile_graph_config(graph_data)
+            graph = build_graph(
+                checkpointer=None,
+                agent_registry=registry,
+                agent_settings=settings_map,
+                workflows=workflows,
+            )
+
+            existing_results = (
+                await db.scalars(
+                    select(AgentEvalResult.test_id).where(AgentEvalResult.run_id == run.id)
                 )
-            else:
-                runtime = await _get_worker_runtime()
-                await runtime.refresh_graph()
-                _, graph = await runtime.for_tenant()
+            ).all()
+            done_test_ids = {str(tid) for tid in existing_results}
 
             for test in tests:
-                # The run row doubles as the cancel channel: the cancel
-                # endpoint writes "cancelled" and we re-read it here, before
-                # launching the next test's external calls.
                 await db.refresh(run)
                 if run.status == "cancelled":
                     logger.info("Eval run %s cancelled, stopping", run_id)
                     break
+                if str(test.id) in done_test_ids:
+                    continue
                 logger.info("Evaluating test %s for agent %s", test.id, agent.slug)
+
+                result_status = "completed"
+                result_error = None
                 try:
                     eval_result = await run_single_test(
                         graph=graph,
@@ -146,13 +155,28 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
                         expected_answer=test.expected_answer,
                         judge_model=judge_model,
                     )
-                except Exception:
-                    logger.exception("Test %s failed", test.id)
+                except EvalJudgeError as exc:
+                    result_status = "judge_failed"
+                    result_error = f"judge metric failed: {exc}"
+                    eval_result = None
+                except Exception as exc:
+                    public = classify_exception(exc)
+                    result_status = (
+                        "dependency_failed"
+                        if public.code in _DEPENDENCY_ERROR_CODES
+                        else "generation_failed"
+                    )
+                    result_error = public.code.value
+                    eval_result = None
+                if eval_result is None:
+                    logger.warning(
+                        "Eval test %s %s: %s", test.id, result_status, result_error
+                    )
                     eval_result = {
-                        "actual_answer": "",
+                        "actual_answer": None,
                         "retrieved_contexts": [],
                         "metrics": {},
-                        "score": 0.0,
+                        "score": None,
                         "duration_ms": 0,
                         "trace_url": None,
                     }
@@ -163,11 +187,13 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
                     threshold = thresholds.get(metric_name, 0.5)
                     metric_passes[metric_name] = value >= threshold
 
-                passed = all(metric_passes.values()) if metric_passes else False
+                passed = (
+                    all(metric_passes.values()) if metric_passes else False
+                ) if result_status == "completed" else None
 
                 logger.info(
-                    "Test %s score=%.3f passed=%s metric_passes=%s",
-                    test.id, eval_result["score"], passed, metric_passes,
+                    "Test %s status=%s score=%s passed=%s metric_passes=%s",
+                    test.id, result_status, eval_result["score"], passed, metric_passes,
                 )
 
                 res = AgentEvalResult(
@@ -179,12 +205,22 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
                     metric_passes=metric_passes,
                     score=eval_result["score"],
                     passed=passed,
+                    status=result_status,
+                    error=result_error,
                     duration_ms=eval_result["duration_ms"],
                     trace_url=eval_result.get("trace_url"),
                 )
                 db.add(res)
+                try:
+                    await db.commit()
+                except Exception:
+                    await db.rollback()
+                    logger.info(
+                        "Result for run %s test %s already recorded - skipping",
+                        run_id, test.id,
+                    )
+                done_test_ids.add(str(test.id))
 
-            await db.commit()
             await db.refresh(run)
             if run.status != "cancelled":
                 run.status = "completed"
@@ -197,14 +233,17 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
                 logger.info("Agent %s is_published=%s after eval run", agent_after.slug, agent_after.is_published)
 
     except Exception as exc:
+        public = classify_exception(exc)
         logger.exception("Eval run %s failed", run_id)
         async with tenant_scoped_session() as db:
             run = await db.get(AgentEvalRun, uuid.UUID(run_id))
             if run:
                 run.status = "failed"
-                run.error_code = classify_exception(exc).code.value
+                run.error_code = public.code.value
                 run.completed_at = datetime.now(timezone.utc)
                 await db.commit()
+        if public.retryable:
+            raise
     finally:
         await flush_usage()
         if ctx_token is not None:
@@ -228,8 +267,57 @@ def process_eval_schedules_for_tenant(tenant_id: str):
     run_async(_process_eval_schedules(tenant_id))
 
 
+def _advance_schedule(base, frequency: str, interval: int):
+    """Next fire time after `base`. Months and years use real calendar
+    arithmetic (clamping to the target month's last day) instead of
+    fixed-length day approximations."""
+    import calendar
+    from datetime import timedelta
+
+    if frequency == "minutes":
+        return base + timedelta(minutes=interval)
+    if frequency == "hours":
+        return base + timedelta(hours=interval)
+    if frequency == "weeks":
+        return base + timedelta(weeks=interval)
+    if frequency == "months":
+        month_index = base.month - 1 + interval
+        year = base.year + month_index // 12
+        month = month_index % 12 + 1
+        day = min(base.day, calendar.monthrange(year, month)[1])
+        return base.replace(year=year, month=month, day=day)
+    if frequency == "years":
+        year = base.year + interval
+        day = min(base.day, calendar.monthrange(year, base.month)[1])
+        return base.replace(year=year, day=day)
+    return base + timedelta(days=interval)
+
+
+async def create_eval_run(db, *, agent, name, thresholds, created_by) -> AgentEvalRun:
+    """Create a run row with its immutable config snapshot taken now, so the
+    graph the worker executes is frozen at queueing time - a publish or edit
+    afterwards cannot change what this run tests."""
+    from app.domains.agents.runtime import load_graph_config_data
+
+    use_draft = bool(agent.draft_config)
+    snapshot = await load_graph_config_data(db, slug=agent.slug)
+    run = AgentEvalRun(
+        agent_id=agent.id,
+        name=name,
+        status="pending",
+        thresholds=thresholds,
+        created_by=created_by,
+        config_source="draft" if use_draft else "published",
+        config_hash=hash_agent_config(snapshot),
+        config_snapshot=snapshot,
+        agent_version_id=None if use_draft else agent.published_version_id,
+    )
+    db.add(run)
+    return run
+
+
 async def _process_eval_schedules(tenant_id: str):
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timezone
 
     async with tenant_scoped_session() as db:
         stmt = select(AgentEvalSchedule).where(AgentEvalSchedule.enabled == True)  # noqa: E712
@@ -237,15 +325,6 @@ async def _process_eval_schedules(tenant_id: str):
         schedules = result.scalars().all()
 
         now = datetime.now(timezone.utc)
-
-        freq_delta = {
-            "minutes": timedelta(minutes=1),
-            "hours": timedelta(hours=1),
-            "days": timedelta(days=1),
-            "weeks": timedelta(weeks=1),
-            "months": timedelta(days=30),
-            "years": timedelta(days=365),
-        }
 
         for schedule in schedules:
             try:
@@ -266,33 +345,41 @@ async def _process_eval_schedules(tenant_id: str):
                     if now > end:
                         continue
 
-                delta = freq_delta.get(schedule.frequency, timedelta(days=1)) * schedule.interval
                 if schedule.last_triggered_at is None:
                     next_run = start
                 else:
-                    next_run = base + delta
+                    next_run = _advance_schedule(base, schedule.frequency, schedule.interval)
 
                 if next_run <= now:
                     agent = await db.get(AgentSettings, schedule.agent_id)
                     if agent is None:
                         continue
 
-                    run = AgentEvalRun(
-                        agent_id=agent.id,
+                    # One commit covers the run row and the schedule advance:
+                    # either both persist or neither does - no half-fired
+                    # schedule, no run orphaned from its queue entry window.
+                    run = await create_eval_run(
+                        db,
+                        agent=agent,
                         name=f"{schedule.name} (scheduled)",
-                        status="pending",
                         thresholds=schedule.thresholds,
                         created_by="scheduler",
                     )
-                    db.add(run)
+                    schedule.last_triggered_at = now
                     await db.commit()
                     await db.refresh(run)
 
-                    schedule.last_triggered_at = now
-                    await db.commit()
-
                     test_set_ids = schedule.test_set_ids if schedule.test_set_ids else None
-                    execute_eval_run.delay(str(run.id), test_set_ids, tenant_id=tenant_id)
+                    try:
+                        execute_eval_run.delay(str(run.id), test_set_ids, tenant_id=tenant_id)
+                    except Exception:
+                        logger.exception(
+                            "Failed to enqueue scheduled eval run %s", run.id
+                        )
+                        run.status = "failed"
+                        run.error_code = ErrorCode.INTERNAL_ERROR.value
+                        await db.commit()
+                        continue
                     logger.info("Triggered scheduled eval run %s for agent %s", run.id, agent.slug)
             except Exception:
                 logger.exception("Failed to process eval schedule %s", schedule.id)

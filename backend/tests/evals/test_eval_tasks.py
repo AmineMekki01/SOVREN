@@ -7,6 +7,8 @@ import pytest
 
 pytestmark = pytest.mark.asyncio
 
+EMPTY_SNAPSHOT = {"agents": [], "skills_map": {}, "workflows": {}, "tool_definitions": {}}
+
 
 async def test_run_evaluation_run_not_found():
     mock_session = AsyncMock()
@@ -50,6 +52,7 @@ async def test_run_evaluation_no_tests():
     mock_run = MagicMock()
     mock_run.id = run_id
     mock_run.agent_id = agent_id
+    mock_run.config_snapshot = EMPTY_SNAPSHOT
 
     mock_agent = MagicMock()
     mock_agent.slug = "hr"
@@ -87,6 +90,7 @@ async def test_run_evaluation_with_tests():
     mock_run = MagicMock()
     mock_run.id = run_id
     mock_run.agent_id = agent_id
+    mock_run.config_snapshot = EMPTY_SNAPSHOT
     mock_run.thresholds = {"answer_correctness": 0.7}
 
     mock_agent = MagicMock()
@@ -111,19 +115,17 @@ async def test_run_evaluation_with_tests():
     mock_execute.scalars.return_value = mock_scalars
     mock_session.execute = AsyncMock(return_value=mock_execute)
 
+    mock_done = MagicMock()
+    mock_done.all.return_value = []
+    mock_session.scalars = AsyncMock(return_value=mock_done)
+
     mock_sf = MagicMock()
     mock_sf.return_value.__aenter__ = AsyncMock(return_value=mock_session)
     mock_sf.return_value.__aexit__ = AsyncMock(return_value=None)
 
-    mock_runtime = MagicMock()
-    mock_runtime.for_tenant = AsyncMock(return_value=({}, MagicMock()))
-    mock_runtime.refresh_graph = AsyncMock()
-    mock_runtime.startup = AsyncMock()
-    mock_runtime.shutdown = AsyncMock()
-
     with patch("app.db.celery_session.get_celery_session_factory", return_value=mock_sf), \
          patch("app.domains.evals.tasks.run_single_test", new_callable=AsyncMock) as mock_run_test, \
-         patch("app.domains.evals.tasks._get_worker_runtime", new_callable=AsyncMock, return_value=mock_runtime), \
+         patch("app.domains.agents.graph.build_graph", return_value=MagicMock()), \
          patch("app.domains.evals.tasks.resolve_eval_judge_model", new_callable=AsyncMock, return_value="mistral-small-2603"), \
          patch("app.domains.evals.tasks.snapshot_agent_config", return_value={}):
 
@@ -154,6 +156,7 @@ async def test_run_evaluation_uses_draft_config_when_present():
     mock_run = MagicMock()
     mock_run.id = run_id
     mock_run.agent_id = agent_id
+    mock_run.config_snapshot = None
     mock_run.thresholds = {}
 
     mock_agent = MagicMock()
@@ -178,6 +181,10 @@ async def test_run_evaluation_uses_draft_config_when_present():
     mock_execute.scalars.return_value = mock_scalars
     mock_session.execute = AsyncMock(return_value=mock_execute)
 
+    mock_done = MagicMock()
+    mock_done.all.return_value = []
+    mock_session.scalars = AsyncMock(return_value=mock_done)
+
     mock_sf = MagicMock()
     mock_sf.return_value.__aenter__ = AsyncMock(return_value=mock_session)
     mock_sf.return_value.__aexit__ = AsyncMock(return_value=None)
@@ -185,12 +192,12 @@ async def test_run_evaluation_uses_draft_config_when_present():
     mock_graph = MagicMock()
 
     with patch("app.db.celery_session.get_celery_session_factory", return_value=mock_sf), \
-         patch("app.domains.agents.runtime.build_graph_config", new_callable=AsyncMock) as mock_build_config, \
+         patch("app.domains.agents.runtime.load_graph_config_data", new_callable=AsyncMock) as mock_build_config, \
          patch("app.domains.agents.graph.build_graph", return_value=mock_graph) as mock_build_graph, \
          patch("app.domains.evals.tasks.run_single_test", new_callable=AsyncMock) as mock_run_test, \
          patch("app.domains.evals.tasks.resolve_eval_judge_model", new_callable=AsyncMock, return_value="mistral-small-2603"):
 
-        mock_build_config.return_value = ({}, {}, {})
+        mock_build_config.return_value = EMPTY_SNAPSHOT
         mock_run_test.return_value = {
             "actual_answer": "The policy is 30 days.",
             "retrieved_contexts": [],
@@ -202,7 +209,7 @@ async def test_run_evaluation_uses_draft_config_when_present():
         from app.domains.evals.tasks import _run_evaluation
         await _run_evaluation(str(run_id), None)
 
-        mock_build_config.assert_called_once_with(mock_session, slug="hr")
+        mock_build_config.assert_called_once()
         mock_build_graph.assert_called_once()
         assert mock_run_test.call_args.kwargs["graph"] is mock_graph
         assert mock_run_test.call_args.kwargs["agent_slug"] == "hr"
@@ -215,6 +222,7 @@ async def test_run_evaluation_test_exception_handled():
     mock_run = MagicMock()
     mock_run.id = run_id
     mock_run.agent_id = agent_id
+    mock_run.config_snapshot = EMPTY_SNAPSHOT
     mock_run.thresholds = {}
 
     mock_agent = MagicMock()
@@ -239,19 +247,17 @@ async def test_run_evaluation_test_exception_handled():
     mock_execute.scalars.return_value = mock_scalars
     mock_session.execute = AsyncMock(return_value=mock_execute)
 
+    mock_done = MagicMock()
+    mock_done.all.return_value = []
+    mock_session.scalars = AsyncMock(return_value=mock_done)
+
     mock_sf = MagicMock()
     mock_sf.return_value.__aenter__ = AsyncMock(return_value=mock_session)
     mock_sf.return_value.__aexit__ = AsyncMock(return_value=None)
 
-    mock_runtime = MagicMock()
-    mock_runtime.for_tenant = AsyncMock(return_value=({}, MagicMock()))
-    mock_runtime.refresh_graph = AsyncMock()
-    mock_runtime.startup = AsyncMock()
-    mock_runtime.shutdown = AsyncMock()
-
     with patch("app.db.celery_session.get_celery_session_factory", return_value=mock_sf), \
          patch("app.domains.evals.tasks.run_single_test", new_callable=AsyncMock) as mock_run_test, \
-         patch("app.domains.evals.tasks._get_worker_runtime", new_callable=AsyncMock, return_value=mock_runtime), \
+         patch("app.domains.agents.graph.build_graph", return_value=MagicMock()), \
          patch("app.domains.evals.tasks.resolve_eval_judge_model", new_callable=AsyncMock, return_value="mistral-small-2603"), \
          patch("app.domains.evals.tasks.snapshot_agent_config", return_value={}):
 
@@ -262,15 +268,51 @@ async def test_run_evaluation_test_exception_handled():
 
         mock_session.add.assert_called_once()
         result_arg = mock_session.add.call_args.args[0]
-        assert result_arg.actual_answer == ""
-        assert result_arg.score == 0.0
+        assert result_arg.actual_answer is None
+        assert result_arg.score is None
+        assert result_arg.passed is None
+        assert result_arg.status == "generation_failed"
 
 
-async def test_run_evaluation_outer_exception():
+async def test_run_evaluation_outer_exception_marks_failed_and_reraises():
+    """Retryable infra failure: the run row is marked failed with a typed
+    error code AND the exception propagates so Celery's retry can fire."""
     run_id = uuid.uuid4()
+    mock_run = MagicMock()
+    mock_run.id = run_id
+    mock_run.status = "running"
 
     mock_session = AsyncMock()
-    mock_session.get = AsyncMock(side_effect=[Exception("DB connection lost"), None])
+    mock_session.get = AsyncMock(side_effect=[Exception("DB connection lost"), mock_run])
+    mock_session.commit = AsyncMock()
+
+    mock_sf = MagicMock()
+    mock_sf.return_value.__aenter__ = AsyncMock(return_value=mock_session)
+    mock_sf.return_value.__aexit__ = AsyncMock(return_value=None)
+
+    with patch("app.db.celery_session.get_celery_session_factory", return_value=mock_sf):
+        from app.domains.evals.tasks import _run_evaluation
+        with pytest.raises(Exception, match="DB connection lost"):
+            await _run_evaluation(str(run_id), None)
+
+    assert mock_run.status == "failed"
+    assert mock_run.error_code == "internal_error"
+
+
+async def test_run_evaluation_outer_exception_non_retryable_does_not_raise():
+    """Non-retryable failures (e.g. provider auth) mark the run failed but
+    do not propagate - Celery must not retry them."""
+
+    class AuthenticationError(Exception):
+        pass
+
+    run_id = uuid.uuid4()
+    mock_run = MagicMock()
+    mock_run.id = run_id
+    mock_run.status = "running"
+
+    mock_session = AsyncMock()
+    mock_session.get = AsyncMock(side_effect=[AuthenticationError("bad key"), mock_run])
     mock_session.commit = AsyncMock()
 
     mock_sf = MagicMock()
@@ -280,6 +322,9 @@ async def test_run_evaluation_outer_exception():
     with patch("app.db.celery_session.get_celery_session_factory", return_value=mock_sf):
         from app.domains.evals.tasks import _run_evaluation
         await _run_evaluation(str(run_id), None)
+
+    assert mock_run.status == "failed"
+    assert mock_run.error_code == "provider_unavailable"
 
 
 async def test_run_evaluation_exits_early_when_run_already_cancelled():
@@ -312,6 +357,8 @@ async def test_run_evaluation_stops_after_cancel_between_tests():
     mock_run = MagicMock()
     mock_run.id = run_id
     mock_run.agent_id = uuid.uuid4()
+    mock_run.config_snapshot = EMPTY_SNAPSHOT
+    mock_run.thresholds = {}
 
     mock_agent = MagicMock()
     mock_agent.slug = "hr"
@@ -338,19 +385,17 @@ async def test_run_evaluation_stops_after_cancel_between_tests():
     mock_execute.scalars.return_value = mock_scalars
     mock_session.execute = AsyncMock(return_value=mock_execute)
 
+    mock_done = MagicMock()
+    mock_done.all.return_value = []
+    mock_session.scalars = AsyncMock(return_value=mock_done)
+
     mock_sf = MagicMock()
     mock_sf.return_value.__aenter__ = AsyncMock(return_value=mock_session)
     mock_sf.return_value.__aexit__ = AsyncMock(return_value=None)
 
-    mock_runtime = MagicMock()
-    mock_runtime.for_tenant = AsyncMock(return_value=({}, MagicMock()))
-    mock_runtime.refresh_graph = AsyncMock()
-    mock_runtime.startup = AsyncMock()
-    mock_runtime.shutdown = AsyncMock()
-
     with patch("app.db.celery_session.get_celery_session_factory", return_value=mock_sf), \
          patch("app.domains.evals.tasks.run_single_test", new_callable=AsyncMock) as mock_run_test, \
-         patch("app.domains.evals.tasks._get_worker_runtime", new_callable=AsyncMock, return_value=mock_runtime), \
+         patch("app.domains.agents.graph.build_graph", return_value=MagicMock()), \
          patch("app.domains.evals.tasks.resolve_eval_judge_model", new_callable=AsyncMock, return_value="mistral-small-2603"), \
          patch("app.domains.evals.tasks.snapshot_agent_config", return_value={}):
 
@@ -359,3 +404,211 @@ async def test_run_evaluation_stops_after_cancel_between_tests():
 
         mock_run_test.assert_not_called()
         assert mock_run.status == "cancelled"
+
+
+def _mock_session_for_run(mock_run, mock_agent, tests, done_ids=()):
+    """Session mock wired for _run_evaluation: get() -> run, agent, agent;
+    execute() -> tests; scalars() -> already-recorded test_ids."""
+    mock_session = AsyncMock()
+    mock_session.get = AsyncMock(side_effect=[mock_run, mock_agent, mock_agent])
+    mock_session.commit = AsyncMock()
+    mock_session.add = MagicMock()
+    mock_session.refresh = AsyncMock()
+
+    mock_execute = MagicMock()
+    mock_scalars = MagicMock()
+    mock_scalars.all.return_value = tests
+    mock_execute.scalars.return_value = mock_scalars
+    mock_session.execute = AsyncMock(return_value=mock_execute)
+
+    mock_done = MagicMock()
+    mock_done.all.return_value = list(done_ids)
+    mock_session.scalars = AsyncMock(return_value=mock_done)
+
+    mock_sf = MagicMock()
+    mock_sf.return_value.__aenter__ = AsyncMock(return_value=mock_session)
+    mock_sf.return_value.__aexit__ = AsyncMock(return_value=None)
+    return mock_session, mock_sf
+
+
+def _mock_run_obj(snapshot=EMPTY_SNAPSHOT):
+    mock_run = MagicMock()
+    mock_run.id = uuid.uuid4()
+    mock_run.agent_id = uuid.uuid4()
+    mock_run.status = "pending"
+    mock_run.config_snapshot = snapshot
+    mock_run.thresholds = {}
+    return mock_run
+
+
+def _mock_agent_obj():
+    mock_agent = MagicMock()
+    mock_agent.slug = "hr"
+    mock_agent.is_published = True
+    mock_agent.draft_config = None
+    mock_agent.published_version_id = None
+    return mock_agent
+
+
+async def test_run_evaluation_uses_snapshot_without_live_load():
+    """A run created through create_eval_run carries config_snapshot; the
+    worker must compile the graph from that stored value alone. If the agent
+    is edited after queueing, the eval still tests the queued config - so
+    load_graph_config_data must not be consulted at all."""
+    mock_run = _mock_run_obj()
+    mock_agent = _mock_agent_obj()
+    mock_test = MagicMock()
+    mock_test.id = uuid.uuid4()
+    mock_test.question = "Q?"
+    mock_test.expected_answer = "A"
+
+    mock_session, mock_sf = _mock_session_for_run(mock_run, mock_agent, [mock_test])
+    mock_graph = MagicMock()
+
+    with patch("app.db.celery_session.get_celery_session_factory", return_value=mock_sf), \
+         patch("app.domains.agents.runtime.load_graph_config_data",
+               new_callable=AsyncMock, side_effect=AssertionError("live load must not happen")) as mock_load, \
+         patch("app.domains.agents.graph.build_graph", return_value=mock_graph), \
+         patch("app.domains.evals.tasks.run_single_test", new_callable=AsyncMock) as mock_run_test, \
+         patch("app.domains.evals.tasks.resolve_eval_judge_model", new_callable=AsyncMock, return_value="judge"):
+
+        mock_run_test.return_value = {
+            "actual_answer": "a", "retrieved_contexts": [],
+            "metrics": {"answer_correctness": 0.9}, "score": 0.9, "duration_ms": 10,
+        }
+
+        from app.domains.evals.tasks import _run_evaluation
+        await _run_evaluation(str(mock_run.id), None)
+
+        mock_load.assert_not_called()
+        mock_run_test.assert_called_once()
+        assert mock_run.status == "completed"
+
+
+async def test_run_evaluation_judge_failure_records_judge_failed():
+    """A scorer failure lands as status=judge_failed with no score and no
+    passed flag - an infra outage must not read as quality-0 results."""
+    from app.domains.evals.runner import EvalJudgeError
+
+    mock_run = _mock_run_obj()
+    mock_agent = _mock_agent_obj()
+    mock_test = MagicMock()
+    mock_test.id = uuid.uuid4()
+    mock_test.question = "Q?"
+    mock_test.expected_answer = "A"
+
+    mock_session, mock_sf = _mock_session_for_run(mock_run, mock_agent, [mock_test])
+
+    with patch("app.db.celery_session.get_celery_session_factory", return_value=mock_sf), \
+         patch("app.domains.evals.tasks.run_single_test",
+               new_callable=AsyncMock, side_effect=EvalJudgeError("answer_correctness")), \
+         patch("app.domains.agents.graph.build_graph", return_value=MagicMock()), \
+         patch("app.domains.evals.tasks.resolve_eval_judge_model", new_callable=AsyncMock, return_value="judge"):
+
+        from app.domains.evals.tasks import _run_evaluation
+        await _run_evaluation(str(mock_run.id), None)
+
+        result_arg = mock_session.add.call_args.args[0]
+        assert result_arg.status == "judge_failed"
+        assert result_arg.score is None
+        assert result_arg.passed is None
+        assert "judge metric failed" in result_arg.error
+        assert mock_run.status == "completed"
+
+
+async def test_run_evaluation_dependency_failure_records_dependency_failed():
+    """A provider outage during generation maps to status=dependency_failed
+    with the public error code, distinct from an answer-quality failure."""
+
+    class RateLimitError(Exception):
+        pass
+
+    mock_run = _mock_run_obj()
+    mock_agent = _mock_agent_obj()
+    mock_test = MagicMock()
+    mock_test.id = uuid.uuid4()
+    mock_test.question = "Q?"
+    mock_test.expected_answer = "A"
+
+    mock_session, mock_sf = _mock_session_for_run(mock_run, mock_agent, [mock_test])
+
+    with patch("app.db.celery_session.get_celery_session_factory", return_value=mock_sf), \
+         patch("app.domains.evals.tasks.run_single_test",
+               new_callable=AsyncMock, side_effect=RateLimitError("429")), \
+         patch("app.domains.agents.graph.build_graph", return_value=MagicMock()), \
+         patch("app.domains.evals.tasks.resolve_eval_judge_model", new_callable=AsyncMock, return_value="judge"):
+
+        from app.domains.evals.tasks import _run_evaluation
+        await _run_evaluation(str(mock_run.id), None)
+
+        result_arg = mock_session.add.call_args.args[0]
+        assert result_arg.status == "dependency_failed"
+        assert result_arg.error == "provider_unavailable"
+        assert result_arg.score is None
+
+
+async def test_run_evaluation_skips_tests_with_existing_results():
+    """Idempotent retry: a test that already has an AgentEvalResult row for
+    this run is not re-executed (the (run_id, test_id) unique constraint is
+    the backstop; the pre-scan avoids the duplicate work)."""
+    mock_run = _mock_run_obj()
+    mock_agent = _mock_agent_obj()
+    done_test = MagicMock()
+    done_test.id = uuid.uuid4()
+    pending_test = MagicMock()
+    pending_test.id = uuid.uuid4()
+    pending_test.question = "Q?"
+    pending_test.expected_answer = "A"
+
+    mock_session, mock_sf = _mock_session_for_run(
+        mock_run, mock_agent, [done_test, pending_test], done_ids=[done_test.id]
+    )
+
+    with patch("app.db.celery_session.get_celery_session_factory", return_value=mock_sf), \
+         patch("app.domains.evals.tasks.run_single_test", new_callable=AsyncMock) as mock_run_test, \
+         patch("app.domains.agents.graph.build_graph", return_value=MagicMock()), \
+         patch("app.domains.evals.tasks.resolve_eval_judge_model", new_callable=AsyncMock, return_value="judge"):
+
+        mock_run_test.return_value = {
+            "actual_answer": "a", "retrieved_contexts": [],
+            "metrics": {"answer_correctness": 0.9}, "score": 0.9, "duration_ms": 10,
+        }
+
+        from app.domains.evals.tasks import _run_evaluation
+        await _run_evaluation(str(mock_run.id), None)
+
+        mock_run_test.assert_called_once()
+        assert mock_run_test.call_args.kwargs["question"] == "Q?"
+
+
+def test_advance_schedule_months_clamps_to_month_end():
+    """Jan 31 + 1 month must land on Feb 28/29, not Mar 3."""
+    from datetime import datetime, timezone
+
+    from app.domains.evals.tasks import _advance_schedule
+
+    base = datetime(2026, 1, 31, 9, 0, tzinfo=timezone.utc)
+    assert _advance_schedule(base, "months", 1) == datetime(2026, 2, 28, 9, 0, tzinfo=timezone.utc)
+    leap = datetime(2024, 1, 31, 9, 0, tzinfo=timezone.utc)
+    assert _advance_schedule(leap, "months", 1) == datetime(2024, 2, 29, 9, 0, tzinfo=timezone.utc)
+
+
+def test_advance_schedule_years_clamps_leap_day():
+    from datetime import datetime, timezone
+
+    from app.domains.evals.tasks import _advance_schedule
+
+    base = datetime(2024, 2, 29, 9, 0, tzinfo=timezone.utc)
+    assert _advance_schedule(base, "years", 1) == datetime(2025, 2, 28, 9, 0, tzinfo=timezone.utc)
+
+
+def test_advance_schedule_simple_frequencies():
+    from datetime import datetime, timedelta, timezone
+
+    from app.domains.evals.tasks import _advance_schedule
+
+    base = datetime(2026, 3, 15, 9, 0, tzinfo=timezone.utc)
+    assert _advance_schedule(base, "minutes", 30) == base + timedelta(minutes=30)
+    assert _advance_schedule(base, "hours", 2) == base + timedelta(hours=2)
+    assert _advance_schedule(base, "days", 7) == base + timedelta(days=7)
+    assert _advance_schedule(base, "weeks", 2) == base + timedelta(weeks=2)
