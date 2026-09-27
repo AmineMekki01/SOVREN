@@ -30,6 +30,8 @@ class AgentEvalRun(Base):
     config_source: Mapped[str] = mapped_column(String(20), nullable=False, server_default="published")
     config_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     config_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    test_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    test_snapshot: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
     judge_model: Mapped[str | None] = mapped_column(String(255), nullable=True)
     agent_version_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("agent_versions.id", ondelete="SET NULL"), nullable=True

@@ -8,7 +8,6 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.base import Base
 
 if TYPE_CHECKING:
-    from app.models.agent_eval_result import AgentEvalResult
     from app.models.agent_eval_test_set import AgentEvalTestSet
 
 
@@ -30,6 +29,3 @@ class AgentEvalTest(Base):
     )
 
     test_set: Mapped["AgentEvalTestSet"] = relationship("AgentEvalTestSet", back_populates="tests")
-    results: Mapped[list["AgentEvalResult"]] = relationship(
-        "AgentEvalResult", back_populates="test", cascade="all, delete-orphan"
-    )

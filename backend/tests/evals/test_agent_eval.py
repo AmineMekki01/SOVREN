@@ -107,6 +107,73 @@ async def test_create_eval_run(client, admin_headers, session_factory, monkeypat
     assert res.json()["status"] == "pending"
 
 
+async def test_eval_run_keeps_queued_test_cases_after_edit_and_delete(
+    client, admin_headers, session_factory, monkeypatch,
+):
+    from app.domains.evals.runner import hash_eval_test_snapshot
+    from app.models import AgentEvalResult, AgentEvalTest
+
+    agent = await _seed_agent(session_factory)
+    test_set = await _seed_test_set(session_factory, agent)
+    async with session_factory() as session:
+        test = AgentEvalTest(
+            test_set_id=test_set.id,
+            question="Original question",
+            expected_answer="Original expected answer",
+        )
+        session.add(test)
+        await session.commit()
+        await session.refresh(test)
+        test_id = test.id
+
+    monkeypatch.setattr("app.domains.evals.tasks.execute_eval_run.delay", lambda *a, **kw: None)
+    response = await client.post(
+        "/api/admin/agents/hr/eval-runs",
+        headers=admin_headers,
+        json={"name": "Frozen test run", "test_set_ids": [str(test_set.id)]},
+    )
+    assert response.status_code == 201
+    run_id = uuid.UUID(response.json()["id"])
+    test_hash = response.json()["test_hash"]
+    assert len(test_hash) == 64
+
+    async with session_factory() as session:
+        run = await session.get(AgentEvalRun, run_id)
+        assert run.test_snapshot == [{
+            "id": str(test_id),
+            "test_set_id": str(test_set.id),
+            "question": "Original question",
+            "expected_answer": "Original expected answer",
+            "assertions": {},
+        }]
+        assert run.test_hash == test_hash == hash_eval_test_snapshot(run.test_snapshot)
+
+        live_test = await session.get(AgentEvalTest, test_id)
+        live_test.question = "Edited question"
+        live_test.expected_answer = "Edited expected answer"
+        await session.commit()
+        await session.delete(live_test)
+        await session.commit()
+
+        session.add(AgentEvalResult(
+            run_id=run_id,
+            test_id=test_id,
+            actual_answer="Actual response",
+            score=0.8,
+            passed=True,
+        ))
+        await session.commit()
+
+    detail = await client.get(
+        f"/api/admin/agents/hr/eval-runs/{run_id}", headers=admin_headers
+    )
+    assert detail.status_code == 200
+    assert detail.json()["test_hash"] == test_hash
+    result = detail.json()["results"][0]
+    assert result["question"] == "Original question"
+    assert result["expected_answer"] == "Original expected answer"
+
+
 async def test_create_eval_run_is_rate_limited(client, admin_headers, session_factory, monkeypatch):
     from app.core.config import settings as app_settings
 

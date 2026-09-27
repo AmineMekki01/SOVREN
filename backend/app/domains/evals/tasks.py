@@ -18,7 +18,12 @@ from app.models import (
     AgentSettings,
 )
 from app.domains.agents.llm import resolve_eval_judge_model
-from app.domains.evals.runner import hash_agent_config, run_single_test, snapshot_agent_config
+from app.domains.evals.runner import (
+    hash_agent_config,
+    hash_eval_test_snapshot,
+    run_single_test,
+    snapshot_agent_config,
+)
 from app.core.errors import ErrorCode, classify_exception
 from app.core.tenant_task import TenantTask
 
@@ -97,22 +102,22 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
                 run.agent_version_id = agent.published_version_id
             await db.commit()
 
-            if test_set_ids:
-                ts_uuids = [uuid.UUID(tsid) for tsid in test_set_ids]
-                stmt = (
-                    select(AgentEvalTest)
-                    .join(AgentEvalTestSet, AgentEvalTest.test_set_id == AgentEvalTestSet.id)
-                    .where(AgentEvalTestSet.agent_id == run.agent_id)
-                    .where(AgentEvalTestSet.id.in_(ts_uuids))
+            tests = run.test_snapshot
+            if tests is None:
+                tests = await snapshot_eval_tests(
+                    db,
+                    agent_id=run.agent_id,
+                    test_set_ids=test_set_ids,
                 )
-            else:
-                stmt = (
-                    select(AgentEvalTest)
-                    .join(AgentEvalTestSet, AgentEvalTest.test_set_id == AgentEvalTestSet.id)
-                    .where(AgentEvalTestSet.agent_id == run.agent_id)
-                )
-            result = await db.execute(stmt)
-            tests = result.scalars().all()
+                run.test_snapshot = tests
+                run.test_hash = hash_eval_test_snapshot(tests)
+                await db.commit()
+            elif run.test_hash != hash_eval_test_snapshot(tests):
+                run.status = "failed"
+                run.error_code = "test_snapshot_hash_mismatch"
+                run.completed_at = datetime.now(timezone.utc)
+                await db.commit()
+                return
 
             if not tests:
                 run.status = "completed"
@@ -137,13 +142,14 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
             done_test_ids = {str(tid) for tid in existing_results}
 
             for test in tests:
+                test_id = uuid.UUID(str(test["id"]))
                 await db.refresh(run)
                 if run.status == "cancelled":
                     logger.info("Eval run %s cancelled, stopping", run_id)
                     break
-                if str(test.id) in done_test_ids:
+                if str(test_id) in done_test_ids:
                     continue
-                logger.info("Evaluating test %s for agent %s", test.id, agent.slug)
+                logger.info("Evaluating test %s for agent %s", test_id, agent.slug)
 
                 result_status = "completed"
                 result_error = None
@@ -151,8 +157,8 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
                     eval_result = await run_single_test(
                         graph=graph,
                         agent_slug=agent.slug,
-                        question=test.question,
-                        expected_answer=test.expected_answer,
+                        question=test["question"],
+                        expected_answer=test["expected_answer"],
                         judge_model=judge_model,
                     )
                 except EvalJudgeError as exc:
@@ -170,7 +176,7 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
                     eval_result = None
                 if eval_result is None:
                     logger.warning(
-                        "Eval test %s %s: %s", test.id, result_status, result_error
+                        "Eval test %s %s: %s", test_id, result_status, result_error
                     )
                     eval_result = {
                         "actual_answer": None,
@@ -194,12 +200,12 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
 
                 logger.info(
                     "Test %s status=%s score=%s passed=%s metric_passes=%s",
-                    test.id, result_status, eval_result["score"], passed, metric_passes,
+                    test_id, result_status, eval_result["score"], passed, metric_passes,
                 )
 
                 res = AgentEvalResult(
                     run_id=run.id,
-                    test_id=test.id,
+                    test_id=test_id,
                     actual_answer=eval_result["actual_answer"],
                     retrieved_contexts=eval_result["retrieved_contexts"],
                     metrics=eval_result["metrics"],
@@ -219,9 +225,9 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
                     await db.rollback()
                     logger.info(
                         "Result for run %s test %s already recorded - skipping",
-                        run_id, test.id,
+                        run_id, test_id,
                     )
-                done_test_ids.add(str(test.id))
+                done_test_ids.add(str(test_id))
 
             await db.refresh(run)
             if run.status != "cancelled":
@@ -295,14 +301,42 @@ def _advance_schedule(base, frequency: str, interval: int):
     return base + timedelta(days=interval)
 
 
-async def create_eval_run(db, *, agent, name, thresholds, created_by) -> AgentEvalRun:
-    """Create a run row with its immutable config snapshot taken now, so the
-    graph the worker executes is frozen at queueing time - a publish or edit
-    afterwards cannot change what this run tests."""
+async def snapshot_eval_tests(db, *, agent_id, test_set_ids=None) -> list[dict]:
+    """Capture the selected test cases as JSON-safe values in stable order."""
+    stmt = (
+        select(AgentEvalTest)
+        .join(AgentEvalTestSet, AgentEvalTest.test_set_id == AgentEvalTestSet.id)
+        .where(AgentEvalTestSet.agent_id == agent_id)
+    )
+    if test_set_ids:
+        set_ids = [uuid.UUID(str(set_id)) for set_id in test_set_ids]
+        stmt = stmt.where(AgentEvalTestSet.id.in_(set_ids))
+    stmt = stmt.order_by(AgentEvalTest.created_at, AgentEvalTest.id)
+    result = await db.execute(stmt)
+    tests = result.scalars().all()
+    return [
+        {
+            "id": str(test.id),
+            "test_set_id": str(test.test_set_id),
+            "question": test.question,
+            "expected_answer": test.expected_answer,
+            "assertions": getattr(test, "assertions", None) or {},
+        }
+        for test in tests
+    ]
+
+
+async def create_eval_run(
+    db, *, agent, name, thresholds, created_by, test_set_ids=None
+) -> AgentEvalRun:
+    """Persist agent and test snapshots before the run is queued."""
     from app.domains.agents.runtime import load_graph_config_data
 
     use_draft = bool(agent.draft_config)
-    snapshot = await load_graph_config_data(db, slug=agent.slug)
+    config_snapshot = await load_graph_config_data(db, slug=agent.slug)
+    test_snapshot = await snapshot_eval_tests(
+        db, agent_id=agent.id, test_set_ids=test_set_ids
+    )
     run = AgentEvalRun(
         agent_id=agent.id,
         name=name,
@@ -310,8 +344,10 @@ async def create_eval_run(db, *, agent, name, thresholds, created_by) -> AgentEv
         thresholds=thresholds,
         created_by=created_by,
         config_source="draft" if use_draft else "published",
-        config_hash=hash_agent_config(snapshot),
-        config_snapshot=snapshot,
+        config_hash=hash_agent_config(config_snapshot),
+        config_snapshot=config_snapshot,
+        test_hash=hash_eval_test_snapshot(test_snapshot),
+        test_snapshot=test_snapshot,
         agent_version_id=None if use_draft else agent.published_version_id,
     )
     db.add(run)
@@ -357,21 +393,19 @@ async def _process_eval_schedules(tenant_id: str):
                     if agent is None:
                         continue
 
-                    # One commit covers the run row and the schedule advance:
-                    # either both persist or neither does - no half-fired
-                    # schedule, no run orphaned from its queue entry window.
+                    test_set_ids = schedule.test_set_ids if schedule.test_set_ids else None
                     run = await create_eval_run(
                         db,
                         agent=agent,
                         name=f"{schedule.name} (scheduled)",
                         thresholds=schedule.thresholds,
                         created_by="scheduler",
+                        test_set_ids=test_set_ids,
                     )
                     schedule.last_triggered_at = now
                     await db.commit()
                     await db.refresh(run)
 
-                    test_set_ids = schedule.test_set_ids if schedule.test_set_ids else None
                     try:
                         execute_eval_run.delay(str(run.id), test_set_ids, tenant_id=tenant_id)
                     except Exception:

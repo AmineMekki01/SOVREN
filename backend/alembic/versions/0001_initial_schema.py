@@ -780,6 +780,8 @@ def upgrade() -> None:
         ),
         sa.Column("config_hash", sa.String(length=64), nullable=True),
         sa.Column("config_snapshot", sa.JSON(), nullable=True),
+        sa.Column("test_hash", sa.String(length=64), nullable=True),
+        sa.Column("test_snapshot", sa.JSON(), nullable=True),
         sa.Column("judge_model", sa.String(length=255), nullable=True),
         sa.Column(
             "agent_version_id",
@@ -806,13 +808,7 @@ def upgrade() -> None:
             nullable=False,
             index=True,
         ),
-        sa.Column(
-            "test_id",
-            sa.Uuid(),
-            sa.ForeignKey("agent_eval_tests.id", ondelete="CASCADE"),
-            nullable=False,
-            index=True,
-        ),
+        sa.Column("test_id", sa.Uuid(), nullable=False, index=True),
         sa.Column("actual_answer", sa.Text(), nullable=True),
         sa.Column("retrieved_contexts", sa.JSON(), nullable=True),
         sa.Column("metrics", sa.JSON(), nullable=True),

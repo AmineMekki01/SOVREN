@@ -53,6 +53,7 @@ async def test_run_evaluation_no_tests():
     mock_run.id = run_id
     mock_run.agent_id = agent_id
     mock_run.config_snapshot = EMPTY_SNAPSHOT
+    mock_run.test_snapshot = None
 
     mock_agent = MagicMock()
     mock_agent.slug = "hr"
@@ -91,6 +92,7 @@ async def test_run_evaluation_with_tests():
     mock_run.id = run_id
     mock_run.agent_id = agent_id
     mock_run.config_snapshot = EMPTY_SNAPSHOT
+    mock_run.test_snapshot = None
     mock_run.thresholds = {"answer_correctness": 0.7}
 
     mock_agent = MagicMock()
@@ -157,6 +159,7 @@ async def test_run_evaluation_uses_draft_config_when_present():
     mock_run.id = run_id
     mock_run.agent_id = agent_id
     mock_run.config_snapshot = None
+    mock_run.test_snapshot = None
     mock_run.thresholds = {}
 
     mock_agent = MagicMock()
@@ -223,6 +226,7 @@ async def test_run_evaluation_test_exception_handled():
     mock_run.id = run_id
     mock_run.agent_id = agent_id
     mock_run.config_snapshot = EMPTY_SNAPSHOT
+    mock_run.test_snapshot = None
     mock_run.thresholds = {}
 
     mock_agent = MagicMock()
@@ -358,6 +362,7 @@ async def test_run_evaluation_stops_after_cancel_between_tests():
     mock_run.id = run_id
     mock_run.agent_id = uuid.uuid4()
     mock_run.config_snapshot = EMPTY_SNAPSHOT
+    mock_run.test_snapshot = None
     mock_run.thresholds = {}
 
     mock_agent = MagicMock()
@@ -437,6 +442,8 @@ def _mock_run_obj(snapshot=EMPTY_SNAPSHOT):
     mock_run.agent_id = uuid.uuid4()
     mock_run.status = "pending"
     mock_run.config_snapshot = snapshot
+    mock_run.test_snapshot = None
+    mock_run.test_hash = None
     mock_run.thresholds = {}
     return mock_run
 
@@ -451,18 +458,27 @@ def _mock_agent_obj():
 
 
 async def test_run_evaluation_uses_snapshot_without_live_load():
-    """A run created through create_eval_run carries config_snapshot; the
-    worker must compile the graph from that stored value alone. If the agent
-    is edited after queueing, the eval still tests the queued config - so
-    load_graph_config_data must not be consulted at all."""
+    """Queued test data is used even if the source test changes or disappears."""
+    from app.domains.evals.runner import hash_eval_test_snapshot
+
     mock_run = _mock_run_obj()
     mock_agent = _mock_agent_obj()
+    test_id = uuid.uuid4()
+    mock_run.test_snapshot = [{
+        "id": str(test_id),
+        "test_set_id": str(uuid.uuid4()),
+        "question": "Frozen question",
+        "expected_answer": "Frozen expected answer",
+        "assertions": {},
+    }]
+    mock_run.test_hash = hash_eval_test_snapshot(mock_run.test_snapshot)
     mock_test = MagicMock()
-    mock_test.id = uuid.uuid4()
-    mock_test.question = "Q?"
-    mock_test.expected_answer = "A"
+    mock_test.id = test_id
+    mock_test.question = "Changed live question"
+    mock_test.expected_answer = "Changed live expected answer"
 
     mock_session, mock_sf = _mock_session_for_run(mock_run, mock_agent, [mock_test])
+    mock_session.execute = AsyncMock(side_effect=AssertionError("live tests must not be loaded"))
     mock_graph = MagicMock()
 
     with patch("app.db.celery_session.get_celery_session_factory", return_value=mock_sf), \
@@ -482,7 +498,40 @@ async def test_run_evaluation_uses_snapshot_without_live_load():
 
         mock_load.assert_not_called()
         mock_run_test.assert_called_once()
+        assert mock_run_test.call_args.kwargs["question"] == "Frozen question"
+        assert mock_run_test.call_args.kwargs["expected_answer"] == "Frozen expected answer"
+        result = mock_session.add.call_args.args[0]
+        assert result.test_id == test_id
         assert mock_run.status == "completed"
+
+
+async def test_run_evaluation_rejects_changed_test_snapshot():
+    """A snapshot whose content no longer matches its queue-time hash must
+    fail before graph execution rather than run an unverified test set."""
+    mock_run = _mock_run_obj()
+    mock_run.test_snapshot = [{
+        "id": str(uuid.uuid4()),
+        "test_set_id": str(uuid.uuid4()),
+        "question": "Modified question",
+        "expected_answer": "Modified answer",
+        "assertions": {},
+    }]
+    mock_run.test_hash = "0" * 64
+    mock_agent = _mock_agent_obj()
+    mock_session, mock_sf = _mock_session_for_run(mock_run, mock_agent, [])
+    mock_session.execute = AsyncMock(side_effect=AssertionError("must not read live tests"))
+
+    with patch("app.db.celery_session.get_celery_session_factory", return_value=mock_sf), \
+         patch("app.domains.agents.graph.build_graph") as mock_build_graph, \
+         patch("app.domains.evals.tasks.run_single_test", new_callable=AsyncMock) as mock_run_test, \
+         patch("app.domains.evals.tasks.resolve_eval_judge_model", new_callable=AsyncMock, return_value="judge"):
+        from app.domains.evals.tasks import _run_evaluation
+        await _run_evaluation(str(mock_run.id), None)
+
+    assert mock_run.status == "failed"
+    assert mock_run.error_code == "test_snapshot_hash_mismatch"
+    mock_build_graph.assert_not_called()
+    mock_run_test.assert_not_called()
 
 
 async def test_run_evaluation_judge_failure_records_judge_failed():

@@ -73,19 +73,26 @@ async def snapshot_agent_config(db: AsyncSession, row: Any) -> dict[str, Any]:
     return config
 
 
-def hash_agent_config(config: dict[str, Any] | None) -> str:
-    """Deterministic content hash of an agent config dict.
-
-    Used to detect whether a draft/live config has actually changed since an
-    eval run tested it -- config_source alone ("draft"/"published") is just a
-    label shared by every run against that slot, not a fingerprint of what
-    was in it at the time.
-    """
+def _hash_snapshot(value: Any) -> str:
     import hashlib
     import json
 
-    canonical = json.dumps(config or {}, sort_keys=True, default=str)
+    canonical = json.dumps(value, sort_keys=True, default=str)
     return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def hash_agent_config(config: dict[str, Any] | None) -> str:
+    """Hash an agent configuration to detect changes since it was evaluated.
+
+    The config_source label does not identify which draft or published config
+    a run evaluated, so this hash supplies that fingerprint.
+    """
+    return _hash_snapshot(config or {})
+
+
+def hash_eval_test_snapshot(snapshot: list[dict[str, Any]]) -> str:
+    """Deterministic content hash of the tests frozen for an eval run."""
+    return _hash_snapshot(snapshot)
 
 
 def _get_ragas_llm(model_id: str):

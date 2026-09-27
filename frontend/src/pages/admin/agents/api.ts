@@ -409,6 +409,7 @@ export interface AgentEvalRun {
   thresholds: Record<string, number>;
   config_source: string;
   config_hash?: string | null;
+  test_hash?: string | null;
   judge_model?: string | null;
   agent_version_id?: string | null;
   started_at: string | null;

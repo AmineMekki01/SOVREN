@@ -67,6 +67,7 @@ class AgentEvalRunOut(BaseModel):
     thresholds: dict[str, float]
     config_source: str = "published"
     config_hash: str | None = None
+    test_hash: str | None = None
     judge_model: str | None = None
     agent_version_id: uuid.UUID | None = None
     started_at: datetime | None

@@ -9,7 +9,6 @@ from app.db.base import Base
 
 if TYPE_CHECKING:
     from app.models.agent_eval_run import AgentEvalRun
-    from app.models.agent_eval_test import AgentEvalTest
 
 
 class AgentEvalResult(Base):
@@ -26,9 +25,7 @@ class AgentEvalResult(Base):
     run_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("agent_eval_runs.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    test_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("agent_eval_tests.id", ondelete="CASCADE"), nullable=False, index=True
-    )
+    test_id: Mapped[uuid.UUID] = mapped_column(nullable=False, index=True)
     actual_answer: Mapped[str | None] = mapped_column(Text, nullable=True)
     retrieved_contexts: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     metrics: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
@@ -45,4 +42,3 @@ class AgentEvalResult(Base):
     )
 
     run: Mapped["AgentEvalRun"] = relationship("AgentEvalRun", back_populates="results")
-    test: Mapped["AgentEvalTest"] = relationship("AgentEvalTest", back_populates="results")

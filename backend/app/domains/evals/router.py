@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException, Request, status
 from sqlalchemy import func, select
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import load_only, selectinload
 
 from app.api.deps import AIAdminUser, DbSession
 from app.core.config import settings as app_settings
@@ -218,6 +218,23 @@ async def list_eval_runs(
     agent = await _get_agent_by_slug(db, slug)
     stmt = (
         select(AgentEvalRun)
+        .options(load_only(
+            AgentEvalRun.id,
+            AgentEvalRun.agent_id,
+            AgentEvalRun.name,
+            AgentEvalRun.status,
+            AgentEvalRun.error_code,
+            AgentEvalRun.thresholds,
+            AgentEvalRun.config_source,
+            AgentEvalRun.config_hash,
+            AgentEvalRun.test_hash,
+            AgentEvalRun.judge_model,
+            AgentEvalRun.agent_version_id,
+            AgentEvalRun.started_at,
+            AgentEvalRun.completed_at,
+            AgentEvalRun.created_at,
+            AgentEvalRun.created_by,
+        ))
         .where(AgentEvalRun.agent_id == agent.id)
         .order_by(AgentEvalRun.created_at.desc())
     )
@@ -248,6 +265,7 @@ async def list_eval_runs(
                     "thresholds": run.thresholds or {},
                     "config_source": run.config_source,
                     "config_hash": run.config_hash,
+                    "test_hash": run.test_hash,
                     "judge_model": run.judge_model,
                     "agent_version_id": run.agent_version_id,
                     "started_at": run.started_at,
@@ -298,6 +316,7 @@ async def create_eval_run(
         name=body.name,
         thresholds=body.thresholds,
         created_by=user.email,
+        test_set_ids=body.test_set_ids,
     )
     await db.commit()
     await db.refresh(run)
@@ -325,6 +344,7 @@ async def create_eval_run(
             "thresholds": run.thresholds or {},
             "config_source": run.config_source,
             "config_hash": run.config_hash,
+            "test_hash": run.test_hash,
             "judge_model": run.judge_model,
             "agent_version_id": run.agent_version_id,
             "started_at": run.started_at,
@@ -365,21 +385,41 @@ async def get_eval_run_detail(
     result_stmt = (
         select(AgentEvalResult)
         .where(AgentEvalResult.run_id == run.id)
-        .options(selectinload(AgentEvalResult.test))
         .order_by(AgentEvalResult.created_at.asc())
     )
     result_rows = await db.execute(result_stmt)
     results = result_rows.scalars().all()
 
+    frozen_tests = {
+        item["id"]: item
+        for item in (run.test_snapshot or [])
+        if item.get("id")
+    }
+    live_test_ids = [
+        res.test_id for res in results if str(res.test_id) not in frozen_tests
+    ]
+    live_tests = {}
+    if live_test_ids:
+        live_tests = {
+            str(test.id): test
+            for test in (await db.scalars(
+                select(AgentEvalTest).where(AgentEvalTest.id.in_(live_test_ids))
+            )).all()
+        }
+
     results_out = []
     for res in results:
+        frozen_test = frozen_tests.get(str(res.test_id))
+        live_test = live_tests.get(str(res.test_id))
+        question = frozen_test.get("question", "") if frozen_test else (live_test.question if live_test else "")
+        expected_answer = frozen_test.get("expected_answer") if frozen_test else (live_test.expected_answer if live_test else None)
         res_dict = {
             "id": res.id,
             "run_id": res.run_id,
             "test_id": res.test_id,
-            "test_name": res.test.question[:80] if res.test else "",
-            "question": res.test.question if res.test else "",
-            "expected_answer": res.test.expected_answer if res.test else None,
+            "test_name": question[:80],
+            "question": question,
+            "expected_answer": expected_answer,
             "actual_answer": res.actual_answer,
             "retrieved_contexts": res.retrieved_contexts,
             "metrics": res.metrics,
@@ -403,6 +443,11 @@ async def get_eval_run_detail(
             "status": run.status,
             "error_code": run.error_code,
             "thresholds": run.thresholds or {},
+            "config_source": run.config_source,
+            "config_hash": run.config_hash,
+            "test_hash": run.test_hash,
+            "judge_model": run.judge_model,
+            "agent_version_id": run.agent_version_id,
             "started_at": run.started_at,
             "completed_at": run.completed_at,
             "created_at": run.created_at,
@@ -462,6 +507,7 @@ async def cancel_eval_run(
             "thresholds": run.thresholds or {},
             "config_source": run.config_source,
             "config_hash": run.config_hash,
+            "test_hash": run.test_hash,
             "judge_model": run.judge_model,
             "agent_version_id": run.agent_version_id,
             "started_at": run.started_at,
