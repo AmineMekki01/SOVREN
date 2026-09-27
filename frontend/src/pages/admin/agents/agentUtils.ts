@@ -115,6 +115,20 @@ export const formatDateTime = (value: string | null | undefined) => {
   }).format(date);
 };
 
+/** Format a completed elapsed interval, or return null when its timestamps are unavailable. */
+export function formatElapsedDuration(startAt: string | null | undefined, endAt: string | null | undefined): string | null {
+  if (!startAt || !endAt) return null;
+  const elapsedMs = Date.parse(endAt) - Date.parse(startAt);
+  if (!Number.isFinite(elapsedMs) || elapsedMs < 0) return null;
+  const totalSeconds = Math.round(elapsedMs / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  if (hours) return `${hours}h ${minutes}m ${seconds}s`;
+  if (minutes) return `${minutes}m ${seconds}s`;
+  return `${(elapsedMs / 1000).toFixed(1)}s`;
+}
+
 export function diffWords(oldText: string, newText: string): { type: "same" | "del" | "ins"; text: string }[] {
   const oldWords = oldText.split(/(\s+)/).filter(Boolean);
   const newWords = newText.split(/(\s+)/).filter(Boolean);

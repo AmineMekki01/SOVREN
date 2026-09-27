@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   diffWords,
   formatDateTime,
+  formatElapsedDuration,
   hasUnsavedEdits,
   mergeAgentDraft,
   resolveSourceNames,
@@ -77,6 +78,19 @@ describe("formatDateTime", () => {
     const formatted = formatDateTime("2026-07-30T14:15:00Z");
     expect(formatted).not.toBe("-");
     expect(formatted.length).toBeGreaterThan(0);
+  });
+});
+
+describe("formatElapsedDuration", () => {
+  it("returns null when either timestamp is missing or invalid", () => {
+    expect(formatElapsedDuration(null, "2026-01-01T00:00:00Z")).toBeNull();
+    expect(formatElapsedDuration("invalid", "2026-01-01T00:00:00Z")).toBeNull();
+  });
+
+  it("formats elapsed seconds, minutes, and hours", () => {
+    expect(formatElapsedDuration("2026-01-01T00:00:00Z", "2026-01-01T00:00:05.400Z")).toBe("5.4s");
+    expect(formatElapsedDuration("2026-01-01T00:00:00Z", "2026-01-01T00:01:05Z")).toBe("1m 5s");
+    expect(formatElapsedDuration("2026-01-01T00:00:00Z", "2026-01-01T01:02:03Z")).toBe("1h 2m 3s");
   });
 });
 

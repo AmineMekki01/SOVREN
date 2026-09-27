@@ -4,6 +4,7 @@ import type { TFunction } from "i18next";
 import { Loader2, Plus, Rocket, Settings, Trash2, Calendar, Clock, Power, ChevronDown, ChevronRight, Pencil } from "lucide-react";
 import type { AgentEvalAssertions, EvalToolArgumentAssertions, AgentEvalTestSetDetail, AgentEvalRun, AgentEvalSchedule, AgentEvalScheduleCreate, AgentEvalTestCreate, KnowledgeSource, SyncDocumentStatus } from "@/lib/api";
 import { api } from "@/lib/api";
+import { formatElapsedDuration } from "../agentUtils";
 import Button from "@/components/ui/Button";
 import Modal from "@/components/ui/Modal";
 import Input from "@/components/ui/Input";
@@ -1016,6 +1017,7 @@ export default function EvalTab({
                   <TH>{t("evalTab.colStatus")}</TH>
                   <TH>{t("evalTab.colConfig")}</TH>
                   <TH>{t("evalTab.colPassRate")}</TH>
+                  <TH>{t("evalTab.colDuration")}</TH>
                   <TH>{t("evalTab.colDate")}</TH>
                   <TH align="right"></TH>
                 </THead>
@@ -1045,6 +1047,9 @@ export default function EvalTab({
                         ) : (
                           <span className="text-xs text-tertiary">—</span>
                         )}
+                      </TCell>
+                      <TCell className="whitespace-nowrap font-mono text-xs text-secondary">
+                        {formatElapsedDuration(r.started_at, r.completed_at) ?? <span className="text-tertiary">—</span>}
                       </TCell>
                       <TCell className="whitespace-nowrap text-secondary">{new Date(r.created_at).toLocaleString()}</TCell>
                       <TCell align="right">

@@ -5,6 +5,7 @@ import type { TFunction } from "i18next";
 import { X, Rocket, Activity, CheckCircle2, XCircle, AlertTriangle, ChevronDown } from "lucide-react";
 import type { AgentEvalAssertions, AgentEvalTestSetDetail, AgentEvalRun, AgentEvalRunDetail, AgentEvalResult } from "@/lib/api";
 import Modal from "@/components/ui/Modal";
+import { formatElapsedDuration } from "../agentUtils";
 
 interface LaunchRunModalProps {
   launchRunForm: {
@@ -512,6 +513,7 @@ export function RunDetailModal({ run, agentSlug, onClose, onContextClick }: RunD
   const { t } = useTranslation("adminAgents");
   const [selectedId, setSelectedId] = useState<string | null>(run.results[0]?.id ?? null);
   const selected = run.results.find((r) => r.id === selectedId) ?? run.results[0];
+  const runDuration = formatElapsedDuration(run.started_at, run.completed_at);
 
   return (
     <Modal open onClose={onClose} ariaLabel={run.name} className="!max-w-[80rem] flex h-[min(90dvh,56rem)] max-h-[calc(100dvh-2rem)] flex-col overflow-hidden">
@@ -536,9 +538,10 @@ export function RunDetailModal({ run, agentSlug, onClose, onContextClick }: RunD
               </span>
             </h2>
             <p className="mt-0.5 text-xs text-tertiary">
-              {new Date(run.created_at).toLocaleString()}
-              {run.judge_model ? ` · ${t("evalModals.judge")}: ${run.judge_model}` : ""}
-              {run.error_code ? ` · ${run.error_code}` : ""}
+              <span>{new Date(run.created_at).toLocaleString()}</span>
+              {runDuration && <span> · {t("evalModals.totalDuration", { duration: runDuration })}</span>}
+              {run.judge_model && <span> · {t("evalModals.judge")}: {run.judge_model}</span>}
+              {run.error_code && <span> · {run.error_code}</span>}
             </p>
           </div>
           <div className="flex items-start gap-4">

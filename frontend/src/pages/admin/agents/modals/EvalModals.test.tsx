@@ -288,6 +288,21 @@ describe("RunDetailModal", () => {
     expect(screen.getByText("Missing claim 5")).toBeInTheDocument();
   });
 
+  it("shows the total run duration in the run header", () => {
+    render(
+      <MemoryRouter>
+        <RunDetailModal
+          run={makeRunDetail({ results: [] })}
+          agentSlug="hr"
+          onClose={vi.fn()}
+          onContextClick={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByText(/evalModals.totalDuration/)).toBeInTheDocument();
+  });
+
   it("shows deterministic assertion results separately from judge metrics", () => {
     render(
       <MemoryRouter>

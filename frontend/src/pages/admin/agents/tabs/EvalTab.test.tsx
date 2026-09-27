@@ -321,9 +321,13 @@ describe("EvalTab", () => {
   it("clicking a run row calls onViewRun", async () => {
     const user = userEvent.setup();
     const onViewRun = vi.fn();
-    const run = makeRun();
+    const run = makeRun({
+      started_at: "2026-01-01T00:00:00Z",
+      completed_at: "2026-01-01T00:01:05Z",
+    });
     render(<EvalTab {...baseProps()} evalSubTab="runs" evalRuns={[run]} onViewRun={onViewRun} />);
 
+    expect(screen.getByText("1m 5s")).toBeInTheDocument();
     await user.click(screen.getByText("Nightly Run"));
 
     expect(onViewRun).toHaveBeenCalledWith(run);
