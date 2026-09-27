@@ -5,6 +5,7 @@ Supports bidirectional communication for:
 - Interactive clarification (agent asks question, user responds, research resumes)
 """
 
+import asyncio
 import json
 import logging
 import uuid
@@ -202,6 +203,32 @@ async def chat_ws(websocket: WebSocket, conversation_id: uuid.UUID):
 
     tenant_token = set_current_tenant(tenant_id) if tenant_id is not None else None
     pending_clarification: PendingClarification | None = None
+    # {"task": Task, "ctx_slot": dict} — the slot lets the loop reach the
+    # running turn's cancel token before the handler has finished setting up.
+    active_turn: dict | None = None
+
+    async def _run_turn(coro):
+        """Run one turn in a task so the receive loop stays live for cancel.
+        Errors are sent on the wire here because a task exception never
+        reaches the loop's own except block."""
+        try:
+            return await coro
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            logger.exception("WebSocket turn failed for conv=%s", conversation_id)
+            try:
+                error = classify_exception(e)
+                await websocket.send_text(json.dumps({"type": "error", **error.payload()}))
+            except Exception:
+                pass
+            return None
+
+    def _store_pending(task: asyncio.Task) -> None:
+        nonlocal pending_clarification
+        if not task.cancelled() and task.exception() is None:
+            pending_clarification = task.result()
+
     try:
         while True:
             try:
@@ -225,9 +252,19 @@ async def chat_ws(websocket: WebSocket, conversation_id: uuid.UUID):
                         detail="A clarification response is required before starting another request",
                     )
                     continue
-                pending_clarification = await _handle_message(
-                    websocket, data, user, conversation_id
-                )
+                if active_turn is not None and not active_turn["task"].done():
+                    await _send_error(
+                        websocket,
+                        ErrorCode.INVALID_REQUEST,
+                        detail="A request is already running on this connection",
+                    )
+                    continue
+                ctx_slot: dict = {}
+                task = asyncio.create_task(_run_turn(
+                    _handle_message(websocket, data, user, conversation_id, ctx_slot)
+                ))
+                task.add_done_callback(_store_pending)
+                active_turn = {"task": task, "ctx_slot": ctx_slot}
             elif msg_type == "clarification_response":
                 if pending_clarification is None:
                     await _send_error(
@@ -236,16 +273,34 @@ async def chat_ws(websocket: WebSocket, conversation_id: uuid.UUID):
                         detail="No clarification response is pending",
                     )
                     continue
+                if active_turn is not None and not active_turn["task"].done():
+                    await _send_error(
+                        websocket,
+                        ErrorCode.INVALID_REQUEST,
+                        detail="A request is already running on this connection",
+                    )
+                    continue
                 # Consume before execution: a clarification can never be
                 # replayed, even when its continuation fails.
                 pending = pending_clarification
                 pending_clarification = None
-                await _handle_clarification_response(
-                    websocket, data, user, conversation_id, pending
-                )
+                ctx_slot = {}
+                task = asyncio.create_task(_run_turn(
+                    _handle_clarification_response(
+                        websocket, data, user, conversation_id, pending, ctx_slot
+                    )
+                ))
+                task.add_done_callback(_store_pending)
+                active_turn = {"task": task, "ctx_slot": ctx_slot}
             elif msg_type == "cancel":
-                pending_clarification = None
-                await websocket.send_text(json.dumps({"type": "done", "cancelled": True}))
+                if active_turn is not None and not active_turn["task"].done():
+                    ctx = active_turn["ctx_slot"].get("ctx")
+                    if ctx is not None:
+                        ctx.cancel.cancel()
+                    active_turn["task"].cancel()
+                else:
+                    pending_clarification = None
+                    await websocket.send_text(json.dumps({"type": "done", "cancelled": True}))
             else:
                 await _send_error(
                     websocket,
@@ -262,6 +317,11 @@ async def chat_ws(websocket: WebSocket, conversation_id: uuid.UUID):
         except Exception:
             pass
     finally:
+        if active_turn is not None and not active_turn["task"].done():
+            ctx = active_turn["ctx_slot"].get("ctx")
+            if ctx is not None:
+                ctx.cancel.cancel()
+            active_turn["task"].cancel()
         if tenant_token is not None:
             reset_current_tenant(tenant_token)
 
@@ -271,6 +331,7 @@ async def _handle_message(
     data: dict,
     user: User,
     conversation_id: uuid.UUID,
+    ctx_slot: dict | None = None,
 ) -> PendingClarification | None:
     """Handle a new user message - start deep research."""
     content = data.get("content")
@@ -407,6 +468,8 @@ async def _handle_message(
             )
             ctx_token = set_execution_context(turn_ctx)
             tracing_token = set_tracing_mode(turn_ctx.tracing_mode)
+            if ctx_slot is not None:
+                ctx_slot["ctx"] = turn_ctx
 
             langfuse_handler = new_langfuse_handler(trace_id=trace_id)
             trace_url = trace_url_from_id(trace_id) if langfuse_handler is not None else None
@@ -539,6 +602,9 @@ async def _handle_message(
                 "title": title if conv.title is None else None,
                 "has_trace": ai_msg.has_trace if report_text else False,
             }))
+        except asyncio.CancelledError:
+            await websocket.send_text(json.dumps({"type": "done", "cancelled": True}))
+            return None
         finally:
             if ctx_token is not None:
                 await flush_usage()
@@ -556,6 +622,7 @@ async def _handle_clarification_response(
     user: User,
     conversation_id: uuid.UUID,
     pending: PendingClarification,
+    ctx_slot: dict | None = None,
 ):
     """Handle user's clarification response - resume deep research."""
     answer = data.get("content")
@@ -679,6 +746,8 @@ async def _handle_clarification_response(
             )
             ctx_token = set_execution_context(turn_ctx)
             tracing_token = set_tracing_mode(turn_ctx.tracing_mode)
+            if ctx_slot is not None:
+                ctx_slot["ctx"] = turn_ctx
 
             langfuse_handler = new_langfuse_handler(trace_id=trace_id)
             trace_url = trace_url_from_id(trace_id) if langfuse_handler is not None else None
@@ -782,6 +851,9 @@ async def _handle_clarification_response(
                 "title": title,
                 "has_trace": ai_msg.has_trace if report_text else False,
             }))
+        except asyncio.CancelledError:
+            await websocket.send_text(json.dumps({"type": "done", "cancelled": True}))
+            return
         finally:
             if ctx_token is not None:
                 await flush_usage()

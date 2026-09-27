@@ -12,6 +12,7 @@ call the router's coroutines directly with a FakeWebSocket rather than going
 through a real ASGI websocket connection.
 """
 
+import asyncio
 import json
 import uuid
 
@@ -54,6 +55,11 @@ class FakeWebSocket:
         self.closed = (code, reason)
 
     async def receive_text(self):
+        # Yield per call: turns now run in spawned tasks, and a real ASGI
+        # receive always suspends long enough for them to be scheduled. Two
+        # ticks: one runs the task step, the next runs its done-callback.
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
         if not self._to_receive:
             raise WebSocketDisconnect()
         return self._to_receive.pop(0)
@@ -161,7 +167,7 @@ async def test_chat_ws_dispatches_message_type(session_factory, monkeypatch):
 
     calls = []
 
-    async def fake_handle_message(_websocket, data, _user, _conversation_id):
+    async def fake_handle_message(_websocket, data, _user, _conversation_id, _ctx_slot=None):
         calls.append(("message", data))
 
     monkeypatch.setattr(chat_ws, "_handle_message", fake_handle_message)
@@ -194,10 +200,10 @@ async def test_chat_ws_consumes_a_pending_clarification_only_once(session_factor
 
     resumed: list[chat_ws.PendingClarification] = []
 
-    async def fake_handle_message(*_args):
+    async def fake_handle_message(*_args, **_kwargs):
         return _pending()
 
-    async def fake_handle_clarification(_websocket, _data, _user, _conversation_id, pending):
+    async def fake_handle_clarification(_websocket, _data, _user, _conversation_id, pending, _ctx_slot=None):
         resumed.append(pending)
 
     monkeypatch.setattr(chat_ws, "_handle_message", fake_handle_message)
@@ -223,7 +229,7 @@ async def test_chat_ws_rejects_malformed_frames_and_keeps_connection_open(sessio
 
     calls = []
 
-    async def fake_handle_message(_websocket, data, _user, _conversation_id):
+    async def fake_handle_message(_websocket, data, _user, _conversation_id, _ctx_slot=None):
         calls.append(data)
         return None
 
@@ -247,7 +253,7 @@ async def test_chat_ws_handler_exception_sends_error_frame(session_factory, monk
     monkeypatch.setattr(chat_ws, "async_session_factory", session_factory)
     monkeypatch.setattr(chat_ws, "check_rate_limit", lambda *a, **k: True)
 
-    async def boom(_websocket, _data, _user, _conversation_id):
+    async def boom(_websocket, _data, _user, _conversation_id, _ctx_slot=None):
         raise ValueError("kaboom")
 
     monkeypatch.setattr(chat_ws, "_handle_message", boom)
@@ -272,6 +278,50 @@ async def test_chat_ws_client_disconnect_is_handled_gracefully(session_factory, 
     ws = FakeWebSocket(ticket=ticket, messages=[])  # receive_text raises WebSocketDisconnect immediately
     await chat_ws.chat_ws(ws, uuid.uuid4())  # must not raise
     assert ws.sent == []
+
+
+async def test_chat_ws_cancel_stops_a_running_turn(session_factory, monkeypatch):
+    """The turn runs in a task precisely so 'cancel' can reach it mid-run:
+    the loop stays on receive_text and cancels the task instead of being
+    blocked inside the handler."""
+    user = await _seed_user(session_factory)
+    token = create_access_token(user.id, user.role, user.tenant_id)
+    ticket = await _issue_ticket(token)
+    monkeypatch.setattr(chat_ws, "async_session_factory", session_factory)
+    monkeypatch.setattr(chat_ws, "check_rate_limit", lambda *a, **k: True)
+
+    cancelled = False
+
+    async def fake_handle_message(_websocket, data, _user, _conversation_id, _ctx_slot=None):
+        nonlocal cancelled
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cancelled = True
+            raise
+
+    monkeypatch.setattr(chat_ws, "_handle_message", fake_handle_message)
+
+    ws = FakeWebSocket(ticket=ticket, messages=[
+        {"type": "message", "content": "hi", "agent": "researcher"},
+        {"type": "cancel"},
+    ])
+    await chat_ws.chat_ws(ws, uuid.uuid4())
+
+    assert cancelled is True
+
+
+async def test_chat_ws_cancel_with_no_active_turn_acks_and_clears_pending(session_factory, monkeypatch):
+    user = await _seed_user(session_factory)
+    token = create_access_token(user.id, user.role, user.tenant_id)
+    ticket = await _issue_ticket(token)
+    monkeypatch.setattr(chat_ws, "async_session_factory", session_factory)
+    monkeypatch.setattr(chat_ws, "check_rate_limit", lambda *a, **k: True)
+
+    ws = FakeWebSocket(ticket=ticket, messages=[{"type": "cancel"}])
+    await chat_ws.chat_ws(ws, uuid.uuid4())
+
+    assert ws.sent == [{"type": "done", "cancelled": True}]
 
 
 # ---------------------------------------------------------------------------

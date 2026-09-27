@@ -10,6 +10,7 @@ ReAct-style search loops with configurable search tools (web search, internal KB
 import asyncio
 import logging
 import operator
+import time
 from functools import partial
 from dataclasses import dataclass, field
 from typing import Annotated, Any, AsyncIterator
@@ -75,6 +76,10 @@ class DeepResearchConfig:
     max_researcher_iterations: int = 5
     max_concurrent_research_units: int = 3
     max_react_tool_calls: int = 8
+    # Wall-clock bound measured against the turn's ExecutionContext.started_at.
+    # Generous on purpose: it exists to kill runaway loops, not to police
+    # ordinary slow research.
+    max_duration_seconds: float = 3600.0
     clarification_model: str = DEFAULT_MODEL
     research_model: str = DEFAULT_MODEL
     compression_model: str = DEFAULT_MODEL
@@ -90,6 +95,7 @@ class DeepResearchConfig:
             max_researcher_iterations=data.get("max_researcher_iterations", 5),
             max_concurrent_research_units=data.get("max_concurrent_research_units", 3),
             max_react_tool_calls=data.get("max_react_tool_calls", 8),
+            max_duration_seconds=data.get("max_duration_seconds", 3600.0),
             clarification_model=data.get("clarification_model", DEFAULT_MODEL),
             research_model=data.get("research_model", DEFAULT_MODEL),
             compression_model=data.get("compression_model", DEFAULT_MODEL),
@@ -360,10 +366,17 @@ async def supervisor_tools(state: SupervisorState, dr_config: DeepResearchConfig
     tool_calls = getattr(most_recent, "tool_calls", [])
 
     exceeded = research_iterations > dr_config.max_researcher_iterations
+    ctx = current_context()
+    out_of_time = (
+        ctx is not None
+        and dr_config.max_duration_seconds is not None
+        and time.monotonic() - ctx.started_at > dr_config.max_duration_seconds
+    )
+    cancelled = ctx is not None and ctx.cancel.cancelled
     no_calls = not tool_calls
     complete = any(tc["name"] == "ResearchComplete" for tc in tool_calls)
 
-    if exceeded or no_calls or complete:
+    if exceeded or out_of_time or cancelled or no_calls or complete:
         notes = _get_notes_from_messages(supervisor_messages)
         return Command(
             goto=END,

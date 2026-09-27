@@ -52,6 +52,8 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
             if run is None:
                 logger.error("Eval run %s not found", run_id)
                 return
+            if run.status == "cancelled":
+                return
 
             turn_ctx = await new_turn_context(
                 db=db, tenant_id=run.tenant_id, channel="evaluation",
@@ -128,6 +130,13 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
                 _, graph = await runtime.for_tenant()
 
             for test in tests:
+                # The run row doubles as the cancel channel: the cancel
+                # endpoint writes "cancelled" and we re-read it here, before
+                # launching the next test's external calls.
+                await db.refresh(run)
+                if run.status == "cancelled":
+                    logger.info("Eval run %s cancelled, stopping", run_id)
+                    break
                 logger.info("Evaluating test %s for agent %s", test.id, agent.slug)
                 try:
                     eval_result = await run_single_test(
@@ -176,10 +185,12 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
                 db.add(res)
 
             await db.commit()
-            run.status = "completed"
-            run.error_code = None
-            run.completed_at = datetime.now(timezone.utc)
-            await db.commit()
+            await db.refresh(run)
+            if run.status != "cancelled":
+                run.status = "completed"
+                run.error_code = None
+                run.completed_at = datetime.now(timezone.utc)
+                await db.commit()
 
             agent_after = await db.get(AgentSettings, run.agent_id)
             if agent_after:

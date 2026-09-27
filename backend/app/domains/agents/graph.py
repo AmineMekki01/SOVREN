@@ -967,9 +967,17 @@ def make_tools_node(
         allowed_source_ids = resolve_allowed_source_ids(state.get("user_id"), cfg)
         trace_id = state.get("trace_id")
 
-        execute_calls = (state.get("_execute_code_calls") or 0) + (
-            1 if any(tc.get("name") == "execute_code" for tc in tool_calls) else 0
-        )
+        # Reserve one sandbox slot per execute_code call, in tool-call order.
+        # Concurrent dispatches would otherwise all see the same pre-batch
+        # count and a single step could launch far more than the limit.
+        execute_calls = state.get("_execute_code_calls") or 0
+        exec_positions: dict[str, int] = {}
+        for tc in tool_calls:
+            name = tc.get("name")
+            handler = (tool_handler_lookup or {}).get(current_agent, {}).get(name, name)
+            if handler == "execute_code":
+                exec_positions[tc.get("id")] = execute_calls
+                execute_calls += 1
 
         async def _handle_retrieve(args: dict, outcome: dict) -> None:
             query = args.get("query", "")
@@ -1074,9 +1082,8 @@ def make_tools_node(
                     current_agent, skill_name, available,
                 )
 
-        async def _handle_execute_code(args: dict, outcome: dict) -> None:
-            calls_so_far = state.get("_execute_code_calls") or 0
-            if calls_so_far >= MAX_EXECUTE_CALLS_PER_TURN:
+        async def _handle_execute_code(args: dict, outcome: dict, position: int | None) -> None:
+            if position is None or position >= MAX_EXECUTE_CALLS_PER_TURN:
                 outcome["result"] = (
                     f"Execution limit reached for this turn ({MAX_EXECUTE_CALLS_PER_TURN} calls). "
                     "Summarize what you have so far."
@@ -1105,7 +1112,6 @@ def make_tools_node(
             "get_my_jira_tickets": _handle_get_my_jira_tickets,
             "get_jira_ticket": _handle_get_jira_ticket,
             "read_skill": _handle_read_skill,
-            "execute_code": _handle_execute_code,
         }
 
         async def _dispatch(tc: dict) -> dict:
@@ -1130,7 +1136,15 @@ def make_tools_node(
             except Exception:
                 logger.debug("Failed to dispatch tool_call step event for %s", handler_name, exc_info=True)
 
+            ctx = current_context()
+            if ctx is not None and ctx.cancel.cancelled:
+                outcome["result"] = "Cancelled before this tool call ran."
+                return outcome
+
             try:
+                if handler_name == "execute_code":
+                    await _handle_execute_code(args, outcome, exec_positions.get(tc.get("id")))
+                    return outcome
                 handler = builtin_handlers.get(handler_name)
                 if handler is not None:
                     await handler(args, outcome)
@@ -1274,16 +1288,47 @@ def make_reflect_node():
     return node
 
 
+def make_turn_end_node():
+    """Terminal node for turns stopped by the step budget or by cancellation.
+
+    Produces a controlled message so the user sees an explicit end instead of
+    a turn that trails off on an unanswered tool call. Bypasses memory
+    post-processing: a cut-short turn is not worth memorizing.
+    """
+    async def node(state: AgentState) -> dict:
+        ctx = current_context()
+        if ctx is not None and ctx.cancel.cancelled:
+            text = "This turn was stopped before it could finish."
+        else:
+            text = (
+                "I reached this turn's step limit before I could finish working through "
+                "the tool calls. Ask me to continue and I'll pick up from here."
+            )
+        return {"messages": [AIMessage(content=text)], "response_text": text}
+
+    node.__name__ = "turn_end"
+    return node
+
+
 def _route_from_agent(state: AgentState) -> str:
-    """Route from an agent node to tools, reflect, router, or END."""
+    """Route from an agent node to tools, reflect, router, or END.
+
+    Cancellation and the step budget are checked before tool calls: a model
+    that keeps emitting tool calls must not postpone the turn's limit
+    indefinitely.
+    """
+    ctx = current_context()
+    step_count = state.get("step_count") or 0
+    if ctx is not None and ctx.cancel.cancelled:
+        return "turn_end"
+    if step_count > 8:
+        logger.warning("Max steps reached, ending turn")
+        return "turn_end" if _has_tool_calls(state) else END
+
     if _has_tool_calls(state):
         return "tools"
 
     mode = state.get("mode") or "auto"
-    step_count = state.get("step_count") or 0
-    if step_count > 8:
-        logger.warning("Max steps reached, ending turn")
-        return END
 
     if mode == "deep" and not state.get("reflection_done"):
         return "reflect"
@@ -1367,6 +1412,7 @@ def build_graph(
 
     builder.add_node("tools", make_tools_node(settings_map, workflow_tool_lookup, snowflake_tool_lookup, tool_handler_lookup))
     builder.add_node("reflect", make_reflect_node())
+    builder.add_node("turn_end", make_turn_end_node())
 
     memory_agents: set[str] = set()
     for slug, spec in registry.items():
@@ -1419,7 +1465,7 @@ def build_graph(
             builder.add_conditional_edges(
                 slug,
                 _route_from_agent,
-                {"tools": "tools", "reflect": "reflect", "router": "router", END: check_name}
+                {"tools": "tools", "reflect": "reflect", "router": "router", "turn_end": END, END: check_name}
             )
             def _route_after_memory_check(state: AgentState) -> str:
                 return "revise" if state.get("_needs_revision") else "continue"
@@ -1434,7 +1480,7 @@ def build_graph(
             builder.add_conditional_edges(
                 slug,
                 _route_from_agent,
-                {"tools": "tools", "reflect": "reflect", "router": "router", END: END}
+                {"tools": "tools", "reflect": "reflect", "router": "router", "turn_end": END, END: END}
             )
 
     plain_targets: dict[str, str] = {slug: slug for slug in registry}

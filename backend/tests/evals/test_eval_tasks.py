@@ -280,3 +280,82 @@ async def test_run_evaluation_outer_exception():
     with patch("app.db.celery_session.get_celery_session_factory", return_value=mock_sf):
         from app.domains.evals.tasks import _run_evaluation
         await _run_evaluation(str(run_id), None)
+
+
+async def test_run_evaluation_exits_early_when_run_already_cancelled():
+    """A run cancelled while queued must not start any test once the worker
+    picks it up."""
+    run_id = uuid.uuid4()
+    mock_run = MagicMock()
+    mock_run.id = run_id
+    mock_run.status = "cancelled"
+
+    mock_session = AsyncMock()
+    mock_session.get = AsyncMock(return_value=mock_run)
+
+    mock_sf = MagicMock()
+    mock_sf.return_value.__aenter__ = AsyncMock(return_value=mock_session)
+    mock_sf.return_value.__aexit__ = AsyncMock(return_value=None)
+
+    with patch("app.db.celery_session.get_celery_session_factory", return_value=mock_sf), \
+         patch("app.domains.evals.tasks.run_single_test", new_callable=AsyncMock) as mock_run_test:
+        from app.domains.evals.tasks import _run_evaluation
+        await _run_evaluation(str(run_id), None)
+
+        mock_run_test.assert_not_called()
+
+
+async def test_run_evaluation_stops_after_cancel_between_tests():
+    """The cancel endpoint flips run.status; the worker re-reads it before
+    each test and must not overwrite the terminal state."""
+    run_id = uuid.uuid4()
+    mock_run = MagicMock()
+    mock_run.id = run_id
+    mock_run.agent_id = uuid.uuid4()
+
+    mock_agent = MagicMock()
+    mock_agent.slug = "hr"
+    mock_agent.is_published = True
+    mock_agent.draft_config = None
+    mock_agent.published_version_id = None
+
+    mock_test = MagicMock()
+    mock_test.id = uuid.uuid4()
+    mock_test.question = "Q?"
+    mock_test.expected_answer = "A"
+
+    mock_session = AsyncMock()
+    mock_session.get = AsyncMock(side_effect=[mock_run, mock_agent, mock_agent])
+    mock_session.commit = AsyncMock()
+    mock_session.add = MagicMock()
+    mock_session.refresh = AsyncMock(
+        side_effect=lambda obj: setattr(obj, "status", "cancelled") if obj is mock_run else None
+    )
+
+    mock_execute = MagicMock()
+    mock_scalars = MagicMock()
+    mock_scalars.all.return_value = [mock_test]
+    mock_execute.scalars.return_value = mock_scalars
+    mock_session.execute = AsyncMock(return_value=mock_execute)
+
+    mock_sf = MagicMock()
+    mock_sf.return_value.__aenter__ = AsyncMock(return_value=mock_session)
+    mock_sf.return_value.__aexit__ = AsyncMock(return_value=None)
+
+    mock_runtime = MagicMock()
+    mock_runtime.for_tenant = AsyncMock(return_value=({}, MagicMock()))
+    mock_runtime.refresh_graph = AsyncMock()
+    mock_runtime.startup = AsyncMock()
+    mock_runtime.shutdown = AsyncMock()
+
+    with patch("app.db.celery_session.get_celery_session_factory", return_value=mock_sf), \
+         patch("app.domains.evals.tasks.run_single_test", new_callable=AsyncMock) as mock_run_test, \
+         patch("app.domains.evals.tasks._get_worker_runtime", new_callable=AsyncMock, return_value=mock_runtime), \
+         patch("app.domains.evals.tasks.resolve_eval_judge_model", new_callable=AsyncMock, return_value="mistral-small-2603"), \
+         patch("app.domains.evals.tasks.snapshot_agent_config", return_value={}):
+
+        from app.domains.evals.tasks import _run_evaluation
+        await _run_evaluation(str(run_id), None)
+
+        mock_run_test.assert_not_called()
+        assert mock_run.status == "cancelled"

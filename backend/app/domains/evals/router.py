@@ -1,6 +1,7 @@
 """Admin agent evaluation API."""
 
 import uuid
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException, Request, status
 from sqlalchemy import func, select
@@ -390,6 +391,64 @@ async def get_eval_run_detail(
             "fail_count": fail_count,
             "total_tests": total,
             "results": results_out,
+        }
+    )
+
+
+@router.post("/{slug}/eval-runs/{run_id}/cancel", response_model=AgentEvalRunOut)
+async def cancel_eval_run(
+    slug: str,
+    run_id: uuid.UUID,
+    user: AIAdminUser,
+    db: DbSession,
+) -> AgentEvalRunOut:
+    """Persist a cancel request for a pending or running eval run.
+
+    The row itself is the durable signal: the worker re-reads status between
+    tests and stops before launching the next one. Already-terminal runs are
+    returned unchanged."""
+    agent = await _get_agent_by_slug(db, slug)
+    run = await db.get(AgentEvalRun, run_id)
+    if run is None or run.agent_id != agent.id:
+        raise HTTPException(status_code=404, detail="Run not found")
+
+    if run.status in ("pending", "running"):
+        run.status = "cancelled"
+        run.completed_at = datetime.now(timezone.utc)
+        await db.commit()
+        await db.refresh(run)
+
+    pass_count = (await db.execute(
+        select(func.count()).where(
+            AgentEvalResult.run_id == run.id, AgentEvalResult.passed == True  # noqa: E712
+        )
+    )).scalar() or 0
+    fail_count = (await db.execute(
+        select(func.count()).where(
+            AgentEvalResult.run_id == run.id, AgentEvalResult.passed == False  # noqa: E712
+        )
+    )).scalar() or 0
+    total = (await db.execute(
+        select(func.count()).where(AgentEvalResult.run_id == run.id)
+    )).scalar() or 0
+
+    return AgentEvalRunOut.model_validate(
+        {
+            "id": run.id,
+            "agent_id": run.agent_id,
+            "name": run.name,
+            "status": run.status,
+            "error_code": run.error_code,
+            "thresholds": run.thresholds or {},
+            "config_source": run.config_source,
+            "agent_version_id": run.agent_version_id,
+            "started_at": run.started_at,
+            "completed_at": run.completed_at,
+            "created_at": run.created_at,
+            "created_by": run.created_by,
+            "pass_count": pass_count,
+            "fail_count": fail_count,
+            "total_tests": total,
         }
     )
 

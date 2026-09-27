@@ -280,6 +280,7 @@ def _make_stream_response(
         collected: list[str] = []
         reserved_credit_eur: float | None = None
         ctx_token = None
+        turn_ctx = None
         routed_agent = agent
         try:
             message_id = str(uuid.uuid4())
@@ -614,6 +615,8 @@ def _make_stream_response(
                 "data": json.dumps(error.payload()),
             }
         finally:
+            if turn_ctx is not None:
+                turn_ctx.cancel.cancel()
             await flush_usage()
             if ctx_token is not None:
                 reset_execution_context(ctx_token)
@@ -887,6 +890,7 @@ async def answer_pending_question(
             registry=registry, settings_map=settings_map,
         )
     finally:
+        turn_ctx.cancel.cancel()
         reset_trace_handler(handler_token)
         await flush_usage()
         reset_execution_context(ctx_token)
