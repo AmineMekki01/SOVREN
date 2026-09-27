@@ -253,10 +253,13 @@ async def test_run_single_test_metric_exception_raises_judge_error():
         mock_ar_cls.return_value = mock_metric
         mock_as_cls.return_value = MagicMock()
 
-        with pytest.raises(EvalJudgeError):
+        with pytest.raises(EvalJudgeError) as exc_info:
             await eval_runner.run_single_test(
                 fake_graph, "hr", "q", "a"
             )
+
+        assert exc_info.value.partial_result["actual_answer"] == "a"
+        assert exc_info.value.partial_result["score"] is None
 
 
 async def test_run_single_test_content_as_list():

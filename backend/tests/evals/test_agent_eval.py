@@ -58,10 +58,37 @@ async def test_create_eval_test_in_set(client, admin_headers, session_factory):
     res = await client.post(
         f"/api/admin/agents/hr/eval-test-sets/{ts.id}/tests",
         headers=admin_headers,
-        json={"question": "What is PTO?", "expected_answer": "Paid time off"},
+        json={
+            "question": "What is PTO?",
+            "expected_answer": "Paid time off",
+            "assertions": {
+                "output": {"must_contain": ["paid time off"]},
+                "tools": {"forbidden": ["create_jira_ticket"]},
+                "sources": {"require_citations": True},
+            },
+        },
     )
     assert res.status_code == 201
     assert res.json()["question"] == "What is PTO?"
+    assert res.json()["assertions"]["output"]["must_contain"] == ["paid time off"]
+    assert res.json()["assertions"]["tools"]["forbidden"] == ["create_jira_ticket"]
+
+
+async def test_create_eval_test_rejects_invalid_assertions(client, admin_headers, session_factory):
+    agent = await _seed_agent(session_factory)
+    test_set = await _seed_test_set(session_factory, agent)
+    bad_assertions = [
+        {"output": {"regex": ["("]}},
+        {"output": {"json_schema": {"type": "object"}}},
+    ]
+
+    for assertions in bad_assertions:
+        response = await client.post(
+            f"/api/admin/agents/hr/eval-test-sets/{test_set.id}/tests",
+            headers=admin_headers,
+            json={"question": "Question", "expected_answer": "Answer", "assertions": assertions},
+        )
+        assert response.status_code == 422
 
 
 async def test_update_eval_test_set(client, admin_headers, session_factory):
@@ -120,6 +147,7 @@ async def test_eval_run_keeps_queued_test_cases_after_edit_and_delete(
             test_set_id=test_set.id,
             question="Original question",
             expected_answer="Original expected answer",
+            assertions={"output": {"must_contain": ["original token"]}},
         )
         session.add(test)
         await session.commit()
@@ -144,13 +172,14 @@ async def test_eval_run_keeps_queued_test_cases_after_edit_and_delete(
             "test_set_id": str(test_set.id),
             "question": "Original question",
             "expected_answer": "Original expected answer",
-            "assertions": {},
+            "assertions": {"output": {"must_contain": ["original token"]}},
         }]
         assert run.test_hash == test_hash == hash_eval_test_snapshot(run.test_snapshot)
 
         live_test = await session.get(AgentEvalTest, test_id)
         live_test.question = "Edited question"
         live_test.expected_answer = "Edited expected answer"
+        live_test.assertions = {"tools": {"forbidden": ["retrieve"]}}
         await session.commit()
         await session.delete(live_test)
         await session.commit()
@@ -353,10 +382,14 @@ async def test_update_eval_test(client, admin_headers, session_factory):
     res = await client.put(
         f"/api/admin/agents/hr/eval-test-sets/{ts.id}/tests/{test_id}",
         headers=admin_headers,
-        json={"question": "Q1 updated"},
+        json={
+            "question": "Q1 updated",
+            "assertions": {"output": {"must_contain": ["updated phrase"]}},
+        },
     )
     assert res.status_code == 200
     assert res.json()["question"] == "Q1 updated"
+    assert res.json()["assertions"]["output"]["must_contain"] == ["updated phrase"]
 
 
 async def test_update_eval_test_wrong_test_set_not_found(client, admin_headers, session_factory):

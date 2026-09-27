@@ -2,17 +2,81 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+import regex
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
+
+
+class EvalOutputAssertions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    exact: str | None = Field(default=None, max_length=5000)
+    must_contain: list[str] = Field(default_factory=list, max_length=20)
+    must_not_contain: list[str] = Field(default_factory=list, max_length=20)
+    regex: list[str] = Field(default_factory=list, max_length=20)
+    @field_validator("regex")
+    @classmethod
+    def validate_regex(cls, patterns: list[str]) -> list[str]:
+        for pattern in patterns:
+            if len(pattern) > 256:
+                raise ValueError("Regex patterns must be 256 characters or fewer")
+            try:
+                regex.compile(pattern)
+            except regex.error as exc:
+                raise ValueError("Invalid regex pattern") from exc
+        return patterns
+
+
+class EvalToolArgumentAssertions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    required_keys: list[str] = Field(default_factory=list, max_length=32)
+    equals: dict[str, Any] = Field(default_factory=dict)
+
+
+class EvalToolAssertions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    required: list[str] = Field(default_factory=list, max_length=20)
+    forbidden: list[str] = Field(default_factory=list, max_length=20)
+    arguments: dict[str, EvalToolArgumentAssertions] = Field(default_factory=dict)
+
+
+class EvalSourceAssertions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    allowed_document_ids: list[str] = Field(
+        default_factory=list, max_length=50,
+        validation_alias=AliasChoices("allowed_document_ids", "allowed_ids"),
+    )
+    required_document_ids: list[str] = Field(
+        default_factory=list, max_length=50,
+        validation_alias=AliasChoices("required_document_ids", "required_ids"),
+    )
+    forbidden_document_ids: list[str] = Field(
+        default_factory=list, max_length=50,
+        validation_alias=AliasChoices("forbidden_document_ids", "forbidden_ids"),
+    )
+    require_citations: bool = False
+
+
+class EvalAssertions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    output: EvalOutputAssertions | None = None
+    tools: EvalToolAssertions | None = None
+    sources: EvalSourceAssertions | None = None
 
 
 class AgentEvalTestCreate(BaseModel):
     question: str
     expected_answer: str
+    assertions: EvalAssertions = Field(default_factory=EvalAssertions)
 
 
 class AgentEvalTestUpdate(BaseModel):
     question: str | None = None
     expected_answer: str | None = None
+    assertions: EvalAssertions | None = None
 
 
 class AgentEvalTestOut(BaseModel):
@@ -22,6 +86,7 @@ class AgentEvalTestOut(BaseModel):
     test_set_id: uuid.UUID
     question: str
     expected_answer: str
+    assertions: dict[str, Any] | None = None
     created_at: datetime
 
 
@@ -88,6 +153,7 @@ class AgentEvalResultOut(BaseModel):
     test_name: str = ""
     question: str = ""
     expected_answer: str | None = None
+    assertions: dict[str, Any] | None = None
     actual_answer: str | None = None
     retrieved_contexts: list[str] | None = None
     metrics: dict[str, Any] | None = None

@@ -156,6 +156,7 @@ async def create_eval_test(
         test_set_id=test_set.id,
         question=body.question,
         expected_answer=body.expected_answer,
+        assertions=body.assertions.model_dump(exclude_defaults=True, exclude_none=True),
     )
     db.add(test)
     await db.commit()
@@ -181,6 +182,8 @@ async def update_eval_test(
     if test is None or test.test_set_id != test_set.id:
         raise HTTPException(status_code=404, detail="Test not found")
     data = body.model_dump(exclude_unset=True)
+    if "assertions" in data:
+        data["assertions"] = data["assertions"] or {}
     for key, value in data.items():
         setattr(test, key, value)
     await db.commit()
@@ -420,6 +423,7 @@ async def get_eval_run_detail(
             "test_name": question[:80],
             "question": question,
             "expected_answer": expected_answer,
+            "assertions": frozen_test.get("assertions", {}) if frozen_test else (live_test.assertions if live_test else None),
             "actual_answer": res.actual_answer,
             "retrieved_contexts": res.retrieved_contexts,
             "metrics": res.metrics,

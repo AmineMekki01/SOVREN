@@ -369,17 +369,53 @@ export interface WorkflowTestRunContinueRequest {
 }
 
 // Agent Evaluation
+export interface EvalOutputAssertions {
+  exact?: string;
+  must_contain?: string[];
+  must_not_contain?: string[];
+  regex?: string[];
+}
+
+export interface EvalToolArgumentAssertions {
+  required_keys?: string[];
+  equals?: Record<string, unknown>;
+}
+
+export interface EvalToolAssertions {
+  required?: string[];
+  forbidden?: string[];
+  arguments?: Record<string, EvalToolArgumentAssertions>;
+}
+
+export interface EvalSourceAssertions {
+  allowed_document_ids?: string[];
+  required_document_ids?: string[];
+  forbidden_document_ids?: string[];
+  allowed_ids?: string[];
+  required_ids?: string[];
+  forbidden_ids?: string[];
+  require_citations?: boolean;
+}
+
+export interface AgentEvalAssertions {
+  output?: EvalOutputAssertions | null;
+  tools?: EvalToolAssertions | null;
+  sources?: EvalSourceAssertions | null;
+}
+
 export interface AgentEvalTest {
   id: string;
   test_set_id: string;
   question: string;
   expected_answer: string;
+  assertions?: AgentEvalAssertions | null;
   created_at: string;
 }
 
 export interface AgentEvalTestCreate {
   question: string;
   expected_answer: string;
+  assertions?: AgentEvalAssertions;
 }
 
 export interface AgentEvalTestSet {
@@ -434,6 +470,7 @@ export interface AgentEvalResult {
   test_name: string;
   question?: string;
   expected_answer?: string | null;
+  assertions?: AgentEvalAssertions | null;
   actual_answer: string | null;
   retrieved_contexts: string[] | null;
   metrics: Record<string, number> | null;

@@ -7,7 +7,7 @@ import type {
   AgentEvalRunDetail, AgentEvalSchedule, DbUser, KnowledgeSource, UploadSettings,
   ModelOption, Skill, SkillCreate, EvalGateFailureDetail, Connector, ToolDefinition,
 } from "@/lib/api";
-import { getAllTabs, hasDraftChanges, AVAILABLE_TOOLS, type TabKey } from "./agentUtils";
+import { getAllTabs, getToolInfo, hasDraftChanges, AVAILABLE_TOOLS, type TabKey } from "./agentUtils";
 import OverviewTab from "./tabs/OverviewTab";
 import ToolsTab from "./tabs/ToolsTab";
 import SkillsTab from "./tabs/SkillsTab";
@@ -199,6 +199,12 @@ export default function AgentDetailPanel(props: Props) {
   const { t } = useTranslation("adminAgents");
   const s = props.selected;
   const allTabs = getAllTabs(t);
+  const toolInfo = getToolInfo(t);
+  const assignedTools = (s.tools ?? []).map((slug) => {
+    const definition = props.toolDefinitions?.find((tool) => tool.slug === slug);
+    return { slug, label: definition?.name ?? toolInfo[slug]?.label ?? slug };
+  });
+  const connectedSources = props.sources.filter((source) => (s.connected_sources ?? []).includes(source.id));
   const visibleTabs = s.agent_type === "deep_research"
     ? allTabs.filter((tab) => ["overview", "knowledge", "deploy", "versions", "feedback"].includes(tab.key))
     : s.agent_type === "legal"
@@ -387,6 +393,8 @@ export default function AgentDetailPanel(props: Props) {
             )}
             {props.activeTab === "evaluation" && (
               <EvalTab
+                assignedTools={assignedTools}
+                connectedSources={connectedSources}
                 evalTestSets={props.evalTestSets}
                 evalRuns={props.evalRuns}
                 evalLoading={props.evalLoading}

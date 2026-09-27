@@ -48,6 +48,7 @@ dependencies = [
     "nh3>=0.3.6",
     "snowflake-connector-python>=4.7.2",
     "sqlglot>=30.17.0",
+    "regex>=2026.5.9",
 ]
 
 [dependency-groups]

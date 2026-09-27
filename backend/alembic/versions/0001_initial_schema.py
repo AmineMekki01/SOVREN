@@ -741,6 +741,7 @@ def upgrade() -> None:
         ),
         sa.Column("question", sa.Text(), nullable=False),
         sa.Column("expected_answer", sa.Text(), nullable=False),
+        sa.Column("assertions", sa.JSON(), nullable=True),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),

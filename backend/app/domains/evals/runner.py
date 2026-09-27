@@ -33,9 +33,11 @@ logger = logging.getLogger(__name__)
 
 
 class EvalJudgeError(Exception):
-    """A Ragas/judge call failed. Distinct from the agent producing a bad
-    answer: an infrastructure-level failure that must not be recorded as a
-    quality score of zero."""
+    """A judge call failed after generation; partial agent output can remain useful."""
+
+    def __init__(self, metric: str, partial_result: dict[str, Any] | None = None):
+        self.partial_result = partial_result
+        super().__init__(metric)
 
 
 VERSION_SNAPSHOT_EXCLUDED_FIELDS = {
@@ -163,6 +165,18 @@ async def run_single_test(
                     )
                 break
 
+        tool_calls = [
+            {"name": call.get("name"), "args": call.get("args") or {}}
+            for msg in messages
+            for call in (getattr(msg, "tool_calls", None) or [])
+            if isinstance(call, dict)
+        ]
+        source_refs = [
+            {"id": str(source["id"]), "rank": source.get("rank")}
+            for source in (final_state.get("sources") or [])
+            if isinstance(source, dict) and source.get("id")
+        ]
+
         retrieved_contexts: list[str] = []
         for msg in messages:
             if getattr(msg, "name", None) == "retrieve":
@@ -189,19 +203,32 @@ async def run_single_test(
             [len(c) for c in retrieved_contexts],
         )
 
-        from app.domains.agents.catalogue import DEFAULT_MODEL
-        from ragas.dataset_schema import SingleTurnSample
-        from ragas.metrics import AnswerCorrectness, AnswerRelevancy, Faithfulness
+        partial_result = {
+            "actual_answer": actual_answer,
+            "retrieved_contexts": retrieved_contexts,
+            "tool_calls": tool_calls,
+            "sources": source_refs,
+            "metrics": {},
+            "details": {},
+            "score": None,
+            "duration_ms": duration_ms,
+            "trace_url": trace_url_for(handler),
+        }
+        try:
+            from app.domains.agents.catalogue import DEFAULT_MODEL
+            from ragas.dataset_schema import SingleTurnSample
+            from ragas.metrics import AnswerCorrectness, AnswerRelevancy, Faithfulness
 
-        llm = _get_ragas_llm(judge_model or DEFAULT_MODEL)
-        embeddings = _get_ragas_embeddings()
-
-        sample = SingleTurnSample(
-            user_input=question,
-            response=actual_answer,
-            reference=expected_answer,
-            retrieved_contexts=retrieved_contexts,
-        )
+            llm = _get_ragas_llm(judge_model or DEFAULT_MODEL)
+            embeddings = _get_ragas_embeddings()
+            sample = SingleTurnSample(
+                user_input=question,
+                response=actual_answer,
+                reference=expected_answer,
+                retrieved_contexts=retrieved_contexts,
+            )
+        except Exception as exc:
+            raise EvalJudgeError("judge_setup", partial_result) from exc
 
         async def _score_answer_correctness() -> tuple[float, dict]:
             try:
@@ -296,7 +323,11 @@ async def run_single_test(
         else:
             logger.info("No retrieved contexts, skipping Faithfulness")
 
-        scored = await asyncio.gather(*scorers)
+        try:
+            scored = await asyncio.gather(*scorers)
+        except EvalJudgeError as exc:
+            exc.partial_result = partial_result
+            raise
         metrics: dict[str, float] = {name: s for name, (s, _d) in zip(metric_names, scored)}
         details: dict[str, Any] = {
             name: d for name, (_s, d) in zip(metric_names, scored) if d
@@ -309,6 +340,8 @@ async def run_single_test(
     return {
         "actual_answer": actual_answer,
         "retrieved_contexts": retrieved_contexts,
+        "tool_calls": tool_calls,
+        "sources": source_refs,
         "metrics": metrics,
         "details": details,
         "score": score,

@@ -565,6 +565,45 @@ async def test_run_evaluation_judge_failure_records_judge_failed():
         assert mock_run.status == "completed"
 
 
+async def test_run_evaluation_checks_assertions_when_judge_fails():
+    from app.domains.evals.runner import EvalJudgeError, hash_eval_test_snapshot
+
+    mock_run = _mock_run_obj()
+    mock_test_id = uuid.uuid4()
+    mock_run.test_snapshot = [{
+        "id": str(mock_test_id),
+        "test_set_id": str(uuid.uuid4()),
+        "question": "Question",
+        "expected_answer": "Expected",
+        "assertions": {"output": {"must_contain": ["policy reference"]}},
+    }]
+    mock_run.test_hash = hash_eval_test_snapshot(mock_run.test_snapshot)
+    mock_agent = _mock_agent_obj()
+    mock_session, mock_sf = _mock_session_for_run(mock_run, mock_agent, [])
+    partial = {
+        "actual_answer": "Generated without the required citation phrase.",
+        "retrieved_contexts": [], "tool_calls": [], "sources": [],
+        "metrics": {}, "details": {}, "score": None, "duration_ms": 12,
+    }
+
+    with patch("app.db.celery_session.get_celery_session_factory", return_value=mock_sf), \
+         patch("app.domains.evals.tasks.run_single_test",
+               new_callable=AsyncMock,
+               side_effect=EvalJudgeError("answer_correctness", partial_result=partial)), \
+         patch("app.domains.agents.graph.build_graph", return_value=MagicMock()), \
+         patch("app.domains.evals.tasks.resolve_eval_judge_model", new_callable=AsyncMock, return_value="judge"):
+        from app.domains.evals.tasks import _run_evaluation
+        await _run_evaluation(str(mock_run.id), None)
+
+    result = mock_session.add.call_args.args[0]
+    assert result.status == "judge_failed"
+    assert result.actual_answer == partial["actual_answer"]
+    assert result.metrics["assert_output"] == 0.0
+    assert result.metric_passes["assert_output"] is False
+    assert result.score is None
+    assert result.passed is None
+
+
 async def test_run_evaluation_dependency_failure_records_dependency_failed():
     """A provider outage during generation maps to status=dependency_failed
     with the public error code, distinct from an answer-quality failure."""
@@ -661,3 +700,116 @@ def test_advance_schedule_simple_frequencies():
     assert _advance_schedule(base, "hours", 2) == base + timedelta(hours=2)
     assert _advance_schedule(base, "days", 7) == base + timedelta(days=7)
     assert _advance_schedule(base, "weeks", 2) == base + timedelta(weeks=2)
+
+
+async def test_deterministic_output_assertions_check_text_and_regex():
+    from app.domains.evals.assertions import evaluate_deterministic_assertions
+
+    metrics, details = evaluate_deterministic_assertions(
+        {
+            "output": {
+                "exact": "Paid leave lasts 30 days.",
+                "must_contain": ["paid"],
+                "must_not_contain": ["denied"],
+                "regex": [r"30 days"],
+            }
+        },
+        answer="Paid leave lasts 30 days.",
+        tool_calls=[],
+        sources=[],
+    )
+
+    assert metrics == {"assert_output": 1.0}
+    assert all(check["passed"] for check in details["assert_output"])
+    assert any(
+        check["code"] == "forbidden_text_absent" and check["expected"] == "denied"
+        for check in details["assert_output"]
+    )
+
+
+async def test_deterministic_tool_source_and_citation_assertions():
+    from app.domains.evals.assertions import evaluate_deterministic_assertions
+
+    source_ok = str(uuid.uuid4())
+    source_forbidden = str(uuid.uuid4())
+    metrics, details = evaluate_deterministic_assertions(
+        {
+            "tools": {
+                "required": ["retrieve"],
+                "forbidden": ["create_jira_ticket"],
+                "arguments": {"retrieve": {"required_keys": ["query"], "equals": {"query": "policy"}}},
+            },
+            "sources": {
+                "allowed_document_ids": [source_ok],
+                "required_document_ids": [source_ok],
+                "forbidden_document_ids": [source_forbidden],
+                "require_citations": True,
+            },
+        },
+        answer="Policy details [1]. Orphan citation [4].",
+        tool_calls=[
+            {"name": "retrieve", "args": {"query": "policy"}},
+            {"name": "create_jira_ticket", "args": {"summary": "unexpected"}},
+        ],
+        sources=[
+            {"id": source_ok, "rank": 1},
+            {"id": source_forbidden, "rank": 2},
+        ],
+    )
+
+    assert metrics["assert_tools"] == 0.0
+    assert metrics["assert_sources"] == 0.0
+    assert metrics["assert_citations"] == 0.0
+    assert metrics["assert_source_acl"] == 0.0
+    assert any(c["code"] == "forbidden_tool_called" for c in details["assert_tools"])
+    assert any(c["code"] == "unresolved_citation" for c in details["assert_citations"])
+
+
+async def test_deterministic_failure_blocks_a_test_without_changing_ragas_score():
+    from app.domains.evals.runner import hash_eval_test_snapshot
+
+    mock_run = _mock_run_obj()
+    mock_test_id = uuid.uuid4()
+    mock_run.test_snapshot = [{
+        "id": str(mock_test_id),
+        "test_set_id": str(uuid.uuid4()),
+        "question": "Q?",
+        "expected_answer": "The answer",
+        "assertions": {
+            "output": {"must_contain": ["required phrase"]},
+            "sources": {"require_citations": True},
+        },
+    }]
+    mock_run.test_hash = hash_eval_test_snapshot(mock_run.test_snapshot)
+    mock_run.thresholds = {
+        "answer_correctness": 0.5,
+        "assert_output": 0.0,
+        "assert_sources": 0.0,
+    }
+    mock_agent = _mock_agent_obj()
+    mock_session, mock_sf = _mock_session_for_run(mock_run, mock_agent, [])
+    mock_graph = MagicMock()
+
+    with patch("app.db.celery_session.get_celery_session_factory", return_value=mock_sf), \
+         patch("app.domains.agents.graph.build_graph", return_value=mock_graph), \
+         patch("app.domains.evals.tasks.run_single_test", new_callable=AsyncMock) as mock_run_test, \
+         patch("app.domains.evals.tasks.resolve_eval_judge_model", new_callable=AsyncMock, return_value="judge"):
+        mock_run_test.return_value = {
+            "actual_answer": "A good semantic response without the required words.",
+            "retrieved_contexts": [],
+            "tool_calls": [],
+            "sources": [],
+            "metrics": {"answer_correctness": 0.9, "answer_relevancy": 0.8},
+            "details": {},
+            "score": 0.85,
+            "duration_ms": 10,
+        }
+        from app.domains.evals.tasks import _run_evaluation
+        await _run_evaluation(str(mock_run.id), None)
+
+    result = mock_session.add.call_args.args[0]
+    assert result.metrics["assert_output"] == 0.0
+    assert result.metrics["assert_sources"] == 0.0
+    assert result.metric_passes["assert_output"] is False
+    assert result.passed is False
+    assert result.score == 0.85

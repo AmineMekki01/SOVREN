@@ -288,6 +288,38 @@ describe("RunDetailModal", () => {
     expect(screen.getByText("Missing claim 5")).toBeInTheDocument();
   });
 
+  it("shows deterministic assertion results separately from judge metrics", () => {
+    render(
+      <MemoryRouter>
+        <RunDetailModal
+          run={makeRunDetail({
+            results: [{
+              id: "res-1", run_id: "run-1", test_id: "test-1", test_name: "Policy response",
+              question: "What is covered?", actual_answer: "Dental is covered", retrieved_contexts: null,
+              metrics: { answer_correctness: 0.9, assert_output: 0 },
+              metric_passes: { answer_correctness: true, assert_output: false },
+              assertions: { output: { must_contain: ["required phrase"], must_not_contain: ["mekki"] } },
+              details: { assertions: { assert_output: [
+                { code: "required_text_missing", index: 1, passed: false },
+                { code: "forbidden_text_absent", index: 1, expected: "mekki", passed: true },
+              ] } },
+              score: 0.9, passed: false, duration_ms: 120, trace_url: null,
+              created_at: "2026-01-01T00:00:00Z",
+            }],
+          })}
+          agentSlug="hr"
+          onClose={vi.fn()}
+          onContextClick={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByText("evalModals.deterministicChecks")).toBeInTheDocument();
+    expect(screen.getByText("evalModals.assertionChecks.requiredTextMissing")).toBeInTheDocument();
+    expect(screen.getByText("evalModals.assertionChecks.forbiddenTextAbsent")).toBeInTheDocument();
+    expect(screen.queryByText("assert_output")).not.toBeInTheDocument();
+  });
+
   it("clicking the trace button navigates to the trace page", async () => {
     const user = userEvent.setup();
     render(

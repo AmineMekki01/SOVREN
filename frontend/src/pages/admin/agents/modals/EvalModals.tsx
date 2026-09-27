@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { X, Rocket, Activity, CheckCircle2, XCircle, AlertTriangle, ChevronDown } from "lucide-react";
-import type { AgentEvalTestSetDetail, AgentEvalRun, AgentEvalRunDetail, AgentEvalResult } from "@/lib/api";
+import type { AgentEvalAssertions, AgentEvalTestSetDetail, AgentEvalRun, AgentEvalRunDetail, AgentEvalResult } from "@/lib/api";
 import Modal from "@/components/ui/Modal";
 
 interface LaunchRunModalProps {
@@ -311,6 +311,62 @@ function MetricDetails({ metric, detail }: { metric: string; detail: unknown }) 
   );
 }
 
+const ASSERTION_GROUP_LABELS: Record<string, string> = {
+  assert_output: "evalModals.assertionGroups.output",
+  assert_tools: "evalModals.assertionGroups.tools",
+  assert_sources: "evalModals.assertionGroups.sources",
+  assert_citations: "evalModals.assertionGroups.citations",
+  assert_source_acl: "evalModals.assertionGroups.sourceAcl",
+};
+
+const ASSERTION_CHECK_LABELS: Record<string, string> = {
+  check_passed: "evalModals.assertionChecks.passed",
+  exact_answer_mismatch: "evalModals.assertionChecks.exactAnswerMismatch",
+  required_text_missing: "evalModals.assertionChecks.requiredTextMissing",
+  forbidden_text_found: "evalModals.assertionChecks.forbiddenTextFound",
+  forbidden_text_absent: "evalModals.assertionChecks.forbiddenTextAbsent",
+  regex_no_match: "evalModals.assertionChecks.regexNoMatch",
+  regex_timeout: "evalModals.assertionChecks.regexTimeout",
+  regex_invalid: "evalModals.assertionChecks.regexInvalid",
+  json_parse_failed: "evalModals.assertionChecks.jsonParseFailed",
+  json_schema_failed: "evalModals.assertionChecks.jsonSchemaFailed",
+  json_schema_invalid: "evalModals.assertionChecks.jsonSchemaInvalid",
+  required_tool_missing: "evalModals.assertionChecks.requiredToolMissing",
+  forbidden_tool_called: "evalModals.assertionChecks.forbiddenToolCalled",
+  tool_arguments_mismatch: "evalModals.assertionChecks.toolArgumentsMismatch",
+  required_source_missing: "evalModals.assertionChecks.requiredSourceMissing",
+  required_source_not_cited: "evalModals.assertionChecks.requiredSourceNotCited",
+  forbidden_source_used: "evalModals.assertionChecks.forbiddenSourceUsed",
+  citations_required: "evalModals.assertionChecks.citationsRequired",
+  unresolved_citation: "evalModals.assertionChecks.unresolvedCitation",
+  source_not_allowed: "evalModals.assertionChecks.sourceNotAllowed",
+};
+
+function assertionCheckMessage(
+  t: TFunction,
+  check: Record<string, unknown>,
+  assertions?: AgentEvalAssertions | null,
+): string {
+  const code = typeof check.code === "string" ? check.code : "";
+  const index = typeof check.index === "number" ? check.index - 1 : -1;
+  const expected = code === "exact_answer_mismatch"
+    ? assertions?.output?.exact
+    : code === "required_text_missing"
+    ? assertions?.output?.must_contain?.[index]
+    : code === "forbidden_text_found" || code === "forbidden_text_absent"
+    ? assertions?.output?.must_not_contain?.[index]
+    : code === "regex_no_match"
+    ? assertions?.output?.regex?.[index]
+    : undefined;
+  return t(ASSERTION_CHECK_LABELS[code] ?? "evalModals.assertionChecks.failed", {
+    index: check.index,
+    tool: check.tool,
+    keys: Array.isArray(check.argument_keys) ? check.argument_keys.join(", ") : "",
+    documentId: check.document_id ?? check.source_id,
+    expected,
+  });
+}
+
 function ResultDetail({ res, run, agentSlug, onContextClick }: { res: AgentEvalResult; run: AgentEvalRun; agentSlug: string; onContextClick: (ctx: string) => void }) {
   const { t } = useTranslation("adminAgents");
   const navigate = useNavigate();
@@ -319,7 +375,9 @@ function ResultDetail({ res, run, agentSlug, onContextClick }: { res: AgentEvalR
   const style = VERDICT_STYLE[v];
   const Icon = style.icon;
   const contexts = (res.retrieved_contexts ?? []).flatMap(parseContexts);
-  const metricEntries = Object.entries(res.metrics ?? {});
+  const metricEntries = Object.entries(res.metrics ?? {}).filter(([name]) => !name.startsWith("assert_"));
+  const assertionGroups = (res.details?.assertions ?? {}) as Record<string, Record<string, unknown>[]>;
+  const assertionEntries = Object.entries(assertionGroups);
 
   return (
     <div className="space-y-5 px-6 py-5">
@@ -374,6 +432,37 @@ function ResultDetail({ res, run, agentSlug, onContextClick }: { res: AgentEvalR
             </div>
           ))}
         </div>
+      )}
+
+      {assertionEntries.length > 0 && (
+        <section className="space-y-3 rounded-lg border border-line bg-card px-4 py-3.5">
+          <h4 className="text-xs font-semibold uppercase tracking-wide text-secondary">{t("evalModals.deterministicChecks")}</h4>
+          {assertionEntries.map(([name, checks]) => {
+            const passed = res.metric_passes?.[name] ?? checks.every((check) => Boolean(check.passed));
+            return (
+              <div key={name}>
+                <div className="mb-1.5 flex items-center gap-2">
+                  {passed
+                    ? <CheckCircle2 className="h-3.5 w-3.5 text-success" />
+                    : <XCircle className="h-3.5 w-3.5 text-danger" />}
+                  <span className="text-xs font-medium text-primary">
+                    {t(ASSERTION_GROUP_LABELS[name] ?? "evalModals.assertionGroups.other")}
+                  </span>
+                  <span className={`text-[10px] font-semibold uppercase ${passed ? "text-success" : "text-danger"}`}>
+                    {passed ? t("evalModals.pass_badge") : t("evalModals.fail_badge")}
+                  </span>
+                </div>
+                <ul className="space-y-1 pl-5">
+                  {checks.map((check, i) => (
+                    <li key={`${name}-${i}`} className={`text-xs ${check.passed ? "text-tertiary" : "text-danger"}`}>
+                      {assertionCheckMessage(t, check, res.assertions)}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
+        </section>
       )}
 
       <div className="grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-line bg-line md:grid-cols-2">

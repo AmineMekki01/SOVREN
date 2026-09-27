@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import EvalTab from "./EvalTab";
 import type {
@@ -7,6 +7,8 @@ import type {
   AgentEvalSchedule,
   AgentEvalTest,
   AgentEvalTestSetDetail,
+  KnowledgeSource,
+  SyncStatusOut,
 } from "@/lib/api";
 
 vi.mock("@/lib/api", () => ({
@@ -17,6 +19,7 @@ vi.mock("@/lib/api", () => ({
     createEvalTest: vi.fn().mockResolvedValue(undefined),
     updateEvalTest: vi.fn().mockResolvedValue(undefined),
     deleteEvalTest: vi.fn().mockResolvedValue(undefined),
+    getSyncStatus: vi.fn().mockResolvedValue(undefined),
     createEvalSchedule: vi.fn().mockResolvedValue(undefined),
     updateEvalSchedule: vi.fn().mockResolvedValue(undefined),
     deleteEvalSchedule: vi.fn().mockResolvedValue(undefined),
@@ -90,6 +93,15 @@ function makeSchedule(overrides: Partial<AgentEvalSchedule> = {}): AgentEvalSche
 
 function baseProps() {
   return {
+    assignedTools: [
+      { slug: "retrieve", label: "Knowledge search" },
+      { slug: "web_search", label: "Web search" },
+    ],
+    connectedSources: [{
+      id: "source-1", slug: "handbook", name: "Employee Handbook", source_type: "notion",
+      config: null, status: "ready", last_sync_at: null, chunk_count: 12,
+      error_count: 0, connector_id: null, created_at: "2026-01-01T00:00:00Z",
+    }] as KnowledgeSource[],
     evalTestSets: [] as AgentEvalTestSetDetail[],
     evalRuns: [] as AgentEvalRun[],
     evalLoading: false,
@@ -109,6 +121,23 @@ describe("EvalTab", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.mocked(api.getSyncStatus).mockResolvedValue({
+      slug: "handbook",
+      status: "ready",
+      last_sync_at: null,
+      chunk_count: 12,
+      document_count: 1,
+      documents: [{
+        source_id: "doc-1",
+        title: "Annual Leave Policy",
+        chunk_count: 4,
+        source_modified_at: null,
+        ingested_at: null,
+        source_type: "notion",
+        file_name: "leave-policy.md",
+        source_url: null,
+      }],
+    } satisfies SyncStatusOut);
   });
 
   afterEach(() => {
@@ -238,11 +267,33 @@ describe("EvalTab", () => {
     expect(screen.getByLabelText("evalTab.expectedAnswerLabel")).toBeInTheDocument();
     await user.type(screen.getByPlaceholderText("evalTab.questionPlaceholder"), "Is shipping free?");
     await user.type(screen.getByPlaceholderText("evalTab.expectedAnswerPlaceholder"), "Yes, over $50");
+    await user.click(screen.getByText("evalTab.deterministicChecks"));
+    await user.type(screen.getByLabelText("evalTab.exactAnswer"), "Yes, over $50");
+    await user.type(screen.getByLabelText("evalTab.mustContain"), "Yes");
+    await user.type(screen.getByLabelText("evalTab.regexPatterns"), "^Yes");
+    expect(screen.getByRole("option", { name: "Knowledge search" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "create_jira_ticket" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: "evalTab.requiredTools: Knowledge search" }));
+    fireEvent.change(screen.getByLabelText("evalTab.toolArgumentChecks: retrieve"), {
+      target: { value: '{"required_keys":["query"]}' },
+    });
+    await user.click(screen.getByRole("button", { name: /evalTab.allowedSources/ }));
+    const sourceDialog = screen.getByRole("dialog");
+    expect(await within(sourceDialog).findByText("Annual Leave Policy")).toBeInTheDocument();
+    expect(within(sourceDialog).getAllByRole("checkbox")).toHaveLength(1);
+    await user.click(within(sourceDialog).getByRole("checkbox", { name: /Annual Leave Policy/ }));
+    await user.click(screen.getByRole("button", { name: "evalTab.applySources" }));
+    await user.click(screen.getByLabelText("evalTab.requireCitations"));
     await user.click(screen.getByRole("button", { name: "evalTab.add" }));
 
     expect(api.createEvalTest).toHaveBeenCalledWith("hr", "ts-1", {
       question: "Is shipping free?",
       expected_answer: "Yes, over $50",
+      assertions: {
+        output: { exact: "Yes, over $50", must_contain: ["Yes"], regex: ["^Yes"] },
+        tools: { required: ["retrieve"], arguments: { retrieve: { required_keys: ["query"] } } },
+        sources: { allowed_document_ids: ["doc-1"], require_citations: true },
+      },
     });
     await waitFor(() => expect(onTestDataChanged).toHaveBeenCalled());
   });

@@ -18,6 +18,7 @@ from app.models import (
     AgentSettings,
 )
 from app.domains.agents.llm import resolve_eval_judge_model
+from app.domains.evals.assertions import evaluate_deterministic_assertions
 from app.domains.evals.runner import (
     hash_agent_config,
     hash_eval_test_snapshot,
@@ -164,7 +165,7 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
                 except EvalJudgeError as exc:
                     result_status = "judge_failed"
                     result_error = f"judge metric failed: {exc}"
-                    eval_result = None
+                    eval_result = exc.partial_result
                 except Exception as exc:
                     public = classify_exception(exc)
                     result_status = (
@@ -188,10 +189,24 @@ async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
                         "trace_url": None,
                     }
 
+                if eval_result is not None and result_status in ("completed", "judge_failed"):
+                    assertion_metrics, assertion_details = evaluate_deterministic_assertions(
+                        test.get("assertions"),
+                        answer=eval_result["actual_answer"] or "",
+                        tool_calls=eval_result.get("tool_calls", []),
+                        sources=eval_result.get("sources", []),
+                    )
+                    eval_result["metrics"].update(assertion_metrics)
+                    if assertion_details:
+                        eval_result["details"] = {
+                            **(eval_result.get("details") or {}),
+                            "assertions": assertion_details,
+                        }
+
                 thresholds = run.thresholds or {}
                 metric_passes: dict[str, bool] = {}
                 for metric_name, value in eval_result.get("metrics", {}).items():
-                    threshold = thresholds.get(metric_name, 0.5)
+                    threshold = 1.0 if metric_name.startswith("assert_") else thresholds.get(metric_name, 0.5)
                     metric_passes[metric_name] = value >= threshold
 
                 passed = (
