@@ -9,7 +9,7 @@ Each key is scoped to exactly one agent. A key for the HR agent cannot invoke th
 ## Create a key
 
 1. Go to **API Keys** in the admin sidebar (under **Integrations**) and click **Add Key**.
-2. Pick a **published** agent from the dropdown. Only published agents appear; if the one you want is missing, publish it first from **[Agents](/docs/admin/agents)**.
+2. Pick a **published** agent from the dropdown. Only published agents appear; if the one you want is missing, publish it first from **[Agents](/docs/admin/manage-agents)**.
 3. Give the key a **label** that describes where it will be used, for example `Slack bot` or `CI pipeline`.
 4. Click **Create Key**.
 

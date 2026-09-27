@@ -1,6 +1,6 @@
 # Modèles d'agents
 
-Les modèles offrent un chemin plus rapide vers un agent fonctionnel que de tout construire de zéro. Chaque modèle est une configuration prête à l'emploi (modèle, prompt système, outils, et parfois un workflow) pour un rôle courant comme un assistant finance ou un bot de support informatique. Déployer un modèle crée un vrai agent modifiable, exactement comme un agent construit à la main depuis **[Agents](/docs/admin/agents)**.
+Les modèles offrent un chemin plus rapide vers un agent fonctionnel que de tout construire de zéro. Chaque modèle est une configuration prête à l'emploi (modèle, prompt système, outils, et parfois un workflow) pour un rôle courant comme un assistant finance ou un bot de support informatique. Déployer un modèle crée un vrai agent modifiable, exactement comme un agent construit à la main depuis **[Agents](/docs/admin/manage-agents)**.
 
 ## Parcourir les modèles
 
@@ -14,7 +14,7 @@ Le panneau d'aperçu montre ce que le modèle contient réellement avant de le d
 - **Outils** : les outils que le modèle attache (voir **[Outils](/docs/admin/tools)**).
 - **Connaissances** : combien de sources de connaissances il s'attend à connecter.
 - **Workflows** : s'il vient avec un workflow attaché.
-- Si le modèle active le **routage** ou l'**orchestration** (voir l'onglet Agent à agent dans **[Agents](/docs/admin/agents)**).
+- Si le modèle active le **routage** ou l'**orchestration** (voir l'onglet Agent à agent dans **[Agents](/docs/admin/manage-agents)**).
 
 ## Dépendances
 
@@ -28,8 +28,8 @@ Certains modèles ont besoin d'une configuration préalable pour fonctionner cor
 
 1. Cliquez sur une carte de modèle pour ouvrir l'aperçu.
 2. Renseignez le **Slug** (verrouillé à une valeur fixe pour les types d'agent singleton), le **Nom** et la **Description**. Ces valeurs reprennent par défaut celles du modèle mais peuvent être modifiées.
-3. Cliquez sur **Ajouter l'agent**. Cela crée l'agent et vous redirige vers son panneau de configuration dans **[Agents](/docs/admin/agents)**, où vous pouvez tout ajuster avant de publier.
+3. Cliquez sur **Ajouter l'agent**. Cela crée l'agent et vous redirige vers son panneau de configuration dans **[Agents](/docs/admin/manage-agents)**, où vous pouvez tout ajuster avant de publier.
 
 ## Étape suivante
 
-Un modèle déployé est un brouillon comme n'importe quel autre agent. Vérifiez-le dans **[Agents](/docs/admin/agents)**, connectez les connaissances nécessaires, puis publiez-le.
+Un modèle déployé est un brouillon comme n'importe quel autre agent. Vérifiez-le dans **[Agents](/docs/admin/manage-agents)**, connectez les connaissances nécessaires, puis publiez-le.

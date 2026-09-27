@@ -70,4 +70,4 @@ The trash icon on the workflow list warns you if any agents are still attached, 
 
 ## Next step
 
-Attach the workflow to an **[Agent](/docs/admin/agents)** from that agent's Workflow tab.
+Attach the workflow to an **[Agent](/docs/admin/manage-agents)** from that agent's Workflow tab.

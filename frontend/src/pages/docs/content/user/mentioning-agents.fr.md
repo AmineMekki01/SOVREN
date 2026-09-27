@@ -16,7 +16,7 @@ Dans la zone de message, tapez **@** (ou cliquez sur l'icône @) pour ouvrir une
 
 Choisir un agent affiche une puce amovible au-dessus de la zone de message, `@nom-agent` avec un X. Cela « force » ce message, et tous les messages suivants, vers cet agent, sans changer l'agent par défaut de l'ensemble de la conversation. Cliquez sur le X de la puce pour retirer cette override et revenir à l'agent par défaut.
 
-C'est utile quand un agent a le **routage** activé et peut transférer entre agents liés (voir comment cela se configure dans le guide admin [Agents](/docs/admin/agents)). Mentionner permet d'aller directement à celui que vous voulez au lieu d'attendre un transfert.
+C'est utile quand un agent a le **routage** activé et peut transférer entre agents liés (voir comment cela se configure dans le guide admin [Agents](/docs/admin/manage-agents)). Mentionner permet d'aller directement à celui que vous voulez au lieu d'attendre un transfert.
 
 ## Étape suivante
 

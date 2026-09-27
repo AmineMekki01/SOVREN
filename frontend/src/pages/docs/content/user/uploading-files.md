@@ -12,7 +12,7 @@ If the agent you are talking to allows it, a paperclip icon appears in the messa
 
 Picked files show as removable chips, with their filename, above the message box before you send. They are uploaded alongside your message text when you hit send, and the agent can read their content as part of answering your question, the same way it reads from a knowledge source.
 
-If you do not see the paperclip icon, either uploads are not enabled for your workspace, or this particular agent has uploads turned off. An admin controls both. See [Upload Settings](/docs/admin/upload-settings) and the Knowledge tab in [Agents](/docs/admin/agents).
+If you do not see the paperclip icon, either uploads are not enabled for your workspace, or this particular agent has uploads turned off. An admin controls both. See [Upload Settings](/docs/admin/upload-settings) and the Knowledge tab in [Agents](/docs/admin/manage-agents).
 
 ## Next step
 

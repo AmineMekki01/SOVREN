@@ -35,7 +35,7 @@ Tools render as a searchable card grid. Search matches name, slug, description, 
 
 ## Attaching a tool to an agent
 
-This page only defines tools. It does not attach them to anything. To give an agent access to a tool, open that agent (see **[Agents](/docs/admin/agents)**) and use its **Tools** tab, which has its own search-and-add picker over this catalog.
+This page only defines tools. It does not attach them to anything. To give an agent access to a tool, open that agent (see **[Agents](/docs/admin/manage-agents)**) and use its **Tools** tab, which has its own search-and-add picker over this catalog.
 
 ## Example: a scoped Snowflake tool
 
@@ -54,4 +54,4 @@ The result is a tool an agent can use to answer real business questions from liv
 
 ## Next step
 
-Once your tools exist, either build a **[Workflow](/docs/admin/workflows)** that uses them in a fixed sequence, or attach them directly to an **[Agent](/docs/admin/agents)** for free-form use.
+Once your tools exist, either build a **[Workflow](/docs/admin/workflows)** that uses them in a fixed sequence, or attach them directly to an **[Agent](/docs/admin/manage-agents)** for free-form use.

@@ -43,4 +43,4 @@ L'icône crayon renomme une source sur place. L'icône corbeille ouvre une confi
 
 ## Étape suivante
 
-Attachez la source à un agent depuis l'onglet **Connaissances** de cet agent. Voir **[Agents](/docs/admin/agents)**.
+Attachez la source à un agent depuis l'onglet **Connaissances** de cet agent. Voir **[Agents](/docs/admin/manage-agents)**.

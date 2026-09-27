@@ -9,7 +9,7 @@ Chaque clé est limitée à un seul agent. Une clé pour l'agent RH ne peut pas 
 ## Créer une clé
 
 1. Allez dans **Clés API** dans la barre latérale d'administration (sous **Intégrations**) et cliquez sur **Ajouter une clé**.
-2. Choisissez un agent **publié** dans la liste déroulante. Seuls les agents publiés apparaissent ; si celui que vous voulez manque, publiez-le d'abord depuis **[Agents](/docs/admin/agents)**.
+2. Choisissez un agent **publié** dans la liste déroulante. Seuls les agents publiés apparaissent ; si celui que vous voulez manque, publiez-le d'abord depuis **[Agents](/docs/admin/manage-agents)**.
 3. Donnez à la clé une **étiquette** qui décrit où elle sera utilisée, par exemple `Bot Slack` ou `Pipeline CI`.
 4. Cliquez sur **Créer la clé**.
 

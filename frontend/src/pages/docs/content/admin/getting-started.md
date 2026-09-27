@@ -9,7 +9,7 @@ This guide walks through setting up the platform, from an empty tenant to a work
 5. **[Skills](/docs/admin/skills)** (optional): write shared, reusable procedures agents can follow, on top of what tools and knowledge already give them.
 6. **[Workflows](/docs/admin/workflows)** (optional): build a multi-step procedure visually, for when an agent needs to follow a fixed sequence instead of reasoning freely.
 7. **[LLM Models](/docs/admin/llm-models)**: pick the sovereignty profile (which models are allowed at all) and tracing mode for the tenant.
-8. **[Agents](/docs/admin/agents)**: create the agent itself. Pick a model, write its system prompt, attach the knowledge sources, tools, and workflow from the steps above, then publish it. Or skip straight to a working agent with **[Agent Templates](/docs/admin/agent-templates)**, a ready-made configuration for common roles that you can adjust afterward.
+8. **[Agents](/docs/admin/manage-agents)**: create the agent itself. Pick a model, write its system prompt, attach the knowledge sources, tools, and workflow from the steps above, then publish it. Or skip straight to a working agent with **[Agent Templates](/docs/admin/agent-templates)**, a ready-made configuration for common roles that you can adjust afterward.
 9. **[Users and Single Sign-On](/docs/admin/users-and-sso)**: invite your team and, if needed, configure SSO so they can log in with your identity provider.
 10. **[Upload Settings](/docs/admin/upload-settings)**: turn on file uploads in chat and pick where uploaded files are stored.
 11. **[Agent API Keys](/docs/admin/api-keys)** (optional): expose a published agent to external systems (Slack bot, CI pipeline, MCP client) via a per-agent API key.

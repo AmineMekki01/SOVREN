@@ -1,6 +1,6 @@
 # Modèles LLM
 
-Cette page contrôle la politique de modèles à l'échelle du tenant : quels modèles sont autorisés, et comment les conversations sont tracées. Ce n'est pas ici que vous choisissez le modèle d'un agent précis. Cela se fait individuellement lors de la création ou de la modification d'un [agent](/docs/admin/agents).
+Cette page contrôle la politique de modèles à l'échelle du tenant : quels modèles sont autorisés, et comment les conversations sont tracées. Ce n'est pas ici que vous choisissez le modèle d'un agent précis. Cela se fait individuellement lors de la création ou de la modification d'un [agent](/docs/admin/manage-agents).
 
 ## Onglet Paramètres
 
@@ -31,4 +31,4 @@ Un tableau de référence en lecture seule de chaque modèle disponible pour le 
 
 ## Étape suivante
 
-Un profil de souveraineté choisi, allez créer ou modifier un **[Agent](/docs/admin/agents)** et choisissez son modèle précis dans la liste désormais filtrée.
+Un profil de souveraineté choisi, allez créer ou modifier un **[Agent](/docs/admin/manage-agents)** et choisissez son modèle précis dans la liste désormais filtrée.

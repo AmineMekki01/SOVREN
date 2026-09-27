@@ -1,6 +1,6 @@
 # Compétences
 
-Une compétence est une procédure écrite, un ensemble d'instructions au format `skill.md`, qu'un agent peut lire et suivre. Cette page gère la **bibliothèque de compétences partagée** : les compétences que tout agent peut utiliser. Chaque agent a aussi son propre onglet **Compétences** (voir **[Agents](/docs/admin/agents)**) où vous attachez des compétences spécifiques à l'agent ou parcourez cette bibliothèque partagée pour en réutiliser une.
+Une compétence est une procédure écrite, un ensemble d'instructions au format `skill.md`, qu'un agent peut lire et suivre. Cette page gère la **bibliothèque de compétences partagée** : les compétences que tout agent peut utiliser. Chaque agent a aussi son propre onglet **Compétences** (voir **[Agents](/docs/admin/manage-agents)**) où vous attachez des compétences spécifiques à l'agent ou parcourez cette bibliothèque partagée pour en réutiliser une.
 
 Utilisez une compétence partagée quand plusieurs agents doivent suivre la même procédure. Utilisez une compétence spécifique à un agent quand elle ne s'applique qu'à celui-là.
 
@@ -19,4 +19,4 @@ Une compétence peut être **désactivée** sans être supprimée. Une compéten
 
 ## Étape suivante
 
-Attachez une compétence partagée à un agent depuis l'onglet **Compétences** de cet agent dans **[Agents](/docs/admin/agents)**.
+Attachez une compétence partagée à un agent depuis l'onglet **Compétences** de cet agent dans **[Agents](/docs/admin/manage-agents)**.

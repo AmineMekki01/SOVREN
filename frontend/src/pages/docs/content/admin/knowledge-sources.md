@@ -43,4 +43,4 @@ The pencil icon renames a source in place. The trash icon opens a confirmation b
 
 ## Next step
 
-Attach the source to an agent from that agent's **Knowledge** tab. See **[Agents](/docs/admin/agents)**.
+Attach the source to an agent from that agent's **Knowledge** tab. See **[Agents](/docs/admin/manage-agents)**.

@@ -1,6 +1,6 @@
 # Paramètres de téléversement
 
-Cette page contrôle si les utilisateurs finaux peuvent joindre des fichiers à un message de chat, et où ces fichiers sont stockés. C'est un paramètre global par tenant, pas par agent, même si un agent peut individuellement désactiver les téléversements pour lui-même dans son propre onglet Connaissances. Voir [Agents](/docs/admin/agents).
+Cette page contrôle si les utilisateurs finaux peuvent joindre des fichiers à un message de chat, et où ces fichiers sont stockés. C'est un paramètre global par tenant, pas par agent, même si un agent peut individuellement désactiver les téléversements pour lui-même dans son propre onglet Connaissances. Voir [Agents](/docs/admin/manage-agents).
 
 ## Prérequis
 

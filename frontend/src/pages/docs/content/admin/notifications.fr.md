@@ -16,4 +16,4 @@ Sous le formulaire d'annonce, une liste paginée montre les notifications adress
 
 ## Étape suivante
 
-Pour rendre un agent nouvellement publié visible aux utilisateurs finaux et les notifier, utilisez l'onglet **Déploiement** dans **[Agents](/docs/admin/agents)**, qui a son propre raccourci « Envoyer une annonce ».
+Pour rendre un agent nouvellement publié visible aux utilisateurs finaux et les notifier, utilisez l'onglet **Déploiement** dans **[Agents](/docs/admin/manage-agents)**, qui a son propre raccourci « Envoyer une annonce ».

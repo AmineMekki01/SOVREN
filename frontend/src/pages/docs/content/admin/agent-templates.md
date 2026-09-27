@@ -1,6 +1,6 @@
 # Agent Templates
 
-Templates are a faster path to a working agent than building one from scratch. Each template is a ready-made configuration (model, system prompt, tools, and sometimes a workflow) for a common role like a finance assistant or an IT helpdesk bot. Deploying a template creates a real, editable agent, the same as one you build by hand from **[Agents](/docs/admin/agents)**.
+Templates are a faster path to a working agent than building one from scratch. Each template is a ready-made configuration (model, system prompt, tools, and sometimes a workflow) for a common role like a finance assistant or an IT helpdesk bot. Deploying a template creates a real, editable agent, the same as one you build by hand from **[Agents](/docs/admin/manage-agents)**.
 
 ## Browsing templates
 
@@ -14,7 +14,7 @@ The preview panel shows what the template actually includes before you deploy it
 - **Tools**: any tools the template attaches (see **[Tools](/docs/admin/tools)**).
 - **Knowledge**: how many knowledge sources it expects to connect.
 - **Workflows**: whether it comes with a workflow attached.
-- Whether it enables **routing** or **orchestration** (see the Agent to Agent tab in **[Agents](/docs/admin/agents)**).
+- Whether it enables **routing** or **orchestration** (see the Agent to Agent tab in **[Agents](/docs/admin/manage-agents)**).
 
 ## Dependencies
 
@@ -28,8 +28,8 @@ Some templates need something configured before they will work correctly. The pr
 
 1. Click a template card to open the preview.
 2. Set the **Slug** (locked to a fixed value for singleton agent types), **Name**, and **Description**. These default to the template's own values but can be changed.
-3. Click **Add Agent**. This creates the agent and redirects you to its configuration panel in **[Agents](/docs/admin/agents)**, where you can adjust anything further before publishing.
+3. Click **Add Agent**. This creates the agent and redirects you to its configuration panel in **[Agents](/docs/admin/manage-agents)**, where you can adjust anything further before publishing.
 
 ## Next step
 
-A deployed template is a draft like any other agent. Review it in **[Agents](/docs/admin/agents)**, connect any knowledge it needs, then publish it.
+A deployed template is a draft like any other agent. Review it in **[Agents](/docs/admin/manage-agents)**, connect any knowledge it needs, then publish it.

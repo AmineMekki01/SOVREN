@@ -29,7 +29,7 @@ const MANIFEST: DocMeta[] = [
   { slug: "users-and-sso", section: "admin", group: "adminNav.groupTeam",
     title: { en: "Users & Single Sign-On", fr: "Utilisateurs et authentification unique" },
     description: { en: "Invite your team and configure SSO.", fr: "Invitez votre équipe et configurez le SSO." } },
-  { slug: "agents", section: "admin", group: "adminNav.groupAgentStudio",
+  { slug: "manage-agents", section: "admin", group: "adminNav.groupAgentStudio",
     title: { en: "Agents", fr: "Agents" },
     description: { en: "Create, configure, and publish an agent.", fr: "Créez, configurez et publiez un agent." } },
   { slug: "agent-templates", section: "admin", group: "adminNav.groupAgentStudio",

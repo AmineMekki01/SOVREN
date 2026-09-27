@@ -1,6 +1,6 @@
 # LLM Models
 
-This page controls tenant-wide model policy: which models are allowed at all, and how conversations are traced. It is not where you pick a specific agent's model. That happens individually when you create or edit an [agent](/docs/admin/agents).
+This page controls tenant-wide model policy: which models are allowed at all, and how conversations are traced. It is not where you pick a specific agent's model. That happens individually when you create or edit an [agent](/docs/admin/manage-agents).
 
 ## Settings tab
 
@@ -31,4 +31,4 @@ A read-only reference table of every model available to the tenant: jurisdiction
 
 ## Next step
 
-With a sovereignty profile chosen, go create or edit an **[Agent](/docs/admin/agents)** and pick its specific model from the now-filtered list.
+With a sovereignty profile chosen, go create or edit an **[Agent](/docs/admin/manage-agents)** and pick its specific model from the now-filtered list.

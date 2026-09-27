@@ -70,4 +70,4 @@ L'icône corbeille sur la liste des workflows vous avertit si des agents y sont 
 
 ## Étape suivante
 
-Attachez le workflow à un **[Agent](/docs/admin/agents)** depuis l'onglet Workflow de cet agent.
+Attachez le workflow à un **[Agent](/docs/admin/manage-agents)** depuis l'onglet Workflow de cet agent.

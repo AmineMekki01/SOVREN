@@ -16,4 +16,4 @@ Below the announcement form, a paginated list shows notifications addressed to a
 
 ## Next step
 
-To make a newly published agent visible to end-users and notify them, use the **Deploy** tab in **[Agents](/docs/admin/agents)**, which has its own "Send Announcement" shortcut.
+To make a newly published agent visible to end-users and notify them, use the **Deploy** tab in **[Agents](/docs/admin/manage-agents)**, which has its own "Send Announcement" shortcut.

@@ -1,6 +1,6 @@
 # Upload Settings
 
-This page controls whether end-users can attach files to a chat message, and where those files are stored. It is one global setting per tenant, not per-agent, though an agent can still individually disable uploads for itself in its own Knowledge tab. See [Agents](/docs/admin/agents).
+This page controls whether end-users can attach files to a chat message, and where those files are stored. It is one global setting per tenant, not per-agent, though an agent can still individually disable uploads for itself in its own Knowledge tab. See [Agents](/docs/admin/manage-agents).
 
 ## Prerequisites
 

@@ -16,7 +16,7 @@ Inside the message box, type **@** (or click the @ icon) to open a suggestion li
 
 Picking an agent shows a removable chip above the message box, `@agent-name` with an X. This "forces" that message, and every message after it, to that agent, without changing the conversation's overall default agent. Click the X on the chip to clear the override and go back to the default agent.
 
-This is useful when an agent has **routing** enabled and can hand off between related agents (see how that is configured in the [Agents](/docs/admin/agents) admin guide). Mentioning lets you jump straight to the one you want instead of waiting for a handoff.
+This is useful when an agent has **routing** enabled and can hand off between related agents (see how that is configured in the [Agents](/docs/admin/manage-agents) admin guide). Mentioning lets you jump straight to the one you want instead of waiting for a handoff.
 
 ## Next step
 

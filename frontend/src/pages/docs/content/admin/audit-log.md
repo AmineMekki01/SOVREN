@@ -4,7 +4,7 @@ A record of sensitive admin actions across your tenant: who did what, and when. 
 
 ## What gets logged
 
-Actions like creating, rotating, or deleting a [secret](/docs/admin/secrets), creating or deleting a [connector](/docs/admin/connectors), and publishing an [agent](/docs/admin/agents). Each entry records the actor's email, the action (a fixed code like `secret.rotate` or `agent.publish`), the target type and ID, and a timestamp.
+Actions like creating, rotating, or deleting a [secret](/docs/admin/secrets), creating or deleting a [connector](/docs/admin/connectors), and publishing an [agent](/docs/admin/manage-agents). Each entry records the actor's email, the action (a fixed code like `secret.rotate` or `agent.publish`), the target type and ID, and a timestamp.
 
 ## Filtering
 

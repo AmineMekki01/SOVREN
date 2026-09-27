@@ -1,6 +1,6 @@
 # Skills
 
-A skill is a written procedure, a `skill.md` style set of instructions, that an agent can read and follow. This page manages the **shared skill library**: skills any agent can pull in. Each agent also has its own **Skills** tab (see **[Agents](/docs/admin/agents)**) where you attach agent-specific skills or browse this shared library to reuse one.
+A skill is a written procedure, a `skill.md` style set of instructions, that an agent can read and follow. This page manages the **shared skill library**: skills any agent can pull in. Each agent also has its own **Skills** tab (see **[Agents](/docs/admin/manage-agents)**) where you attach agent-specific skills or browse this shared library to reuse one.
 
 Use a shared skill when more than one agent should follow the same procedure. Use an agent-specific skill when it only applies to that one agent.
 
@@ -19,4 +19,4 @@ A skill can be **disabled** without deleting it. A disabled skill stays in the l
 
 ## Next step
 
-Attach a shared skill to an agent from that agent's **Skills** tab in **[Agents](/docs/admin/agents)**.
+Attach a shared skill to an agent from that agent's **Skills** tab in **[Agents](/docs/admin/manage-agents)**.

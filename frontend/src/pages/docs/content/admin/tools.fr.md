@@ -35,7 +35,7 @@ Les outils s'affichent comme une grille de cartes avec recherche. La recherche p
 
 ## Attacher un outil à un agent
 
-Cette page ne fait que définir des outils. Elle ne les attache à rien. Pour donner à un agent l'accès à un outil, ouvrez cet agent (voir **[Agents](/docs/admin/agents)**) et utilisez son onglet **Outils**, qui a son propre sélecteur avec recherche sur ce catalogue.
+Cette page ne fait que définir des outils. Elle ne les attache à rien. Pour donner à un agent l'accès à un outil, ouvrez cet agent (voir **[Agents](/docs/admin/manage-agents)**) et utilisez son onglet **Outils**, qui a son propre sélecteur avec recherche sur ce catalogue.
 
 ## Exemple : un outil Snowflake restreint
 
@@ -54,4 +54,4 @@ Le résultat est un outil qu'un agent peut utiliser pour répondre à de vraies 
 
 ## Étape suivante
 
-Une fois vos outils créés, construisez soit un **[Workflow](/docs/admin/workflows)** qui les utilise dans une séquence fixe, soit attachez-les directement à un **[Agent](/docs/admin/agents)** pour un usage libre.
+Une fois vos outils créés, construisez soit un **[Workflow](/docs/admin/workflows)** qui les utilise dans une séquence fixe, soit attachez-les directement à un **[Agent](/docs/admin/manage-agents)** pour un usage libre.
