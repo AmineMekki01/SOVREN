@@ -29,8 +29,8 @@ from app.domains.agents.catalogue import (
 )
 from app.domains.agents.content import as_text
 from app.domains.agents.context import (
-    auto_select_mode,
     get_mode_profile,
+    resolve_effective_mode,
     resolve_runtime_context_window,
     trim_history,
 )
@@ -51,12 +51,14 @@ from app.domains.agents.services.sandbox_client import (
     resolve_s3_upload_client,
 )
 from app.domains.agents.citations import apply_citation_registry
-from app.domains.agents.tools import _retrieve_and_format, detect_prompt_injection
+from app.domains.agents.tools import _retrieve_and_format, detect_prompt_injection, search_history
+from app.domains.knowledge.rag import MAX_CHUNK_TOKENS
 from app.domains.agents.tools_snowflake import make_snowflake_definition_tools, make_snowflake_tools
 from app.domains.agents.tools_analysis import run_execute_code
 from app.core.tracing import (
     llm_callbacks,
     new_langfuse_handler,
+    record_mode_resolution,
     record_retrieval_source_policy,
     reset_trace_handler,
     score_injection_heuristic,
@@ -94,6 +96,14 @@ Use the available data source based on the user's question, without requiring th
 """
 
 _MODE_REASONING_EFFORT: dict[str, str] = {"quick": "low", "mid": "medium", "deep": "high"}
+
+_HISTORY_RECALL_HINT = (
+    "\n\nEarlier turns exist beyond what is shown above. To recover exact "
+    "wording or details from older messages, call the search_history tool "
+    "with a short keyword query."
+)
+_SEARCH_HISTORY_MAX_RESULTS = 5
+_SEARCH_HISTORY_SNIPPET_CHARS = 2_000
 
 CHAT_AGENT_SLUG = "chat"
 
@@ -284,14 +294,23 @@ def _build_standard_agent_node(
         prompt = prompt + _SNOWFLAKE_USAGE_GUARD
 
     async def node(state: AgentState) -> dict:
-        mode = state.get("mode") or "auto"
-        profile = get_mode_profile(mode)
+        requested_mode = state.get("mode") or "auto"
 
         last_user_msg = ""
         for m in reversed(state["messages"]):
             if getattr(m, "type", None) == "human" or getattr(m, "role", None) == "user":
                 last_user_msg = as_text(getattr(m, "content", ""))
                 break
+
+        effective_mode = state.get("effective_mode") or resolve_effective_mode(
+            requested_mode, last_user_msg
+        )
+        if effective_mode != requested_mode:
+            logger.info(
+                "Auto-resolved mode=%s->%s agent=%s (query_len=%d)",
+                requested_mode, effective_mode, spec.slug, len(last_user_msg),
+            )
+        profile = get_mode_profile(effective_mode)
 
         dynamic_prompt = prompt
         if agent_type == "data_analysis" and _requests_visuals(last_user_msg):
@@ -395,14 +414,7 @@ def _build_standard_agent_node(
             )
             effective_window = await resolve_runtime_context_window(effective_model_name)
 
-        system_msg = SystemMessage(content=dynamic_prompt)
-        system_tokens = effective_llm.get_num_tokens(system_msg.content or "")
-
-        if mode == "auto":
-            mode = auto_select_mode(last_user_msg)
-            logger.info("Auto-selected mode=%s (query_len=%d)", mode, len(last_user_msg))
-
-        _effort = _MODE_REASONING_EFFORT.get(mode)
+        _effort = _MODE_REASONING_EFFORT.get(effective_mode)
         _effective_entry = get_entry(effective_model_name)
         if _effort and _effective_entry is not None and _effective_entry.supports_reasoning_effort:
             effective_llm = get_chat_model(effective_model_name, reasoning_effort=_effort)
@@ -411,34 +423,33 @@ def _build_standard_agent_node(
             )
             logger.info(
                 "Agent[%s] mode=%s -> reasoning_effort=%s on %s",
-                spec.slug, mode, _effort, effective_model_name,
+                spec.slug, effective_mode, _effort, effective_model_name,
             )
 
         mode_suffix = ""
-        if mode == "quick":
+        if effective_mode == "quick":
             mode_suffix = (
                 "\n\nProvide a quick, concise answer. "
                 "Use only the most relevant sources and keep citations minimal."
             )
-        elif mode == "mid":
+        elif effective_mode == "mid":
             mode_suffix = (
                 "\n\nProvide a balanced, well-reasoned answer. "
                 "Use available sources and cite where relevant."
             )
-        elif mode == "deep":
+        elif effective_mode == "deep":
             mode_suffix = (
                 "\n\nThink step-by-step. Analyze deeply, verify against sources, and cite. "
                 "If the first search is insufficient, use the search tool again before answering."
             )
-        if mode_suffix:
-            system_msg = SystemMessage(content=dynamic_prompt + mode_suffix)
-            system_tokens = effective_llm.get_num_tokens(system_msg.content or "")
+
+        system_msg = SystemMessage(content=dynamic_prompt + mode_suffix)
+        system_tokens = effective_llm.get_num_tokens(system_msg.content or "")
 
         retrieval_tokens = 0
         history_budget = profile.history_budget_after(
             effective_window, system_tokens, retrieval_tokens
         )
-
         trimmed_history = trim_history(state["messages"], history_budget, effective_llm)
 
         conv_id_raw = state.get("conversation_id")
@@ -456,14 +467,45 @@ def _build_standard_agent_node(
             system_msg = SystemMessage(
                 content=system_msg.content
                 + f"\n\n## Earlier in this conversation\n{history_summary}"
+                + _HISTORY_RECALL_HINT
             )
+            system_tokens = effective_llm.get_num_tokens(system_msg.content or "")
+            history_budget = profile.history_budget_after(
+                effective_window, system_tokens, retrieval_tokens
+            )
+            trimmed_history = trim_history(trimmed_history, history_budget, effective_llm)
+
+        folded_count = len(state["messages"]) - len(trimmed_history)
+        if folded_count > 0:
+            effective_tools_llm = effective_llm.bind_tools(
+                [*agent_tools, search_history]
+            )
+
+        context_overrun = history_budget <= 0
+        if context_overrun:
+            logger.warning(
+                "Agent[%s] context overrun: system=%d retrieval=%d reserve=%d window=%d; "
+                "history reduced to the last user message",
+                spec.slug, system_tokens, retrieval_tokens,
+                profile.effective_limits(effective_window)["response"], effective_window,
+            )
+
+        record_mode_resolution(
+            state.get("trace_id"),
+            requested_mode=requested_mode,
+            effective_mode=effective_mode,
+            model=effective_model_name,
+            context_window=effective_window,
+            history_budget=history_budget,
+            context_overrun=context_overrun,
+        )
 
         messages = [system_msg]
         messages.extend(trimmed_history)
 
         logger.info(
             "mode=%s agent=%s model=%s window=%s history=%d->%d sys=%d ctx=%d hist_budget=%d step=%s",
-            mode, spec.slug, effective_model_name, effective_window,
+            effective_mode, spec.slug, effective_model_name, effective_window,
             len(state["messages"]), len(trimmed_history),
             system_tokens, retrieval_tokens, history_budget,
             state.get("step_count", 0),
@@ -488,7 +530,9 @@ def _build_standard_agent_node(
             "response_text": clean_citations(raw_text),
             "sources": state.get("sources"),
             "step_count": (state.get("step_count") or 0) + 1,
-            "mode": mode,
+            "mode": effective_mode,
+            "effective_mode": effective_mode,
+            "retrieval_budget": profile.effective_limits(effective_window)["retrieval"],
         }
 
         orchestrator = state.get("orchestrator_agent")
@@ -605,7 +649,7 @@ def make_agent_node(
                 "response_text": report_text,
                 "sources": dr_sources if dr_sources else state.get("sources"),
                 "step_count": (state.get("step_count") or 0) + 1,
-                "mode": state.get("mode") or "auto",
+                "mode": state.get("effective_mode") or state.get("mode") or "auto",
             }
 
         _deep_research_node.__name__ = f"{spec.slug}_deep_research"
@@ -642,7 +686,7 @@ def make_agent_node(
                 "response_text": summary,
                 "messages": [AIMessage(content=summary)],
                 "step_count": (state.get("step_count") or 0) + 1,
-                "mode": state.get("mode") or "auto",
+                "mode": state.get("effective_mode") or state.get("mode") or "auto",
             }
 
         _legal_review_node.__name__ = f"legal_review_{spec.slug}"
@@ -984,11 +1028,18 @@ def make_tools_node(
                     len(query), len(expanded_query), expanded_query != query,
                 )
                 record_retrieval_source_policy(trace_id, allowed_source_ids)
+
+                top_k = cfg.get("retrieval_top_k", 5)
+                budget = top_k * MAX_CHUNK_TOKENS
+                mode_budget = state.get("retrieval_budget")
+                if mode_budget:
+                    budget = min(budget, mode_budget)
                 text, sources = await _retrieve_and_format(
                     expanded_query,
                     source_ids=allowed_source_ids,
-                    top_k=cfg.get("retrieval_top_k", 5),
+                    top_k=top_k,
                     citation_registry=citation_registry,
+                    budget=budget,
                 )
                 parsed = {"text": text, "sources": sources}
 
@@ -1098,6 +1149,55 @@ def make_tools_node(
                 except RuntimeError as exc:
                     outcome["result"] = f"Execution failed: {exc}"
 
+        async def _handle_search_history(args: dict, outcome: dict) -> None:
+            """Full-text search over the conversation's persisted messages.
+
+            The agent node only binds this tool when turns were folded out of
+            the prompt window; the model uses it to recover exact wording the
+            rolling summary compressed away.
+            """
+            query = (args.get("query") or "").strip()[:200]
+            conv_raw = state.get("conversation_id")
+            conv_id: uuid.UUID | None = None
+            try:
+                conv_id = uuid.UUID(str(conv_raw)) if conv_raw else None
+            except ValueError:
+                pass
+            if not query or conv_id is None:
+                outcome["result"] = "No earlier conversation history is available to search."
+                return
+
+            from sqlalchemy import select
+
+            from app.core.tenant_context import get_current_tenant
+            from app.db.session import tenant_scoped_session
+            from app.models import Message
+
+            pattern = "%" + re.sub(r"([%_\\])", r"\\\1", query) + "%"
+            filters = [
+                Message.conversation_id == conv_id,
+                Message.content.ilike(pattern, escape="\\"),
+            ]
+            tenant_id = get_current_tenant()
+            if tenant_id is not None:
+                filters.append(Message.tenant_id == tenant_id)
+            async with tenant_scoped_session() as session:
+                rows = (
+                    await session.scalars(
+                        select(Message)
+                        .where(*filters)
+                        .order_by(Message.created_at)
+                        .limit(_SEARCH_HISTORY_MAX_RESULTS)
+                    )
+                ).all()
+            if not rows:
+                outcome["result"] = "No earlier messages matched that query."
+                return
+            outcome["result"] = "\n\n---\n\n".join(
+                f"[{m.created_at:%Y-%m-%d %H:%M}] {m.role}: {m.content[:_SEARCH_HISTORY_SNIPPET_CHARS]}"
+                for m in rows
+            )
+
         builtin_handlers = {
             "retrieve": _handle_retrieve,
             "web_search": _handle_web_search,
@@ -1105,6 +1205,7 @@ def make_tools_node(
             "get_my_jira_tickets": _handle_get_my_jira_tickets,
             "get_jira_ticket": _handle_get_jira_ticket,
             "read_skill": _handle_read_skill,
+            "search_history": _handle_search_history,
         }
 
         async def _dispatch(tc: dict) -> dict:
@@ -1322,7 +1423,7 @@ def _route_from_agent(state: AgentState) -> str:
     if _has_tool_calls(state):
         return "tools"
 
-    mode = state.get("mode") or "auto"
+    mode = state.get("effective_mode") or state.get("mode") or "auto"
 
     if mode == "deep" and not state.get("reflection_done"):
         return "reflect"

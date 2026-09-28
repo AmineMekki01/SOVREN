@@ -145,7 +145,7 @@ async def test_run_legal_review_records_token_usage(monkeypatch):
     mock_model.with_structured_output.return_value = mock_structured_model
 
     record_usage = AsyncMock()
-    monkeypatch.setattr(legal_review_module, "_record_token_usage", record_usage)
+    monkeypatch.setattr(legal_review_module, "record_usage_from_context", record_usage)
 
     with patch("app.domains.agents.legal_review.get_chat_model", return_value=mock_model):
         await run_legal_review(
@@ -159,11 +159,11 @@ async def test_run_legal_review_records_token_usage(monkeypatch):
     await asyncio.sleep(0)
 
     record_usage.assert_called_once_with(
-        user_id="user-123",
+        mock_raw,
+        LegalReviewConfig().review_model,
         agent_slug="legal-1",
-        model=LegalReviewConfig().review_model,
-        input_tokens=3000,
-        output_tokens=500,
+        operation="legal_review",
+        user_id="user-123",
         conversation_id="conv-456",
     )
 
@@ -183,7 +183,7 @@ async def test_run_legal_review_records_usage_even_when_parsing_fails():
 
     record_usage = AsyncMock()
     with patch("app.domains.agents.legal_review.get_chat_model", return_value=mock_model), \
-         patch.object(legal_review_module, "_record_token_usage", record_usage):
+         patch.object(legal_review_module, "record_usage_from_context", record_usage):
         with pytest.raises(ValueError, match="bad json"):
             await run_legal_review(
                 contract_text="Full contract text...",

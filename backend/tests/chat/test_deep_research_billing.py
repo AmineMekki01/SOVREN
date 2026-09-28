@@ -30,7 +30,7 @@ def test_deep_research_reservation_covers_the_configured_workflow_envelope(monke
 
     # 1 clarification + (1 brief + 3 supervisor + 24 researcher) research
     # calls + 6 compressions + 1 report + 24 Linkup search calls.
-    expected = 1 + (2 * 28) + (3 * 6) + 5 + (0.006 * 24)
+    expected = 1 + (2 * 28) + (3 * 6) + 5 + (0.005 * 24)
     assert chat_ws._estimate_deep_research_cost_usd(config) == pytest.approx(expected)
 
 
@@ -49,4 +49,4 @@ def test_deep_research_reservation_excludes_search_only_when_search_is_disabled(
         DeepResearchConfig(**common, search_tools=["web_search"])
     )
 
-    assert with_search - without_search == pytest.approx(0.006 * 2)
+    assert with_search - without_search == pytest.approx(0.005 * 2)

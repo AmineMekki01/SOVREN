@@ -32,7 +32,7 @@ from app.domains.chat.services.credits import (
 from app.core.tracing import new_langfuse_handler, trace_config, trace_url_from_id
 from app.db.celery_session import run_async, tenant_scoped_session
 from app.domains.agents.content import as_text
-from app.domains.agents.context import auto_select_mode
+from app.domains.agents.context import resolve_effective_mode
 from app.domains.agents.graph import CHAT_AGENT_SLUG, build_graph, clean_citations, extract_mention, get_builtin_chat_spec
 from app.domains.agents.runtime import build_graph_config
 from app.domains.agents.services.visibility import agent_allowed, agent_visible
@@ -343,7 +343,7 @@ async def _handle(connector_id: str, event: dict) -> None:
             get_current_tenant(),
             estimate_reservation_eur(
                 agent_spec.default_model,
-                mode=auto_select_mode(llm_content),
+                mode=resolve_effective_mode("auto", llm_content),
                 web_search_calls=int("web_search" in (agent_spec.tools or [])),
             ),
         )

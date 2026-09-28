@@ -131,7 +131,10 @@ class BudgetProfile:
             - retrieval_tokens
             - limits["response"]
         )
-        return max(self.min_history_tokens, min(remaining, limits["history"]))
+        if remaining <= 0:
+            return 0
+        floor = min(self.min_history_tokens, remaining)
+        return max(min(remaining, limits["history"]), floor)
 
 
 # presets for the UI modes
@@ -310,6 +313,18 @@ def auto_select_mode(query: str) -> str:
 
 def get_mode_profile(mode: str | None) -> BudgetProfile:
     return MODE_PROFILES.get(mode or "auto", PROFILE_AUTO)
+
+
+def resolve_effective_mode(mode: str | None, user_message: str) -> str:
+    """Resolve the requested mode to the single effective mode for the turn.
+
+    Explicit modes pass through unchanged; "auto" (or an unknown value)
+    resolves to quick/mid/deep exactly once, so reasoning effort, prompt
+    suffix, budget profile, and reflection all key off the same value.
+    """
+    if mode in MODE_PROFILES and mode != "auto":
+        return mode
+    return auto_select_mode(user_message or "")
 
 
 def clamp_retrieval_context(raw_context: str, retrieval_budget: int) -> str:

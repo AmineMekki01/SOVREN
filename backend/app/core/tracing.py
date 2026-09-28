@@ -288,6 +288,45 @@ def record_retrieval_stats(trace_id: str | None, stats: dict) -> None:
         logger.debug("Failed to record retrieval stats metadata", exc_info=True)
 
 
+def record_mode_resolution(
+    trace_id: str | None,
+    *,
+    requested_mode: str,
+    effective_mode: str,
+    model: str,
+    context_window: int,
+    history_budget: int,
+    context_overrun: bool,
+) -> None:
+    """Attach the resolved reasoning mode and context budget to protected
+    trace metadata, so a reviewer can see which profile actually drove the
+    turn and whether the assembled context had to drop history to fit the
+    model window. Metadata only, never message text.
+    """
+    if not trace_id or get_tracing_mode() == "off":
+        return
+    if not settings.langfuse_public_key or not settings.langfuse_secret_key:
+        return
+    try:
+        from langfuse import Langfuse
+
+        _init_client()
+        Langfuse().create_event(
+            trace_context={"trace_id": trace_id},
+            name="mode_resolution",
+            metadata={
+                "requested_mode": requested_mode,
+                "effective_mode": effective_mode,
+                "model": model,
+                "context_window": context_window,
+                "history_budget": history_budget,
+                "context_overrun": context_overrun,
+            },
+        )
+    except Exception:
+        logger.debug("Failed to record mode resolution metadata", exc_info=True)
+
+
 def trace_url_for(handler) -> str | None:
     """Return a browser-viewable link to the trace this handler just recorded,
     or None if tracing is disabled, the handler never recorded a trace, or no

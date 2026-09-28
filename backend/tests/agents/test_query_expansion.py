@@ -84,6 +84,7 @@ async def test_expand_query_records_token_usage_when_a_workflow_is_running(monke
     record_usage.assert_called_once_with(
         user_id="user-1", agent_slug="hr", model="mistral-small-2603",
         input_tokens=12, output_tokens=5, conversation_id="conv-1",
+        operation="query_expansion",
     )
 
 

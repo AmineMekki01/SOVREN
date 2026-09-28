@@ -12,7 +12,7 @@ from sse_starlette.sse import EventSourceResponse
 from app.domains.agents.citations import unmatched_citation_ranks
 from app.domains.agents.content import as_text
 from app.domains.agents.catalogue import DEFAULT_MODEL, get_entry
-from app.domains.agents.context import auto_select_mode
+from app.domains.agents.context import resolve_effective_mode
 from app.domains.agents.graph import build_graph, clean_citations
 from app.domains.agents.runtime import RuntimeDep
 from app.domains.agents.services.visibility import agent_allowed, agent_visible
@@ -365,7 +365,7 @@ def _make_stream_response(
             ctx_token = set_execution_context(turn_ctx)
             spec = draft_registry.get(agent) or draft_registry.get(entry_agent)
             model_for_estimate = spec.default_model if spec else DEFAULT_MODEL
-            estimate_mode = auto_select_mode(llm_content) if mode == "auto" else mode
+            estimate_mode = resolve_effective_mode(mode, llm_content)
             estimate_eur = estimate_reservation_eur(
                 model_for_estimate,
                 mode=estimate_mode,

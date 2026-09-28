@@ -10,6 +10,7 @@ from langchain_core.tools import InjectedToolArg, tool
 from app.core.execution_context import current_context
 from app.core.tracing import record_retrieval_stats
 from app.domains.agents.citations import rank_for
+from app.domains.agents.context import clamp_retrieval_context
 from app.domains.knowledge.rag import (
     RetrievedChunk,
     RetrievalResult,
@@ -70,6 +71,7 @@ async def _retrieve_and_format(
     source_ids: list[str],
     top_k: int = 5,
     citation_registry: dict[str, int] | None = None,
+    budget: int | None = None,
 ) -> tuple[str, list[dict]]:
     """Retrieve chunks and return both formatted text and structured sources.
 
@@ -81,6 +83,9 @@ async def _retrieve_and_format(
         citation_registry: The turn's source->rank map. Passed in by the
             executor so a source keeps one citation number across several
             searches; None falls back to a fresh per-call registry.
+        budget: Optional token allowance for the formatted output, derived
+            from the turn's resolved mode profile. Applied before the
+            untrusted-content wrapper so boundary markers stay intact.
 
     Returns:
         Tuple of (formatted_text, source_metadata_list)
@@ -139,6 +144,8 @@ async def _retrieve_and_format(
                 "download_url": f"/api/knowledge/documents/{c.source_id}/download",
             })
     formatted = "\n\n---\n\n".join(lines)
+    if budget:
+        formatted = clamp_retrieval_context(formatted, budget)
     return _wrap_untrusted(formatted, "knowledge_base"), sources
 
 
@@ -166,6 +173,24 @@ async def retrieve(
     # this fallback is deny-by-default if the tool is ever invoked directly.
     text, srcs = await _retrieve_and_format(query, source_ids=[])
     return json.dumps({"text": text, "sources": srcs})
+
+
+@tool
+async def search_history(
+    query: Annotated[str, "Short keyword query likely to appear in the wanted message"],
+) -> str:
+    """
+    Search the full text of earlier messages in this conversation that were
+    folded into the history summary. Use when the summary or the user
+    references something from an older turn and the exact wording matters.
+
+    Args:
+        query: keywords likely to appear in the wanted message
+
+    Returns:
+        Matching messages with timestamps and roles, oldest first
+    """
+    return "History search is unavailable outside a conversation turn."
 
 
 @tool
