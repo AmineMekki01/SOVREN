@@ -44,6 +44,8 @@ class ChatAttachment(Base):
 
     extracted_text: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    extraction_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
+
     retention_until: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

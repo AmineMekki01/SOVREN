@@ -1,5 +1,6 @@
 """Chat file upload endpoint."""
 
+import asyncio
 import logging
 import re
 import uuid
@@ -21,6 +22,11 @@ from app.integrations.s3 import get_s3_client as _get_s3_client
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["chat"])
+
+# Files below this size are parsed in a worker thread inside the request so
+# the response can carry the text; anything larger is handed to Celery so a
+# heavy parse never occupies the request path.
+_ASYNC_EXTRACTION_MIN_BYTES = 2 * 1024 * 1024
 
 
 def _sanitize_filename(name: str) -> str:
@@ -95,7 +101,8 @@ async def upload_chat_file(
     elif settings.encryption == "aws:kms":
         extra_args["ServerSideEncryption"] = "aws:kms"
 
-    s3_client.put_object(
+    await asyncio.to_thread(
+        s3_client.put_object,
         Bucket=settings.s3_bucket,
         Key=s3_key,
         Body=content,
@@ -109,11 +116,15 @@ async def upload_chat_file(
         **extra_args,
     )
 
+    extraction_status = "extracting"
     text = ""
-    try:
-        text = await parse_upload(content, file.content_type, file.filename or "")
-    except Exception:
-        logger.exception("Failed to extract text from uploaded file")
+    if len(content) < _ASYNC_EXTRACTION_MIN_BYTES:
+        try:
+            text = await parse_upload(content, file.content_type, file.filename or "")
+            extraction_status = "ready"
+        except Exception:
+            logger.exception("Failed to extract text from uploaded file")
+            extraction_status = "failed"
 
     retention_until = None
     if settings.retention_days > 0:
@@ -129,11 +140,23 @@ async def upload_chat_file(
         s3_bucket=settings.s3_bucket,
         s3_key=s3_key,
         extracted_text=text or None,
+        extraction_status=extraction_status,
         retention_until=retention_until,
     )
     db.add(attachment)
     await db.commit()
     await db.refresh(attachment)
+
+    if extraction_status == "extracting":
+        from app.domains.chat.tasks import extract_attachment_text
+
+        extract_attachment_text.apply_async(
+            kwargs={
+                "attachment_id": str(attachment.id),
+                "tenant_id": str(attachment.tenant_id),
+            },
+            task_id=f"extract-attachment:{attachment.id}",
+        )
 
     from app.domains.usage.services.token_tracker import record_usage
 
@@ -164,5 +187,27 @@ async def upload_chat_file(
         mime_type=attachment.mime_type,
         file_size=attachment.file_size,
         extracted_text=attachment.extracted_text,
+        extraction_status=attachment.extraction_status,
         created_at=attachment.created_at,
     )
+
+
+@router.get("/chat/{conversation_id}/attachments/{attachment_id}", response_model=ChatAttachmentOut)
+async def get_chat_attachment(
+    conversation_id: uuid.UUID,
+    attachment_id: uuid.UUID,
+    user: CurrentUser,
+    db: DbSession,
+):
+    """Poll a single attachment, primarily so the client can watch a large
+    file move from extracting to ready or failed."""
+    await get_owned_conversation(conversation_id, user.id, db)
+    attachment = await db.scalar(
+        select(ChatAttachment).where(
+            ChatAttachment.id == attachment_id,
+            ChatAttachment.conversation_id == conversation_id,
+        )
+    )
+    if attachment is None or attachment.user_id != user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Attachment not found")
+    return ChatAttachmentOut.model_validate(attachment)

@@ -62,6 +62,7 @@ export interface ChatAttachment {
   mime_type: string | null;
   file_size: number;
   extracted_text: string | null;
+  extraction_status?: string | null;
   created_at: string;
 }
 

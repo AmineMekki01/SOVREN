@@ -24,6 +24,7 @@ export type { SourceInfo };
 export interface AttachmentInfo {
   filename: string;
   extractedText?: string | null;
+  extractionStatus?: string | null;
 }
 
 export interface DisplayMessage {
@@ -979,6 +980,12 @@ export default function MessageList({
                             >
                               <Paperclip className="h-3 w-3 text-tertiary" />
                               {att.filename}
+                              {att.extractionStatus === "extracting" && (
+                                <span className="text-white/60">(processing…)</span>
+                              )}
+                              {att.extractionStatus === "failed" && (
+                                <span className="text-red-300">(extraction failed)</span>
+                              )}
                             </span>
                           ))}
                         </div>

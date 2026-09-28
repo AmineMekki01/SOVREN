@@ -330,6 +330,7 @@ async def test_normal_text_page_no_vlm_call():
          patch("app.domains.chat.services.parsers.pymupdf4llm.to_markdown") as mock_to_md, \
          patch("app.domains.chat.services.parsers.describe_image", new_callable=AsyncMock) as mock_vlm:
         mock_open.return_value.close = lambda: None
+        mock_open.return_value.page_count = 1
         mock_to_md.return_value = _fake_chunks(["Normal page text with plenty of content here."])
 
         result = await _parse_pdf(b"fake-pdf-bytes")
@@ -345,6 +346,7 @@ async def test_page_with_embedded_image_gets_described_in_place():
          patch("app.domains.chat.services.parsers.pymupdf4llm.to_markdown") as mock_to_md, \
          patch("app.domains.chat.services.parsers.describe_image", new_callable=AsyncMock) as mock_vlm:
         mock_open.return_value.close = lambda: None
+        mock_open.return_value.page_count = 1
         page_text = f"Before text. {_FAKE_IMG_TAG_1} After text with enough length here."
         mock_to_md.return_value = _fake_chunks([page_text])
         mock_vlm.return_value = "A bar chart showing regional revenue."
@@ -365,6 +367,7 @@ async def test_multiple_images_on_one_page_spliced_in_order():
          patch("app.domains.chat.services.parsers.pymupdf4llm.to_markdown") as mock_to_md, \
          patch("app.domains.chat.services.parsers.describe_image", new_callable=AsyncMock) as mock_vlm:
         mock_open.return_value.close = lambda: None
+        mock_open.return_value.page_count = 1
         page_text = f"Start. {_FAKE_IMG_TAG_1} Middle. {_FAKE_IMG_TAG_2} End with enough length."
         mock_to_md.return_value = _fake_chunks([page_text])
         mock_vlm.side_effect = ["FIRST IMAGE DESC", "SECOND IMAGE DESC"]
@@ -383,6 +386,7 @@ async def test_near_empty_text_page_gets_whole_page_described():
          patch("app.domains.chat.services.parsers.describe_image", new_callable=AsyncMock) as mock_vlm:
         mock_doc = mock_open.return_value
         mock_doc.close = lambda: None
+        mock_doc.page_count = 1
         mock_doc.__getitem__.return_value.get_pixmap.return_value.tobytes.return_value = b"png-bytes"
         mock_to_md.return_value = _fake_chunks([""])
         mock_vlm.return_value = "A scanned invoice showing an amount of 1,800.00 MAD."
@@ -401,6 +405,7 @@ async def test_cap_limits_total_vlm_calls_and_adds_note():
          patch("app.domains.chat.services.parsers.pymupdf4llm.to_markdown") as mock_to_md, \
          patch("app.domains.chat.services.parsers.describe_image", new_callable=AsyncMock) as mock_vlm:
         mock_open.return_value.close = lambda: None
+        mock_open.return_value.page_count = n_pages
         mock_open.return_value.__getitem__.return_value.get_pixmap.return_value.tobytes.return_value = b"png"
         mock_to_md.return_value = _fake_chunks(["" for _ in range(n_pages)])
         mock_vlm.return_value = "description"
@@ -418,6 +423,7 @@ async def test_per_call_failure_degrades_gracefully():
          patch("app.domains.chat.services.parsers.pymupdf4llm.to_markdown") as mock_to_md, \
          patch("app.domains.chat.services.parsers.describe_image", new_callable=AsyncMock) as mock_vlm:
         mock_open.return_value.close = lambda: None
+        mock_open.return_value.page_count = 1
         page_text = f"Text one. {_FAKE_IMG_TAG_1} Text two with enough length in it here."
         mock_to_md.return_value = _fake_chunks([page_text])
         mock_vlm.side_effect = VLMError("boom")

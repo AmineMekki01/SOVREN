@@ -1,8 +1,10 @@
+import asyncio
 import base64
 import csv
 import io
 import logging
 import re
+import zipfile
 from typing import Any
 
 import pymupdf
@@ -18,6 +20,12 @@ MAX_ROWS = 1000
 MAX_ROWS_PER_BATCH = 50
 MAX_COLUMNS = 50
 MAX_VLM_CALLS_PER_DOCUMENT = 20
+MAX_WORKSHEETS = 10
+MAX_SHEET_ROWS = 50_000
+MAX_PDF_PAGES = 400
+MAX_EXPANDED_BYTES = 512 * 1024 * 1024
+MAX_EXPANDED_MEMBERS = 20_000
+MAX_EXTRACTED_CHARS = 2_000_000
 
 _IMG_DATA_URI_RE = re.compile(r"!\[[^\]]*\]\(data:image/([a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=]+)\)")
 
@@ -72,18 +80,18 @@ async def parse_upload(content: bytes, content_type: str | None, filename: str) 
     fn = (filename or "").lower()
 
     if "pdf" in ct or fn.endswith(".pdf"):
-        return await _parse_pdf(content)
+        return _cap_extracted(await _parse_pdf(content))
     if ct.startswith("image/") or fn.endswith((".jpg", ".jpeg", ".png", ".webp")):
         image_mime = ct if ct.startswith("image/") else _guess_image_mime(fn)
         return await _parse_image(content, image_mime)
     if "word" in ct or fn.endswith(".docx") or fn.endswith(".doc"):
-        return _parse_docx(content)
+        return _cap_extracted(await asyncio.to_thread(_parse_docx, content))
     if "presentation" in ct or fn.endswith(".pptx"):
-        return _parse_pptx(content)
+        return _cap_extracted(await asyncio.to_thread(_parse_pptx, content))
     if "csv" in ct or fn.endswith(".csv"):
-        return _parse_csv(content)
+        return _cap_extracted(await asyncio.to_thread(_parse_csv, content))
     if "spreadsheet" in ct or "xlsx" in ct or fn.endswith(".xlsx") or fn.endswith(".xls"):
-        return _parse_xlsx(content)
+        return _cap_extracted(await asyncio.to_thread(_parse_xlsx, content))
     if ct.startswith("text/") or fn.endswith(".txt") or fn.endswith(".md"):
         return content.decode("utf-8", errors="replace")
 
@@ -116,6 +124,41 @@ async def parse_upload_with_metadata(
     return text, meta
 
 
+def _cap_extracted(text: str) -> str:
+    """Bound extracted text so a hostile or degenerate document cannot push an
+    unbounded blob into a message or an embedding batch."""
+    if len(text) <= MAX_EXTRACTED_CHARS:
+        return text
+    logger.warning("Extracted text truncated at %d chars", MAX_EXTRACTED_CHARS)
+    return text[:MAX_EXTRACTED_CHARS] + "\n\n[Content truncated: extraction limit reached]"
+
+
+def _check_archive_budget(content: bytes) -> None:
+    """Reject zip containers whose expanded contents exceed the expansion
+    ceiling before any member is decompressed (DOCX, PPTX and XLSX are all
+    zip files, so a small upload can expand arbitrarily)."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(content)) as zf:
+            infos = zf.infolist()
+            if len(infos) > MAX_EXPANDED_MEMBERS:
+                raise HTTPException(
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    detail="Archive contains too many entries",
+                )
+            if sum(i.file_size for i in infos) > MAX_EXPANDED_BYTES:
+                raise HTTPException(
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    detail="Archive contents exceed the expansion limit",
+                )
+    except zipfile.BadZipFile:
+        pass
+
+
+def _pdf_page_png(doc, index: int) -> bytes:
+    """Render one PDF page to PNG; kept sync so callers can offload it."""
+    return doc[index].get_pixmap().tobytes("png")
+
+
 async def _parse_pdf(content: bytes) -> str:
     """
     Extract text from a PDF file. Uses pymupdf4llm to extract text from PDF files.
@@ -127,7 +170,16 @@ async def _parse_pdf(content: bytes) -> str:
         return content.decode("utf-8", errors="replace")
 
     try:
-        chunks = pymupdf4llm.to_markdown(doc, page_chunks=True, embed_images=True, use_ocr=False)
+        pages = list(range(min(doc.page_count, MAX_PDF_PAGES)))
+        if doc.page_count > MAX_PDF_PAGES:
+            logger.warning(
+                "PDF has %d pages, extracting the first %d", doc.page_count, MAX_PDF_PAGES
+            )
+        chunks = await asyncio.to_thread(
+            lambda: pymupdf4llm.to_markdown(
+                doc, pages=pages, page_chunks=True, embed_images=True, use_ocr=False
+            )
+        )
     except Exception as exc:
         logger.warning("PDF parse failed: %s", exc)
         doc.close()
@@ -145,8 +197,7 @@ async def _parse_pdf(content: bytes) -> str:
                 page_texts.append(text)
                 continue
             calls_used += 1
-            pix = doc[i].get_pixmap()
-            png_bytes = pix.tobytes("png")
+            png_bytes = await asyncio.to_thread(_pdf_page_png, doc, i)
             try:
                 page_texts.append(await describe_image(png_bytes))
             except VLMError as exc:
@@ -231,6 +282,7 @@ def _parse_docx(content: bytes) -> str:
         from docx.table import Table
         from docx.text.paragraph import Paragraph
 
+        _check_archive_budget(content)
         doc = Document(io.BytesIO(content))
         blocks: list[str] = []
         for block in doc.iter_inner_content():
@@ -283,6 +335,7 @@ def _parse_pptx(content: bytes) -> str:
             detail="python-pptx is not installed, cannot parse .pptx files",
         )
 
+    _check_archive_budget(content)
     try:
         prs = Presentation(io.BytesIO(content))
     except Exception as exc:
@@ -366,12 +419,29 @@ def _parse_csv(content: bytes) -> str:
 def _parse_csv_chunks(content: bytes) -> list[str]:
     text = content.decode("utf-8-sig", errors="replace")
     reader = csv.reader(text.splitlines())
-    rows = list(reader)
-    if not rows:
+    try:
+        headers = [h.strip() for h in next(reader)]
+    except StopIteration:
         return []
-    headers = [h.strip() for h in rows[0]]
-    data_rows = rows[1:]
+    data_rows: list[list[str]] = []
+    for row in reader:
+        if len(data_rows) >= MAX_ROWS:
+            break
+        data_rows.append(row)
     return _format_tabular_batches(headers, data_rows)
+
+
+def _capped_rows(ws) -> list[tuple]:
+    """Read a worksheet lazily, stopping at the per-sheet row ceiling so a
+    pathological sheet cannot keep the parser busy on rows we would never
+    format anyway."""
+    rows: list[tuple] = []
+    for row in ws.iter_rows(values_only=True):
+        if len(rows) >= MAX_SHEET_ROWS:
+            logger.warning("Sheet %r truncated at %d rows", ws.title, MAX_SHEET_ROWS)
+            break
+        rows.append(row)
+    return rows
 
 
 def _split_tables(rows: list[tuple]) -> list[list[tuple]]:
@@ -407,10 +477,11 @@ def _parse_xlsx(content: bytes) -> str:
 def _parse_xlsx_chunks(content: bytes) -> list[str]:
     from openpyxl import load_workbook
 
+    _check_archive_budget(content)
     wb = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
     chunks = []
-    for ws in wb.worksheets:
-        rows = list(ws.iter_rows(values_only=True))
+    for ws in wb.worksheets[:MAX_WORKSHEETS]:
+        rows = _capped_rows(ws)
         if not rows:
             continue
         tables = _split_tables(rows)

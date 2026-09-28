@@ -1,5 +1,6 @@
 """Message feedback endpoints."""
 
+import asyncio
 import logging
 import uuid
 
@@ -332,7 +333,8 @@ async def upload_feedback_screenshot(
     elif settings.encryption == "aws:kms":
         extra_args["ServerSideEncryption"] = "aws:kms"
 
-    s3_client.put_object(
+    await asyncio.to_thread(
+        s3_client.put_object,
         Bucket=settings.s3_bucket,
         Key=s3_key,
         Body=content,

@@ -16,6 +16,7 @@ import asyncio
 import logging
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Callable, TypeVar
@@ -69,6 +70,16 @@ DENSE_DIM = EMBED_DIM
 MIN_CHUNK_TOKENS = 800
 MAX_CHUNK_TOKENS = 1100
 MIN_RETRIEVAL_SCORE = 0.1
+
+_SPARSE_EMBED_WORKERS = 2
+_sparse_executor = ThreadPoolExecutor(
+    max_workers=_SPARSE_EMBED_WORKERS, thread_name_prefix="sparse-embed"
+)
+
+
+async def _run_sparse(fn, *args):
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(_sparse_executor, fn, *args)
 
 
 @dataclass(frozen=True, slots=True)
@@ -477,7 +488,7 @@ class RAGService:
             )
 
         dense_vectors = await self.embeddings.aembed_documents(texts)
-        sparse_vectors = await asyncio.to_thread(self._embed_sparse, texts)
+        sparse_vectors = await _run_sparse(self._embed_sparse, texts)
 
         points = []
         for i, text in enumerate(texts):
@@ -559,7 +570,7 @@ class RAGService:
             stage = "embedding"
             dense_query = await self.embeddings.aembed_query(query)
             try:
-                sparse_query = await asyncio.to_thread(self._embed_sparse, [query])
+                sparse_query = await _run_sparse(self._embed_sparse, [query])
             except Exception:
                 logger.warning("Sparse query embedding failed; dense-only search", exc_info=True)
                 sparse_query = None

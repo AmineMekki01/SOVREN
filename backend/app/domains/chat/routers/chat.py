@@ -735,6 +735,33 @@ async def chat_stream(
 
     needs_title = conversation.title is None
 
+    if body.attachment_ids:
+        referenced = (
+            await db.execute(
+                select(ChatAttachment).where(
+                    ChatAttachment.id.in_(body.attachment_ids)
+                )
+            )
+        ).scalars().all()
+        extracting = [a.filename for a in referenced if a.extraction_status == "extracting"]
+        if extracting:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"Still processing: {', '.join(extracting)}. "
+                    "Send again once extraction finishes."
+                ),
+            )
+        failed = [a.filename for a in referenced if a.extraction_status == "failed"]
+        if failed:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=(
+                    f"Could not extract text from: {', '.join(failed)}. "
+                    "Re-upload or send without it."
+                ),
+            )
+
     result = await db.execute(select(AgentSettings))
     user_allowed_slugs = [
         row.slug for row in result.scalars().all() if agent_visible(row, user)

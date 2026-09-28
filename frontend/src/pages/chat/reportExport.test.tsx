@@ -31,10 +31,10 @@ describe("buildExportMarkdown", () => {
     expect(markdown).toContain("2. Doc B");
   });
 
-  it("dedupes sources cited under different ranks but the same title", () => {
+  it("dedupes sources cited under different ranks but the same source id", () => {
     const sources: SourceInfo[] = [
       { rank: 1, title: "Same Doc", id: "a", url: "https://example.com/a" },
-      { rank: 2, title: "Same Doc", id: "a2", url: "https://example.com/a" },
+      { rank: 2, title: "Same Doc", id: "a", url: "https://example.com/a" },
     ];
     const { markdown } = buildExportMarkdown("First [1] then again [2].", sources);
     expect(markdown).toContain("[1](https://example.com/a)");

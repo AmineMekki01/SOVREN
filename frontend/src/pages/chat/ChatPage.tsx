@@ -199,6 +199,7 @@ export default function ChatPage() {
             attachments: m.attachments?.map((att) => ({
               filename: att.filename,
               extractedText: att.extracted_text,
+              extractionStatus: att.extraction_status,
             })),
           }))
         );
@@ -321,7 +322,7 @@ export default function ChatPage() {
     const isDeepResearch = agents.find((a) => a.slug === activeAgentSlug)?.agent_type === "deep_research";
 
     const attachmentIds: string[] = [];
-    const uploadedAttachments: { filename: string; extractedText: string | null }[] = [];
+    const uploadedAttachments: { filename: string; extractedText: string | null; extractionStatus?: string | null }[] = [];
     for (const file of canUpload ? files : []) {
       try {
         const att = await api.uploadChatFile(conversationId, file);
@@ -329,6 +330,7 @@ export default function ChatPage() {
         uploadedAttachments.push({
           filename: att.filename,
           extractedText: att.extracted_text,
+          extractionStatus: att.extraction_status,
         });
       } catch (err: unknown) {
         const detail = err instanceof Error ? err.message : "Upload failed";

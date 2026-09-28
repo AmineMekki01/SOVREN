@@ -65,6 +65,7 @@ class AttachmentOut(BaseModel):
     mime_type: str | None
     file_size: int
     extracted_text: str | None
+    extraction_status: str | None = None
     created_at: datetime
 
 
@@ -184,6 +185,7 @@ class ChatAttachmentOut(BaseModel):
     mime_type: str | None
     file_size: int
     extracted_text: str | None
+    extraction_status: str | None = None
     created_at: datetime
 
 

@@ -1,6 +1,7 @@
 """
 Self-serve endpoints for a user's own conversational data export and erasure.
 """
+import asyncio
 import logging
 from datetime import UTC, datetime
 
@@ -142,7 +143,9 @@ async def clear_my_data(
     for att in list(chat_attachments) + list(feedback_attachments):
         if s3_client:
             try:
-                s3_client.delete_object(Bucket=att.s3_bucket, Key=att.s3_key)
+                await asyncio.to_thread(
+                    s3_client.delete_object, Bucket=att.s3_bucket, Key=att.s3_key
+                )
             except Exception:
                 pass
         await db.delete(att)

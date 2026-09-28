@@ -385,6 +385,7 @@ def upgrade() -> None:
         sa.Column("s3_bucket", sa.String(length=255), nullable=False),
         sa.Column("s3_key", sa.Text(), nullable=False),
         sa.Column("extracted_text", sa.Text(), nullable=True),
+        sa.Column("extraction_status", sa.String(length=20), nullable=True),
         sa.Column("retention_until", sa.DateTime(timezone=True), nullable=True),
         sa.Column(
             "created_at",
