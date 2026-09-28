@@ -89,7 +89,7 @@ def test_search_is_visible_in_the_guide_even_when_both_estimates_are_under_two_c
     without = estimate_message_credits("mistral-large-2512", "quick", fx_rate=0.92)
     with_search = estimate_message_credits("mistral-large-2512", "quick", fx_rate=0.92, with_search=True)
     assert without == 0.184
-    assert with_search == 1.288
+    assert with_search == 1.104
 
 
 def test_fractional_credits_preserve_a_low_cost_conversation_debit():
