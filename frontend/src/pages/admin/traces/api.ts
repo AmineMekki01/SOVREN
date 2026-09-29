@@ -16,7 +16,9 @@ export interface TraceObservation {
   completion_tokens: number | null;
   total_tokens: number | null;
   cost: number | null;
+  cost_credits: number | null;
   parent_observation_id: string | null;
+  metadata: Record<string, unknown> | null;
 }
 
 export interface TraceDetail {
@@ -25,6 +27,7 @@ export interface TraceDetail {
   timestamp: string;
   latency: number | null;
   total_cost: number | null;
+  total_credits: number | null;
   input: unknown | null;
   output: unknown | null;
   observations: TraceObservation[];

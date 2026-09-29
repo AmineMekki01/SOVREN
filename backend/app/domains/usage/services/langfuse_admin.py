@@ -95,37 +95,238 @@ def purge_traces_older_than(days: int | None = None) -> int:
         return 0
 
 
+def _tenant_safe_cost_metadata(metadata):
+    """Tenant-facing cost view: drop provider EUR, expose billed credits.
+
+    The Langfuse events carry our internal provider cost for ops review; the
+    admin trace view is tenant-facing, so it shows what they were billed
+    (credits, 1 = EUR 0.01) and never our cost basis.
+    """
+    if not isinstance(metadata, dict):
+        return metadata
+    from app.core.pricing import CREDIT_VALUE_EUR
+
+    def _convert(d: dict) -> dict:
+        if "billed_cost_eur" not in d and "provider_cost_eur" not in d:
+            return d
+        d = dict(d)
+        d.pop("provider_cost_eur", None)
+        billed = d.get("billed_cost_eur")
+        if isinstance(billed, (int, float)):
+            d["billed_credits"] = round(billed / CREDIT_VALUE_EUR, 3)
+        return d
+
+    meta = _convert(metadata)
+    steps = meta.get("step_details")
+    if isinstance(steps, list):
+        meta = dict(meta)
+        meta["step_details"] = [
+            _convert(s) if isinstance(s, dict) else s for s in steps
+        ]
+    return meta
+
+
+def _usd_to_billed_credits(usd: float | None) -> float | None:
+    """Convert Langfuse's computed provider USD price into billed credits."""
+    if usd is None:
+        return None
+    from app.core.config import settings as _settings
+    from app.core.pricing import COST_MARKUP, CREDIT_VALUE_EUR
+    return round(usd * _settings.usd_to_eur_rate * COST_MARKUP / CREDIT_VALUE_EUR, 3)
+
+
+# Metered operations that belong to a tool call rather than an LLM
+# generation. Their cost events get folded onto the matching tool event.
+_TOOL_OPERATION_NAMES = {
+    "web_search": "web_search",
+    "sandbox_execution": "execute_code",
+}
+
+# Pure routing/plumbing nodes: they carry no information beyond what the
+# surrounding real nodes already show, and their input/output is a whole
+# graph-state dump.
+_PLUMBING_PREFIXES = ("_dispatch_", "_route_")
+_PLUMBING_NAMES = {"__start__", "__end__"}
+
+# Langfuse/SDK internals merged into every observation's metadata. The
+# admin view only wants our own diagnostic keys.
+_METADATA_NOISE_KEYS = {
+    "resourceAttributes", "scope", "ls_integration", "thread_id",
+    "langgraph_step", "langgraph_node", "langgraph_triggers",
+    "langgraph_path", "langgraph_checkpoint_ns", "tenant_id",
+}
+
+
+def _clean_metadata(metadata):
+    """Drop Langfuse/SDK internals from the tenant-facing metadata view."""
+    if not isinstance(metadata, dict):
+        return metadata
+    cleaned = {k: v for k, v in metadata.items() if k not in _METADATA_NOISE_KEYS}
+    return cleaned or None
+
+
+def _is_plumbing(obs) -> bool:
+    name = obs.name or ""
+    return name in _PLUMBING_NAMES or name.startswith(_PLUMBING_PREFIXES)
+
+
+def _compact_tools_io(obs) -> None:
+    """Replace the tools node's whole-state input/output with the calls it
+    ran and the results they produced."""
+    if obs.name != "tools":
+        return
+    if isinstance(obs.input, dict) and isinstance(obs.input.get("messages"), list):
+        calls = []
+        for m in reversed(obs.input["messages"]):
+            if not isinstance(m, dict):
+                continue
+            for tc in m.get("tool_calls") or []:
+                calls.append({"name": tc.get("name"), "args": tc.get("args")})
+            if not calls:
+                for tc in (m.get("additional_kwargs") or {}).get("tool_calls") or []:
+                    fn = tc.get("function") or {}
+                    calls.append({"name": fn.get("name") or tc.get("name"), "args": fn.get("arguments") or tc.get("args")})
+            if calls:
+                break
+        if calls:
+            obs.input = {"tool_calls": calls}
+    if isinstance(obs.output, dict) and isinstance(obs.output.get("messages"), list):
+        results = [
+            {"name": m.get("name"), "content": m.get("content")}
+            for m in obs.output["messages"]
+            if isinstance(m, dict) and m.get("type") == "tool"
+        ]
+        if results:
+            obs.output = {"tool_results": results}
+
+
+def _merge_cost_and_tool_events(
+    observations: list[TraceObservationOut],
+) -> tuple[list[TraceObservationOut], float | None]:
+    """Fold internal ledger/tool events into the nodes they belong to.
+
+    Cost and tool events are emitted from the metering layer, not LangChain,
+    so they arrive as detached root-level rows. This rehomes each tool event
+    under the 'tools' node that ran it and merges cost events into the
+    matching tool event or drops them when the underlying operation already
+    shows its own credits (LLM generations do).
+    """
+    total_credits: float | None = None
+    tool_events: list[TraceObservationOut] = []
+    cost_events: list[TraceObservationOut] = []
+    kept: list[TraceObservationOut] = []
+    spans: list[TraceObservationOut] = []
+
+    for obs in observations:
+        if obs.type == "EVENT" and obs.name == "cost_total":
+            meta = obs.metadata or {}
+            billed = meta.get("billed_credits")
+            if isinstance(billed, (int, float)):
+                total_credits = billed
+            continue
+        if obs.type == "EVENT" and obs.name and obs.name.startswith("cost:"):
+            cost_events.append(obs)
+            continue
+        if obs.type == "EVENT" and obs.name and obs.name.startswith("tool:"):
+            tool_events.append(obs)
+            continue
+        kept.append(obs)
+        if obs.type != "EVENT":
+            spans.append(obs)
+
+    for event in tool_events:
+        containers = [
+            s for s in spans
+            if s.end_time is not None and s.start_time <= event.start_time <= s.end_time
+        ]
+        tool_containers = [s for s in containers if s.name == "tools"]
+        pool = tool_containers or containers
+        container = max(pool, key=lambda s: s.start_time) if pool else None
+        if container is not None:
+            event.parent_observation_id = container.id
+        tool = (event.metadata or {}).get("tool")
+        if tool:
+            event.name = str(tool)
+        kept.append(event)
+
+    remaining = list(tool_events)
+    for cost_event in cost_events:
+        meta = cost_event.metadata or {}
+        billed = meta.get("billed_credits")
+        if not isinstance(billed, (int, float)):
+            continue
+        tool_name = _TOOL_OPERATION_NAMES.get(meta.get("operation"))
+        if tool_name is None:
+            continue
+        match = next(
+            (e for e in remaining if (e.metadata or {}).get("tool") == tool_name),
+            None,
+        )
+        if match is None:
+            continue
+        merged = dict(match.metadata or {})
+        merged["billed_credits"] = round((merged.get("billed_credits") or 0.0) + billed, 3)
+        match.metadata = merged
+        remaining.remove(match)
+
+    for event in tool_events:
+        meta = event.metadata or {}
+        billed = meta.get("billed_credits")
+        if isinstance(billed, (int, float)) and event.parent_observation_id:
+            parent = next((s for s in spans if s.id == event.parent_observation_id), None)
+            if parent is not None:
+                merged = dict(parent.metadata or {})
+                merged["billed_credits"] = round((merged.get("billed_credits") or 0.0) + billed, 3)
+                parent.metadata = merged
+
+    return kept, total_credits
+
+
 def _to_trace_detail_out(trace) -> TraceDetailOut:
-    observations = sorted(trace.observations, key=lambda o: o.start_time)
+    observations = [
+        TraceObservationOut(
+            id=o.id,
+            type=o.type,
+            name=o.name,
+            model=o.model,
+            input=o.input,
+            output=o.output,
+            start_time=o.start_time,
+            end_time=o.end_time,
+            latency=getattr(o, "latency", None),
+            level=o.level,
+            status_message=o.status_message,
+            prompt_tokens=o.usage.input if o.usage else None,
+            completion_tokens=o.usage.output if o.usage else None,
+            total_tokens=o.usage.total if o.usage else None,
+            cost=None,
+            cost_credits=(
+                _usd_to_billed_credits(
+                    getattr(o, "total_price", None) or getattr(o, "calculated_total_cost", None)
+                )
+                if o.type == "GENERATION" else None
+            ),
+            parent_observation_id=o.parent_observation_id,
+            metadata=_tenant_safe_cost_metadata(
+                _clean_metadata(getattr(o, "metadata", None))
+            ),
+        )
+        for o in sorted(trace.observations, key=lambda x: x.start_time)
+    ]
+    observations = [o for o in observations if not _is_plumbing(o)]
+    for obs in observations:
+        _compact_tools_io(obs)
+    observations, total_credits = _merge_cost_and_tool_events(observations)
     return TraceDetailOut(
         id=trace.id,
         name=trace.name,
         timestamp=trace.timestamp,
         latency=trace.latency,
-        total_cost=trace.total_cost,
+        total_cost=None,
+        total_credits=total_credits,
         input=trace.input,
         output=trace.output,
-        observations=[
-            TraceObservationOut(
-                id=o.id,
-                type=o.type,
-                name=o.name,
-                model=o.model,
-                input=o.input,
-                output=o.output,
-                start_time=o.start_time,
-                end_time=o.end_time,
-                latency=getattr(o, "latency", None),
-                level=o.level,
-                status_message=o.status_message,
-                prompt_tokens=o.usage.input if o.usage else None,
-                completion_tokens=o.usage.output if o.usage else None,
-                total_tokens=o.usage.total if o.usage else None,
-                cost=getattr(o, "total_price", None) or getattr(o, "calculated_total_cost", None),
-                parent_observation_id=o.parent_observation_id,
-            )
-            for o in observations
-        ],
+        observations=observations,
     )
 
 

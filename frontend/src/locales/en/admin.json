@@ -637,6 +637,8 @@
     "loadFailed": "Failed to load trace",
     "latency": "Latency",
     "cost": "Cost",
+    "credits": "credits",
+    "metadata": "Metadata",
     "timestamp": "Time",
     "steps": "Steps",
     "tokens": "Tokens",

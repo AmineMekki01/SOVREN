@@ -117,13 +117,17 @@ def test_get_trace_detail_happy_path():
 
     assert detail is not None
     assert detail.id == "trace1"
-    assert detail.total_cost == 0.01
+    # Provider cost in USD is our cost basis; the tenant-facing view only
+    # ever sees billed credits (1 credit = EUR 0.01 after markup).
+    assert detail.total_cost is None
     assert len(detail.observations) == 1
     obs = detail.observations[0]
     assert obs.prompt_tokens == 10
     assert obs.completion_tokens == 20
     assert obs.total_tokens == 30
-    assert obs.cost == 0.002
+    assert obs.cost is None
+    # 0.002 USD * 0.92 EUR/USD * 2 markup / 0.01 EUR per credit
+    assert obs.cost_credits == 0.368
     assert obs.parent_observation_id is None
 
 
@@ -148,6 +152,122 @@ def test_get_trace_detail_sorts_observations_by_start_time():
         detail = get_trace_detail("trace1", tid)
 
     assert [o.id for o in detail.observations] == ["early", "late"]
+
+
+def test_get_trace_detail_does_not_price_spans():
+    """Langfuse aggregates child costs up the tree, so a span's total_price
+    would double-count. Only generations carry a credits chip."""
+    tid = uuid.uuid4()
+    span = _fake_observation(id="span", type="SPAN", name="tools", usage=None, total_price=0.5)
+    client = MagicMock()
+    client.api.trace.get.return_value = _fake_trace(tid, observations=[span])
+    with patch("app.domains.usage.services.langfuse_admin._client", return_value=client):
+        detail = get_trace_detail("trace1", tid)
+
+    assert detail.observations[0].cost_credits is None
+
+
+def test_get_trace_detail_folds_ledger_events_into_nodes():
+    """cost:* and tool:* ledger events must not render as detached rows:
+    tool events nest under the enclosing span, tool costs merge onto them,
+    and cost_total becomes the response's total_credits."""
+    tid = uuid.uuid4()
+    tools_span = _fake_observation(
+        id="tools-span", type="SPAN", name="tools", model=None, usage=None, total_price=None,
+        start_time=datetime(2026, 1, 1, 0, 0, 5, tzinfo=UTC),
+        end_time=datetime(2026, 1, 1, 0, 0, 8, tzinfo=UTC),
+    )
+    tool_event = _fake_observation(
+        id="ev-tool", type="EVENT", name="tool:execute_code", model=None, usage=None, total_price=None,
+        start_time=datetime(2026, 1, 1, 0, 0, 6, tzinfo=UTC), end_time=None,
+        metadata={"tool": "execute_code", "status": "ok", "duration_ms": 900},
+    )
+    cost_tool = _fake_observation(
+        id="ev-cost-tool", type="EVENT", name="cost:sandbox_execution", model=None, usage=None, total_price=None,
+        start_time=datetime(2026, 1, 1, 0, 0, 9, tzinfo=UTC), end_time=None,
+        metadata={"operation": "sandbox_execution", "billed_credits": 0.5},
+    )
+    cost_llm = _fake_observation(
+        id="ev-cost-llm", type="EVENT", name="cost:agent_completion", model=None, usage=None, total_price=None,
+        start_time=datetime(2026, 1, 1, 0, 0, 9, tzinfo=UTC), end_time=None,
+        metadata={"operation": "agent_completion", "billed_credits": 1.1},
+    )
+    cost_total = _fake_observation(
+        id="ev-total", type="EVENT", name="cost_total", model=None, usage=None, total_price=None,
+        start_time=datetime(2026, 1, 1, 0, 0, 10, tzinfo=UTC), end_time=None,
+        metadata={"billed_credits": 3.794, "steps": 5, "step_details": []},
+    )
+    client = MagicMock()
+    client.api.trace.get.return_value = _fake_trace(
+        tid, observations=[tools_span, tool_event, cost_tool, cost_llm, cost_total]
+    )
+    with patch("app.domains.usage.services.langfuse_admin._client", return_value=client):
+        detail = get_trace_detail("trace1", tid)
+
+    assert detail.total_credits == 3.794
+    names = [o.name for o in detail.observations]
+    assert "cost:sandbox_execution" not in names
+    assert "cost:agent_completion" not in names
+    assert "cost_total" not in names
+
+    tool_ev = next(o for o in detail.observations if o.name == "execute_code")
+    assert tool_ev.parent_observation_id == "tools-span"
+    assert tool_ev.metadata["billed_credits"] == 0.5
+
+    tools_node = next(o for o in detail.observations if o.id == "tools-span")
+    assert tools_node.metadata["billed_credits"] == 0.5
+
+
+def test_get_trace_detail_prefers_the_tools_node_for_tool_events():
+    """A tool event emitted near a node boundary must nest under 'tools',
+    not under a routing helper whose window happens to contain it."""
+    tid = uuid.uuid4()
+    tools_span = _fake_observation(
+        id="tools-span", type="SPAN", name="tools", model=None, usage=None, total_price=None,
+        start_time=datetime(2026, 1, 1, 0, 0, 5, tzinfo=UTC),
+        end_time=datetime(2026, 1, 1, 0, 0, 9, tzinfo=UTC),
+    )
+    router = _fake_observation(
+        id="router-span", type="SPAN", name="_dispatch_after_tools", model=None, usage=None, total_price=None,
+        start_time=datetime(2026, 1, 1, 0, 0, 7, tzinfo=UTC),
+        end_time=datetime(2026, 1, 1, 0, 0, 12, tzinfo=UTC),
+    )
+    tool_event = _fake_observation(
+        id="ev-tool", type="EVENT", name="tool:web_search", model=None, usage=None, total_price=None,
+        start_time=datetime(2026, 1, 1, 0, 0, 8, tzinfo=UTC), end_time=None,
+        metadata={"tool": "web_search", "status": "ok", "duration_ms": 400},
+    )
+    client = MagicMock()
+    client.api.trace.get.return_value = _fake_trace(tid, observations=[tools_span, router, tool_event])
+    with patch("app.domains.usage.services.langfuse_admin._client", return_value=client):
+        detail = get_trace_detail("trace1", tid)
+
+    names = [o.name for o in detail.observations]
+    assert "_dispatch_after_tools" not in names
+    tool_ev = next(o for o in detail.observations if o.name == "web_search")
+    assert tool_ev.parent_observation_id == "tools-span"
+
+
+def test_get_trace_detail_compacts_tools_state_and_strips_internal_metadata():
+    tid = uuid.uuid4()
+    tools_span = _fake_observation(
+        id="tools-span", type="SPAN", name="tools", model=None, usage=None, total_price=None,
+        input={"messages": [
+            {"type": "human", "content": "hi"},
+            {"type": "ai", "tool_calls": [{"name": "execute_code", "args": {"code": "print(1)"}}]},
+        ]},
+        output={"messages": [{"type": "tool", "name": "execute_code", "content": "result text"}]},
+        metadata={"langgraph_node": "tools", "tenant_id": "x", "custom": "kept"},
+    )
+    client = MagicMock()
+    client.api.trace.get.return_value = _fake_trace(tid, observations=[tools_span])
+    with patch("app.domains.usage.services.langfuse_admin._client", return_value=client):
+        detail = get_trace_detail("trace1", tid)
+
+    obs = detail.observations[0]
+    assert obs.input == {"tool_calls": [{"name": "execute_code", "args": {"code": "print(1)"}}]}
+    assert obs.output == {"tool_results": [{"name": "execute_code", "content": "result text"}]}
+    assert obs.metadata == {"custom": "kept"}
 
 
 # ---------------------------------------------------------------------------

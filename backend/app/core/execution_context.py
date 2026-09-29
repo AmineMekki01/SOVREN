@@ -73,11 +73,12 @@ class UsageAccumulator:
     """Tracks a turn's usage writes so the entry point can flush them before
     its terminal event (SSE done, task return) instead of letting the process
     end first. `records` keeps a per-turn ledger callers can price against."""
-    __slots__ = ("_pending", "records")
+    __slots__ = ("_pending", "records", "cost_records")
 
     def __init__(self) -> None:
         self._pending: set[asyncio.Task] = set()
         self.records: list[dict] = []
+        self.cost_records: list[dict] = []
 
     def track(self, task: asyncio.Task, *, operation: str, model: str,
               input_tokens: int, output_tokens: int) -> None:
@@ -87,6 +88,10 @@ class UsageAccumulator:
         })
         self._pending.add(task)
         task.add_done_callback(self._pending.discard)
+
+    def add_cost(self, **step) -> None:
+        """Append one committed usage row's price to the per-turn ledger."""
+        self.cost_records.append(step)
 
     async def flush(self) -> None:
         pending = [t for t in self._pending if not t.done()]
@@ -216,11 +221,34 @@ def record_usage_from_context(
 
 
 async def flush_usage() -> None:
-    """Await this turn's pending usage writes. Call from the entry point
-    before the turn's terminal state is reported."""
+    """Await this turn's pending usage writes, then publish the summed cost
+    to the trace. Call from the entry point before the turn's terminal state
+    is reported."""
     ctx = current_context()
-    if ctx is not None:
-        await ctx.usage.flush()
+    if ctx is None:
+        return
+    await ctx.usage.flush()
+    if not ctx.usage.cost_records:
+        return
+    provider_total = round(sum(s["provider_cost_eur"] or 0.0 for s in ctx.usage.cost_records), 6)
+    billed_total = round(sum(s["billed_cost_eur"] or 0.0 for s in ctx.usage.cost_records), 6)
+    from app.core.tracing import record_cost_total
+    record_cost_total(ctx.trace_id, {
+        "steps": len(ctx.usage.cost_records),
+        "provider_cost_eur": provider_total,
+        "billed_cost_eur": billed_total,
+        "unpriced_steps": sum(1 for s in ctx.usage.cost_records if s.get("cost_status") == "unpriced"),
+        "step_details": [
+            {
+                "operation": s.get("operation"),
+                "model": s.get("model"),
+                "cost_status": s.get("cost_status"),
+                "provider_cost_eur": s.get("provider_cost_eur"),
+                "billed_cost_eur": s.get("billed_cost_eur"),
+            }
+            for s in ctx.usage.cost_records
+        ],
+    })
 
 
 class UsageMeterCallback(AsyncCallbackHandler):

@@ -637,6 +637,8 @@
     "loadFailed": "Échec du chargement de la trace",
     "latency": "Latence",
     "cost": "Coût",
+    "credits": "crédits",
+    "metadata": "Métadonnées",
     "timestamp": "Heure",
     "steps": "Étapes",
     "tokens": "Jetons",

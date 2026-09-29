@@ -327,6 +327,87 @@ def record_mode_resolution(
         logger.debug("Failed to record mode resolution metadata", exc_info=True)
 
 
+def record_tool_call(
+    trace_id: str | None,
+    *,
+    tool: str,
+    status: str,
+    duration_ms: int,
+) -> None:
+    """Attach one tool execution to the trace as a named timeline event.
+
+    Most tool handlers are plain functions, so no LangChain span exists for
+    them and the graph's 'tools' node would otherwise hide which tools ran.
+    Metadata only (name, status, duration), never arguments or results.
+    """
+    if not trace_id or get_tracing_mode() == "off":
+        return
+    if not settings.langfuse_public_key or not settings.langfuse_secret_key:
+        return
+    try:
+        from langfuse import Langfuse
+
+        _init_client()
+        Langfuse().create_event(
+            trace_context={"trace_id": trace_id},
+            name=f"tool:{tool}",
+            metadata={
+                "tool": tool,
+                "status": status,
+                "duration_ms": duration_ms,
+            },
+        )
+    except Exception:
+        logger.debug("Failed to record tool call metadata", exc_info=True)
+
+
+def record_cost_step(trace_id: str | None, step: dict) -> None:
+    """Attach one metered operation's cost to the trace as a timeline event.
+
+    Emitted from the usage ledger itself, so the numbers are the same ones
+    persisted on the TokenUsage row. Covers LLM calls and non-LLM spend
+    (tools, embeddings) which Langfuse cannot price natively.
+    """
+    if not trace_id or get_tracing_mode() == "off":
+        return
+    if not settings.langfuse_public_key or not settings.langfuse_secret_key:
+        return
+    try:
+        from langfuse import Langfuse
+
+        _init_client()
+        Langfuse().create_event(
+            trace_context={"trace_id": trace_id},
+            name=f"cost:{step.get('operation') or 'operation'}",
+            metadata=step,
+        )
+    except Exception:
+        logger.debug("Failed to record cost step metadata", exc_info=True)
+
+
+def record_cost_total(trace_id: str | None, total: dict) -> None:
+    """Attach the turn's summed cost and per-step breakdown to the trace.
+
+    Emitted once at flush time by the entry point, after all queued usage
+    writes settled, so the totals reflect what actually committed.
+    """
+    if not trace_id or get_tracing_mode() == "off":
+        return
+    if not settings.langfuse_public_key or not settings.langfuse_secret_key:
+        return
+    try:
+        from langfuse import Langfuse
+
+        _init_client()
+        Langfuse().create_event(
+            trace_context={"trace_id": trace_id},
+            name="cost_total",
+            metadata=total,
+        )
+    except Exception:
+        logger.debug("Failed to record cost total metadata", exc_info=True)
+
+
 def trace_url_for(handler) -> str | None:
     """Return a browser-viewable link to the trace this handler just recorded,
     or None if tracing is disabled, the handler never recorded a trace, or no

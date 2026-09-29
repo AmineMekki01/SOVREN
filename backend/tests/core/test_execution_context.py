@@ -117,6 +117,49 @@ async def test_flush_waits_for_pending_usage_writes(monkeypatch):
         reset_execution_context(token)
 
 
+async def test_flush_usage_publishes_the_turn_cost_total(monkeypatch):
+    emitted = []
+    monkeypatch.setattr(
+        "app.core.tracing.record_cost_total",
+        lambda trace_id, total: emitted.append((trace_id, total)),
+    )
+    ctx = ExecutionContext(trace_id="trace-1")
+    token = set_execution_context(ctx)
+    try:
+        ctx.usage.add_cost(operation="llm_call", model="m", cost_status="priced",
+                           provider_cost_eur=0.01, billed_cost_eur=0.02)
+        ctx.usage.add_cost(operation="web_search", model="web_search", cost_status="priced",
+                           provider_cost_eur=0.005, billed_cost_eur=0.01)
+        ctx.usage.add_cost(operation="embed", model="x", cost_status="unpriced",
+                           provider_cost_eur=None, billed_cost_eur=None)
+        await flush_usage()
+    finally:
+        reset_execution_context(token)
+
+    assert len(emitted) == 1
+    trace_id, total = emitted[0]
+    assert trace_id == "trace-1"
+    assert total["steps"] == 3
+    assert total["provider_cost_eur"] == 0.015
+    assert total["billed_cost_eur"] == 0.03
+    assert total["unpriced_steps"] == 1
+    assert [s["operation"] for s in total["step_details"]] == ["llm_call", "web_search", "embed"]
+
+
+async def test_flush_usage_publishes_nothing_without_cost_records(monkeypatch):
+    emitted = []
+    monkeypatch.setattr(
+        "app.core.tracing.record_cost_total",
+        lambda trace_id, total: emitted.append((trace_id, total)),
+    )
+    token = set_execution_context(ExecutionContext(trace_id="trace-1"))
+    try:
+        await flush_usage()
+    finally:
+        reset_execution_context(token)
+    assert emitted == []
+
+
 def test_derive_context_overrides_fields_but_shares_the_ledger():
     ctx = ExecutionContext(user_id="u1", agent_slug="chat", channel="chat")
     token = set_execution_context(ctx)

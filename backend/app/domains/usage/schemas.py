@@ -36,7 +36,9 @@ class TraceObservationOut(BaseModel):
     completion_tokens: int | None = None
     total_tokens: int | None = None
     cost: float | None = None
+    cost_credits: float | None = None
     parent_observation_id: str | None = None
+    metadata: dict[str, Any] | None = None
 
 
 class TraceDetailOut(BaseModel):
@@ -52,6 +54,7 @@ class TraceDetailOut(BaseModel):
     timestamp: datetime
     latency: float | None = None
     total_cost: float | None = None
+    total_credits: float | None = None
     input: Any | None = None
     output: Any | None = None
     observations: list[TraceObservationOut]

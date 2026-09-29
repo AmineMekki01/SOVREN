@@ -208,12 +208,25 @@ function ObservationNode({ node }: { node: ObservationTreeNode }) {
               {obs.model && (
                 <span className="text-[10px] text-tertiary font-mono truncate">{obs.model}</span>
               )}
+              {node.children
+                .map((c) => c.obs.metadata?.tool)
+                .filter((n): n is string => typeof n === "string")
+                .map((n) => (
+                  <span key={n} className="rounded-md border border-line/60 bg-canvas px-1.5 py-0.5 text-[10px] font-mono text-secondary">
+                    {n}
+                  </span>
+                ))}
             </div>
             <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-tertiary">
               {obs.total_tokens != null && (
                 <span>{t("traceView.tokens")}: {obs.prompt_tokens ?? 0}/{obs.completion_tokens ?? 0}/{obs.total_tokens}</span>
               )}
               {obs.latency != null && <span>{obs.latency.toFixed(2)}s</span>}
+              {(() => {
+                const credits = obs.cost_credits ??
+                  (typeof obs.metadata?.billed_credits === "number" ? obs.metadata.billed_credits as number : null);
+                return credits != null && <span>{credits} {t("traceView.credits")}</span>;
+              })()}
             </div>
           </div>
           {expanded ? (
@@ -226,6 +239,7 @@ function ObservationNode({ node }: { node: ObservationTreeNode }) {
           <div className="mt-2 space-y-2 border-t border-line/60 pt-2">
             <ContentBlock label={t("traceView.input")} value={obs.input} />
             <ContentBlock label={t("traceView.output")} value={obs.output} />
+            <ContentBlock label={t("traceView.metadata")} value={obs.metadata} />
           </div>
         )}
       </div>
@@ -397,6 +411,9 @@ export default function AdminTraceView() {
               </span>
               {trace.latency != null && (
                 <span>{t("traceView.latency")}: {trace.latency.toFixed(2)}s</span>
+              )}
+              {trace.total_credits != null && (
+                <span>{t("traceView.cost")}: {trace.total_credits} {t("traceView.credits")}</span>
               )}
             </div>
           </div>

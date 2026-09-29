@@ -3,6 +3,7 @@ import hashlib
 import json
 import logging
 import re
+import time
 import uuid
 from dataclasses import replace
 
@@ -60,6 +61,7 @@ from app.core.tracing import (
     new_langfuse_handler,
     record_mode_resolution,
     record_retrieval_source_policy,
+    record_tool_call,
     reset_trace_handler,
     score_injection_heuristic,
     set_trace_handler,
@@ -490,15 +492,16 @@ def _build_standard_agent_node(
                 profile.effective_limits(effective_window)["response"], effective_window,
             )
 
-        record_mode_resolution(
-            state.get("trace_id"),
-            requested_mode=requested_mode,
-            effective_mode=effective_mode,
-            model=effective_model_name,
-            context_window=effective_window,
-            history_budget=history_budget,
-            context_overrun=context_overrun,
-        )
+        if not state.get("_mode_resolution_logged"):
+            record_mode_resolution(
+                state.get("trace_id"),
+                requested_mode=requested_mode,
+                effective_mode=effective_mode,
+                model=effective_model_name,
+                context_window=effective_window,
+                history_budget=history_budget,
+                context_overrun=context_overrun,
+            )
 
         messages = [system_msg]
         messages.extend(trimmed_history)
@@ -533,6 +536,7 @@ def _build_standard_agent_node(
             "mode": effective_mode,
             "effective_mode": effective_mode,
             "retrieval_budget": profile.effective_limits(effective_window)["retrieval"],
+            "_mode_resolution_logged": True,
         }
 
         orchestrator = state.get("orchestrator_agent")
@@ -1233,8 +1237,11 @@ def make_tools_node(
             ctx = current_context()
             if ctx is not None and ctx.cancel.cancelled:
                 outcome["result"] = "Cancelled before this tool call ran."
+                record_tool_call(trace_id, tool=handler_name, status="cancelled", duration_ms=0)
                 return outcome
 
+            tool_status = "ok"
+            started = time.monotonic()
             try:
                 if handler_name == "execute_code":
                     await _handle_execute_code(args, outcome, exec_positions.get(tc.get("id")))
@@ -1282,10 +1289,17 @@ def make_tools_node(
                                 if artifact:
                                     outcome["workflow_run"] = artifact
                         else:
+                            tool_status = "error"
                             outcome["result"] = f"Error: unknown tool '{name}'"
             except Exception as exc:
+                tool_status = "error"
                 logger.exception("Tool call %s (id=%s) failed", name, tc.get("id"))
                 outcome["result"] = f"Error executing tool '{name}': {exc}"
+            finally:
+                record_tool_call(
+                    trace_id, tool=handler_name, status=tool_status,
+                    duration_ms=round((time.monotonic() - started) * 1000),
+                )
 
             return outcome
 

@@ -164,6 +164,21 @@ async def record_usage(
                 billed_cost_eur=billed_cost_eur,
             ))
             await session.commit()
+        if ctx is not None:
+            step = {
+                "operation": operation,
+                "model": model,
+                "provider": provider or price.provider,
+                "billing_class": resolved_class,
+                "cost_status": resolved_status,
+                "input_tokens": max(input_tokens, 0),
+                "output_tokens": max(output_tokens, 0),
+                "provider_cost_eur": provider_cost_eur,
+                "billed_cost_eur": billed_cost_eur,
+            }
+            ctx.usage.add_cost(**step)
+            from app.core.tracing import record_cost_step
+            record_cost_step(ctx.trace_id, step)
     except Exception:
         logger.exception("Failed to record provider usage (operation=%s model=%s)", operation, model)
     finally:

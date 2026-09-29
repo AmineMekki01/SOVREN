@@ -52,7 +52,9 @@ function makeObservation(overrides: Partial<TraceObservation> = {}): TraceObserv
     completion_tokens: 10,
     total_tokens: 30,
     cost: 0.001,
+    cost_credits: null,
     parent_observation_id: null,
+    metadata: null,
     ...overrides,
   };
 }
@@ -67,6 +69,7 @@ function makeTrace(overrides: Partial<TraceDetail> = {}): TraceDetail {
     input: null,
     output: null,
     observations: [makeObservation()],
+    total_credits: null,
     conversation_id: "conv-1",
     agent_id: "agent-1",
     ...overrides,
@@ -138,6 +141,34 @@ describe("AdminTraceViewPage", () => {
 
     expect(await screen.findByText(/traceView.steps/)).toBeInTheDocument();
     expect(screen.getByText("generate_response")).toBeInTheDocument();
+  });
+
+  it("shows the ledger credit total in the header and credits chips on nodes", async () => {
+    vi.mocked(api.getMessageTrace).mockResolvedValue(
+      makeTrace({
+        total_credits: 3,
+        observations: [
+          makeObservation({ id: "obs-1", name: "generate_response", cost_credits: 0.368 }),
+          makeObservation({ id: "obs-2", type: "SPAN", name: "tools", model: null }),
+          makeObservation({
+            id: "obs-3",
+            type: "EVENT",
+            name: "web_search",
+            parent_observation_id: "obs-2",
+            metadata: { tool: "web_search", status: "ok", duration_ms: 400, billed_credits: 0.92 },
+          }),
+        ],
+      })
+    );
+    renderMessageTrace();
+
+    expect(await screen.findByText(/3 traceView.credits/)).toBeInTheDocument();
+    expect(screen.getByText(/0\.368 traceView.credits/)).toBeInTheDocument();
+    expect(screen.getByText(/0\.92 traceView.credits/)).toBeInTheDocument();
+    // The tools node advertises which tool ran underneath it
+    expect(screen.getAllByText("web_search").length).toBeGreaterThan(0);
+    // Provider cost must never reach the tenant-facing trace view
+    expect(screen.queryByText(/provider_cost_eur|providerCost/)).not.toBeInTheDocument();
   });
 
   it("renders a nested child observation under its parent", async () => {

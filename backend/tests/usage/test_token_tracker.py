@@ -133,6 +133,50 @@ async def test_record_usage_snapshots_provider_and_execution_identity(session_fa
         assert row.billed_cost_eur == row.provider_cost_eur * COST_MARKUP
 
 
+async def test_record_usage_publishes_the_committed_cost_to_the_trace(session_factory, monkeypatch):
+    from app.core.execution_context import ExecutionContext, reset_execution_context, set_execution_context
+    from app.core.security import hash_password
+    from app.core.tenant_context import reset_current_tenant, set_current_tenant
+    from app.db import session as db_session
+    from app.models import Tenant, User
+
+    monkeypatch.setattr(db_session, "async_session_factory", session_factory)
+    emitted = []
+    monkeypatch.setattr(
+        "app.core.tracing.record_cost_step",
+        lambda trace_id, step: emitted.append((trace_id, step)),
+    )
+
+    tenant_id = uuid.uuid4()
+    async with session_factory() as session:
+        session.add(Tenant(id=tenant_id, slug="trace-tenant", name="Trace Tenant"))
+        user = User(email="trace@example.com", password_hash=hash_password("x"), tenant_id=tenant_id)
+        session.add(user)
+        await session.commit()
+        await session.refresh(user)
+
+    ctx = ExecutionContext(tenant_id=str(tenant_id), user_id=str(user.id), trace_id="trace-42")
+    tenant_token = set_current_tenant(tenant_id)
+    context_token = set_execution_context(ctx)
+    try:
+        await record_usage(user.id, "hr", "gpt-5.6-luna", 1000, 500, operation="agent_completion")
+    finally:
+        reset_execution_context(context_token)
+        reset_current_tenant(tenant_token)
+
+    assert len(emitted) == 1
+    trace_id, step = emitted[0]
+    assert trace_id == "trace-42"
+    assert step["operation"] == "agent_completion"
+    assert step["model"] == "gpt-5.6-luna"
+    assert step["input_tokens"] == 1000
+    assert step["output_tokens"] == 500
+    assert step["cost_status"] == "priced"
+    assert step["provider_cost_eur"] > 0
+    assert step["billed_cost_eur"] > step["provider_cost_eur"]
+    assert ctx.usage.cost_records == [step]
+
+
 async def test_record_tool_usage_charges_the_configured_flat_cost(session_factory, monkeypatch):
     async with session_factory() as session:
         from app.models.user import User
