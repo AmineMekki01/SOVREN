@@ -648,6 +648,7 @@
     "prettyView": "Pretty",
     "rawView": "Raw",
     "start": "Start",
+    "stepN": "Step {{n}}",
     "responseSent": "Response sent",
     "backgroundSection": "Background (after the reply)",
     "backgroundHint": "These steps ran after the assistant's reply was already sent - they don't affect what the user saw."

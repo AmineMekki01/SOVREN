@@ -648,6 +648,7 @@
     "prettyView": "Lisible",
     "rawView": "Brut",
     "start": "Début",
+    "stepN": "Étape {{n}}",
     "responseSent": "Réponse envoyée",
     "backgroundSection": "Arrière-plan - après la réponse",
     "backgroundHint": "Ces étapes se sont déroulées après l'envoi de la réponse de l'assistant - elles n'ont pas influencé ce que l'utilisateur a vu."

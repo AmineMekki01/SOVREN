@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { ArrowLeft, Bot, CheckCircle2, ChevronDown, ChevronUp, Clock, Loader2, Activity, Flag, MoonStar } from "lucide-react";
@@ -94,10 +94,19 @@ function ContentBlock({ label, value }: { label: string; value: unknown }) {
         ) : (
           <div className="space-y-1 rounded-lg border border-line/60 bg-canvas px-2.5 py-2 text-[11px]">
             {Object.entries(flatObject as Record<string, unknown>).map(([k, v]) => (
-              <div key={k} className="flex gap-1.5">
-                <span className="shrink-0 font-medium text-tertiary">{k}:</span>
-                <span className="break-all text-secondary">{Array.isArray(v) ? v.join(", ") : String(v)}</span>
-              </div>
+              typeof v === "string" && v.includes("\n") ? (
+                <div key={k}>
+                  <div className="font-medium text-tertiary">{k}:</div>
+                  <pre className="mt-1 max-h-80 overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-line/40 bg-card p-2 font-mono text-secondary">
+                    {v}
+                  </pre>
+                </div>
+              ) : (
+                <div key={k} className="flex gap-1.5">
+                  <span className="shrink-0 font-medium text-tertiary">{k}:</span>
+                  <span className="break-all text-secondary">{Array.isArray(v) ? v.join(", ") : String(v)}</span>
+                </div>
+              )
             ))}
           </div>
         )
@@ -193,10 +202,27 @@ function FlowMarker({ icon: Icon, label }: { icon: typeof Flag; label: string })
   );
 }
 
+/** LangGraph stamps each node span with a graph:step:N tag; used to draw
+ * a divider whenever a sibling list moves on to the next iteration. */
+function graphStep(obs: TraceObservation): number | null {
+  const tags = obs.metadata?.tags;
+  if (!Array.isArray(tags)) return null;
+  for (const tag of tags) {
+    const m = /^graph:step:(\d+)$/.exec(String(tag));
+    if (m) return Number(m[1]);
+  }
+  return null;
+}
+
 function ObservationNode({ node }: { node: ObservationTreeNode }) {
   const { t } = useTranslation("admin");
   const [expanded, setExpanded] = useState(false);
   const obs = node.obs;
+  const meta = obs.metadata ?? {};
+  const detail = typeof meta.detail === "string" ? meta.detail : null;
+  const status = typeof meta.status === "string" ? meta.status : null;
+  const durationMs = typeof meta.duration_ms === "number" ? meta.duration_ms : null;
+  const tokenTotal = (obs.prompt_tokens ?? 0) + (obs.completion_tokens ?? 0) + (obs.total_tokens ?? 0);
 
   return (
     <div>
@@ -208,6 +234,9 @@ function ObservationNode({ node }: { node: ObservationTreeNode }) {
               {obs.model && (
                 <span className="text-[10px] text-tertiary font-mono truncate">{obs.model}</span>
               )}
+              {detail && (
+                <span className="truncate text-[10px] italic text-tertiary">“{detail}”</span>
+              )}
               {node.children
                 .map((c) => c.obs.metadata?.tool)
                 .filter((n): n is string => typeof n === "string")
@@ -218,13 +247,22 @@ function ObservationNode({ node }: { node: ObservationTreeNode }) {
                 ))}
             </div>
             <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-tertiary">
-              {obs.total_tokens != null && (
+              {tokenTotal > 0 && (
                 <span>{t("traceView.tokens")}: {obs.prompt_tokens ?? 0}/{obs.completion_tokens ?? 0}/{obs.total_tokens}</span>
               )}
-              {obs.latency != null && <span>{obs.latency.toFixed(2)}s</span>}
+              {obs.latency != null ? (
+                <span>{obs.latency.toFixed(2)}s</span>
+              ) : durationMs != null ? (
+                <span>{(durationMs / 1000).toFixed(2)}s</span>
+              ) : null}
+              {status && (
+                <span className={status === "ok" ? "text-success" : status === "error" ? "text-danger" : "text-warning"}>
+                  {status}
+                </span>
+              )}
               {(() => {
                 const credits = obs.cost_credits ??
-                  (typeof obs.metadata?.billed_credits === "number" ? obs.metadata.billed_credits as number : null);
+                  (typeof meta.billed_credits === "number" ? meta.billed_credits as number : null);
                 return credits != null && <span>{credits} {t("traceView.credits")}</span>;
               })()}
             </div>
@@ -245,9 +283,20 @@ function ObservationNode({ node }: { node: ObservationTreeNode }) {
       </div>
       {node.children.length > 0 && (
         <div className="mt-2 ml-4 space-y-2 border-l border-line/40 pl-3">
-          {node.children.map((child) => (
-            <ObservationNode key={child.obs.id} node={child} />
-          ))}
+          {node.children.map((child, i) => {
+            const step = graphStep(child.obs);
+            const prev = i > 0 ? graphStep(node.children[i - 1].obs) : null;
+            return (
+              <Fragment key={child.obs.id}>
+                {step !== null && step !== prev && (
+                  <div className="pt-1 text-[10px] font-semibold uppercase tracking-wide text-tertiary">
+                    {t("traceView.stepN", { n: step })}
+                  </div>
+                )}
+                <ObservationNode node={child} />
+              </Fragment>
+            );
+          })}
         </div>
       )}
     </div>

@@ -56,3 +56,38 @@ async def test_execute_code_rejects_multi_panel_charts_before_the_sandbox():
 
     assert "separate figures" in result
     call_sandbox.assert_not_awaited()
+
+
+async def test_execute_code_rejects_missing_modules_before_the_sandbox():
+    """An import the sandbox image does not ship can only end in a
+    ModuleNotFoundError -- fail fast with the installed list instead of
+    spending a sandbox call on it."""
+    from app.domains.agents.tools_analysis import execute_code
+
+    with patch("app.domains.agents.tools_analysis.call_sandbox", new=AsyncMock()) as call_sandbox:
+        result = await execute_code.ainvoke({
+            "code": "import sklearn\nsklearn.__version__",
+            "task": "Check sklearn version",
+            "dataframe_refs": [],
+        })
+
+    assert "no module named 'sklearn'" in result
+    assert "statsmodels" in result
+    call_sandbox.assert_not_awaited()
+
+
+async def test_execute_code_allows_installed_and_stdlib_imports():
+    from app.domains.agents.tools_analysis import execute_code
+
+    with patch(
+        "app.domains.agents.tools_analysis.call_sandbox",
+        new=AsyncMock(return_value={"stdout": "ok\n", "error": None, "charts": {}}),
+    ) as call_sandbox:
+        result = await execute_code.ainvoke({
+            "code": "import pandas as pd\nimport statsmodels.api as sm\nfrom datetime import date\nprint('ok')",
+            "task": "Use installed packages",
+            "dataframe_refs": [],
+        })
+
+    assert result == "ok\n"
+    call_sandbox.assert_awaited_once()

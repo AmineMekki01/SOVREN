@@ -12,6 +12,7 @@ Both rely on the `tenant:<id>` tag that app.core.tracing puts on every trace.
 All functions are best-effort and never raise: a failed purge must not take
 down a Celery worker, but it is logged loudly because it is a compliance gap.
 """
+import json
 import logging
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -149,25 +150,96 @@ _PLUMBING_PREFIXES = ("_dispatch_", "_route_")
 _PLUMBING_NAMES = {"__start__", "__end__"}
 
 # Langfuse/SDK internals merged into every observation's metadata. The
-# admin view only wants our own diagnostic keys.
+# admin view only wants our own diagnostic keys (and `tags`, which the
+# frontend uses to group the flow by graph step).
 _METADATA_NOISE_KEYS = {
-    "resourceAttributes", "scope", "ls_integration", "thread_id",
-    "langgraph_step", "langgraph_node", "langgraph_triggers",
-    "langgraph_path", "langgraph_checkpoint_ns", "tenant_id",
+    "resourceAttributes", "scope", "thread_id", "tenant_id",
+    "checkpoint_ns", "is_langchain_root",
 }
+_METADATA_NOISE_PREFIXES = ("ls_", "langgraph_")
 
 
 def _clean_metadata(metadata):
     """Drop Langfuse/SDK internals from the tenant-facing metadata view."""
     if not isinstance(metadata, dict):
         return metadata
-    cleaned = {k: v for k, v in metadata.items() if k not in _METADATA_NOISE_KEYS}
+    cleaned = {
+        k: v for k, v in metadata.items()
+        if k not in _METADATA_NOISE_KEYS and not k.startswith(_METADATA_NOISE_PREFIXES)
+    }
     return cleaned or None
 
 
 def _is_plumbing(obs) -> bool:
     name = obs.name or ""
     return name in _PLUMBING_NAMES or name.startswith(_PLUMBING_PREFIXES)
+
+_STATE_SCALAR_KEYS = (
+    "current_agent", "orchestrator_agent", "forced_agent", "mode",
+    "effective_mode", "step_count", "reflection_done", "retrieval_budget",
+    "response_text",
+)
+_STATE_TEXT_LIMIT = 2000
+
+
+def _message_tool_calls(m: dict) -> list[dict]:
+    """Normalize a serialized message's tool calls to {name, args}."""
+    calls = [
+        {"name": tc.get("name"), "args": tc.get("args")}
+        for tc in m.get("tool_calls") or []
+        if isinstance(tc, dict)
+    ]
+    if calls:
+        return calls
+    for tc in (m.get("additional_kwargs") or {}).get("tool_calls") or []:
+        if not isinstance(tc, dict):
+            continue
+        fn = tc.get("function") or {}
+        args = fn.get("arguments")
+        if isinstance(args, str):
+            try:
+                args = json.loads(args)
+            except ValueError:
+                pass
+        calls.append({"name": fn.get("name") or tc.get("name"), "args": args})
+    return calls
+
+
+def _compact_message(m: dict) -> dict:
+    """One serialized LangChain message without SDK bookkeeping fields."""
+    out = {k: m[k] for k in ("type", "role", "name", "status") if m.get(k) is not None}
+    if m.get("content"):
+        out["content"] = m["content"]
+    calls = _message_tool_calls(m)
+    if calls:
+        out["tool_calls"] = calls
+    return out
+
+
+def _compact_state_io(obs) -> None:
+    """Replace a node span's whole-state input/output with compacted
+    messages plus the scalar routing fields."""
+    for field in ("input", "output"):
+        value = getattr(obs, field)
+        if isinstance(value, dict) and isinstance(value.get("messages"), list):
+            compact = {
+                "messages": [
+                    _compact_message(m) if isinstance(m, dict) else m
+                    for m in value["messages"]
+                ]
+            }
+            for key in _STATE_SCALAR_KEYS:
+                v = value.get(key)
+                if v is None:
+                    continue
+                if isinstance(v, str) and len(v) > _STATE_TEXT_LIMIT:
+                    v = v[:_STATE_TEXT_LIMIT] + "…"
+                compact[key] = v
+            setattr(obs, field, compact)
+        elif obs.type == "GENERATION" and isinstance(value, dict) and (
+            "role" in value or "content" in value or "tool_calls" in value
+        ):
+            setattr(obs, field, _compact_message(value))
 
 
 def _compact_tools_io(obs) -> None:
@@ -180,12 +252,7 @@ def _compact_tools_io(obs) -> None:
         for m in reversed(obs.input["messages"]):
             if not isinstance(m, dict):
                 continue
-            for tc in m.get("tool_calls") or []:
-                calls.append({"name": tc.get("name"), "args": tc.get("args")})
-            if not calls:
-                for tc in (m.get("additional_kwargs") or {}).get("tool_calls") or []:
-                    fn = tc.get("function") or {}
-                    calls.append({"name": fn.get("name") or tc.get("name"), "args": fn.get("arguments") or tc.get("args")})
+            calls = _message_tool_calls(m)
             if calls:
                 break
         if calls:
@@ -198,6 +265,34 @@ def _compact_tools_io(obs) -> None:
         ]
         if results:
             obs.output = {"tool_results": results}
+
+
+def _decorate_tool_event(event, parent, tool_name: str, pos: int) -> None:
+    """Lift this tool call's args and result off the parent tools node's
+    compacted IO so the event row is self-contained: summary on the row,
+    args/result on expand. `pos` is the event's index among same-named
+    calls under the same parent."""
+    calls = parent.input.get("tool_calls") if isinstance(parent.input, dict) else None
+    results = parent.output.get("tool_results") if isinstance(parent.output, dict) else None
+    matching = [c for c in calls or [] if c.get("name") == tool_name]
+    if pos < len(matching):
+        args = matching[pos].get("args")
+        event.input = args if isinstance(args, dict) else {"args": args}
+        if isinstance(args, dict):
+            detail = args.get("task") or args.get("query")
+            if isinstance(detail, str) and detail:
+                meta = dict(event.metadata or {})
+                meta["detail"] = detail[:200]
+                event.metadata = meta
+    matching_results = [r for r in results or [] if r.get("name") == tool_name]
+    if pos < len(matching_results):
+        content = matching_results[pos].get("content")
+        event.output = content
+        if isinstance(content, str) and content.startswith(("Error", "Execution failed", "Execution rejected", "Cancelled")):
+            meta = dict(event.metadata or {})
+            if meta.get("status") == "ok":
+                meta["status"] = "error"
+                event.metadata = meta
 
 
 def _merge_cost_and_tool_events(
@@ -234,6 +329,7 @@ def _merge_cost_and_tool_events(
         if obs.type != "EVENT":
             spans.append(obs)
 
+    seen: dict[tuple[str, str], int] = {}
     for event in tool_events:
         containers = [
             s for s in spans
@@ -242,9 +338,14 @@ def _merge_cost_and_tool_events(
         tool_containers = [s for s in containers if s.name == "tools"]
         pool = tool_containers or containers
         container = max(pool, key=lambda s: s.start_time) if pool else None
+        tool = (event.metadata or {}).get("tool")
         if container is not None:
             event.parent_observation_id = container.id
-        tool = (event.metadata or {}).get("tool")
+            if tool:
+                key = (container.id, str(tool))
+                pos = seen.get(key, 0)
+                seen[key] = pos + 1
+                _decorate_tool_event(event, container, str(tool), pos)
         if tool:
             event.name = str(tool)
         kept.append(event)
@@ -316,6 +417,7 @@ def _to_trace_detail_out(trace) -> TraceDetailOut:
     observations = [o for o in observations if not _is_plumbing(o)]
     for obs in observations:
         _compact_tools_io(obs)
+        _compact_state_io(obs)
     observations, total_credits = _merge_cost_and_tool_events(observations)
     return TraceDetailOut(
         id=trace.id,

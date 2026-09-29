@@ -11,8 +11,10 @@ contextvar mutation from the caller's context (confirmed empirically), so
 it never survived back to the dispatch branch. run_execute_code() is the
 one real implementation; execute_code is a thin @tool wrapper around it
 that exists only so the LLM sees a bound tool schema to call."""
+import ast
 import logging
 import re
+import sys
 from typing import Annotated
 
 import httpx
@@ -27,6 +29,29 @@ _MULTI_PANEL_CHART_CODE = re.compile(
     re.IGNORECASE,
 )
 
+_SANDBOX_PACKAGES = {
+    "pandas", "numpy", "plotly", "scipy", "openpyxl", "pyarrow", "statsmodels",
+}
+_SANDBOX_IMPORTABLE = _SANDBOX_PACKAGES | set(sys.stdlib_module_names)
+
+
+def _missing_imports(code: str) -> list[str]:
+    """Top-level modules the code imports that the sandbox cannot provide."""
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return []
+    missing = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            roots = [a.name.split(".")[0] for a in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            roots = [node.module.split(".")[0]]
+        else:
+            continue
+        missing.update(r for r in roots if r not in _SANDBOX_IMPORTABLE)
+    return sorted(missing)
+
 
 async def run_execute_code(code: str, dataframe_refs: list[dict]) -> tuple[str, dict]:
     """Returns (text_result, charts). text_result is the code's stdout, or
@@ -36,6 +61,15 @@ async def run_execute_code(code: str, dataframe_refs: list[dict]) -> tuple[str, 
             "Execution rejected: charts in chat must be separate figures. "
             "Create one Plotly figure and one save_chart call for each requested chart; "
             "do not use subplots or facets.",
+            {},
+        )
+    missing = _missing_imports(code)
+    if missing:
+        return (
+            f"Execution rejected: the sandbox has no module named "
+            f"{', '.join(repr(m) for m in missing)}. Installed packages: "
+            f"{', '.join(sorted(_SANDBOX_PACKAGES))}, plus the Python standard "
+            "library. Rewrite the code using only those and retry.",
             {},
         )
     try:
@@ -68,7 +102,11 @@ async def execute_code(
     Run Python code against the uploaded spreadsheet data in an isolated
     sandbox. `df` (if exactly one file was uploaded) or `dataframes["name"]`
     (for multiple files) is already loaded -- do not try to read the file
-    yourself. pandas is available as `pd`. To include a chart in your
+    yourself. pandas is available as `pd`.
+
+    Installed packages: pandas, numpy, plotly, scipy, openpyxl, pyarrow,
+    statsmodels, plus the Python standard library. Any other import fails.
+    To include a chart in your
     answer, call `save_chart(fig, id="some_id")` with a Plotly figure, then
     reference it in your final answer as `![description](chart:some_id)`.
 

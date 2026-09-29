@@ -270,6 +270,90 @@ def test_get_trace_detail_compacts_tools_state_and_strips_internal_metadata():
     assert obs.metadata == {"custom": "kept"}
 
 
+def test_get_trace_detail_slims_node_state_io():
+    """A graph node span's input/output is the whole state dict; the tenant
+    view keeps compacted messages plus scalar routing fields and drops
+    identity, attachment, and registry internals."""
+    tid = uuid.uuid4()
+    node = _fake_observation(
+        id="agent-node", type="SPAN", name="data_analyst", model=None, usage=None,
+        total_price=None,
+        input={
+            "messages": [
+                {"type": "human", "content": "hi", "id": "m1", "response_metadata": {"x": 1}},
+            ],
+            "mode": "quick",
+            "step_count": 1,
+            "user_email": "a@b.c",
+            "user_allowed_slugs": ["x"],
+            "_citation_registry": {"a": 1},
+            "pending_attachments": [{"s3_key": "k"}],
+        },
+        output={
+            "messages": [
+                {"type": "human", "content": "hi"},
+                {"type": "ai", "content": "", "tool_calls": [{"name": "web_search", "args": {"q": "x"}}],
+                 "additional_kwargs": {"tool_calls": [{"function": {"name": "web_search", "arguments": "{}"}}]}},
+            ],
+            "step_count": 2,
+        },
+        metadata={"ls_model_name": "x", "checkpoint_ns": "y", "tags": ["graph:step:1"]},
+    )
+    client = MagicMock()
+    client.api.trace.get.return_value = _fake_trace(tid, observations=[node])
+    with patch("app.domains.usage.services.langfuse_admin._client", return_value=client):
+        detail = get_trace_detail("trace1", tid)
+
+    obs = detail.observations[0]
+    assert obs.input == {
+        "messages": [{"type": "human", "content": "hi"}],
+        "mode": "quick",
+        "step_count": 1,
+    }
+    assert obs.output == {
+        "messages": [
+            {"type": "human", "content": "hi"},
+            {"type": "ai", "tool_calls": [{"name": "web_search", "args": {"q": "x"}}]},
+        ],
+        "step_count": 2,
+    }
+    assert obs.metadata == {"tags": ["graph:step:1"]}
+
+
+def test_get_trace_detail_decorates_tool_event_with_args_and_result():
+    tid = uuid.uuid4()
+    tools_span = _fake_observation(
+        id="tools-span", type="SPAN", name="tools", model=None, usage=None, total_price=None,
+        start_time=datetime(2026, 1, 1, 0, 0, 5, tzinfo=UTC),
+        end_time=datetime(2026, 1, 1, 0, 0, 8, tzinfo=UTC),
+        input={"messages": [
+            {"type": "ai", "tool_calls": [
+                {"name": "execute_code", "args": {"task": "Sum sales", "code": "print(1)"}},
+            ]},
+        ]},
+        output={"messages": [
+            {"type": "tool", "name": "execute_code", "content": "42"},
+        ]},
+    )
+    tool_event = _fake_observation(
+        id="ev-tool", type="EVENT", name="tool:execute_code", model=None, usage=None,
+        total_price=None, input=None, output=None,
+        start_time=datetime(2026, 1, 1, 0, 0, 6, tzinfo=UTC), end_time=None,
+        metadata={"tool": "execute_code", "status": "ok", "duration_ms": 900},
+    )
+    client = MagicMock()
+    client.api.trace.get.return_value = _fake_trace(tid, observations=[tools_span, tool_event])
+    with patch("app.domains.usage.services.langfuse_admin._client", return_value=client):
+        detail = get_trace_detail("trace1", tid)
+
+    ev = next(o for o in detail.observations if o.type == "EVENT")
+    assert ev.parent_observation_id == "tools-span"
+    assert ev.name == "execute_code"
+    assert ev.input == {"task": "Sum sales", "code": "print(1)"}
+    assert ev.output == "42"
+    assert ev.metadata["detail"] == "Sum sales"
+
+
 # ---------------------------------------------------------------------------
 # GET /admin/messages/{message_id}/trace
 # ---------------------------------------------------------------------------

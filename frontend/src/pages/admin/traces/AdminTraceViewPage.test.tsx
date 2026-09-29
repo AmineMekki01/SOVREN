@@ -171,6 +171,60 @@ describe("AdminTraceViewPage", () => {
     expect(screen.queryByText(/provider_cost_eur|providerCost/)).not.toBeInTheDocument();
   });
 
+  it("shows detail, duration and status on a tool event row, hiding zero tokens", async () => {
+    vi.mocked(api.getMessageTrace).mockResolvedValue(
+      makeTrace({
+        observations: [
+          makeObservation({
+            id: "obs-1", type: "SPAN", name: "tools", model: null,
+            prompt_tokens: 0, completion_tokens: 0, total_tokens: 0,
+          }),
+          makeObservation({
+            id: "obs-2", type: "EVENT", name: "execute_code",
+            parent_observation_id: "obs-1", model: null, latency: null,
+            prompt_tokens: 0, completion_tokens: 0, total_tokens: 0,
+            metadata: {
+              tool: "execute_code", status: "ok", duration_ms: 1250,
+              detail: "Summarize sales by region",
+            },
+          }),
+        ],
+      })
+    );
+    renderMessageTrace();
+
+    expect(await screen.findAllByText("execute_code")).not.toHaveLength(0);
+    expect(screen.getByText("“Summarize sales by region”")).toBeInTheDocument();
+    expect(screen.getByText("1.25s")).toBeInTheDocument();
+    expect(screen.getByText("ok")).toBeInTheDocument();
+    expect(screen.queryByText(/traceView\.tokens/)).not.toBeInTheDocument();
+  });
+
+  it("groups sibling nodes under graph step dividers", async () => {
+    vi.mocked(api.getMessageTrace).mockResolvedValue(
+      makeTrace({
+        observations: [
+          makeObservation({ id: "root", type: "SPAN", name: "LangGraph", model: null }),
+          makeObservation({
+            id: "n1", type: "SPAN", name: "data_analyst", parent_observation_id: "root",
+            metadata: { tags: ["graph:step:1"] },
+          }),
+          makeObservation({
+            id: "n2", type: "SPAN", name: "tools", parent_observation_id: "root",
+            metadata: { tags: ["graph:step:2"] },
+          }),
+          makeObservation({
+            id: "n3", type: "SPAN", name: "data_analyst", parent_observation_id: "root",
+            metadata: { tags: ["graph:step:3"] },
+          }),
+        ],
+      })
+    );
+    renderMessageTrace();
+
+    expect(await screen.findAllByText("traceView.stepN")).toHaveLength(3);
+  });
+
   it("renders a nested child observation under its parent", async () => {
     vi.mocked(api.getMessageTrace).mockResolvedValue(
       makeTrace({
