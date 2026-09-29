@@ -18,6 +18,7 @@ class AgentState(TypedDict):
     sources: list[SourceInfo] | None
     mode: str | None
     effective_mode: str | None
+    agent_type: str | None
     retrieval_budget: int | None
     reflection_done: bool | None
     step_count: int | None

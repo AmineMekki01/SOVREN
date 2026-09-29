@@ -7,7 +7,7 @@ from app.api.deps import AIAdminUser, DbSession
 from app.domains.agents.routers.admin import _default_llm_model, _fill_missing_model_defaults
 from app.domains.agents.singleton_agents import SINGLETON_AGENT_SLUGS
 from app.domains.agents.templates import load_all_templates, load_template
-from app.models import AgentSettings, AgentWorkflow
+from app.models import AgentSettings, AgentWorkflow, Skill
 from app.domains.agents.schemas.settings import (
     AgentSettingOut,
     AgentTemplateDeployRequest,
@@ -121,6 +121,17 @@ async def deploy_agent_template(
             assigned_agent_slugs=[effective_slug],
         )
         db.add(wf_row)
+
+    for skill_def in template.get("skills", []):
+        db.add(Skill(
+            name=skill_def["name"],
+            description=skill_def["description"],
+            content=skill_def.get("content", ""),
+            scope="agent",
+            agent_slug=effective_slug,
+            is_enabled=skill_def.get("is_enabled", True),
+            created_by=user.email,
+        ))
 
     await db.commit()
     await db.refresh(agent_row)

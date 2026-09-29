@@ -206,6 +206,7 @@
       "downloadReport": "Download report",
       "downloadAsHtml": "Download as HTML",
       "downloadAsWord": "Download as Word (.docx)",
+      "downloadAsPdf": "Download as PDF",
       "downloadFailed": "Download failed. Try again.",
       "ranWorkflow": "Ran workflow: {{name}}",
       "handedOffTo": "Handed off to {{agent}}",

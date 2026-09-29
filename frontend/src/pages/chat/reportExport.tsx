@@ -1,9 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-import { getToken } from "@/lib/api";
+import { getToken, tryRefresh } from "@/lib/api";
 import { dedupeSources, linkifyCitations, stripTrailingSourcesBlock, type SourceInfo } from "@/pages/chat/citations";
+
+type ChartImages = Record<string, string>;
 
 function deriveTitle(content: string): string {
   const firstHeading = content.match(/^#\s+(.+)$/m);
@@ -36,6 +38,52 @@ export function buildExportMarkdown(
   return { title: deriveTitle(content), markdown };
 }
 
+const CHART_SRC_RE = /!\[[^\]]*\]\((chart:[^)\s]+)\)/g;
+
+/** Ordered, deduplicated `chart:` image srcs referenced by the markdown. */
+export function extractChartSrcs(markdown: string): string[] {
+  const srcs: string[] = [];
+  for (const match of markdown.matchAll(CHART_SRC_RE)) {
+    if (!srcs.includes(match[1])) srcs.push(match[1]);
+  }
+  return srcs;
+}
+
+/** Render saved Plotly figures to PNG data URLs, keyed by their `chart:` src.
+ *
+ * Charts only exist as plotly JSON on the client, so exports rasterize them
+ * here instead of shipping dead `chart:` refs. plotly.js is imported lazily:
+ * it is a multi-MB bundle that nothing needs until the user clicks export.
+ */
+export async function renderChartImages(
+  chartData: Record<string, unknown> | null | undefined,
+  chartSrcs: string[],
+): Promise<ChartImages> {
+  const images: ChartImages = {};
+  if (!chartData || chartSrcs.length === 0) return images;
+  // dist/plotly is the prebuilt bundle react-plotly.js already loads; the bare
+  // specifier resolves to the raw lib/ sources, which Vite treats as a second
+  // plotly instance.
+  const Plotly = (await import("plotly.js/dist/plotly")).default;
+  for (const src of chartSrcs) {
+    const id = src.slice("chart:".length);
+    const chart = chartData[id] as { data?: unknown; layout?: Record<string, unknown> } | undefined;
+    if (!chart?.data) continue;
+    try {
+      images[src] = await Plotly.toImage(
+        {
+          data: chart.data,
+          layout: { ...chart.layout, autosize: false, paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff" },
+        } as Parameters<typeof Plotly.toImage>[0],
+        { format: "png", width: 960, height: 540, scale: 2 }
+      );
+    } catch {
+      // A chart that fails to rasterize still gets its alt-text placeholder.
+    }
+  }
+  return images;
+}
+
 function triggerDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -60,24 +108,62 @@ const HTML_REPORT_STYLES = `
   code { background: #f4f4f5; padding: 0.15em 0.4em; border-radius: 3px; font-size: 0.9em; }
   ul, ol { padding-left: 1.4em; }
   li { margin: 0.3em 0; }
+  img { max-width: 100%; }
+  @media print { img { break-inside: avoid; } }
 `;
 
-export function downloadReportAsHtml(title: string, markdown: string): void {
-  const body = renderToStaticMarkup(<ReactMarkdown remarkPlugins={[remarkGfm]}>{markdown}</ReactMarkdown>);
+function renderReportBody(markdown: string, images: ChartImages): string {
+  return renderToStaticMarkup(
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm]}
+      urlTransform={(url) => (url.startsWith("chart:") ? url : defaultUrlTransform(url))}
+      components={{
+        img: ({ src, alt }) => {
+          const embedded = typeof src === "string" ? images[src] : undefined;
+          return <img src={embedded ?? src} alt={alt ?? ""} />;
+        },
+      }}
+    >
+      {markdown}
+    </ReactMarkdown>
+  );
+}
+
+export function downloadReportAsHtml(title: string, markdown: string, images: ChartImages = {}): void {
+  const body = renderReportBody(markdown, images);
   const html = `<!DOCTYPE html>\n<html>\n<head>\n<meta charset="utf-8">\n<title>${title}</title>\n<style>${HTML_REPORT_STYLES}</style>\n</head>\n<body>\n${body}\n</body>\n</html>`;
   triggerDownload(new Blob([html], { type: "text/html" }), `${title}.html`);
 }
 
-export async function downloadReportAsDocx(title: string, markdown: string): Promise<void> {
-  const token = getToken();
-  const res = await fetch("/api/chat/export/docx", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: JSON.stringify({ title, markdown }),
-  });
+/** Open a print-ready window so the user can save the report as PDF via the
+ * browser's own print dialog -- chart PNGs are embedded, so they print too. */
+export function openReportForPrint(title: string, markdown: string, images: ChartImages = {}): void {
+  const body = renderReportBody(markdown, images);
+  const win = window.open("", "_blank");
+  if (!win) throw new Error("popup-blocked");
+  win.document.write(`<!DOCTYPE html>\n<html>\n<head>\n<meta charset="utf-8">\n<style>${HTML_REPORT_STYLES}</style>\n</head>\n<body>\n${body}\n</body>\n</html>`);
+  win.document.title = title;
+  win.document.close();
+  win.focus();
+  window.setTimeout(() => win.print(), 300);
+}
+
+export async function downloadReportAsDocx(title: string, markdown: string, images: ChartImages = {}): Promise<void> {
+  // Raw fetch rather than request() because the response is a blob, so the
+  // 401 refresh-and-retry that request() does for JSON calls is mirrored here.
+  const post = () => {
+    const token = getToken();
+    return fetch("/api/chat/export/docx", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ title, markdown, ...(Object.keys(images).length ? { images } : {}) }),
+    });
+  };
+  let res = await post();
+  if (res.status === 401 && (await tryRefresh())) res = await post();
   if (!res.ok) {
     throw new Error(`Export failed (${res.status})`);
   }

@@ -3,9 +3,10 @@
 from unittest.mock import AsyncMock
 
 import pytest
+from sqlalchemy import select
 
 from app.main import app as fastapi_app
-from app.models import AgentSettings
+from app.models import AgentSettings, Skill
 
 pytestmark = pytest.mark.asyncio
 
@@ -62,6 +63,36 @@ async def test_deploy_template(client, admin_headers, monkeypatch):
     )
     assert res.status_code == 201
     assert res.json()["slug"] == "deployed-test"
+
+
+async def test_deploy_template_creates_bundled_agent_skills(client, admin_headers, session_factory, monkeypatch):
+    """Skills shipped inside a template become agent-scoped Skill rows at
+    deploy time so the new agent can read them via read_skill immediately."""
+    monkeypatch.setattr("app.domains.agents.routers.templates.load_template", lambda tid: {
+        "id": tid,
+        "name": "Test Template",
+        "agent_config": {"slug": "test", "name": "Test", "tools": []},
+        "workflows": [],
+        "skills": [
+            {"name": "data-quality-audit", "description": "Integrity checks.", "content": "# Audit\nDo checks."},
+            {"name": "chart-design", "description": "Chart picking.", "content": "# Charts"},
+        ],
+    })
+    res = await client.post(
+        "/api/admin/agent-templates/test/deploy",
+        headers=admin_headers,
+        json={"slug": "skilled-agent"},
+    )
+    assert res.status_code == 201
+
+    async with session_factory() as session:
+        rows = (await session.execute(
+            select(Skill).where(Skill.agent_slug == "skilled-agent").order_by(Skill.name)
+        )).scalars().all()
+
+    assert [r.name for r in rows] == ["chart-design", "data-quality-audit"]
+    assert all(r.scope == "agent" and r.is_enabled for r in rows)
+    assert rows[1].content.startswith("# Audit")
 
 
 async def test_deploy_template_defaults_llm_model_when_template_omits_it(client, admin_headers, monkeypatch):

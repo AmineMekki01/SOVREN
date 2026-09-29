@@ -48,7 +48,9 @@ MAX_DECOMPRESSED_BYTES = int(os.environ.get("SANDBOX_MAX_DECOMPRESSED_BYTES", st
 MAX_CACHE_PUT_BYTES = int(os.environ.get("SANDBOX_MAX_CACHE_PUT_BYTES", str(50 * 1024 * 1024)))
 MAX_STDOUT_BYTES = int(os.environ.get("SANDBOX_MAX_STDOUT_BYTES", str(256 * 1024)))
 MAX_STDERR_BYTES = int(os.environ.get("SANDBOX_MAX_STDERR_BYTES", str(256 * 1024)))
-MAX_CHART_COUNT = int(os.environ.get("SANDBOX_MAX_CHART_COUNT", "10"))
+# Charts beyond this limit are dropped, not fatal; the backend execute_code
+# tool description tells the model the same number so it splits dashboards.
+MAX_CHART_COUNT = int(os.environ.get("SANDBOX_MAX_CHART_COUNT", "20"))
 MAX_CHART_BYTES = int(os.environ.get("SANDBOX_MAX_CHART_BYTES", str(512 * 1024)))
 MAX_TOTAL_CHART_BYTES = int(os.environ.get("SANDBOX_MAX_TOTAL_CHART_BYTES", str(2 * 1024 * 1024)))
 ROW_CEILING = int(os.environ.get("SANDBOX_MAX_ROWS", "200000"))
@@ -341,20 +343,36 @@ def _resolve_dataframes(refs: list[dict], container_workdir: Path) -> tuple[dict
     return row_counts, truncated
 
 
-def _collect_charts(container_workdir: Path) -> dict[str, dict]:
+def _collect_charts(container_workdir: Path) -> tuple[dict[str, dict], list[str]]:
+    """Return (charts, drop_notes) for saved chart output.
+
+    Charts over the limits are dropped rather than failing the execution:
+    raising here would discard all of the run's stdout and the valid charts
+    along with the extras. Notes describe every drop so the caller can relay
+    them to the agent, which can then split the remaining charts into another
+    execute_code call.
+    """
     output_dir = container_workdir / "output"
-    if not output_dir.exists(): return {}
+    if not output_dir.exists(): return {}, []
     files = sorted(output_dir.glob("*.json"))
-    if len(files) > MAX_CHART_COUNT: raise SandboxResourceLimitError("chart_count", MAX_CHART_COUNT, "charts")
-    charts: dict[str, dict] = {}; total = 0
-    for file in files:
+    charts: dict[str, dict] = {}; total = 0; notes: list[str] = []
+    for file in files[:MAX_CHART_COUNT]:
         size = file.stat().st_size
-        if size > MAX_CHART_BYTES: raise SandboxResourceLimitError("chart_json", MAX_CHART_BYTES)
-        total += size
-        if total > MAX_TOTAL_CHART_BYTES: raise SandboxResourceLimitError("chart_total", MAX_TOTAL_CHART_BYTES)
-        try: charts[file.stem] = json.loads(file.read_text())
+        if size > MAX_CHART_BYTES:
+            notes.append(f"chart '{file.stem}' dropped: exceeds the {MAX_CHART_BYTES}-byte per-chart limit")
+            continue
+        if total + size > MAX_TOTAL_CHART_BYTES:
+            notes.append(f"chart '{file.stem}' dropped: exceeds the {MAX_TOTAL_CHART_BYTES}-byte total chart limit")
+            continue
+        try:
+            charts[file.stem] = json.loads(file.read_text()); total += size
         except (json.JSONDecodeError, OSError): logger.warning("Dropping malformed chart output id=%s", file.stem)
-    return charts
+    if len(files) > MAX_CHART_COUNT:
+        notes.append(
+            f"{len(files) - MAX_CHART_COUNT} chart(s) dropped: the limit is {MAX_CHART_COUNT} per call. "
+            "Save the remaining charts in another execute_code call."
+        )
+    return charts, notes
 
 
 def _make_workdir() -> tuple[Path, str]:
@@ -445,8 +463,10 @@ async def _execute(body: ExecuteRequest) -> ExecuteResponse:
             row_counts, truncated = await asyncio.to_thread(_resolve_dataframes, [ref.model_dump() for ref in body.dataframe_refs], container_workdir)
         result = await asyncio.to_thread(_run_in_container, host_workdir, container_workdir, body.timeout_seconds)
         if result.error: return ExecuteResponse(stdout=result.stdout, error=result.error, error_detail=result.detail, row_counts=row_counts, truncated=truncated)
-        charts = await asyncio.to_thread(_collect_charts, container_workdir)
-        return ExecuteResponse(stdout=result.stdout, row_counts=row_counts, truncated=truncated, charts=charts)
+        charts, chart_notes = await asyncio.to_thread(_collect_charts, container_workdir)
+        stdout = result.stdout
+        if chart_notes: stdout = (stdout + "\n" if stdout else "") + "".join(f"[sandbox] {note}\n" for note in chart_notes)
+        return ExecuteResponse(stdout=stdout, row_counts=row_counts, truncated=truncated, charts=charts)
     except Exception as exc:
         return _error_response(exc)
     finally:

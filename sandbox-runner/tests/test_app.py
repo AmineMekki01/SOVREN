@@ -150,8 +150,9 @@ def test_xlsx_expansion_ratio_and_chart_limits_are_rejected(tmp_path, monkeypatc
     monkeypatch.setattr(app, "MAX_CHART_COUNT", 1)
     (output / "one.json").write_text("{}")
     (output / "two.json").write_text("{}")
-    with pytest.raises(app.SandboxResourceLimitError):
-        app._collect_charts(tmp_path)
+    charts, notes = app._collect_charts(tmp_path)
+    assert charts == {"one": {}}
+    assert len(notes) == 1 and "limit is 1" in notes[0]
 
 
 def test_dns_rebinding_to_private_address_is_rejected_before_connect(monkeypatch):

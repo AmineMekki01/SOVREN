@@ -1,0 +1,47 @@
+"""Per-agent-type loop budgets for the standard ReAct loop.
+
+A single turn is bounded twice: how many agent LLM calls it may take
+(steps) and how many execute_code calls it may run. Those bounds used to be
+constants buried in the graph, which worked when every agent did a handful
+of calls. The data analyst's job is inherently many code calls (profile,
+audit, analyze, chart, verify), so budgets are declared here per agent type
+and tightened by mode, keeping type-specific limits out of graph.py.
+
+Dedicated pipelines (deep_research, legal) bound themselves and never
+consult this table.
+"""
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class LoopBudget:
+    """Turn-level work allowance.
+
+    steps: agent LLM calls before the turn is cut (compared as
+        ``step_count > steps``, the existing semantic).
+    execute_calls: execute_code calls allowed across the whole turn.
+    """
+
+    steps: int
+    execute_calls: int
+
+
+QUICK_BUDGET = LoopBudget(steps=5, execute_calls=6)
+MID_BUDGET = LoopBudget(steps=8, execute_calls=10)
+DEEP_BUDGET = LoopBudget(steps=12, execute_calls=12)
+DATA_ANALYSIS_DEEP_BUDGET = LoopBudget(steps=20, execute_calls=20)
+
+
+def loop_budget(agent_type: str | None, effective_mode: str | None) -> LoopBudget:
+    """Return the turn's loop budget for this agent type under this mode.
+
+    ``effective_mode`` is resolved before the agent node runs, so "auto"
+    callers already carry the concrete mode here.
+    """
+    if effective_mode == "quick":
+        return QUICK_BUDGET
+    if effective_mode == "deep":
+        if agent_type == "data_analysis":
+            return DATA_ANALYSIS_DEEP_BUDGET
+        return DEEP_BUDGET
+    return MID_BUDGET

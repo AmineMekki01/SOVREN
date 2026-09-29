@@ -14,7 +14,7 @@ import WorkflowStepTraceCard from "@/pages/admin/agents/WorkflowStepTraceCard";
 import Tag from "@/components/ui/Tag";
 import { dedupeSources, openSourceDocument, stripTrailingSourcesBlock, type SourceInfo } from "@/pages/chat/citations";
 import { remarkCitations } from "@/pages/chat/remarkCitations";
-import { downloadReportAsDocx, downloadReportAsHtml, buildExportMarkdown } from "@/pages/chat/reportExport";
+import { downloadReportAsDocx, downloadReportAsHtml, openReportForPrint, buildExportMarkdown, extractChartSrcs, renderChartImages } from "@/pages/chat/reportExport";
 import AskUserCard from "./AskUserCard";
 import ContractReviewReport from "./ContractReviewReport";
 import FeedbackModal from "./FeedbackModal";
@@ -280,21 +280,28 @@ function AssistantMessage({
   const sourceListRef = useRef<HTMLDivElement>(null);
   const sourceItemRefs = useRef<Map<number, HTMLAnchorElement | HTMLDivElement>>(new Map());
 
-  const isDeepResearchReport =
-    m.agent_type === "deep_research" ||
-    (m.agent_type == null && agents.find((a) => a.slug === m.agent_id)?.agent_type === "deep_research");
+  const messageAgentType =
+    m.agent_type ?? agents.find((a) => a.slug === m.agent_id)?.agent_type ?? null;
+  const canExportReport =
+    messageAgentType === "deep_research" ||
+    messageAgentType === "data_analysis" ||
+    !!m.chart_data;
 
-  const handleDownload = async (format: "html" | "docx") => {
+  const handleDownload = async (format: "html" | "docx" | "pdf") => {
     setDownloadMenuOpen(false);
     setDownloadError(null);
     try {
       const { title, markdown } = buildExportMarkdown(m.content, m.sources);
+      const images = await renderChartImages(m.chart_data, extractChartSrcs(markdown));
       if (format === "html") {
-        downloadReportAsHtml(title, markdown);
+        downloadReportAsHtml(title, markdown, images);
+      } else if (format === "pdf") {
+        openReportForPrint(title, markdown, images);
       } else {
-        await downloadReportAsDocx(title, markdown);
+        await downloadReportAsDocx(title, markdown, images);
       }
-    } catch {
+    } catch (err) {
+      console.error("report export failed", err);
       setDownloadError(t("chat.messages.downloadFailed"));
     }
   };
@@ -618,7 +625,7 @@ function AssistantMessage({
               <ExternalLink className="h-4 w-4" />
             </button>
           )}
-          {isDeepResearchReport && (
+          {canExportReport && (
             <div className="relative">
               <button
                 onClick={() => setDownloadMenuOpen((v) => !v)}
@@ -640,6 +647,12 @@ function AssistantMessage({
                     className="block w-full px-3 py-2 text-left text-xs text-secondary transition hover:bg-hover hover:text-primary"
                   >
                     {t("chat.messages.downloadAsWord")}
+                  </button>
+                  <button
+                    onClick={() => handleDownload("pdf")}
+                    className="block w-full px-3 py-2 text-left text-xs text-secondary transition hover:bg-hover hover:text-primary"
+                  >
+                    {t("chat.messages.downloadAsPdf")}
                   </button>
                 </div>
               )}

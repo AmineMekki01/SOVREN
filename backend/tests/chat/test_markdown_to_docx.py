@@ -78,3 +78,33 @@ def test_horizontal_rule_does_not_crash_and_produces_a_paragraph():
 def test_empty_markdown_produces_a_valid_empty_document():
     doc = _doc("")
     assert doc.paragraphs == []
+
+
+_PNG_DATA_URL = (
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAD"
+    "UlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+)
+
+
+def test_chart_image_is_embedded_when_a_png_is_provided():
+    doc_bytes = markdown_to_docx(
+        "![Monthly Sales](chart:monthly_sales)",
+        images={"chart:monthly_sales": _PNG_DATA_URL},
+    )
+    doc = Document(io.BytesIO(doc_bytes))
+    assert len(doc.inline_shapes) == 1
+
+
+def test_chart_ref_without_an_image_falls_back_to_alt_placeholder():
+    doc = _doc("![Monthly Sales](chart:monthly_sales)")
+    assert "[Monthly Sales]" in doc.paragraphs[0].text
+
+
+def test_invalid_data_url_is_ignored_not_fatal():
+    doc_bytes = markdown_to_docx(
+        "![C](chart:c1)",
+        images={"chart:c1": "data:image/png;base64,not-valid-b64!!!"},
+    )
+    doc = Document(io.BytesIO(doc_bytes))
+    assert len(doc.inline_shapes) == 0
+    assert "[C]" in doc.paragraphs[0].text

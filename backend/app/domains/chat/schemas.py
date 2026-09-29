@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class ChatRequest(BaseModel):
@@ -362,6 +362,18 @@ class ReportExportRequest(BaseModel):
     """
     title: str = Field(min_length=1, max_length=300)
     markdown: str = Field(min_length=1, max_length=500_000)
+    images: dict[str, str] | None = Field(default=None, max_length=32)
+
+    @field_validator("images")
+    @classmethod
+    def _validate_export_images(cls, v):
+        """Chart images arrive as image data URLs keyed by their markdown src."""
+        if v is None:
+            return v
+        for src, data_url in v.items():
+            if len(src) > 200 or not data_url.startswith("data:image/") or len(data_url) > 10_000_000:
+                raise ValueError("invalid export image")
+        return v
 
 
 class ShareConversationRequest(BaseModel):

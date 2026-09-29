@@ -44,8 +44,8 @@ from app.domains.agents.memory_nodes import (
 from app.domains.agents.registry import AgentSpec
 from app.domains.agents.source_policy import resolve_allowed_source_ids
 from app.domains.agents.state import AgentState
+from app.domains.agents.loop_budgets import loop_budget
 from app.domains.agents.services.sandbox_client import (
-    MAX_EXECUTE_CALLS_PER_TURN,
     build_dataframe_refs,
     dataframe_internal_ids,
     call_sandbox,
@@ -98,6 +98,54 @@ Use the available data source based on the user's question, without requiring th
 """
 
 _MODE_REASONING_EFFORT: dict[str, str] = {"quick": "low", "mid": "medium", "deep": "high"}
+
+_MODE_SUFFIXES: dict[str, str] = {
+    "quick": (
+        "\n\nProvide a quick, concise answer. "
+        "Use only the most relevant sources and keep citations minimal."
+    ),
+    "mid": (
+        "\n\nProvide a balanced, well-reasoned answer. "
+        "Use available sources and cite where relevant."
+    ),
+    "deep": (
+        "\n\nThink step-by-step. Analyze deeply, verify against sources, and cite. "
+        "If the first search is insufficient, use the search tool again before answering."
+    ),
+}
+
+# Deep mode asks for rigor; what rigor means differs per agent kind. Types not
+# listed here keep the generic deep suffix above.
+_DEEP_MODE_SUFFIX_BY_AGENT_TYPE: dict[str, str] = {
+    "data_analysis": (
+        "\n\nWork like an expert analyst, in this order:\n"
+        "1. PROFILE: confirm each table's grain (what one row represents), the key "
+        "columns, and how the tables join. The schema is already provided, so build "
+        "on it instead of rediscovering it.\n"
+        "2. AUDIT data quality before trusting any number: exact duplicates, missing "
+        "values, invalid ranges, encoding mismatches (a discount stored as a fraction "
+        "vs a percent, prices off by a constant factor from catalog prices), unmatched "
+        "join keys, and timeline gaps.\n"
+        "3. ANALYZE on the cleaned base: compute the metrics that answer the user's "
+        "question, stating what was excluded or corrected and why.\n"
+        "4. VERIFY every headline number by recomputing it a second way (a different "
+        "grouping or aggregation path) before reporting it.\n"
+        "5. REPORT in this order: key takeaways; an analysis-basis section (grain, "
+        "joins, cleaning choices); the verified metrics; findings by dimension with "
+        "their charts; a data-quality section listing each issue, its impact, and "
+        "the treatment applied; then ranked recommendations.\n"
+        "Before the analysis steps, call read_skill for the procedures relevant to "
+        "the task."
+    ),
+}
+
+
+def _mode_suffix(effective_mode: str, agent_type: str) -> str:
+    """Return the system-prompt suffix for the resolved mode, specialized per agent type."""
+    if effective_mode == "deep":
+        return _DEEP_MODE_SUFFIX_BY_AGENT_TYPE.get(agent_type, _MODE_SUFFIXES["deep"])
+    return _MODE_SUFFIXES.get(effective_mode, "")
+
 
 _HISTORY_RECALL_HINT = (
     "\n\nEarlier turns exist beyond what is shown above. To recover exact "
@@ -428,22 +476,7 @@ def _build_standard_agent_node(
                 spec.slug, effective_mode, _effort, effective_model_name,
             )
 
-        mode_suffix = ""
-        if effective_mode == "quick":
-            mode_suffix = (
-                "\n\nProvide a quick, concise answer. "
-                "Use only the most relevant sources and keep citations minimal."
-            )
-        elif effective_mode == "mid":
-            mode_suffix = (
-                "\n\nProvide a balanced, well-reasoned answer. "
-                "Use available sources and cite where relevant."
-            )
-        elif effective_mode == "deep":
-            mode_suffix = (
-                "\n\nThink step-by-step. Analyze deeply, verify against sources, and cite. "
-                "If the first search is insufficient, use the search tool again before answering."
-            )
+        mode_suffix = _mode_suffix(effective_mode, agent_type)
 
         system_msg = SystemMessage(content=dynamic_prompt + mode_suffix)
         system_tokens = effective_llm.get_num_tokens(system_msg.content or "")
@@ -535,6 +568,7 @@ def _build_standard_agent_node(
             "step_count": (state.get("step_count") or 0) + 1,
             "mode": effective_mode,
             "effective_mode": effective_mode,
+            "agent_type": agent_type,
             "retrieval_budget": profile.effective_limits(effective_window)["retrieval"],
             "_mode_resolution_logged": True,
         }
@@ -1130,11 +1164,15 @@ def make_tools_node(
                     current_agent, skill_name, available,
                 )
 
+        max_execute_calls = loop_budget(
+            state.get("agent_type"), state.get("effective_mode") or state.get("mode")
+        ).execute_calls
+
         async def _handle_execute_code(args: dict, outcome: dict, position: int | None) -> None:
-            if position is None or position >= MAX_EXECUTE_CALLS_PER_TURN:
+            if position is None or position >= max_execute_calls:
                 outcome["result"] = (
-                    f"Execution limit reached for this turn ({MAX_EXECUTE_CALLS_PER_TURN} calls). "
-                    "Summarize what you have so far."
+                    f"Execution limit reached for this turn ({max_execute_calls} calls). "
+                    "Write the complete final report now, using every result and chart produced so far."
                 )
             else:
                 pending_attachments = state.get("pending_attachments") or []
@@ -1428,16 +1466,16 @@ def _route_from_agent(state: AgentState) -> str:
     """
     ctx = current_context()
     step_count = state.get("step_count") or 0
+    mode = state.get("effective_mode") or state.get("mode") or "auto"
+    max_steps = loop_budget(state.get("agent_type"), mode).steps
     if ctx is not None and ctx.cancel.cancelled:
         return "turn_end"
-    if step_count > 8:
+    if step_count > max_steps:
         logger.warning("Max steps reached, ending turn")
         return "turn_end" if _has_tool_calls(state) else END
 
     if _has_tool_calls(state):
         return "tools"
-
-    mode = state.get("effective_mode") or state.get("mode") or "auto"
 
     if mode == "deep" and not state.get("reflection_done"):
         return "reflect"

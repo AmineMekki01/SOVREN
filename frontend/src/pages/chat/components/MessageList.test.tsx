@@ -24,11 +24,16 @@ const mockBuildExportMarkdown = vi.hoisted(() =>
 );
 const mockDownloadReportAsHtml = vi.hoisted(() => vi.fn());
 const mockDownloadReportAsDocx = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+const mockOpenReportForPrint = vi.hoisted(() => vi.fn());
+const mockRenderChartImages = vi.hoisted(() => vi.fn().mockResolvedValue({}));
 
 vi.mock("@/pages/chat/reportExport", () => ({
   buildExportMarkdown: mockBuildExportMarkdown,
   downloadReportAsHtml: mockDownloadReportAsHtml,
   downloadReportAsDocx: mockDownloadReportAsDocx,
+  openReportForPrint: mockOpenReportForPrint,
+  renderChartImages: mockRenderChartImages,
+  extractChartSrcs: () => [],
 }));
 
 function makeAgent(overrides: Partial<Agent> = {}): Agent {
@@ -693,7 +698,7 @@ describe("MessageList", () => {
     await user.click(screen.getByText("chat.messages.downloadAsHtml"));
 
     expect(mockBuildExportMarkdown).toHaveBeenCalledWith("# Report\n\nBody.", undefined);
-    expect(mockDownloadReportAsHtml).toHaveBeenCalledWith("Mock Title", "# Report\n\nBody.");
+    expect(mockDownloadReportAsHtml).toHaveBeenCalledWith("Mock Title", "# Report\n\nBody.", {});
     expect(mockDownloadReportAsDocx).not.toHaveBeenCalled();
   });
 
@@ -711,6 +716,37 @@ describe("MessageList", () => {
     await user.click(screen.getByTitle("chat.messages.downloadReport"));
     await user.click(screen.getByText("chat.messages.downloadAsWord"));
 
-    expect(mockDownloadReportAsDocx).toHaveBeenCalledWith("Mock Title", "# Report\n\nBody.");
+    expect(mockDownloadReportAsDocx).toHaveBeenCalledWith("Mock Title", "# Report\n\nBody.", {});
+  });
+
+  it("shows the download-report button for a data_analysis assistant message", () => {
+    const messages: DisplayMessage[] = [
+      { id: "m1", serverId: "s1", role: "assistant", content: "Findings.", agent_id: "data_analyst" },
+    ];
+    renderList({
+      messages,
+      conversationId: "conv-1",
+      agents: [makeAgent({ slug: "data_analyst", agent_type: "data_analysis" })],
+    });
+
+    expect(screen.getByTitle("chat.messages.downloadReport")).toBeInTheDocument();
+  });
+
+  it("downloading as PDF opens the print view", async () => {
+    const user = userEvent.setup();
+    const messages: DisplayMessage[] = [
+      { id: "m1", serverId: "s1", role: "assistant", content: "# Report\n\nBody.", agent_id: "deep-research-1" },
+    ];
+    renderList({
+      messages,
+      conversationId: "conv-1",
+      agents: [makeAgent({ slug: "deep-research-1", agent_type: "deep_research" })],
+    });
+
+    await user.click(screen.getByTitle("chat.messages.downloadReport"));
+    await user.click(screen.getByText("chat.messages.downloadAsPdf"));
+
+    expect(mockOpenReportForPrint).toHaveBeenCalledWith("Mock Title", "# Report\n\nBody.", {});
+    expect(mockDownloadReportAsDocx).not.toHaveBeenCalled();
   });
 });

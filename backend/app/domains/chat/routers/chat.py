@@ -1594,7 +1594,7 @@ async def export_report_docx(request: Request, body: ReportExportRequest, user: 
     has all of that assembled for on-screen rendering -- this endpoint's only
     job is the markdown-to-docx conversion itself.
     """
-    docx_bytes = markdown_to_docx(body.markdown)
+    docx_bytes = markdown_to_docx(body.markdown, images=body.images)
     filename = _sanitize_filename(body.title) + ".docx"
     return Response(
         content=docx_bytes,

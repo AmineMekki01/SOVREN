@@ -155,6 +155,25 @@ async def test_explicit_mode_is_not_reresolved(captured):
     assert captured["mode_events"][0]["requested_mode"] == "quick"
 
 
+async def test_deep_mode_data_analysis_gets_analyst_protocol(captured):
+    """data_analysis agents get the expert-analyst protocol in deep mode,
+    not the generic search-oriented suffix."""
+    node = make_agent_node(_spec(), registry={}, agent_type="data_analysis")
+    await node(_state("profile these uploaded files", "deep"))
+
+    system = captured["invocations"][0][0].content
+    assert "expert analyst" in system
+    assert "AUDIT data quality" in system
+    assert "search tool again" not in system
+
+
+async def test_deep_mode_standard_keeps_generic_suffix(captured):
+    await _run(captured, "hi", mode="deep")
+
+    system = captured["invocations"][0][0].content
+    assert "Think step-by-step" in system
+
+
 async def test_explicit_deep_keeps_reflection(captured):
     result = await _run(captured, "hi", mode="deep")
 

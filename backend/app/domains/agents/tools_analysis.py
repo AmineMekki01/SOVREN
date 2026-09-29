@@ -117,6 +117,10 @@ async def execute_code(
     to the column. For a multi-part answer, save several charts and place
     each one next to the text that discusses it.
 
+    A single call may save at most 20 charts; extras are dropped and noted
+    in the output, so split a larger dashboard across several calls. Keep
+    chart saves at the end of the code, after the printed analysis.
+
     Returns the code's stdout, or a Python traceback if it raised -- read
     the traceback and retry with corrected code if it failed.
     """

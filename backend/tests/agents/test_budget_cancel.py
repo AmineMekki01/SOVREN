@@ -16,7 +16,15 @@ from app.core.execution_context import (
     reset_execution_context,
     set_execution_context,
 )
-from app.domains.agents.services.sandbox_client import MAX_EXECUTE_CALLS_PER_TURN
+from app.domains.agents.loop_budgets import (
+    DATA_ANALYSIS_DEEP_BUDGET,
+    DEEP_BUDGET,
+    MID_BUDGET,
+    QUICK_BUDGET,
+    loop_budget,
+)
+
+MAX_EXECUTE_CALLS_PER_TURN = MID_BUDGET.execute_calls
 
 pytestmark = pytest.mark.asyncio
 
@@ -73,6 +81,59 @@ def test_route_goes_to_turn_end_when_cancelled():
         assert graph_module._route_from_agent(_agent_state(0, with_tool_calls=False)) == "turn_end"
     finally:
         reset_execution_context(token)
+
+
+async def test_loop_budget_matrix():
+    """Budgets are a property of the agent type, tightened by mode: the
+    analyst gets the largest allowance in deep mode since its job is many
+    code calls by design."""
+    assert loop_budget("standard", "quick") == QUICK_BUDGET
+    assert loop_budget("data_analysis", "quick") == QUICK_BUDGET
+    assert loop_budget("standard", "mid") == MID_BUDGET
+    assert loop_budget("standard", "deep") == DEEP_BUDGET
+    assert loop_budget("data_analysis", "deep") == DATA_ANALYSIS_DEEP_BUDGET
+    # unresolved/unknown inputs fall back to the mid budget
+    assert loop_budget(None, "auto") == MID_BUDGET
+    assert loop_budget("data_analysis", "mid") == MID_BUDGET
+
+
+async def test_route_uses_agent_type_step_budget():
+    """A data_analysis agent in deep mode keeps working past the generic
+    step cap; other agents are still cut at their own budget."""
+    analyst = {**_agent_state(9, with_tool_calls=True),
+               "agent_type": "data_analysis", "effective_mode": "deep"}
+    assert graph_module._route_from_agent(analyst) == "tools"
+
+    exhausted = {**analyst, "step_count": DATA_ANALYSIS_DEEP_BUDGET.steps + 1}
+    assert graph_module._route_from_agent(exhausted) == "turn_end"
+
+    standard = {**_agent_state(9, with_tool_calls=True),
+                "agent_type": "standard", "effective_mode": "mid"}
+    assert graph_module._route_from_agent(standard) == "turn_end"
+
+
+async def test_execute_code_limit_uses_agent_type_budget(monkeypatch):
+    """The analyst's higher execute_code cap applies when the tools node
+    sees the agent type in state."""
+    launched = []
+
+    async def fake_run_execute_code(code, dataframe_refs):
+        launched.append(code)
+        return "ok", {}
+
+    monkeypatch.setattr(graph_module, "run_execute_code", fake_run_execute_code)
+
+    node = graph_module.make_tools_node(agent_settings={"general": {}})
+    state = _tools_state(
+        _calling_ai(("execute_code", {"code": "print(1)"})),
+        agent_type="data_analysis",
+        effective_mode="deep",
+        _execute_code_calls=MID_BUDGET.execute_calls,  # 10 used; mid would reject
+    )
+    result = await node(state)
+
+    assert len(launched) == 1
+    assert all("Execution limit reached" not in m.content for m in result["messages"])
 
 
 async def test_turn_end_reports_budget_exhaustion():

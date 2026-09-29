@@ -1,9 +1,10 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { buildExportMarkdown, downloadReportAsDocx, downloadReportAsHtml } from "./reportExport";
+import { buildExportMarkdown, downloadReportAsDocx, downloadReportAsHtml, extractChartSrcs } from "./reportExport";
 import type { SourceInfo } from "./citations";
 
 vi.mock("@/lib/api", () => ({
-  getToken: () => "test-token",
+  getToken: vi.fn(() => "test-token"),
+  tryRefresh: vi.fn(() => Promise.resolve(false)),
 }));
 
 describe("buildExportMarkdown", () => {
@@ -59,6 +60,17 @@ describe("buildExportMarkdown", () => {
   });
 });
 
+describe("extractChartSrcs", () => {
+  it("returns ordered, deduplicated chart srcs from the markdown", () => {
+    const md = "![A](chart:one)\n\n![B](chart:two)\n\nagain ![A2](chart:one)";
+    expect(extractChartSrcs(md)).toEqual(["chart:one", "chart:two"]);
+  });
+
+  it("returns an empty list when there are no chart refs", () => {
+    expect(extractChartSrcs("no charts here")).toEqual([]);
+  });
+});
+
 describe("downloadReportAsHtml", () => {
   let createObjectURL: ReturnType<typeof vi.fn>;
   let revokeObjectURL: ReturnType<typeof vi.fn>;
@@ -92,6 +104,18 @@ describe("downloadReportAsHtml", () => {
     const text = await capturedBlob!.text();
     expect(text).toContain("<title>My Report</title>");
     expect(text).toContain("Some content.");
+  });
+
+  it("embeds chart PNG data urls in place of chart: refs", async () => {
+    downloadReportAsHtml(
+      "Analysis",
+      "![Category Sales](chart:category_sales)",
+      { "chart:category_sales": "data:image/png;base64,AAAA" }
+    );
+
+    const text = await capturedBlob!.text();
+    expect(text).toContain('src="data:image/png;base64,AAAA"');
+    expect(text).toContain('alt="Category Sales"');
   });
 });
 
@@ -130,9 +154,47 @@ describe("downloadReportAsDocx", () => {
     expect(clickSpy).toHaveBeenCalledTimes(1);
   });
 
+  it("forwards chart images to the export endpoint", async () => {
+    const mockBlob = new Blob(["docx-bytes"]);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: true, blob: () => Promise.resolve(mockBlob) })
+    );
+
+    const images = { "chart:c1": "data:image/png;base64,AAAA" };
+    await downloadReportAsDocx("Analysis", "![C](chart:c1)", images);
+
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/chat/export/docx",
+      expect.objectContaining({
+        body: JSON.stringify({ title: "Analysis", markdown: "![C](chart:c1)", images }),
+      })
+    );
+  });
+
   it("throws when the backend returns a non-OK response", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 500 }));
 
     await expect(downloadReportAsDocx("My Report", "# My Report")).rejects.toThrow("Export failed (500)");
+  });
+
+  it("refreshes an expired token and retries once on a 401", async () => {
+    const { getToken, tryRefresh } = await import("@/lib/api");
+    const okResponse = { ok: true, status: 200, blob: () => Promise.resolve(new Blob(["docx-bytes"])) };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn()
+        .mockResolvedValueOnce({ ok: false, status: 401 })
+        .mockResolvedValueOnce(okResponse)
+    );
+    vi.mocked(tryRefresh).mockResolvedValueOnce(true);
+    vi.mocked(getToken).mockReturnValueOnce("expired").mockReturnValueOnce("fresh");
+
+    await downloadReportAsDocx("My Report", "# My Report");
+
+    expect(tryRefresh).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(fetch).mock.calls[1][1]?.headers).toMatchObject({ Authorization: "Bearer fresh" });
+    expect(clickSpy).toHaveBeenCalledTimes(1);
   });
 });
