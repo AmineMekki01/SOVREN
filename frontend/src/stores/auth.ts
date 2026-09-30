@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
 import { api, getToken, setToken, tryRefresh, type AuthResponse, type User } from "@/lib/api";
+import { setSessionExpiredHandler } from "@/lib/api-client";
 import i18n from "@/lib/i18n";
 
 interface AuthState {
@@ -17,6 +18,11 @@ interface AuthState {
   restore: () => Promise<void>;
   updatePreferredLanguage: (lang: "fr" | "en") => Promise<void>;
 }
+
+setSessionExpiredHandler(() => {
+  setToken(null);
+  useAuth.setState({ token: null, user: null });
+});
 
 function applySession(set: (partial: Partial<AuthState>) => void, res: AuthResponse) {
   setToken(res.access_token);

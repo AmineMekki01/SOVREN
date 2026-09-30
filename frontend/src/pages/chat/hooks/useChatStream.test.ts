@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
+import { setToken } from "@/lib/api";
 import { useChatStream } from "./useChatStream";
 
-function sseResponse(events: { event: string; data: unknown }[], overrides: Partial<Response> = {}): Response {
-  const body = events.map((e) => `event: ${e.event}\ndata: ${JSON.stringify(e.data)}\n\n`).join("");
+function sseRawResponse(bodyText: string, overrides: Partial<Response> = {}): Response {
   const encoder = new TextEncoder();
-  const chunk = encoder.encode(body);
+  const chunk = encoder.encode(bodyText);
   let sent = false;
 
   return {
@@ -24,10 +24,16 @@ function sseResponse(events: { event: string; data: unknown }[], overrides: Part
   } as unknown as Response;
 }
 
+function sseResponse(events: { event: string; data: unknown }[], overrides: Partial<Response> = {}): Response {
+  const body = events.map((e) => `event: ${e.event}\ndata: ${JSON.stringify(e.data)}\n\n`).join("");
+  return sseRawResponse(body, overrides);
+}
+
 describe("useChatStream", () => {
   beforeEach(() => {
     vi.stubGlobal("fetch", vi.fn());
     localStorage.clear();
+    setToken(null);
   });
 
   it("dispatches token and done callbacks from a successful SSE stream", async () => {
@@ -199,5 +205,103 @@ describe("useChatStream", () => {
     });
 
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("refreshes the token and retries the stream once on a 401", async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({ ok: false, status: 401, json: async () => ({ detail: "expired" }) } as unknown as Response)
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ access_token: "fresh" }) } as unknown as Response)
+      .mockResolvedValueOnce(sseResponse([{ event: "done", data: { message_id: "m1", title: null } }]));
+    const { result } = renderHook(() => useChatStream());
+    const onDone = vi.fn();
+    const onError = vi.fn();
+
+    await act(async () => {
+      await result.current.send("conv-1", "hi", null, false, "auto", { onToken: vi.fn(), onDone, onError });
+    });
+
+    expect(onDone).toHaveBeenCalledWith({ message_id: "m1", title: null });
+    expect(onError).not.toHaveBeenCalled();
+    expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).toEqual([
+      "/api/chat/conv-1/stream",
+      "/api/auth/refresh",
+      "/api/chat/conv-1/stream",
+    ]);
+    const [, retryOptions] = vi.mocked(fetch).mock.calls[2];
+    expect((retryOptions?.headers as Record<string, string>).Authorization).toBe("Bearer fresh");
+  });
+
+  it("surfaces a connection error when the stream ends without a done or error event", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      sseResponse([{ event: "token", data: { delta: "partial answer" } }])
+    );
+    const { result } = renderHook(() => useChatStream());
+    const onError = vi.fn();
+
+    await act(async () => {
+      await result.current.send("conv-1", "hi", null, false, "auto", { onToken: vi.fn(), onError });
+    });
+
+    expect(onError).toHaveBeenCalledWith({
+      detail: "Connection lost while streaming.",
+      code: "provider_unavailable",
+      retryable: true,
+    });
+    expect(result.current.streaming).toBe(false);
+  });
+
+  it("joins multi-line data fields with a newline per the SSE spec", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      sseRawResponse(
+        'event: token\ndata: {"delta":\ndata: "joined"}\n\nevent: done\ndata: {"message_id":"m1"}\n\n'
+      )
+    );
+    const { result } = renderHook(() => useChatStream());
+    const onToken = vi.fn();
+    const onDone = vi.fn();
+
+    await act(async () => {
+      await result.current.send("conv-1", "hi", null, false, "auto", { onToken, onDone });
+    });
+
+    expect(onToken).toHaveBeenCalledWith("joined");
+    expect(onDone).toHaveBeenCalledWith({ message_id: "m1" });
+  });
+
+  it("lets a new send take the slot after stop() and keeps its abort control", async () => {
+    let secondAborted = false;
+    const hangingUntilAbort = (_url: unknown, opts?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        opts?.signal?.addEventListener("abort", () => {
+          const err = new Error("aborted");
+          err.name = "AbortError";
+          reject(err);
+        });
+      });
+    vi.mocked(fetch)
+      .mockImplementationOnce(hangingUntilAbort)
+      .mockImplementationOnce((_url, opts) => {
+        opts?.signal?.addEventListener("abort", () => {
+          secondAborted = true;
+        });
+        return hangingUntilAbort(_url, opts);
+      });
+    const { result } = renderHook(() => useChatStream());
+
+    await act(async () => {
+      void result.current.send("conv-1", "a", null, false, "auto", { onToken: vi.fn() });
+      await Promise.resolve();
+      result.current.stop();
+      void result.current.send("conv-1", "b", null, false, "auto", { onToken: vi.fn() });
+      await new Promise((r) => setTimeout(r, 0));
+      // If the first request's late cleanup stomped the slot, this stop()
+      // would find no controller and the second request would be unstoppable.
+      result.current.stop();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(secondAborted).toBe(true);
+    expect(result.current.streaming).toBe(false);
   });
 });

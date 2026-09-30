@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, request, setToken } from "./api-client";
+import { ApiError, request, setSessionExpiredHandler, setToken, streamRequest } from "./api-client";
 
 function mockResponse(overrides: Partial<Response> & { jsonBody?: unknown } = {}): Response {
   const { jsonBody, ...rest } = overrides;
@@ -16,6 +16,7 @@ describe("request", () => {
   beforeEach(() => {
     localStorage.clear();
     setToken(null);
+    setSessionExpiredHandler(null);
     vi.stubGlobal("fetch", vi.fn());
   });
 
@@ -176,5 +177,92 @@ describe("request", () => {
 
     await expect(request("/agents")).rejects.toBeInstanceOf(ApiError);
     expect(vi.mocked(fetch).mock.calls.length).toBeLessThanOrEqual(2);
+  });
+
+  it("fires the session-expired handler when the refresh cookie is rejected", async () => {
+    const onExpired = vi.fn();
+    setSessionExpiredHandler(onExpired);
+    setToken("expired");
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(mockResponse({ ok: false, status: 401, jsonBody: { detail: "expired" } }))
+      .mockResolvedValueOnce(mockResponse({ ok: false, status: 401, jsonBody: { detail: "invalid cookie" } }));
+
+    await expect(request("/agents")).rejects.toBeInstanceOf(ApiError);
+    expect(onExpired).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not fire the session-expired handler on a refresh network error", async () => {
+    const onExpired = vi.fn();
+    setSessionExpiredHandler(onExpired);
+    setToken("expired");
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(mockResponse({ ok: false, status: 401, jsonBody: { detail: "expired" } }))
+      .mockRejectedValueOnce(new Error("offline"));
+
+    await expect(request("/agents")).rejects.toBeInstanceOf(ApiError);
+    expect(onExpired).not.toHaveBeenCalled();
+  });
+});
+
+describe("streamRequest", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    setToken(null);
+    setSessionExpiredHandler(null);
+    vi.stubGlobal("fetch", vi.fn());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("posts JSON with the access token and returns the raw response", async () => {
+    setToken("abc123");
+    const ok = mockResponse({});
+    vi.mocked(fetch).mockResolvedValue(ok);
+
+    const controller = new AbortController();
+    const res = await streamRequest("/chat/c1/stream", { content: "hi" }, controller.signal);
+
+    expect(res).toBe(ok);
+    const [url, options] = vi.mocked(fetch).mock.calls[0];
+    expect(url).toBe("/api/chat/c1/stream");
+    expect(options?.method).toBe("POST");
+    expect(options?.body).toBe(JSON.stringify({ content: "hi" }));
+    expect(options?.signal).toBe(controller.signal);
+    expect((options?.headers as Record<string, string>).Authorization).toBe("Bearer abc123");
+  });
+
+  it("refreshes once and retries the stream on a 401", async () => {
+    setToken("expired");
+    const ok = mockResponse({});
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(mockResponse({ ok: false, status: 401, jsonBody: { detail: "expired" } }))
+      .mockResolvedValueOnce(mockResponse({ jsonBody: { access_token: "fresh" } }))
+      .mockResolvedValueOnce(ok);
+
+    const res = await streamRequest("/chat/c1/stream", { content: "hi" }, new AbortController().signal);
+
+    expect(res).toBe(ok);
+    expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).toEqual([
+      "/api/chat/c1/stream",
+      "/api/auth/refresh",
+      "/api/chat/c1/stream",
+    ]);
+    const [, retryOptions] = vi.mocked(fetch).mock.calls[2];
+    expect((retryOptions?.headers as Record<string, string>).Authorization).toBe("Bearer fresh");
+  });
+
+  it("returns the second 401 instead of looping the refresh", async () => {
+    setToken("expired");
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(mockResponse({ ok: false, status: 401, jsonBody: {} }))
+      .mockResolvedValueOnce(mockResponse({ jsonBody: { access_token: "fresh" } }))
+      .mockResolvedValueOnce(mockResponse({ ok: false, status: 401, jsonBody: { detail: "still dead" } }));
+
+    const res = await streamRequest("/chat/c1/stream", {}, new AbortController().signal);
+
+    expect(res.status).toBe(401);
+    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(3);
   });
 });

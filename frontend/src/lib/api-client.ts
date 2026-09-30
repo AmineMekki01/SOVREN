@@ -29,6 +29,12 @@ const NO_REFRESH_ON_401 = ["/auth/refresh", "/auth/login", "/auth/sso/exchange",
 
 let refreshInFlight: Promise<boolean> | null = null;
 
+let sessionExpiredHandler: (() => void) | null = null;
+
+export function setSessionExpiredHandler(handler: (() => void) | null): void {
+  sessionExpiredHandler = handler;
+}
+
 /** Trades the refresh cookie for a new access token, coalescing concurrent
  * callers onto one request. Every refresh in the app must go through here:
  * the cookie jar is shared by all tabs and both React StrictMode mounts, so
@@ -38,7 +44,10 @@ async function tryRefresh(): Promise<boolean> {
   if (!refreshInFlight) {
     refreshInFlight = fetch("/api/auth/refresh", { method: "POST" })
       .then(async (res) => {
-        if (!res.ok) return false;
+        if (!res.ok) {
+          if (res.status === 401 || res.status === 403) sessionExpiredHandler?.();
+          return false;
+        }
         const body = await res.json();
         setToken(body.access_token);
         return true;
@@ -79,10 +88,10 @@ function describeValidationErrors(issues: FastApiValidationIssue[]): string {
     .join("; ");
 }
 
-export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+function authedFetch(path: string, options: RequestInit = {}): Promise<Response> {
   const token = getToken();
   const isFormData = options.body instanceof FormData;
-  const res = await fetch(`/api${path}`, {
+  return fetch(`/api${path}`, {
     ...options,
     headers: {
       ...(isFormData ? {} : { "Content-Type": "application/json" }),
@@ -90,9 +99,13 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
       ...options.headers,
     },
   });
+}
+
+export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  let res = await authedFetch(path, options);
 
   if (res.status === 401 && !NO_REFRESH_ON_401.some((p) => path.startsWith(p)) && (await tryRefresh())) {
-    return request<T>(path, options);
+    res = await authedFetch(path, options);
   }
 
   if (!res.ok) {
@@ -122,6 +135,23 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
 
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
+}
+
+export async function streamRequest(
+  path: string,
+  body: unknown,
+  signal: AbortSignal,
+): Promise<Response> {
+  const options = (): RequestInit => ({
+    method: "POST",
+    body: JSON.stringify(body),
+    signal,
+  });
+  let res = await authedFetch(path, options());
+  if (res.status === 401 && (await tryRefresh())) {
+    res = await authedFetch(path, options());
+  }
+  return res;
 }
 
 export { getToken, tryRefresh };

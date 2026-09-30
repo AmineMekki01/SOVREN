@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 
-import { getToken } from "@/lib/api";
+import { streamRequest } from "@/lib/api";
 import { connectionError, normalizePublicError, type PublicErrorPayload } from "@/lib/errors";
 import type { ContractReview, NewPendingQuestionPayload, WorkflowRunTrace } from "@/pages/chat/api";
 
@@ -33,11 +33,7 @@ export interface StreamCallbacks {
   onError?: (error: PublicErrorPayload) => void;
 }
 
-async function _parseSSEStream(
-  res: Response,
-  callbacks: StreamCallbacks,
-  setStreaming: (v: boolean) => void,
-) {
+async function _parseSSEStream(res: Response, callbacks: StreamCallbacks) {
   if (!res.ok || !res.body) {
     let error: PublicErrorPayload = {
       detail: `Request failed (${res.status})`,
@@ -50,13 +46,13 @@ async function _parseSSEStream(
     } catch {
     }
     callbacks.onError?.(error);
-    setStreaming(false);
     return;
   }
 
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  let terminated = false;
 
   try {
     while (true) {
@@ -69,12 +65,13 @@ async function _parseSSEStream(
 
       for (const block of blocks) {
         let event = "message";
-        let data = "";
+        const dataLines: string[] = [];
         for (const line of block.split(/\r?\n/)) {
           if (line.startsWith("event:")) event = line.slice(6).trim();
-          else if (line.startsWith("data:")) data += line.slice(5).trim();
+          else if (line.startsWith("data:")) dataLines.push(line.slice(5).replace(/^ /, ""));
         }
-        if (!data) continue;
+        if (dataLines.length === 0) continue;
+        const data = dataLines.join("\n");
 
         try {
           const payload = JSON.parse(data);
@@ -88,21 +85,33 @@ async function _parseSSEStream(
           else if (event === "step") callbacks.onStep?.(payload as StepPayload);
           else if (event === "title") callbacks.onTitle?.(payload.title);
           else if (event === "done") {
+            terminated = true;
             callbacks.onDone?.(payload);
-            setStreaming(false);
           }
-          else if (event === "error") callbacks.onError?.(normalizePublicError(payload));
+          else if (event === "error") {
+            terminated = true;
+            callbacks.onError?.(normalizePublicError(payload));
+          }
         } catch (e) {
           console.error("[SSE] JSON parse error:", e, "data=", data);
         }
+        if (terminated) break;
       }
+      if (terminated) break;
     }
   } catch (err) {
-    if ((err as Error).name !== "AbortError") {
-      callbacks.onError?.(connectionError);
-    }
+    if ((err as Error).name === "AbortError") return;
+    callbacks.onError?.(connectionError);
+    return;
   } finally {
-    setStreaming(false);
+    try {
+      await reader.cancel();
+    } catch {
+    }
+  }
+
+  if (!terminated) {
+    callbacks.onError?.(connectionError);
   }
 }
 
@@ -113,13 +122,37 @@ export function useChatStream() {
 
   const stop = useCallback(() => {
     abortRef.current?.abort();
-    abortRef.current = null;
-    busyRef.current = false;
     setStreaming(false);
   }, []);
 
+  const runStream = useCallback(
+    async (path: string, body: unknown, callbacks: StreamCallbacks) => {
+      if (busyRef.current && !abortRef.current?.signal.aborted) return;
+      busyRef.current = true;
+      const controller = new AbortController();
+      abortRef.current = controller;
+      setStreaming(true);
+
+      try {
+        const res = await streamRequest(path, body, controller.signal);
+        await _parseSSEStream(res, callbacks);
+      } catch (err) {
+        if ((err as Error).name !== "AbortError") {
+          callbacks.onError?.(connectionError);
+        }
+      } finally {
+        if (abortRef.current === controller) {
+          abortRef.current = null;
+          busyRef.current = false;
+          setStreaming(false);
+        }
+      }
+    },
+    []
+  );
+
   const send = useCallback(
-    async (
+    (
       conversationId: string,
       content: string,
       agent: string | null,
@@ -128,156 +161,31 @@ export function useChatStream() {
       callbacks: StreamCallbacks,
       attachmentIds: string[] = [],
       draft: boolean = false
-    ) => {
-      if (busyRef.current) return;
-      busyRef.current = true;
-      const controller = new AbortController();
-      abortRef.current = controller;
-      setStreaming(true);
-
-      try {
-        const res = await fetch(`/api/chat/${conversationId}/stream`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${getToken()}`,
-          },
-          body: JSON.stringify({
-            content,
-            agent,
-            force_agent: forceAgent,
-            mode,
-            attachment_ids: attachmentIds,
-            draft,
-          }),
-          signal: controller.signal,
-        });
-
-        await _parseSSEStream(res, callbacks, setStreaming);
-      } catch (err) {
-        if ((err as Error).name !== "AbortError") {
-          callbacks.onError?.(connectionError);
-        }
-      } finally {
-        setStreaming(false);
-        abortRef.current = null;
-        busyRef.current = false;
-      }
-    },
-    []
+    ) =>
+      runStream(
+        `/chat/${conversationId}/stream`,
+        { content, agent, force_agent: forceAgent, mode, attachment_ids: attachmentIds, draft },
+        callbacks,
+      ),
+    [runStream]
   );
 
   const regenerate = useCallback(
-    async (
-      conversationId: string,
-      mode: string,
-      callbacks: StreamCallbacks,
-    ) => {
-      if (busyRef.current) return;
-      busyRef.current = true;
-      const controller = new AbortController();
-      abortRef.current = controller;
-      setStreaming(true);
-
-      try {
-        const res = await fetch(`/api/chat/${conversationId}/regenerate`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${getToken()}`,
-          },
-          body: JSON.stringify({ mode }),
-          signal: controller.signal,
-        });
-
-        await _parseSSEStream(res, callbacks, setStreaming);
-      } catch (err) {
-        if ((err as Error).name !== "AbortError") {
-          callbacks.onError?.(connectionError);
-        }
-      } finally {
-        setStreaming(false);
-        abortRef.current = null;
-        busyRef.current = false;
-      }
-    },
-    []
+    (conversationId: string, mode: string, callbacks: StreamCallbacks) =>
+      runStream(`/chat/${conversationId}/regenerate`, { mode }, callbacks),
+    [runStream]
   );
 
   const editMessage = useCallback(
-    async (
-      conversationId: string,
-      messageId: string,
-      content: string,
-      mode: string,
-      callbacks: StreamCallbacks,
-    ) => {
-      if (busyRef.current) return;
-      busyRef.current = true;
-      const controller = new AbortController();
-      abortRef.current = controller;
-      setStreaming(true);
-
-      try {
-        const res = await fetch(`/api/chat/${conversationId}/messages/${messageId}/edit`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${getToken()}`,
-          },
-          body: JSON.stringify({ content, mode }),
-          signal: controller.signal,
-        });
-
-        await _parseSSEStream(res, callbacks, setStreaming);
-      } catch (err) {
-        if ((err as Error).name !== "AbortError") {
-          callbacks.onError?.(connectionError);
-        }
-      } finally {
-        setStreaming(false);
-        abortRef.current = null;
-        busyRef.current = false;
-      }
-    },
-    []
+    (conversationId: string, messageId: string, content: string, mode: string, callbacks: StreamCallbacks) =>
+      runStream(`/chat/${conversationId}/messages/${messageId}/edit`, { content, mode }, callbacks),
+    [runStream]
   );
 
   const answerPendingQuestion = useCallback(
-    async (
-      conversationId: string,
-      answer: string,
-      callbacks: StreamCallbacks,
-    ) => {
-      if (busyRef.current) return;
-      busyRef.current = true;
-      const controller = new AbortController();
-      abortRef.current = controller;
-      setStreaming(true);
-
-      try {
-        const res = await fetch(`/api/chat/${conversationId}/pending-question/answer`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${getToken()}`,
-          },
-          body: JSON.stringify({ answer }),
-          signal: controller.signal,
-        });
-
-        await _parseSSEStream(res, callbacks, setStreaming);
-      } catch (err) {
-        if ((err as Error).name !== "AbortError") {
-          callbacks.onError?.(connectionError);
-        }
-      } finally {
-        setStreaming(false);
-        abortRef.current = null;
-        busyRef.current = false;
-      }
-    },
-    []
+    (conversationId: string, answer: string, callbacks: StreamCallbacks) =>
+      runStream(`/chat/${conversationId}/pending-question/answer`, { answer }, callbacks),
+    [runStream]
   );
 
   return { send, stop, streaming, regenerate, editMessage, answerPendingQuestion };
