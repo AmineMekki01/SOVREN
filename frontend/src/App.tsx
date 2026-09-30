@@ -92,7 +92,7 @@ export default function App() {
     <Routes>
       <Route
         path="/login"
-        element={user ? <Navigate to="/" replace /> : <LoginPage />}
+        element={user ? <Navigate to={(location.state as { from?: { pathname?: string } } | null)?.from?.pathname ?? "/"} replace /> : <LoginPage />}
       />
       <Route path="/" element={user ? <ErrorBoundary resetKey={location.pathname}><ChatPage /></ErrorBoundary> : <HomePage />} />
       <Route path="/home" element={<HomePage />} />
@@ -106,11 +106,11 @@ export default function App() {
       <Route path="/sso-callback" element={<SSOCallbackPage />} />
       <Route
         path="/:conversationId"
-        element={user ? <ErrorBoundary resetKey={location.pathname}><ChatPage /></ErrorBoundary> : <Navigate to="/login" replace />}
+        element={user ? <ErrorBoundary resetKey={location.pathname}><ChatPage /></ErrorBoundary> : <Navigate to="/login" state={{ from: location }} replace />}
       />
       <Route
         path="/notifications"
-        element={user ? <ErrorBoundary resetKey={location.pathname}><UserNotificationsPage /></ErrorBoundary> : <Navigate to="/login" replace />}
+        element={user ? <ErrorBoundary resetKey={location.pathname}><UserNotificationsPage /></ErrorBoundary> : <Navigate to="/login" state={{ from: location }} replace />}
       />
       <Route
         path="/docs"
@@ -118,7 +118,7 @@ export default function App() {
       />
       <Route
         path="/docs/:section/:slug"
-        element={user ? <ErrorBoundary resetKey={location.pathname}><DocsPage /></ErrorBoundary> : <Navigate to="/login" replace />}
+        element={user ? <ErrorBoundary resetKey={location.pathname}><DocsPage /></ErrorBoundary> : <Navigate to="/login" state={{ from: location }} replace />}
       />
       {/* Platform plane — Sovren staff only. */}
       <Route path="/platform" element={<PlatformLayout />}>

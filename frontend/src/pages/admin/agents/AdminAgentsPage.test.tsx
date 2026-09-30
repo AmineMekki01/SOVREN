@@ -323,6 +323,37 @@ describe("AdminAgentsPage", () => {
     expect(screen.getByTestId("detail-active-tab")).toHaveTextContent("routing");
   });
 
+  it("reselects the agent and tab when the URL changes after load", async () => {
+    vi.mocked(api.listAgentSettings).mockResolvedValue([
+      makeAgent({ id: "agent-1", slug: "hr", name: "HR" }),
+      makeAgent({ id: "agent-2", slug: "sales", name: "Sales" }),
+    ]);
+    mockUseParams.mockReturnValue({ agentSlug: "hr", tab: "overview" });
+    const { rerender } = render(<AdminAgentsPage />);
+
+    await screen.findByTestId("agent-detail-panel");
+    expect(screen.getByTestId("detail-slug")).toHaveTextContent("hr");
+
+    // e.g. a "view evaluation" link from a trace page, or browser back/forward
+    mockUseParams.mockReturnValue({ agentSlug: "sales", tab: "evaluation" });
+    rerender(<AdminAgentsPage />);
+
+    await waitFor(() => expect(screen.getByTestId("detail-slug")).toHaveTextContent("sales"));
+    expect(screen.getByTestId("detail-active-tab")).toHaveTextContent("evaluation");
+  });
+
+  it("dropping the agent slug returns to the list view", async () => {
+    mockUseParams.mockReturnValue({ agentSlug: "hr", tab: "overview" });
+    const { rerender } = render(<AdminAgentsPage />);
+
+    await screen.findByTestId("agent-detail-panel");
+
+    mockUseParams.mockReturnValue({});
+    rerender(<AdminAgentsPage />);
+
+    await waitFor(() => expect(screen.queryByTestId("agent-detail-panel")).not.toBeInTheDocument());
+  });
+
   it("closing the detail panel navigates back to the list", async () => {
     const user = userEvent.setup();
     render(<AdminAgentsPage />);

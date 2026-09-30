@@ -2,7 +2,7 @@ import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import ChatPage from "./ChatPage";
 import { api } from "@/lib/api";
 import { useAuth } from "@/stores/auth";
@@ -37,6 +37,13 @@ vi.mock("@/pages/chat/hooks/useDraftAgentPreview", () => ({
 }));
 
 vi.mock("@/lib/api", () => ({
+  ApiError: class ApiError extends Error {
+    status: number;
+    constructor(status: number, message: string) {
+      super(message);
+      this.status = status;
+    }
+  },
   api: {
     listConversationFolders: vi.fn(),
     listConversations: vi.fn(),
@@ -193,6 +200,88 @@ describe("ChatPage", () => {
     await user.click(screen.getByText("HR"));
 
     expect(screen.getByText("chat.page.newChat")).toBeInTheDocument();
+  });
+
+  it("a direct conversation URL loads that conversation without needing it in the list", async () => {
+    vi.mocked(api.listConversations).mockResolvedValue([]);
+    vi.mocked(api.getConversation).mockResolvedValue({
+      ...makeConversation({ id: "conv-9", title: "Deep linked" }),
+      messages: [
+        {
+          id: "m1",
+          role: "assistant",
+          content: "Deep link content",
+          agent_id: "chat",
+          citations: null,
+          has_trace: false,
+          attachments: [],
+          created_at: "2026-01-01T00:00:00Z",
+        },
+      ],
+    } as ConversationDetail);
+
+    renderAt("/conv-9");
+
+    expect(await screen.findByText("Deep link content")).toBeInTheDocument();
+    expect(api.getConversation).toHaveBeenCalledWith("conv-9");
+    expect(mockNavigate).not.toHaveBeenCalledWith("/", { replace: true });
+  });
+
+  it("a URL change reloads the newly addressed conversation", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getConversation).mockImplementation(
+      async (id: string) =>
+        ({
+          ...makeConversation({ id, title: id }),
+          messages: [
+            {
+              id: `m-${id}`,
+              role: "assistant",
+              content: `content of ${id}`,
+              agent_id: "chat",
+              citations: null,
+              has_trace: false,
+              attachments: [],
+              created_at: "2026-01-01T00:00:00Z",
+            },
+          ],
+        }) as ConversationDetail
+    );
+
+    render(
+      <MemoryRouter initialEntries={["/conv-1"]}>
+        <Link to="/conv-2">to conv-2</Link>
+        <Routes>
+          <Route path="/:conversationId?" element={<ChatPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText("content of conv-1")).toBeInTheDocument();
+
+    await user.click(screen.getByText("to conv-2"));
+
+    expect(await screen.findByText("content of conv-2")).toBeInTheDocument();
+    expect(api.getConversation).toHaveBeenCalledWith("conv-2");
+  });
+
+  it("a missing conversation shows a not-found state instead of redirecting", async () => {
+    const { ApiError } = await import("@/lib/api");
+    vi.mocked(api.getConversation).mockRejectedValue(new ApiError(404, "not found"));
+
+    renderAt("/missing-id");
+
+    expect(await screen.findByText("chat.page.conversationNotFound")).toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalledWith("/", { replace: true });
+  });
+
+  it("a forbidden conversation shows an unauthorized state", async () => {
+    const { ApiError } = await import("@/lib/api");
+    vi.mocked(api.getConversation).mockRejectedValue(new ApiError(403, "forbidden"));
+
+    renderAt("/other-tenants-conversation");
+
+    expect(await screen.findByText("chat.page.conversationUnauthorized")).toBeInTheDocument();
   });
 
   it("selecting a conversation loads its messages", async () => {

@@ -12,12 +12,13 @@ import { DeleteConfirmModal } from "@/pages/admin/agents/modals/SimpleModals";
 import { useAuth } from "@/stores/auth";
 import { mergeAgentDraft, makeDefaultNewAgent, hasUnsavedEdits, hasDraftChanges, type TabKey } from "@/pages/admin/agents/agentUtils";
 
+const VALID_TABS: TabKey[] = ["overview","tools","skills","knowledge","routing","workflow","prompts","deploy","versions","feedback","evaluation"];
+
 export default function AdminAgents() {
   const { t } = useTranslation("adminAgents");
   const { user: currentUser } = useAuth();
   const { agentSlug: urlAgentSlug, tab: urlTab } = useParams<{ agentSlug?: string; tab?: string }>();
   const navigate = useNavigate();
-  const didAutoOpen = useRef(false);
   const baselineRef = useRef<AgentSetting | null>(null);
   const [agents, setAgents] = useState<AgentSetting[]>([]);
   const [sources, setSources] = useState<KnowledgeSource[]>([]);
@@ -110,17 +111,7 @@ export default function AdminAgents() {
       setUsers(userData);
       setModels(modelData);
 
-      if (urlAgentSlug && !didAutoOpen.current) {
-        const target = mergedAgents.find((a) => a.slug === urlAgentSlug) ?? null;
-        if (target) {
-          setSelected(target);
-          baselineRef.current = target;
-          const validTabs: TabKey[] = ["overview","tools","skills","knowledge","routing","workflow","prompts","deploy","versions","feedback","evaluation"];
-          const tab = urlTab && validTabs.includes(urlTab as TabKey) ? urlTab as TabKey : "overview";
-          setActiveTab(tab);
-        }
-        didAutoOpen.current = true;
-      } else if (selected) {
+      if (selected) {
         const updated = mergedAgents.find((a) => a.slug === selected.slug);
         if (updated) {
           setSelected(updated);
@@ -135,6 +126,33 @@ export default function AdminAgents() {
   };
 
   useEffect(() => { refresh(); }, []);
+
+  // The URL is the source of truth for the open agent and tab, so deep links
+  // (e.g. "view evaluation" from a trace), back/forward, and refreshes all
+  // resolve the same way instead of applying only the first one seen. Losing
+  // the slug only closes the panel when the URL actually had one before: a
+  // selection made by clicking survives re-renders while its navigation is
+  // still committing (and where params never update, e.g. tests).
+  const prevSlugRef = useRef<string | undefined>(urlAgentSlug);
+  useEffect(() => {
+    const prevSlug = prevSlugRef.current;
+    prevSlugRef.current = urlAgentSlug;
+    if (!urlAgentSlug) {
+      if (prevSlug && selected) {
+        setSelected(null);
+        baselineRef.current = null;
+        setActiveTab("overview");
+      }
+      return;
+    }
+    if (agents.length === 0) return;
+    const target = agents.find((a) => a.slug === urlAgentSlug);
+    if (target && target.slug !== selected?.slug) {
+      setSelected(target);
+      baselineRef.current = target;
+    }
+    setActiveTab(urlTab && VALID_TABS.includes(urlTab as TabKey) ? (urlTab as TabKey) : "overview");
+  }, [urlAgentSlug, urlTab, agents, selected?.slug]);
 
   const loadVersions = useCallback(async (slug: string) => {
     try {

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import LoginPage from "./LoginPage";
 import { useAuth } from "@/stores/auth";
 import { useLang } from "@/lib/i18n";
@@ -64,14 +64,14 @@ describe("LoginPage", () => {
     const originalLocation = window.location;
     // @ts-expect-error -- jsdom's window.location isn't otherwise assignable
     delete window.location;
-    window.location = { ...originalLocation, href: "" } as Location;
+    window.location = { ...originalLocation, href: "" } as unknown as typeof window.location;
     renderPage();
 
     await user.type(screen.getByLabelText("Email"), "amine@example.com");
     await user.click(screen.getByRole("button", { name: "Continue" }));
 
     await vi.waitFor(() => expect(window.location.href).toBe("https://sso.example.com/start"));
-    window.location = originalLocation;
+    window.location = originalLocation as unknown as typeof window.location;
   });
 
   it("shows an error when resolving the login method fails", async () => {
@@ -98,7 +98,28 @@ describe("LoginPage", () => {
     await user.click(screen.getByRole("button", { name: "Sign in" }));
 
     expect(login).toHaveBeenCalledWith("amine@example.com", "hunter2hunter2");
-    await vi.waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/"));
+    await vi.waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/", { replace: true }));
+  });
+
+  it("returns to the route the user originally asked for after login", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.resolveLoginMethod).mockResolvedValue({ method: "password" });
+    const login = vi.fn().mockResolvedValue(undefined);
+    useAuth.setState({ login });
+    render(
+      <MemoryRouter initialEntries={[{ pathname: "/login", state: { from: { pathname: "/conv-42" } } }]}>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    await user.type(screen.getByLabelText("Email"), "amine@example.com");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.type(await screen.findByLabelText("Password"), "hunter2hunter2");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+
+    await vi.waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/conv-42", { replace: true }));
   });
 
   it("shows an error when login fails", async () => {

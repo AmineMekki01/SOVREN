@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Loader2, Mail, Lock, AlertCircle } from "lucide-react";
 
 import { MarketingNav } from "@/pages/public/MarketingChrome";
@@ -10,6 +10,8 @@ import { useAuth } from "@/stores/auth";
 
 export default function LoginPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const from = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname ?? "/";
   const { login } = useAuth();
   const { t } = useLang();
   const [email, setEmail] = useState("");
@@ -42,7 +44,7 @@ export default function LoginPage() {
     setBusy(true);
     try {
       await login(email, password);
-      navigate("/");
+      navigate(from, { replace: true });
     } catch (err) {
       setError((err as Error).message || t({ fr: "Une erreur est survenue", en: "Something went wrong" }));
     } finally {

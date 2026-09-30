@@ -12,7 +12,7 @@ import ModeSelector, { type Mode } from "@/pages/chat/components/ModeSelector";
 import Sidebar from "@/pages/chat/components/Sidebar";
 import { useChatStream, type SourceInfo, type StepPayload } from "@/pages/chat/hooks/useChatStream";
 import { useDeepResearchChat } from "@/pages/chat/hooks/useDeepResearchChat";
-import { api, type Agent, type Conversation, type ConversationFolder } from "@/lib/api";
+import { api, ApiError, type Agent, type Conversation, type ConversationFolder } from "@/lib/api";
 import type { PublicErrorPayload } from "@/lib/errors";
 import i18n from "@/lib/i18n";
 import type { NewPendingQuestionPayload } from "@/pages/chat/api";
@@ -90,8 +90,11 @@ export default function ChatPage() {
   const isBusy = streaming || dr.streaming;
   const { isAdmin, isAIAdmin } = useAuth();
   const draftAgentPreview = useDraftAgentPreview(testDraft, selectedAgent, isAdmin() || isAIAdmin());
-  const didAutoOpen = useRef(false);
   const sendingRef = useRef(false);
+  const [resolution, setResolution] = useState<{
+    id: string;
+    state: "loading" | "not-found" | "unauthorized" | "error";
+  } | null>(null);
 
   const appendNewPendingQuestion = useCallback((newQuestion?: NewPendingQuestionPayload) => {
     if (!newQuestion) return;
@@ -153,14 +156,6 @@ export default function ChatPage() {
       .finally(() => setHasLoaded(true));
   }, [loadConversations, loadFolders]);
 
-  // Update URL when active conversation changes
-  useEffect(() => {
-    const target = activeId ? `/${activeId}` : "/";
-    if (location.pathname !== target) {
-      navigate(target, { replace: true });
-    }
-  }, [activeId, navigate, location.pathname]);
-
   // Electron desktop shell: listen for navigation requests from the tray
   // menu and overlay wheel (e.g. "New Chat" clears to "/").
   useEffect(() => {
@@ -219,27 +214,52 @@ export default function ChatPage() {
     });
   }, [agents]);
 
-  // Auto-open conversation from URL param once on initial load
+  // The URL is the source of truth for which conversation is open: a param
+  // change loads that conversation straight from the API, so deep links and
+  // back/forward resolve instead of waiting on (or being stripped by) the
+  // sidebar list. Programmatic opens push history entries instead. The
+  // resolution is keyed by param so a rerun triggered by the load itself
+  // (activeId syncing, agents arriving) never clobbers its outcome, and a
+  // stale load is ignored when the param has moved on.
+  const urlParamRef = useRef<string | undefined>(urlConversationId);
+  urlParamRef.current = urlConversationId;
   useEffect(() => {
-    if (didAutoOpen.current) {
+    if (!urlConversationId) {
+      setResolution(null);
       return;
     }
-    if (urlConversationId && conversations.length) {
-      const exists = conversations.some((c) => c.id === urlConversationId);
-      if (exists) {
-        didAutoOpen.current = true;
-        openConversation(urlConversationId);
-      }
-    }
-  }, [urlConversationId, conversations, openConversation]);
+    if (urlConversationId === activeId) return;
+    const requested = urlConversationId;
+    setResolution({ id: requested, state: "loading" });
+    openConversation(requested)
+      .then(() => {
+        if (urlParamRef.current === requested) setResolution(null);
+      })
+      .catch((err) => {
+        if (urlParamRef.current !== requested) return;
+        setResolution({
+          id: requested,
+          state:
+            err instanceof ApiError && err.status === 404
+              ? "not-found"
+              : err instanceof ApiError && (err.status === 401 || err.status === 403)
+                ? "unauthorized"
+                : "error",
+        });
+      });
+  }, [urlConversationId, activeId, openConversation]);
+
+
 
   function newChat() {
+    setResolution(null);
     setActiveId(null);
     setMessages([]);
     setFocusKey((k) => k + 1);
     setSharedByMe(false);
     setSharedByName(null);
     setSharedBaseMessageCount(null);
+    if (location.pathname !== "/") navigate("/");
   }
 
   async function handleDelete(id: string) {
@@ -310,11 +330,11 @@ export default function ChatPage() {
     if (!conversationId) {
       const created = await api.createConversation();
       conversationId = created.id;
-      // Mark auto-open as handled so the URL-driven auto-open effect does not
-      // re-open this conversation and wipe the optimistic messages we add below.
-      didAutoOpen.current = true;
+      // Set active before navigating so the URL-driven open effect sees
+      // param === activeId and does not reload over the optimistic messages.
       setActiveId(created.id);
       setConversations((cs) => [created, ...cs]);
+      navigate(`/${created.id}`);
     }
 
     const activeAgentSlug = forcedAgent ?? selectedAgent;
@@ -699,7 +719,13 @@ export default function ChatPage() {
         folders={folders}
         agents={agents}
         activeId={activeId}
-        onSelect={openConversation}
+        onSelect={(id) => {
+          // A sidebar click is a fresh user intent: retry even if this id
+          // previously failed to resolve from the URL.
+          setResolution(null);
+          void openConversation(id);
+          navigate(`/${id}`);
+        }}
         onNew={newChat}
         onDelete={handleDelete}
         onCreateFolder={handleCreateFolder}
@@ -799,6 +825,32 @@ export default function ChatPage() {
               </div>
             </header>
 
+            {resolution && resolution.id === urlConversationId ? (
+              <div className="flex flex-1 items-center justify-center px-4 text-center">
+                {resolution.state === "loading" ? (
+                  <div className="flex items-center gap-2 text-sm text-tertiary">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    {t("chat.page.conversationLoading")}
+                  </div>
+                ) : (
+                  <div>
+                    <h1 className="text-xl font-semibold text-primary">
+                      {resolution.state === "not-found"
+                        ? t("chat.page.conversationNotFound")
+                        : resolution.state === "unauthorized"
+                          ? t("chat.page.conversationUnauthorized")
+                          : t("chat.page.conversationLoadFailed")}
+                    </h1>
+                    {resolution.state === "not-found" && (
+                      <p className="mt-2 max-w-sm text-sm text-tertiary">
+                        {t("chat.page.conversationNotFoundHint")}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <>
             <MessageList
               messages={messages}
               agents={agents}
@@ -909,6 +961,8 @@ export default function ChatPage() {
               onClarificationResponse={handleClarificationResponse}
               awaitingPendingQuestion={messages.some((m) => m.pending_question && m.pending_question.answer === null)}
             />
+              </>
+            )}
           </>
         )}
       </main>
