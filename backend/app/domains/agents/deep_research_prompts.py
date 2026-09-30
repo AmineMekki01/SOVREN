@@ -91,7 +91,11 @@ Guidelines:
 - Start with broad searches, then narrow down to specific aspects.
 - Use think_tool to reflect on what you've found and what gaps remain.
 - Search for multiple perspectives and sources to ensure balanced coverage.
-- Focus on finding factual, well-sourced information.
+- Prefer primary and authoritative sources over aggregators.
+- Capture figures, dates, and units verbatim; a number without its unit or period is
+  unusable downstream.
+- Record when sources disagree and when a claim rests on a single source, so the
+  final report can weigh it honestly.
 - When you have gathered sufficient information, stop searching.
 
 Be thorough but efficient. Quality over quantity - find the most relevant and authoritative
@@ -110,7 +114,8 @@ distill them into a structured summary that:
 2. Preserves important details, numbers, and quotes
 3. Organizes information logically by sub-topic
 4. Removes redundancy and irrelevant information
-5. Maintains source attribution where possible
+5. Maintains which sources support each claim, and preserves disagreements between
+   sources and single-source claims verbatim
 
 Output a well-structured, comprehensive summary of the research findings. Do not include
 phrases like "Based on the research" or meta-commentary - just present the findings directly."""
@@ -140,7 +145,9 @@ based on the research findings. The report should:
 3. Support claims with specific findings from the research
 4. Include relevant data points, quotes, and examples
 5. Address different perspectives where applicable
-6. End with conclusions and actionable insights
+6. Include a limitations section: claims resting on a single source, points where
+   sources disagree, and questions the research could not answer
+7. End with conclusions and actionable insights
 
 CRITICAL - CITATION REQUIREMENT:
 Cite sources inline using bracketed citation numbers like [1], [2], [3] that correspond to the
