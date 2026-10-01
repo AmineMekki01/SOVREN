@@ -5,7 +5,7 @@ export interface SecretField {
   required: boolean;
 }
 
-export const SECRET_TYPES = ["jira", "s3", "notion", "gdrive", "slack", "snowflake", "custom"] as const;
+export const SECRET_TYPES = ["jira", "s3", "notion", "gdrive", "slack", "snowflake", "smtp", "custom"] as const;
 export type SecretType = (typeof SECRET_TYPES)[number];
 
 export const SECRET_TYPE_LABELS: Record<SecretType, string> = {
@@ -15,6 +15,7 @@ export const SECRET_TYPE_LABELS: Record<SecretType, string> = {
   gdrive: "Google Drive",
   slack: "Slack",
   snowflake: "Snowflake",
+  smtp: "SMTP Email",
   custom: "Custom",
 };
 
@@ -46,5 +47,13 @@ export const SECRET_TYPE_SCHEMAS: Partial<Record<SecretType, SecretField[]>> = {
     { key: "user", label: "Service User", sensitive: false, required: true },
     { key: "private_key", label: "RSA Private Key (PEM)", sensitive: true, required: true },
     { key: "private_key_passphrase", label: "Private Key Passphrase", sensitive: true, required: false },
+  ],
+  smtp: [
+    { key: "host", label: "SMTP Host", sensitive: false, required: true },
+    { key: "port", label: "Port (465 SSL, otherwise STARTTLS)", sensitive: false, required: false },
+    { key: "username", label: "Username", sensitive: false, required: false },
+    { key: "password", label: "Password", sensitive: true, required: false },
+    { key: "from_address", label: "Sender Address (From)", sensitive: false, required: true },
+    { key: "from_name", label: "Sender Name (optional)", sensitive: false, required: false },
   ],
 };

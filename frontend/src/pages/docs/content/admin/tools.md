@@ -26,6 +26,7 @@ The Handler you pick determines what the tool actually does when an agent calls 
 | `create_jira_ticket` | Create Jira ticket | Creates a Jira ticket for a reported issue. | No, this one writes data | None shown in this form. It automatically uses whichever Jira [Connector](/docs/admin/connectors) is configured for your tenant. |
 | `get_my_jira_tickets` | List my Jira tickets | Lists the current user's Jira tickets. | Yes | Same automatic Jira connector as above. |
 | `get_jira_ticket` | Look up Jira ticket | Looks up one specific Jira ticket belonging to the current user. | Yes | Same automatic Jira connector as above. |
+| `send_email` | Send email | Sends one email to a recipient (`to`, `subject`, `body`, optional `to_name`). | No, this one sends mail | Optional: pick an SMTP-type [Connector](/docs/admin/connectors) to send from your own mail account. Empty means the platform mailer is used. See [Workflows](/docs/admin/workflows) for the approval-gated recipe. |
 
 The three Jira handlers do not show a connector field in the form. This is different from `snowflake_query`, which requires you to pick one explicitly. If you have exactly one Jira connector set up, this is not a problem: the tool uses it automatically. If you ever need more than one Jira connection, register the second one as its own connector and be aware that all Jira tools currently resolve to a single connector per tenant, not a chosen one.
 

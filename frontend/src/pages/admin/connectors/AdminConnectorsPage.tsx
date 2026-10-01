@@ -228,6 +228,7 @@ export default function AdminConnectors() {
             <option value="gdrive">Google Drive</option>
             <option value="slack">Slack</option>
             <option value="snowflake">Snowflake</option>
+            <option value="smtp">SMTP Email</option>
           </Select>
 
           {matchingSecrets.length === 0 ? (

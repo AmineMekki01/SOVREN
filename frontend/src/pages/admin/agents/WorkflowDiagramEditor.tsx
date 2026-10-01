@@ -299,6 +299,17 @@ const makeDefaultAskUserNode = (t: TFunction, index: number): WorkflowNode => ({
   position: createDefaultPosition(index),
 });
 
+/** Declared arguments a tool definition advertises via input_schema.fields,
+ * used to prefill labeled input rows on a Tool node (e.g. send_email's
+ * to/subject/body) instead of the single generic input. */
+function toolSchemaInputFields(definition: ToolDefinition | undefined): { name: string; description: string }[] {
+  const fields = (definition?.input_schema as { fields?: unknown } | null | undefined)?.fields;
+  if (!Array.isArray(fields)) return [];
+  return (fields as { name?: unknown; description?: unknown }[])
+    .filter((f) => typeof f?.name === "string" && f.name.length > 0)
+    .map((f) => ({ name: f.name as string, description: typeof f.description === "string" ? f.description : "" }));
+}
+
 export const normalizePosition = (position: WorkflowPosition | null | undefined, index: number): XYPosition => ({
   x: position?.x ?? createDefaultPosition(index).x,
   y: position?.y ?? createDefaultPosition(index).y,
@@ -836,6 +847,13 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
   const activeNode = useMemo(
     () => canvasNodes.find((node) => node.id === selectedNodeId) ?? null,
     [canvasNodes, selectedNodeId]
+  );
+
+  const activeToolInputFields = useMemo(
+    () => (activeNode?.data.nodeType === "tool"
+      ? toolSchemaInputFields(toolDefinitions.find((tool) => tool.slug === activeNode.data.toolSlug))
+      : []),
+    [activeNode, toolDefinitions]
   );
 
   const activeEdge = useMemo(
@@ -1848,6 +1866,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                 value={activeNode.data.toolSlug}
                 onChange={(e) => {
                   const definition = toolDefinitions.find((item) => item.slug === e.target.value);
+                  const schemaFields = toolSchemaInputFields(definition);
                   updateNode(activeNode.id, (node) => ({
                     ...node,
                     toolSlug: definition?.slug || "",
@@ -1855,7 +1874,9 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                     label: definition?.name || t("workflowEditor.nodeTypeTool"),
                     inputs: definition?.handler_key === "snowflake_query"
                       ? [{ name: "sql", source: "input.query", description: "" }]
-                      : node.inputs,
+                      : schemaFields.length
+                        ? schemaFields.map((field) => ({ name: field.name, source: "", description: field.description }))
+                        : node.inputs,
                   }));
                 }}
                 className="mt-1 w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50"
@@ -1871,6 +1892,43 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                 {toolDefinitions.find((tool) => tool.slug === activeNode.data.toolSlug)?.description}
               </div>
             )}
+            {activeToolInputFields.length > 0 ? (
+              <div className="space-y-3">
+                <p className="text-xs text-tertiary">{t("workflowEditor.toolInputValueHint")}</p>
+                {activeToolInputFields.map((field) => {
+                  const index = activeNode.data.inputs.findIndex((item) => item.name === field.name);
+                  const source = activeNode.data.inputs[index]?.source || "";
+                  const brokenRef = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/.test(source) && !isSourceValid(source);
+                  return (
+                    <label key={field.name} className="block">
+                      <span className="text-xs font-medium text-secondary">
+                        {field.name}
+                        {field.description ? <span className="ml-1 font-normal text-tertiary">· {field.description}</span> : null}
+                      </span>
+                      <input
+                        list={`tool-args-${activeNode.id}`}
+                        aria-label={field.name}
+                        value={source}
+                        onChange={(e) => updateNode(activeNode.id, (node) => ({
+                          ...node,
+                          inputs: index >= 0
+                            ? node.inputs.map((item, i) => (i === index ? { ...item, source: e.target.value } : item))
+                            : [...node.inputs, { name: field.name, source: e.target.value, description: field.description }],
+                        }))}
+                        placeholder={t("workflowEditor.toolInputValuePlaceholder")}
+                        className={
+                          "mt-1 w-full rounded-lg border px-3 py-2 text-sm text-primary outline-none transition focus:border-brand/50 " +
+                          (brokenRef ? "border-danger/50 bg-danger-soft" : "border-line bg-card")
+                        }
+                      />
+                    </label>
+                  );
+                })}
+                <datalist id={`tool-args-${activeNode.id}`}>
+                  {availableVariablesForActiveNode.map((variable) => <option key={variable.value} value={variable.value}>{variable.label}</option>)}
+                </datalist>
+              </div>
+            ) : (
             <label className="block">
               <span className="text-xs font-medium text-secondary">{t("workflowEditor.toolInputSourceLabel")}</span>
               <select
@@ -1883,6 +1941,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                 {availableVariablesForActiveNode.map((variable) => <option key={variable.value} value={variable.value}>{variable.label} ({variable.value})</option>)}
               </select>
             </label>
+            )}
             <label className="block">
               <span className="text-xs font-medium text-secondary">{t("workflowEditor.nodeOutputVariableLabel")}</span>
               <input

@@ -122,11 +122,22 @@ def _render_template(template: str, variables: dict) -> str:
 
     pattern = re.compile(r"\{\{\s*([\w.]+)\s*\}\}")
     return pattern.sub(lambda m: _resolve(m.group(1)), template)
+_BARE_SOURCE_REF = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+")
+
+
 def _resolve_source_expression(source: str | None, variables: dict) -> str:
-    """Resolve a variable path such as input.query or step_1.output."""
+    """Resolve an input source to a string. A bare node.path reference
+    resolves to that variable; a string containing {{...}} renders as a
+    template (same mechanism as http/summarize configs); anything else is
+    literal text, so a tool input can be a fixed value typed by the user."""
     if not source:
         return ""
-    return _render_template(f"{{{{{source}}}}}", variables)
+    source = source.strip()
+    if "{{" in source:
+        return _render_template(source, variables)
+    if _BARE_SOURCE_REF.fullmatch(source):
+        return _render_template(f"{{{{{source}}}}}", variables)
+    return source
 def _condition_matches(operator: str, actual: str, expected: str | None) -> bool:
     a = (actual or "").strip().lower()
     if operator == "is_empty":
@@ -655,6 +666,16 @@ async def _execute_tool_step(node_def: dict, variables: dict, settings_map: dict
         str(item.get("name") or "input"): _resolve_source_expression(item.get("source") or f"input.{item.get('name')}", variables)
         for item in inputs
     }
+    # A declared input_schema is the tool's argument contract: drop inputs
+    # the tool does not declare (e.g. stale generic rows left over from
+    # before the schema existed) so they can't fail args validation.
+    declared_args = {
+        str(field.get("name"))
+        for field in (definition.get("input_schema") or {}).get("fields", [])
+        if isinstance(field, dict) and field.get("name")
+    }
+    if declared_args:
+        args = {name: value for name, value in args.items() if name in declared_args}
 
     if handler_key == "snowflake_query":
         connector_slug = definition.get("connector_slug")
@@ -667,6 +688,14 @@ async def _execute_tool_step(node_def: dict, variables: dict, settings_map: dict
             definition.get("resource_scope"),
         )
         tool = next(tool for tool in tools if tool.name == tool_slug)
+    elif handler_key == "send_email" and definition.get("connector_slug"):
+        from app.domains.agents.tools_email import make_email_connector_tool
+
+        tool = make_email_connector_tool(
+            tool_slug,
+            definition["connector_slug"],
+            definition.get("description") or "Send an email.",
+        )
     else:
         tool = TOOL_REGISTRY.get(handler_key)
         if tool is None:
@@ -855,7 +884,7 @@ async def _execute_workflow(
                 status="paused",
                 paused_at_node_id=pending_ask_user_id,
                 pending_question={
-                    "question": cfg.get("question"),
+                    "question": _render_template(cfg.get("question") or "", variables),
                     "answer_type": cfg.get("answer_type", "text"),
                     "options": cfg.get("options"),
                 },

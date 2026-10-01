@@ -165,6 +165,30 @@ async def send_access_request_notification(req) -> bool:
     )
 
 
+async def send_plain_email(
+    *,
+    to_email: str,
+    subject: str,
+    body_text: str,
+    to_name: str | None = None,
+    reply_to: str | None = None,
+) -> bool:
+    """Send a free-form plain-text email through the branded shell, e.g. from
+    a workflow send_email step. The body is escaped before being embedded."""
+    body_html = (
+        f'<div style="font-size:14px;line-height:1.6;color:#3f3f46;white-space:pre-wrap;">'
+        f"{html.escape(body_text)}</div>"
+    )
+    return await _send(
+        to_email=to_email,
+        to_name=to_name,
+        subject=subject,
+        html_body=_shell(body_html),
+        text_body=body_text,
+        reply_to=reply_to,
+    )
+
+
 async def send_credit_alert_email(*, to_email: str, to_name: str | None, title: str, body: str) -> bool:
     """Notify one tenant admin about a Sovren-credit threshold/cutoff event."""
     html_body = (

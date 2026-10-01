@@ -54,6 +54,10 @@ def _config_refs(node: dict) -> list[tuple[str, str, bool]]:
         config = node.get("summarize_config") or {}
         text = config.get("instructions") or ""
         refs += [("summarize_config.instructions", m.group(1), True) for m in _TEMPLATE_REF.finditer(text)]
+    elif node_type == "ask_user":
+        config = node.get("ask_user_config") or {}
+        text = config.get("question") or ""
+        refs += [("ask_user_config.question", m.group(1), True) for m in _TEMPLATE_REF.finditer(text)]
     elif node_type == "output":
         config = node.get("output_config") or {}
         source = config.get("source")
@@ -188,25 +192,33 @@ def validate_workflow_definition(
     level_index = {node_id: i for i, level in enumerate(levels) for node_id in level}
     for node in definition.nodes:
         for inp in node.inputs:
-            if not (inp.source or "").strip():
+            source = (inp.source or "").strip()
+            if not source:
                 raise ValueError(
                     f"Node '{node.id}' declares input '{inp.name}' but it isn't wired to a source -- "
                     f"connect it to the workflow input or an earlier node's output, or remove it."
                 )
-            if inp.source.startswith("input."):
-                continue
-            ref_node_id = inp.source.split(".", 1)[0]
-            if ref_node_id not in level_index:
-                raise ValueError(
-                    f"Node '{node.id}' input '{inp.name}' references '{inp.source}', "
-                    f"but no node '{ref_node_id}' exists in this workflow."
-                )
-            if level_index[ref_node_id] >= level_index[node.id]:
-                raise ValueError(
-                    f"Node '{node.id}' input '{inp.name}' references '{inp.source}', "
-                    f"but '{ref_node_id}' does not execute before it -- connect it with "
-                    f"an edge (directly or indirectly) so it runs first."
-                )
+            if "{{" in source:
+                inp_refs = [m.group(1) for m in _TEMPLATE_REF.finditer(source)]
+            elif _BARE_REF.fullmatch(source):
+                inp_refs = [source]
+            else:
+                inp_refs = []  # literal value, not a variable reference
+            for ref in inp_refs:
+                if ref.startswith("input."):
+                    continue
+                ref_node_id = ref.split(".", 1)[0]
+                if ref_node_id not in level_index:
+                    raise ValueError(
+                        f"Node '{node.id}' input '{inp.name}' references '{ref}', "
+                        f"but no node '{ref_node_id}' exists in this workflow."
+                    )
+                if level_index[ref_node_id] >= level_index[node.id]:
+                    raise ValueError(
+                        f"Node '{node.id}' input '{inp.name}' references '{ref}', "
+                        f"but '{ref_node_id}' does not execute before it -- connect it with "
+                        f"an edge (directly or indirectly) so it runs first."
+                    )
 
         for field_label, ref, strict in _config_refs(nodes_by_id[node.id]):
             if ref.startswith("input."):

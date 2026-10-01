@@ -48,6 +48,8 @@
     "namePlaceholder": "Nom affiché",
     "descriptionPlaceholder": "Décrivez exactement quand l'agent doit utiliser cet outil.",
     "selectSnowflakeConnector": "Sélectionner un connecteur Snowflake",
+    "sendEmailPlatformMailer": "Service d'envoi de la plateforme (sans connecteur)",
+    "sendEmailConnectorHint": "Facultatif : choisissez un connecteur SMTP pour envoyer depuis votre propre compte mail plutôt que l'expéditeur de la plateforme.",
     "allowedTablesPlaceholder": "Tables autorisées, séparées par des virgules (facultatif)",
     "categoryPlaceholder": "Catégorie",
     "readOnly": "Lecture seule",

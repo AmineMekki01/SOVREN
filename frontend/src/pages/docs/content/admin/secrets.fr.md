@@ -9,7 +9,7 @@ Un secret stocke les identifiants dont un **Connecteur** a besoin pour s'authent
 1. Allez dans **Secrets** dans la barre latérale admin et cliquez sur **Ajouter un secret**.
 2. Renseignez :
    - **Slug** et **Nom** : comment vous identifierez ce secret ailleurs.
-   - **Type de secret** : `jira`, `s3`, `notion`, `gdrive`, `slack`, `snowflake`, ou `custom`. Cela détermine quels champs d'identifiants apparaissent ensuite.
+   - **Type de secret** : `jira`, `s3`, `notion`, `gdrive`, `slack`, `snowflake`, `smtp`, ou `custom`. Cela détermine quels champs d'identifiants apparaissent ensuite.
 
    ![Le formulaire « Nouveau secret » avec Slug, Nom et Type de secret remplis (S3 sélectionné).](/docs-images/admin/secrets/02-add-form-type.jpg)
 
@@ -29,6 +29,7 @@ Un secret stocke les identifiants dont un **Connecteur** a besoin pour s'authent
 | Google Drive | JSON du compte de service, Utilisateur délégué *(optionnel)* | Créez la clé du compte de service dans Google Cloud Console, sous IAM et administration > Comptes de service > Clés > Ajouter une clé > JSON. L'utilisateur délégué n'est nécessaire que pour une délégation à l'échelle du domaine vers les fichiers d'un utilisateur précis. |
 | Slack | Jeton du bot, Secret de signature | Les deux proviennent des paramètres de votre application Slack sur `api.slack.com/apps`. Le jeton du bot est sous OAuth & Permissions (il commence par `xoxb-`). Le secret de signature est sur la page Basic Information, sous App Credentials. |
 | Snowflake | Identifiant de compte, Utilisateur de service, Clé privée RSA (PEM), Phrase secrète de la clé privée *(optionnel)* | L'identifiant de compte est affiché dans l'interface web Snowflake sous Admin > Accounts, ou fait partie de l'URL de votre compte Snowflake. L'utilisateur de service est un utilisateur Snowflake dédié créé pour cette intégration, pas un compte personnel. La clé privée RSA est générée pour l'authentification par paire de clés et enregistrée pour cet utilisateur dans Snowflake. |
+| SMTP Email | Hôte SMTP, Port *(optionnel, 587 par défaut)*, Identifiant *(optionnel)*, Mot de passe *(optionnel)*, Adresse d'expédition, Nom d'expéditeur *(optionnel)* | Le nom d'hôte et les identifiants de votre serveur mail, par exemple `smtp.gmail.com` ou l'hôte de soumission de votre fournisseur. Pour Gmail, l'identifiant est l'adresse complète et le mot de passe doit être un **mot de passe d'application** créé sous Compte Google > Sécurité, pas le mot de passe du compte. Le port `465` utilise SSL, les autres ports passent par STARTTLS. Identifiant et mot de passe ne peuvent rester vides que pour un relais authentifié par IP. |
 | Custom | Lignes clé/valeur libres | Cliquez sur **Ajouter un champ** pour chaque paire clé/valeur. Utilisez ceci pour tout système sans type intégré ci-dessus. |
 
 ## Modification et réutilisation

@@ -22,7 +22,7 @@ A workflow is a diagram of connected nodes. Data flows along the arrows from one
 | **Input** *(automatic)* | Declares the named fields the workflow accepts when it starts, for example `query`. Every other node can read these as `input.<name>`. | The list of field names and descriptions. |
 | **Output** *(automatic)* | Picks one value produced somewhere in the workflow as the final result. | A dropdown of every variable produced upstream. |
 | **Agent** | Hands the task to one of your existing configured agents, with its full persona, tools, and knowledge, plus instructions you write for this step. This is the most capable node type, because it reasons like a full agent, not just a single call. | Which agent to call, and a text field for instructions describing what it should do at this step. |
-| **Tool** | Calls one registered tool directly (from the [Tool Catalog](/docs/admin/tools)), skipping any agent reasoning. Faster and more predictable than an Agent node when you already know exactly which tool to run. | Which tool to call, one input value, and the name to store its output under. |
+| **Tool** | Calls one registered tool directly (from the [Tool Catalog](/docs/admin/tools)), skipping any agent reasoning. Faster and more predictable than an Agent node when you already know exactly which tool to run. | Which tool to call, its input values, and the name to store its output under. |
 | **HTTP** | Calls an external API. Use this for systems that do not have a built-in connector type. | Method (GET, POST, PUT, PATCH, DELETE), URL, headers, query parameters, request body, authentication (API key, bearer token, or basic auth, referencing a stored [Secret](/docs/admin/secrets)), and which fields to pull out of the response. |
 | **Transform** | Reshapes data with no external call and no LLM involved. Pure, fast, and free. Use it to pick fields out of an earlier node's output or combine several values into one. | One or more named outputs, each defined by a JMESPath expression (a small query language for JSON) over upstream variables. |
 | **Summarize** | A single lightweight LLM call. It renders a text template you write against upstream variables and returns the model's response. Cheaper and simpler than an Agent node, but it has no tools and no persona: use it purely to condense or rephrase text. | An instructions template. |
@@ -33,6 +33,26 @@ A workflow can have at most 15 nodes, not counting the automatic input and outpu
 ## Branching with conditions
 
 Branching lives on the arrows between nodes, not on the nodes themselves. Click an arrow to add a condition to it: pick which upstream value to check, an operator (`equals`, `not equals`, `contains`, `does not contain`, `is empty`, `is not empty`), and a value to compare against. An arrow with no condition always fires. A conditional arrow only passes data forward when its condition matches, which is how you build an if/else-style branch: give two arrows leaving the same node opposite conditions, and only one path runs.
+
+## Send an email, with human approval
+
+The **Send email** tool (category *Communication* in the Tool Catalog) sends one email through the platform mailer. To use it in a workflow:
+
+1. Assign **Send email** to the agent on its Tools tab.
+2. Add a **Tool** node and pick **Send email**. Its arguments appear as labeled rows (`to`, `subject`, `body`, optional `to_name`). Each field takes either a variable picked from the suggestions (`input.recipient`, `draft.output`, ...), a fixed value you type (`ops@acme.com`), or text mixing both (`Report: {{draft.subject}}`).
+3. To require a human confirmation before anything is sent, put an **Ask User** node in front of it with options like *Send / Cancel*, then add a condition on the arrow into the email node: `output` **equals** `Send`. The run pauses on the question (which can embed variables, e.g. `Send {{draft.subject}} to {{input.recipient}}?`) and only continues if the user approves.
+
+The node returns a JSON object like `{"sent": true}` or `{"sent": false, "error": "..."}`, so a downstream conditional arrow can react to a failed send. Error codes: `email_not_configured` (no mailer set up), `invalid_recipient`, `empty_subject_or_body`, `content_too_large`, `provider_rejected`, and for connector-bound tools `connector_not_found`, `connector_credentials_invalid`, and `smtp_auth_failed` (missing or rejected SMTP login, for example a Gmail account without an app password).
+
+### Sending from your own address
+
+By default emails go out under the platform sender (`EMAIL_FROM`). To send from your own account instead:
+
+1. In [Secrets](/docs/admin/secrets), create an **SMTP Email** secret with your mail server's host, port (465 for SSL, otherwise STARTTLS is used), username/password, and the sender address. For Gmail, the username is the full address and the password must be an app password; see [Secrets](/docs/admin/secrets) for details.
+2. In [Connectors](/docs/admin/connectors), create an **SMTP Email** connector pointing at that secret.
+3. In the [Tool Catalog](/docs/admin/tools), edit the **Send email** tool (or create a second one) and select the SMTP connector. Leave it empty to keep the platform mailer.
+
+A connector-bound tool always sends through that account; the caller can never pick a different sender at run time.
 
 ## Other toolbar controls
 

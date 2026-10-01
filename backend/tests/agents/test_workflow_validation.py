@@ -131,6 +131,32 @@ def test_validate_workflow_definition_rejects_input_referencing_a_nonexistent_no
         validate_workflow_definition(definition, accessible_agent_slugs={"agent-a"})
 
 
+def test_validate_workflow_definition_accepts_literal_input_values():
+    definition = _definition([_node("a")])
+    next(n for n in definition.nodes if n.id == "a").inputs = [
+        WorkflowInput(name="to", source="ops@acme.com"),
+        WorkflowInput(name="subject", source="Weekly report"),
+    ]
+    validate_workflow_definition(definition, accessible_agent_slugs={"agent-a"})  # must not raise
+
+
+def test_validate_workflow_definition_checks_refs_inside_input_templates():
+    definition = _definition(
+        [_node("a"), _node("b")],
+        [WorkflowEdge(id="e1", source="a", target="b")],
+    )
+    next(n for n in definition.nodes if n.id == "b").inputs = [
+        WorkflowInput(name="subject", source="Report for {{a.output}}")
+    ]
+    validate_workflow_definition(definition, accessible_agent_slugs={"agent-a"})  # must not raise
+
+    next(n for n in definition.nodes if n.id == "b").inputs = [
+        WorkflowInput(name="subject", source="Report for {{ghost_step.output}}")
+    ]
+    with pytest.raises(ValueError, match="ghost_step"):
+        validate_workflow_definition(definition, accessible_agent_slugs={"agent-a"})
+
+
 def test_validate_workflow_definition_accepts_http_config_referencing_earlier_node():
     from app.domains.agents.schemas.workflows import WorkflowHttpConfig
 
@@ -391,3 +417,38 @@ def test_validate_workflow_definition_node_cap_excludes_input_and_output():
     nodes = [_node(f"n{i}") for i in range(MAX_WORKFLOW_NODES)]
     definition = _definition(nodes)
     validate_workflow_definition(definition, accessible_agent_slugs={"agent-a"})  # must not raise
+
+
+def test_ask_user_question_template_ref_to_unknown_node_is_rejected():
+    from app.domains.agents.schemas.workflows import WorkflowAskUserConfig
+
+    ask = WorkflowNode(
+        id="confirm", type="ask_user", output_var="output",
+        ask_user_config=WorkflowAskUserConfig(
+            question="Send to {{missing.value}}?", answer_type="options", options=["Send", "Cancel"],
+        ),
+    )
+    definition = _definition([ask], edges=[WorkflowEdge(id="e", source="input", target="confirm")])
+    with pytest.raises(ValueError, match="no node 'missing'"):
+        validate_workflow_definition(definition, {"agent-a"})
+
+
+def test_ask_user_question_can_reference_input_and_earlier_nodes():
+    from app.domains.agents.schemas.workflows import WorkflowAskUserConfig
+
+    draft = _node("draft")
+    ask = WorkflowNode(
+        id="confirm", type="ask_user", output_var="output",
+        ask_user_config=WorkflowAskUserConfig(
+            question="Send {{draft.output}} to {{input.query}}?", answer_type="options",
+            options=["Send", "Cancel"],
+        ),
+    )
+    definition = _definition(
+        [draft, ask],
+        edges=[
+            WorkflowEdge(id="e1", source="input", target="draft"),
+            WorkflowEdge(id="e2", source="draft", target="confirm"),
+        ],
+    )
+    validate_workflow_definition(definition, {"agent-a"})

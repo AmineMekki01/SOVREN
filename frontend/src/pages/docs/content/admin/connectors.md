@@ -7,7 +7,7 @@ A connector turns a stored **[Secret](/docs/admin/secrets)** into a specific, na
 ## Create a connector
 
 1. Go to **Connectors** in the admin sidebar and click **Add Connector**.
-2. Fill in Slug and Name, then pick a **Connector Type**: `notion`, `jira`, `s3`, `gdrive`, `slack`, or `snowflake`.
+2. Fill in Slug and Name, then pick a **Connector Type**: `notion`, `jira`, `s3`, `gdrive`, `slack`, `snowflake`, or `smtp`.
 3. Pick a **Secret**. Only secrets matching the chosen connector type are shown. If none exist yet, create one first (see [Secrets](/docs/admin/secrets)).
 
    ![The "New Connector" form with Slug, Name, and Connector Type set to Snowflake.](/docs-images/admin/connectors/02-add-form.jpg)
@@ -16,6 +16,7 @@ A connector turns a stored **[Secret](/docs/admin/secrets)** into a specific, na
    - **Jira Project Key**: shown in Jira under Project Settings > Details. It is also the prefix on every issue in that project, for example `PROJ` in `PROJ-123`.
    - **Slack Team ID**: found in your Slack workspace settings, or in the URL when you are signed into Slack in a browser.
    - **Snowflake Role, Warehouse, Database, Schema**: these already exist in your Snowflake account. Find them in the Snowflake web UI under Admin and Databases. **Allowed Schemas** (required) and **Allowed Tables** (optional) cap what a `snowflake_query` [tool](/docs/admin/tools) is allowed to touch. **Max Rows** and **Query Timeout** are optional safety limits.
+   - **SMTP Email**: no extra fields; the mail host, credentials, and sender address all live in the linked SMTP secret. Use it on a [Send email tool](/docs/admin/tools) to send from your own mail account in workflows.
 
    ![Snowflake-specific config fully filled: secret, role, warehouse, database, schema, allowed schemas/tables, and query limits.](/docs-images/admin/connectors/03-snowflake-fields.jpg)
 

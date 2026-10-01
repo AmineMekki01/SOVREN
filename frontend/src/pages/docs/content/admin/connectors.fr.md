@@ -7,7 +7,7 @@ Un connecteur transforme un **[Secret](/docs/admin/secrets)** stocké en une con
 ## Créer un connecteur
 
 1. Allez dans **Connecteurs** dans la barre latérale admin et cliquez sur **Ajouter un connecteur**.
-2. Renseignez Slug et Nom, puis choisissez un **Type de connecteur** : `notion`, `jira`, `s3`, `gdrive`, `slack`, ou `snowflake`.
+2. Renseignez Slug et Nom, puis choisissez un **Type de connecteur** : `notion`, `jira`, `s3`, `gdrive`, `slack`, `snowflake`, ou `smtp`.
 3. Choisissez un **Secret**. Seuls les secrets correspondant au type de connecteur choisi sont affichés. S'il n'en existe aucun, créez-en un d'abord (voir [Secrets](/docs/admin/secrets)).
 
    ![Le formulaire « Nouveau connecteur » avec Slug, Nom et Type de connecteur réglé sur Snowflake.](/docs-images/admin/connectors/02-add-form.jpg)
@@ -16,6 +16,7 @@ Un connecteur transforme un **[Secret](/docs/admin/secrets)** stocké en une con
    - **Clé de projet Jira** : affichée dans Jira sous Paramètres du projet > Détails. C'est aussi le préfixe de chaque ticket dans ce projet, par exemple `PROJ` dans `PROJ-123`.
    - **ID d'équipe Slack** : trouvé dans les paramètres de votre espace de travail Slack, ou dans l'URL une fois connecté à Slack dans un navigateur.
    - **Rôle, entrepôt, base de données, schéma Snowflake** : ces éléments existent déjà dans votre compte Snowflake. Trouvez-les dans l'interface web Snowflake sous Admin et Databases. **Schémas autorisés** (obligatoire) et **Tables autorisées** (optionnel) limitent ce qu'un [outil](/docs/admin/tools) `snowflake_query` peut toucher. **Lignes max** et **Délai de requête** sont des limites de sécurité optionnelles.
+   - **SMTP Email** : aucun champ supplémentaire ; l'hôte, les identifiants et l'adresse d'expédition sont dans le secret SMTP lié. Utilisez-le sur un [outil Envoyer un e-mail](/docs/admin/tools) pour envoyer depuis votre propre compte mail dans les workflows.
 
    ![Configuration Snowflake entièrement remplie : secret, rôle, entrepôt, base de données, schéma, schémas/tables autorisés et limites de requête.](/docs-images/admin/connectors/03-snowflake-fields.jpg)
 

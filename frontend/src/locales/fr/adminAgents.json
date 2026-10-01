@@ -657,6 +657,8 @@
     "toolDefinitionLabel": "Définition de l'outil",
     "toolInputSourceLabel": "Source d'entrée",
     "toolInputSourcePlaceholder": "Choisir une entrée ou une sortie précédente",
+    "toolInputValueHint": "Choisissez une variable dans la liste ou saisissez votre propre valeur ({{node.output}} fonctionne dans le texte).",
+    "toolInputValuePlaceholder": "Variable ou valeur",
     "nodeOutputVariableLabel": "Variable de sortie",
     "firstStepInstructions": "Examinez la demande de l'utilisateur, identifiez l'objectif, et renvoyez la réponse principale du workflow.",
     "nextStepInstructions": "Utilisez le résultat de l'étape précédente pour poursuivre le workflow et produire l'étape suivante de la réponse.",

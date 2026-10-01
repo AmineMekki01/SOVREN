@@ -22,7 +22,7 @@ Un workflow est un diagramme de nœuds connectés. Les données circulent le lon
 | **Entrée** *(automatique)* | Déclare les champs nommés que le workflow accepte au démarrage, par exemple `query`. Tout autre nœud peut les lire comme `input.<nom>`. | La liste des noms de champs et de leurs descriptions. |
 | **Sortie** *(automatique)* | Choisit une valeur produite quelque part dans le workflow comme résultat final. | Une liste déroulante de chaque variable produite en amont. |
 | **Agent** | Confie la tâche à l'un de vos agents déjà configurés, avec toute sa persona, ses outils et ses connaissances, plus des instructions que vous écrivez pour cette étape. C'est le type de nœud le plus capable, car il raisonne comme un agent complet, pas un simple appel. | Quel agent appeler, et un champ de texte pour les instructions décrivant ce qu'il doit faire à cette étape. |
-| **Outil** | Appelle directement un outil enregistré (depuis le [catalogue d'outils](/docs/admin/tools)), en sautant tout raisonnement d'agent. Plus rapide et plus prévisible qu'un nœud Agent quand vous savez déjà exactement quel outil exécuter. | Quel outil appeler, une valeur d'entrée, et le nom sous lequel stocker sa sortie. |
+| **Outil** | Appelle directement un outil enregistré (depuis le [catalogue d'outils](/docs/admin/tools)), en sautant tout raisonnement d'agent. Plus rapide et plus prévisible qu'un nœud Agent quand vous savez déjà exactement quel outil exécuter. | Quel outil appeler, ses valeurs d'entrée, et le nom sous lequel stocker sa sortie. |
 | **HTTP** | Appelle une API externe. Utilisez ceci pour les systèmes sans type de connecteur intégré. | Méthode (GET, POST, PUT, PATCH, DELETE), URL, en-têtes, paramètres de requête, corps de requête, authentification (clé API, jeton bearer, ou authentification basique, référençant un [Secret](/docs/admin/secrets) stocké), et quels champs extraire de la réponse. |
 | **Transformer** | Remodèle les données sans appel externe et sans LLM impliqué. Pur, rapide et gratuit. Utilisez-le pour extraire des champs de la sortie d'un nœud précédent ou combiner plusieurs valeurs en une seule. | Une ou plusieurs sorties nommées, chacune définie par une expression JMESPath (un petit langage de requête pour JSON) sur les variables en amont. |
 | **Résumer** | Un seul appel LLM léger. Il rend un modèle de texte que vous écrivez à partir des variables en amont et renvoie la réponse du modèle. Plus économique et plus simple qu'un nœud Agent, mais sans outils ni persona : utilisez-le uniquement pour condenser ou reformuler du texte. | Un modèle d'instructions. |
@@ -33,6 +33,26 @@ Un workflow peut avoir au maximum 15 nœuds, sans compter les nœuds automatique
 ## Branchement avec des conditions
 
 Le branchement se trouve sur les flèches entre les nœuds, pas sur les nœuds eux-mêmes. Cliquez sur une flèche pour lui ajouter une condition : choisissez quelle valeur en amont vérifier, un opérateur (`égal à`, `différent de`, `contient`, `ne contient pas`, `est vide`, `n'est pas vide`), et une valeur de comparaison. Une flèche sans condition se déclenche toujours. Une flèche conditionnelle ne transmet les données que lorsque sa condition correspond, c'est ainsi que vous construisez une branche de type si/sinon : donnez à deux flèches partant du même nœud des conditions opposées, et un seul chemin s'exécute.
+
+## Envoyer un e-mail, avec validation humaine
+
+L'outil **Envoyer un e-mail** (catégorie *Communication* dans le catalogue d'outils) envoie un e-mail via le service d'envoi de la plateforme. Pour l'utiliser dans un workflow :
+
+1. Assignez **Envoyer un e-mail** à l'agent depuis son onglet Outils.
+2. Ajoutez un nœud **Outil** et choisissez **Envoyer un e-mail**. Ses arguments apparaissent en lignes nommées (`to`, `subject`, `body`, `to_name` optionnel). Chaque champ accepte soit une variable choisie dans les suggestions (`input.recipient`, `draft.output`, ...), soit une valeur fixe saisie (`ops@acme.com`), soit un texte mélangeant les deux (`Rapport : {{draft.subject}}`).
+3. Pour exiger une confirmation humaine avant tout envoi, placez un nœud **Demander à l'utilisateur** en amont avec des options comme *Envoyer / Annuler*, puis ajoutez une condition sur la flèche vers le nœud e-mail : `output` **égal à** `Send`. L'exécution se met en pause sur la question (qui peut contenir des variables, par ex. `Envoyer {{draft.subject}} à {{input.recipient}} ?`) et ne reprend que si l'utilisateur approuve.
+
+Le nœud renvoie un objet JSON comme `{"sent": true}` ou `{"sent": false, "error": "..."}`, donc une flèche conditionnelle en aval peut réagir à un envoi échoué. Codes d'erreur : `email_not_configured` (aucun service d'envoi configuré), `invalid_recipient`, `empty_subject_or_body`, `content_too_large`, `provider_rejected`, et pour les outils liés à un connecteur `connector_not_found`, `connector_credentials_invalid` et `smtp_auth_failed` (connexion SMTP absente ou refusée, par exemple un compte Gmail sans mot de passe d'application).
+
+### Envoyer depuis votre propre adresse
+
+Par défaut, les e-mails partent sous l'expéditeur de la plateforme (`EMAIL_FROM`). Pour envoyer depuis votre propre compte :
+
+1. Dans [Secrets](/docs/admin/secrets), créez un secret **SMTP Email** avec l'hôte du serveur mail, le port (465 pour SSL, sinon STARTTLS est utilisé), l'identifiant/mot de passe, et l'adresse d'expédition. Pour Gmail, l'identifiant est l'adresse complète et le mot de passe doit être un mot de passe d'application ; voir [Secrets](/docs/admin/secrets) pour le détail.
+2. Dans [Connecteurs](/docs/admin/connectors), créez un connecteur **SMTP Email** pointant vers ce secret.
+3. Dans le [catalogue d'outils](/docs/admin/tools), modifiez l'outil **Envoyer un e-mail** (ou créez-en un second) et sélectionnez le connecteur SMTP. Laissez vide pour garder le service de la plateforme.
+
+Un outil lié à un connecteur envoie toujours via ce compte ; l'appelant ne peut jamais choisir un autre expéditeur à l'exécution.
 
 ## Autres contrôles de la barre d'outils
 

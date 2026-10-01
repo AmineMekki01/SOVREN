@@ -58,6 +58,54 @@ async def test_execute_workflow_runs_a_catalog_tool_node_with_mapped_input():
 
 
 @pytest.mark.asyncio
+async def test_tool_node_accepts_literal_and_template_input_values():
+    from app.domains.agents.workflows import _execute_workflow
+
+    fake_tool = MagicMock()
+    fake_tool.description = "Send email."
+    fake_tool.ainvoke = AsyncMock(return_value='{"sent": true}')
+    fake_tool.model_copy.return_value = fake_tool
+    workflow_def = {
+        "nodes": [
+            {"id": "input", "type": "input", "input_config": {"fields": [{"name": "query"}]}},
+            {"id": "step_1", "type": "tool", "tool_slug": "send_email", "output_var": "sent",
+             "inputs": [
+                 {"name": "to", "source": "ops@acme.com"},
+                 {"name": "subject", "source": "Report: {{input.query}}"},
+                 {"name": "body", "source": "input.query"},
+             ],
+             "outputs": [{"name": "sent", "path": "sent"}]},
+            {"id": "output", "type": "output", "output_config": {"source": "step_1.sent"}},
+        ],
+        "edges": [
+            {"id": "e1", "source": "input", "target": "step_1"},
+            {"id": "e2", "source": "step_1", "target": "output"},
+        ],
+    }
+    registry = {"a": _spec("a")}
+    settings_map = {
+        "a": {
+            "tool_definitions": {
+                "send_email": {
+                    "handler_key": "send_email",
+                    "input_schema": {"properties": {"to": {}, "subject": {}, "body": {}}},
+                }
+            },
+        },
+    }
+
+    with patch.dict("app.domains.agents.tool_registry.TOOL_REGISTRY", {"send_email": fake_tool}):
+        result = await _execute_workflow(workflow_def, "hello", registry, settings_map)
+
+    fake_tool.ainvoke.assert_awaited_once_with({
+        "to": "ops@acme.com",
+        "subject": "Report: hello",
+        "body": "hello",
+    })
+    assert "true" in result.output or result.output
+
+
+@pytest.mark.asyncio
 async def test_execute_workflow_runs_a_two_step_chain_and_renders_output():
     from app.domains.agents.workflows import _execute_workflow
 
@@ -1564,3 +1612,198 @@ async def test_create_pending_question_records_backs_off_instead_of_crashing_on_
         )).all()
         assert len(rows) == 1
         assert rows[0].paused_at_node_id == "ask_a"  # the first pause won, not overwritten
+
+
+def _email_approval_workflow():
+    """The approval-gated email pattern: an ask_user node (options Send /
+    Cancel) gates a send_email tool node through a conditional edge. The
+    question templates in the recipient so the approver sees real data."""
+    return {
+        "nodes": [
+            {"id": "input", "type": "input",
+             "input_config": {"fields": [{"name": "recipient"}, {"name": "subject"}, {"name": "body"}]}},
+            {"id": "confirm", "type": "ask_user", "output_var": "output",
+             "ask_user_config": {
+                 "question": "Send report \"{{input.subject}}\" to {{input.recipient}}?",
+                 "answer_type": "options", "options": ["Send", "Cancel"],
+             }},
+            {"id": "send", "type": "tool", "tool_slug": "send_email", "output_var": "result",
+             "inputs": [
+                 {"name": "to", "source": "input.recipient"},
+                 {"name": "subject", "source": "input.subject"},
+                 {"name": "body", "source": "input.body"},
+             ],
+             "outputs": [{"name": "sent", "path": "sent"}]},
+            {"id": "output", "type": "output", "output_config": {"source": "send.result"}},
+        ],
+        "edges": [
+            {"id": "e1", "source": "input", "target": "confirm"},
+            {"id": "e2", "source": "confirm", "target": "send",
+             "condition": {"output": "output", "operator": "equals", "value": "Send"}},
+            {"id": "e3", "source": "send", "target": "output"},
+        ],
+    }
+
+
+_EMAIL_INPUT = {"recipient": "client@example.com", "subject": "Q3 report", "body": "See attached."}
+_EMAIL_SETTINGS = {
+    "a": {"tool_definitions": {"send_email": {"handler_key": "send_email", "description": "Send an email."}}},
+}
+
+
+@pytest.mark.asyncio
+async def test_email_approval_workflow_pauses_with_a_templated_question():
+    from app.domains.agents.workflows import _execute_workflow
+
+    result = await _execute_workflow(
+        _email_approval_workflow(), "", {"a": _spec("a")}, _EMAIL_SETTINGS, input_values=_EMAIL_INPUT,
+    )
+
+    assert result.status == "paused"
+    assert result.paused_at_node_id == "confirm"
+    assert result.pending_question["question"] == 'Send report "Q3 report" to client@example.com?'
+    assert result.pending_question["options"] == ["Send", "Cancel"]
+
+
+@pytest.mark.asyncio
+async def test_email_approval_workflow_cancel_skips_the_send_node():
+    from app.domains.agents.workflows import _execute_workflow
+
+    workflow_def = _email_approval_workflow()
+    paused = await _execute_workflow(
+        workflow_def, "", {"a": _spec("a")}, _EMAIL_SETTINGS, input_values=_EMAIL_INPUT,
+    )
+    variables = dict(paused.variables)
+    variables["confirm"] = {"output": "Cancel"}
+
+    fake_tool = MagicMock()
+    fake_tool.ainvoke = AsyncMock(return_value='{"sent": true}')
+    with patch.dict("app.domains.agents.tool_registry.TOOL_REGISTRY", {"send_email": fake_tool}):
+        final = await _execute_workflow(
+            workflow_def, "", {"a": _spec("a")}, _EMAIL_SETTINGS,
+            resume_variables=variables, resume_skipped=set(paused.skipped_node_ids or []),
+        )
+
+    send_step = next(s for s in final.step_trace if s["node_id"] == "send")
+    assert send_step["status"] == "skipped"
+    fake_tool.ainvoke.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_email_approval_workflow_send_invokes_the_tool_with_mapped_args():
+    from app.domains.agents.workflows import _execute_workflow
+
+    workflow_def = _email_approval_workflow()
+    paused = await _execute_workflow(
+        workflow_def, "", {"a": _spec("a")}, _EMAIL_SETTINGS, input_values=_EMAIL_INPUT,
+    )
+    variables = dict(paused.variables)
+    variables["confirm"] = {"output": "Send"}
+
+    fake_tool = MagicMock()
+    fake_tool.description = "Send an email."
+    fake_tool.ainvoke = AsyncMock(return_value='{"sent": true}')
+    with patch.dict("app.domains.agents.tool_registry.TOOL_REGISTRY", {"send_email": fake_tool}):
+        final = await _execute_workflow(
+            workflow_def, "", {"a": _spec("a")}, _EMAIL_SETTINGS,
+            resume_variables=variables, resume_skipped=set(paused.skipped_node_ids or []),
+        )
+
+    send_step = next(s for s in final.step_trace if s["node_id"] == "send")
+    assert send_step["status"] == "ok"
+    fake_tool.ainvoke.assert_awaited_once_with(
+        {"to": "client@example.com", "subject": "Q3 report", "body": "See attached."}
+    )
+
+
+@pytest.mark.asyncio
+async def test_tool_node_binds_smtp_connector_when_tool_definition_has_one():
+    """A send_email tool definition carrying connector_slug must produce the
+    connector-bound tool (tenant SMTP), not the platform-mailer registry one."""
+    from app.domains.agents.workflows import _execute_workflow
+
+    workflow_def = {
+        "nodes": [
+            {"id": "input", "type": "input", "input_config": {"fields": [{"name": "recipient"}]}},
+            {"id": "send", "type": "tool", "tool_slug": "send-email-acme", "output_var": "result",
+             "inputs": [
+                 {"name": "to", "source": "input.recipient"},
+                 {"name": "subject", "source": "input.recipient"},
+                 {"name": "body", "source": "input.recipient"},
+             ]},
+            {"id": "output", "type": "output", "output_config": {"source": "send.result"}},
+        ],
+        "edges": [
+            {"id": "e1", "source": "input", "target": "send"},
+            {"id": "e2", "source": "send", "target": "output"},
+        ],
+    }
+    settings_map = {
+        "a": {"tool_definitions": {
+            "send-email-acme": {"handler_key": "send_email", "connector_slug": "acme-smtp", "description": "Send via Acme."},
+        }},
+    }
+
+    bound_tool = MagicMock()
+    bound_tool.ainvoke = AsyncMock(return_value='{"sent": true}')
+    mock_factory = MagicMock(return_value=bound_tool)
+    with patch("app.domains.agents.tools_email.make_email_connector_tool", mock_factory):
+        result = await _execute_workflow(
+            workflow_def, "", {"a": _spec("a")}, settings_map,
+            input_values={"recipient": "client@example.com"},
+        )
+
+    mock_factory.assert_called_once_with("send-email-acme", "acme-smtp", "Send via Acme.")
+    bound_tool.ainvoke.assert_awaited_once_with(
+        {"to": "client@example.com", "subject": "client@example.com", "body": "client@example.com"}
+    )
+    send_step = next(s for s in result.step_trace if s["node_id"] == "send")
+    assert send_step["status"] == "ok"
+
+
+@pytest.mark.asyncio
+async def test_tool_node_drops_inputs_not_declared_by_the_tool_schema():
+    """A stale generic input row left over from before a tool had an
+    input_schema must not reach ainvoke -- it would fail args validation."""
+    from app.domains.agents.workflows import _execute_workflow
+
+    workflow_def = {
+        "nodes": [
+            {"id": "input", "type": "input", "input_config": {"fields": [{"name": "recipient"}]}},
+            {"id": "send", "type": "tool", "tool_slug": "send_email", "output_var": "result",
+             "inputs": [
+                 {"name": "to", "source": "input.recipient"},
+                 {"name": "subject", "source": "input.recipient"},
+                 {"name": "body", "source": "input.recipient"},
+                 {"name": "input", "source": "input.recipient"},
+             ]},
+            {"id": "output", "type": "output", "output_config": {"source": "send.result"}},
+        ],
+        "edges": [
+            {"id": "e1", "source": "input", "target": "send"},
+            {"id": "e2", "source": "send", "target": "output"},
+        ],
+    }
+    settings_map = {
+        "a": {"tool_definitions": {
+            "send_email": {
+                "handler_key": "send_email",
+                "description": "Send an email.",
+                "input_schema": {"fields": [{"name": "to"}, {"name": "subject"}, {"name": "body"}, {"name": "to_name"}]},
+            },
+        }},
+    }
+
+    fake_tool = MagicMock()
+    fake_tool.ainvoke = AsyncMock(return_value='{"sent": true}')
+    with patch.dict("app.domains.agents.tool_registry.TOOL_REGISTRY", {"send_email": fake_tool}):
+        result = await _execute_workflow(
+            workflow_def, "", {"a": _spec("a")}, settings_map,
+            input_values={"recipient": "client@example.com"},
+        )
+
+    fake_tool.ainvoke.assert_awaited_once_with(
+        {"to": "client@example.com", "subject": "client@example.com", "body": "client@example.com"}
+    )
+    send_step = next(s for s in result.step_trace if s["node_id"] == "send")
+    assert send_step["status"] == "ok"

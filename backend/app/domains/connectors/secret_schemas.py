@@ -40,6 +40,14 @@ SECRET_TYPE_SCHEMAS: dict[str, list[SecretField]] = {
         SecretField("private_key", "RSA Private Key", sensitive=True),
         SecretField("private_key_passphrase", "Private Key Passphrase", sensitive=True, required=False),
     ],
+    "smtp": [
+        SecretField("host", "SMTP Host", sensitive=False),
+        SecretField("port", "Port", sensitive=False, required=False),
+        SecretField("username", "Username", sensitive=False, required=False),
+        SecretField("password", "Password", sensitive=True, required=False),
+        SecretField("from_address", "Sender Address", sensitive=False),
+        SecretField("from_name", "Sender Name", sensitive=False, required=False),
+    ],
 }
 
 DEFAULT_S3_REGION = "eu-west-3"

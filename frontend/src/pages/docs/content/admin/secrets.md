@@ -9,7 +9,7 @@ A secret stores the credentials a **Connector** needs to authenticate with an ex
 1. Go to **Secrets** in the admin sidebar and click **Add Secret**.
 2. Fill in:
    - **Slug** and **Name**: how you will identify this secret elsewhere.
-   - **Secret Type**: one of `jira`, `s3`, `notion`, `gdrive`, `slack`, `snowflake`, or `custom`. This determines which credential fields appear next.
+   - **Secret Type**: one of `jira`, `s3`, `notion`, `gdrive`, `slack`, `snowflake`, `smtp`, or `custom`. This determines which credential fields appear next.
 
    ![The "New Secret" form with Slug, Name, and Secret Type filled in (S3 selected).](/docs-images/admin/secrets/02-add-form-type.jpg)
 
@@ -29,6 +29,7 @@ A secret stores the credentials a **Connector** needs to authenticate with an ex
 | Google Drive | Service Account JSON, Delegated User *(optional)* | Create the service account key in Google Cloud Console, under IAM & Admin > Service Accounts > Keys > Add key > JSON. Delegated User is only needed for domain-wide delegation to a specific user's files. |
 | Slack | Bot Token, Signing Secret | Both come from your Slack app's settings at `api.slack.com/apps`. Bot Token is under OAuth & Permissions (it starts with `xoxb-`). Signing Secret is on the Basic Information page, under App Credentials. |
 | Snowflake | Account Identifier, Service User, RSA Private Key (PEM), Private Key Passphrase *(optional)* | Account Identifier is shown in the Snowflake web UI under Admin > Accounts, or it is part of your Snowflake account URL. Service User is a dedicated Snowflake user created for this integration, not a personal login. The RSA Private Key is generated for key-pair authentication and registered to that user in Snowflake. |
+| SMTP Email | SMTP Host, Port *(optional, default 587)*, Username *(optional)*, Password *(optional)*, Sender Address, Sender Name *(optional)* | The hostname and credentials of your mail server, for example `smtp.gmail.com` or your provider's submission host. For Gmail, the Username is the full address and the Password must be an **app password** created under Google Account > Security, not the account password. Port `465` uses SSL, other ports upgrade with STARTTLS. Username and Password can stay empty only for IP-authenticated relays. |
 | Custom | Freeform key/value rows | Click **Add Field** for each key/value pair. Use this for any system without a built-in type above. |
 
 ## Editing and reuse

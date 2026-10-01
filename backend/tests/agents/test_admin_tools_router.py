@@ -137,3 +137,76 @@ async def test_create_update_and_delete_tool_definition(
         assert await session.scalar(
             select(ToolDefinition).where(ToolDefinition.slug == "query-revenue")
         ) is None
+
+
+async def _seed_smtp_connector(session_factory, slug="acme-smtp"):
+    async with session_factory() as session:
+        connector = Connector(
+            slug=slug,
+            name="Acme SMTP",
+            connector_type="smtp",
+            config=None,
+        )
+        session.add(connector)
+        await session.commit()
+        return connector
+
+
+async def test_create_send_email_tool_with_smtp_connector(client, admin_headers, session_factory, mock_runtime):
+    await _seed_smtp_connector(session_factory)
+    response = await client.post(
+        "/api/admin/tool-definitions",
+        headers=admin_headers,
+        json={
+            "slug": "send-email-acme",
+            "name": "Send email via Acme",
+            "description": "Send an email through Acme's own SMTP account.",
+            "handler_key": "send_email",
+            "connector_slug": "acme-smtp",
+        },
+    )
+
+    assert response.status_code == 201
+    assert response.json()["connector_slug"] == "acme-smtp"
+
+
+async def test_create_send_email_tool_rejects_non_smtp_connector(client, admin_headers, session_factory, mock_runtime):
+    await _seed_snowflake_connector(session_factory)
+    response = await client.post(
+        "/api/admin/tool-definitions",
+        headers=admin_headers,
+        json={
+            "slug": "send-email-wrong",
+            "name": "Send email wrong",
+            "description": "Send an email through the wrong connector type.",
+            "handler_key": "send_email",
+            "connector_slug": "snowflake-prod",
+        },
+    )
+
+    assert response.status_code == 422
+    assert "SMTP" in response.json()["detail"]
+
+
+async def test_list_tool_definitions_backfills_missing_builtin_input_schema(client, admin_headers, session_factory, mock_runtime):
+    """A builtin row seeded before input_schema existed (NULL) must gain the
+    declared schema on the next list call, or the workflow editor cannot
+    render per-argument inputs for it."""
+    async with session_factory() as session:
+        session.add(ToolDefinition(
+            slug="send_email",
+            name="Send email",
+            description="Send one email.",
+            handler_key="send_email",
+            category="Communication",
+            read_only=False,
+            is_enabled=True,
+        ))
+        await session.commit()
+
+    response = await client.get("/api/admin/tool-definitions", headers=admin_headers)
+
+    assert response.status_code == 200
+    tool = next(t for t in response.json() if t["slug"] == "send_email")
+    field_names = {f["name"] for f in tool["input_schema"]["fields"]}
+    assert field_names == {"to", "subject", "body", "to_name"}

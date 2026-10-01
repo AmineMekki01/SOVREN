@@ -171,6 +171,15 @@ export default function AdminToolsPage() {
               <Input value={snowflakeTables} onChange={(e) => setSnowflakeTables(e.target.value)} placeholder={t("tools.allowedTablesPlaceholder")} />
             </div>
           )}
+          {form.handler_key === "send_email" && (
+            <div className="space-y-2 rounded-lg border border-line bg-hover p-3">
+              <Select value={form.connector_slug ?? ""} onChange={(e) => setForm({ ...form, connector_slug: e.target.value })}>
+                <option value="">{t("tools.sendEmailPlatformMailer")}</option>
+                {connectors.filter((connector) => connector.connector_type === "smtp").map((connector) => <option key={connector.id} value={connector.slug}>{connector.name}</option>)}
+              </Select>
+              <p className="text-xs text-tertiary">{t("tools.sendEmailConnectorHint")}</p>
+            </div>
+          )}
           <label className="flex items-center gap-2 text-sm text-secondary">
             <input type="checkbox" checked={form.read_only} onChange={(e) => setForm({ ...form, read_only: e.target.checked })} />
             {t("tools.readOnly")}

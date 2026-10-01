@@ -16,6 +16,21 @@ REGISTERED_HANDLERS = {
     "get_jira_ticket": ("Look up Jira ticket", "Look up one of the current user's Jira tickets.", "Jira", True),
     "execute_code": ("Execute analysis code", "Run isolated code for data analysis and charts.", "Analysis", True),
     "snowflake_query": ("Query Snowflake", "Use for live business data from the assigned Snowflake scope; runs read-only SELECT queries.", "Snowflake", True),
+    "send_email": ("Send email", "Send one email through the platform mailer. Returns a JSON object with sent/error.", "Communication", False),
+}
+
+# Declared arguments for builtin handlers, seeded onto the ToolDefinition so
+# the workflow editor can render one labeled input row per argument instead
+# of a single generic input.
+BUILTIN_INPUT_SCHEMAS: dict[str, dict] = {
+    "send_email": {
+        "fields": [
+            {"name": "to", "description": "Recipient email address"},
+            {"name": "subject", "description": "Email subject line"},
+            {"name": "body", "description": "Plain-text email body"},
+            {"name": "to_name", "description": "Recipient display name (optional)"},
+        ],
+    },
 }
 
 
@@ -32,6 +47,7 @@ async def _refresh_runtime(request: Request) -> None:
 
 async def _ensure_builtin_definitions(db: DbSession, user: AIAdminUser) -> None:
     existing = set((await db.scalars(select(ToolDefinition.slug))).all())
+    dirty = False
     for handler_key, (name, description, category, read_only) in REGISTERED_HANDLERS.items():
         if handler_key == "snowflake_query":
             continue
@@ -41,11 +57,20 @@ async def _ensure_builtin_definitions(db: DbSession, user: AIAdminUser) -> None:
                 name=name,
                 description=description,
                 handler_key=handler_key,
+                input_schema=BUILTIN_INPUT_SCHEMAS.get(handler_key),
                 category=category,
                 read_only=read_only,
                 created_by=user.email,
             ))
-    if len(existing) < len(REGISTERED_HANDLERS):
+            dirty = True
+            continue
+        schema = BUILTIN_INPUT_SCHEMAS.get(handler_key)
+        if schema:
+            row = await db.scalar(select(ToolDefinition).where(ToolDefinition.slug == handler_key))
+            if row is not None and not row.input_schema:
+                row.input_schema = schema
+                dirty = True
+    if dirty:
         await db.commit()
 
 
@@ -76,6 +101,10 @@ async def create_tool_definition(
         connector = await db.scalar(select(Connector).where(Connector.slug == body.connector_slug, Connector.connector_type == "snowflake"))
         if connector is None:
             raise HTTPException(status_code=422, detail="Snowflake connector not found")
+    if body.handler_key == "send_email" and body.connector_slug:
+        connector = await db.scalar(select(Connector).where(Connector.slug == body.connector_slug, Connector.connector_type == "smtp"))
+        if connector is None:
+            raise HTTPException(status_code=422, detail="send_email tools require an SMTP connector")
     existing = await db.scalar(select(ToolDefinition).where(ToolDefinition.slug == body.slug))
     if existing:
         raise HTTPException(status_code=409, detail="Tool slug already exists")
@@ -106,6 +135,10 @@ async def update_tool_definition(
         connector = await db.scalar(select(Connector).where(Connector.slug == connector_slug, Connector.connector_type == "snowflake"))
         if connector is None:
             raise HTTPException(status_code=422, detail="Snowflake connector not found")
+    if tool.handler_key == "send_email" and update.get("connector_slug"):
+        connector = await db.scalar(select(Connector).where(Connector.slug == update["connector_slug"], Connector.connector_type == "smtp"))
+        if connector is None:
+            raise HTTPException(status_code=422, detail="send_email tools require an SMTP connector")
     for field, value in update.items():
         setattr(tool, field, value)
     await db.commit()
