@@ -140,6 +140,25 @@ def test_validate_workflow_definition_accepts_literal_input_values():
     validate_workflow_definition(definition, accessible_agent_slugs={"agent-a"})  # must not raise
 
 
+def test_validate_workflow_definition_accepts_literal_and_template_output_source():
+    from app.domains.agents.schemas.workflows import WorkflowOutputConfig
+
+    definition = _definition(
+        [_node("a"), _node("b")],
+        [WorkflowEdge(id="e1", source="a", target="b")],
+    )
+    out = next(n for n in definition.nodes if n.id == "output")
+    out.output_config = WorkflowOutputConfig(source="Result: {{a.output}}")
+    validate_workflow_definition(definition, accessible_agent_slugs={"agent-a"})  # must not raise
+
+    out.output_config = WorkflowOutputConfig(source="done")
+    validate_workflow_definition(definition, accessible_agent_slugs={"agent-a"})  # must not raise
+
+    out.output_config = WorkflowOutputConfig(source="Result: {{ghost_step.output}}")
+    with pytest.raises(ValueError, match="ghost_step"):
+        validate_workflow_definition(definition, accessible_agent_slugs={"agent-a"})
+
+
 def test_validate_workflow_definition_checks_refs_inside_input_templates():
     definition = _definition(
         [_node("a"), _node("b")],

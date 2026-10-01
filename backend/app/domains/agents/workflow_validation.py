@@ -62,7 +62,13 @@ def _config_refs(node: dict) -> list[tuple[str, str, bool]]:
         config = node.get("output_config") or {}
         source = config.get("source")
         if source:
-            refs.append(("output_config.source", source, True))
+            # Same polymorphic shape as node inputs: {{...}} templates and
+            # bare node.var references carry refs to check; anything else is
+            # literal text the output step returns verbatim.
+            if "{{" in source:
+                refs += [("output_config.source", m.group(1), True) for m in _TEMPLATE_REF.finditer(source)]
+            elif _BARE_REF.fullmatch(source):
+                refs.append(("output_config.source", source, True))
     elif node_type == "transform":
         config = node.get("transform_config") or {}
         for i, out in enumerate(config.get("outputs", [])):
