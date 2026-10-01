@@ -5,6 +5,9 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
+MAX_ATTACHMENTS_PER_MESSAGE = 10
+
+
 class ChatRequest(BaseModel):
     """
     Chat request schema.
@@ -21,7 +24,7 @@ class ChatRequest(BaseModel):
     agent: str | None = None
     force_agent: bool = False
     mode: Literal["auto", "quick", "mid", "deep"] = "auto"
-    attachment_ids: list[uuid.UUID] | None = None
+    attachment_ids: list[uuid.UUID] | None = Field(default=None, max_length=MAX_ATTACHMENTS_PER_MESSAGE)
     draft: bool = False
 
 
@@ -54,6 +57,13 @@ class ConversationOut(BaseModel):
     shared_base_message_count: int | None = None
     created_at: datetime
     updated_at: datetime
+
+
+class ChatUploadLimits(BaseModel):
+    """Public upload constraints, so the composer can validate early."""
+    enabled: bool
+    max_file_size_mb: int
+    max_files_per_message: int
 
 
 class AttachmentOut(BaseModel):

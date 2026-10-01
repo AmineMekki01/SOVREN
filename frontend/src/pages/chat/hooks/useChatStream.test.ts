@@ -250,6 +250,29 @@ describe("useChatStream", () => {
     expect(result.current.streaming).toBe(false);
   });
 
+  it("keeps reading events after done until EOF (title arrives last)", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      sseResponse([
+        { event: "token", data: { delta: "answer" } },
+        { event: "done", data: { message_id: "m1", title: "T" } },
+        { event: "title", data: { title: "T" } },
+      ])
+    );
+    const { result } = renderHook(() => useChatStream());
+    const onDone = vi.fn();
+    const onTitle = vi.fn();
+    const onError = vi.fn();
+
+    await act(async () => {
+      await result.current.send("conv-1", "hi", null, false, "auto", { onToken: vi.fn(), onDone, onTitle, onError });
+    });
+
+    expect(onDone).toHaveBeenCalledWith({ message_id: "m1", title: "T" });
+    expect(onTitle).toHaveBeenCalledWith("T");
+    expect(onError).not.toHaveBeenCalled();
+    expect(result.current.streaming).toBe(false);
+  });
+
   it("joins multi-line data fields with a newline per the SSE spec", async () => {
     vi.mocked(fetch).mockResolvedValue(
       sseRawResponse(

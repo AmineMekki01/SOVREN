@@ -159,7 +159,16 @@
       "pressToFocus": "Appuyez sur",
       "toFocus": "pour donner le focus",
       "toSend": "pour envoyer",
-      "disclaimer": "Les agents peuvent faire des erreurs. Vérifiez les informations importantes de l'entreprise."
+      "disclaimer": "Les agents peuvent faire des erreurs. Vérifiez les informations importantes de l'entreprise.",
+      "processing": "Traitement…",
+      "retryUpload": "Réessayer le téléversement",
+      "uploadFailed": "Échec du téléversement",
+      "extractionFailed": "Impossible d’extraire le texte de ce fichier",
+      "extractionTimeout": "Toujours en traitement — réessayez dans un instant",
+      "fileTooLarge": "Le fichier dépasse la limite de {{max}} Mo",
+      "tooManyFiles": "Maximum {{max}} fichiers par message",
+      "attachmentsNeedMessage": "Ajoutez un message pour envoyer vos fichiers",
+      "fixFailedAttachments": "Retirez ou réessayez les fichiers en échec pour envoyer"
     },
     "messages": {
       "assistantFallback": "Assistant",
@@ -359,7 +368,8 @@
       "capabilityDefault": "Répondre à partir des connaissances de l'entreprise",
       "capabilityDefaultHint": "Cite ses sources dans chaque réponse",
       "memoryOnHint": "Se souvient de ce que vous lui dites d'une conversation à l'autre",
-      "memoryOffHint": "Ne conserve aucune mémoire entre les conversations"
+      "memoryOffHint": "Ne conserve aucune mémoire entre les conversations",
+      "testDraftUnavailableDeepResearch": "L’aperçu du brouillon n’est pas disponible pour la recherche approfondie"
     },
     "share": {
       "title": "Partager la conversation",

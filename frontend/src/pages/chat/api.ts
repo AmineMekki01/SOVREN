@@ -66,6 +66,21 @@ export interface ChatAttachment {
   created_at: string;
 }
 
+export interface ChatUploadLimits {
+  enabled: boolean;
+  max_file_size_mb: number;
+  max_files_per_message: number;
+}
+
+/** An attachment that finished upload and extraction, ready to attach to a
+ * chat message. Produced by the composer's per-file pipeline. */
+export interface PreparedAttachment {
+  id: string;
+  filename: string;
+  extractedText: string | null;
+  extractionStatus: string | null;
+}
+
 export interface PendingQuestion {
   node_id: string;
   question: string;
@@ -220,6 +235,9 @@ export const chatApi = {
     request<JiraTicket>(`/chat/${conversationId}/actions/jira-create`, { method: "POST", body: JSON.stringify(body) }),
 
   // Chat file upload
+  getChatUploadLimits: () => request<ChatUploadLimits>("/chat/upload-settings"),
+  getChatAttachment: (conversationId: string, attachmentId: string) =>
+    request<ChatAttachment>(`/chat/${conversationId}/attachments/${attachmentId}`),
   uploadChatFile: (conversationId: string, file: File, subfolder?: string) => {
     const formData = new FormData();
     formData.append("file", file);

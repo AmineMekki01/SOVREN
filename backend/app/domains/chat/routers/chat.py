@@ -549,18 +549,6 @@ def _make_stream_response(
 
             logger.warning("Streaming done for conv=%s", conversation_id)
             trace_url = trace_url_from_id(trace_id) if langfuse_handler is not None else None
-            done_data: dict = {"message_id": message_id, "title": title}
-            if user_message_id:
-                done_data["user_message_id"] = user_message_id
-            done_data["has_trace"] = trace_url is not None
-            if workflow_runs:
-                done_data["workflow_runs"] = workflow_runs
-            if new_pending_question:
-                done_data["new_pending_question"] = new_pending_question
-            yield {
-                "event": "done",
-                "data": json.dumps(done_data),
-            }
 
             try:
                 async with tenant_scoped_session() as session:
@@ -592,26 +580,41 @@ def _make_stream_response(
                             )
                         )
                     if needs_title:
-                        title = await generate_title(title_content)
-                        await session.execute(
-                            update(Conversation)
-                            .where(Conversation.id == conversation_id)
-                            .values(title=title, updated_at=func.now())
-                        )
-                        yield {
-                            "event": "title",
-                            "data": json.dumps({"title": title}),
-                        }
-                    else:
-                        await session.execute(
-                            update(Conversation)
-                            .where(Conversation.id == conversation_id)
-                            .values(updated_at=func.now())
-                        )
+                        try:
+                            title = await generate_title(title_content)
+                        except Exception:
+                            logger.exception("Title generation failed for conv=%s", conversation_id)
+                            title = None
+                    conv_values: dict = {"updated_at": func.now()}
+                    if title:
+                        conv_values["title"] = title
+                    await session.execute(
+                        update(Conversation)
+                        .where(Conversation.id == conversation_id)
+                        .values(**conv_values)
+                    )
                     await session.commit()
                     logger.warning("Message persisted, id=%s", message_id)
             except Exception:
                 logger.exception("Persistence failed for conv=%s", conversation_id)
+
+            done_data: dict = {"message_id": message_id, "title": title}
+            if user_message_id:
+                done_data["user_message_id"] = user_message_id
+            done_data["has_trace"] = trace_url is not None
+            if workflow_runs:
+                done_data["workflow_runs"] = workflow_runs
+            if new_pending_question:
+                done_data["new_pending_question"] = new_pending_question
+            yield {
+                "event": "done",
+                "data": json.dumps(done_data),
+            }
+            if title:
+                yield {
+                    "event": "title",
+                    "data": json.dumps({"title": title}),
+                }
         except Exception as exc:
             logger.exception("Chat stream failed for conversation %s", conversation_id)
             error = classify_exception(exc)

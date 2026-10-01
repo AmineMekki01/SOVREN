@@ -159,7 +159,16 @@
       "pressToFocus": "Press",
       "toFocus": "to focus",
       "toSend": "to send",
-      "disclaimer": "Agents can make mistakes. Verify important company information."
+      "disclaimer": "Agents can make mistakes. Verify important company information.",
+      "processing": "Processing…",
+      "retryUpload": "Retry upload",
+      "uploadFailed": "Upload failed",
+      "extractionFailed": "Could not extract text from this file",
+      "extractionTimeout": "Still processing — try again shortly",
+      "fileTooLarge": "File exceeds the {{max}} MB limit",
+      "tooManyFiles": "Max {{max}} files per message",
+      "attachmentsNeedMessage": "Add a message to send with your files",
+      "fixFailedAttachments": "Remove or retry the failed files to send"
     },
     "messages": {
       "assistantFallback": "Assistant",
@@ -359,7 +368,8 @@
       "capabilityDefault": "Answer from company knowledge",
       "capabilityDefaultHint": "Cites what it used in every answer",
       "memoryOnHint": "Remembers what you tell it across chats",
-      "memoryOffHint": "Doesn't retain memory between chats"
+      "memoryOffHint": "Doesn't retain memory between chats",
+      "testDraftUnavailableDeepResearch": "Draft preview is not available for deep research"
     },
     "share": {
       "title": "Share conversation",

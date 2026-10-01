@@ -14,7 +14,11 @@ from app.api.deps import CurrentUser, DbSession
 from app.core.config import settings as app_settings
 from app.core.rate_limit import limiter
 from app.models import ChatAttachment, Connector, UploadSettings
-from app.domains.chat.schemas import ChatAttachmentOut
+from app.domains.chat.schemas import (
+    MAX_ATTACHMENTS_PER_MESSAGE,
+    ChatAttachmentOut,
+    ChatUploadLimits,
+)
 from app.domains.chat.services.parsers import parse_upload, read_capped
 from app.domains.connectors.service import get_connector_credentials
 from app.integrations.s3 import get_s3_client as _get_s3_client
@@ -33,6 +37,21 @@ def _sanitize_filename(name: str) -> str:
     """Remove path traversal and unsafe chars from a filename."""
     name = re.sub(r"[^\w.\-]", "_", name)
     return name.strip("._") or "upload"
+
+
+@router.get("/chat/upload-settings", response_model=ChatUploadLimits)
+async def get_chat_upload_limits(
+    user: CurrentUser,
+    db: DbSession,
+) -> ChatUploadLimits:
+    """Return the upload constraints any chat user needs for client-side
+    validation, without exposing admin-only connector detail."""
+    settings = await db.scalar(select(UploadSettings))
+    return ChatUploadLimits(
+        enabled=settings is not None and settings.enabled and bool(settings.s3_bucket),
+        max_file_size_mb=settings.max_file_size_mb if settings else 25,
+        max_files_per_message=MAX_ATTACHMENTS_PER_MESSAGE,
+    )
 
 
 @router.post("/chat/{conversation_id}/upload", response_model=ChatAttachmentOut)

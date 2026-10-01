@@ -95,9 +95,7 @@ async function _parseSSEStream(res: Response, callbacks: StreamCallbacks) {
         } catch (e) {
           console.error("[SSE] JSON parse error:", e, "data=", data);
         }
-        if (terminated) break;
       }
-      if (terminated) break;
     }
   } catch (err) {
     if ((err as Error).name === "AbortError") return;

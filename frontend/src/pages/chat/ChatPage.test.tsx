@@ -57,6 +57,12 @@ vi.mock("@/lib/api", () => ({
     renameConversation: vi.fn(),
     searchConversations: vi.fn(),
     uploadChatFile: vi.fn(),
+    getChatAttachment: vi.fn(),
+    getChatUploadLimits: vi.fn().mockResolvedValue({
+      enabled: true,
+      max_file_size_mb: 25,
+      max_files_per_message: 5,
+    }),
   },
 }));
 

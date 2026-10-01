@@ -15,7 +15,7 @@ import { useDeepResearchChat } from "@/pages/chat/hooks/useDeepResearchChat";
 import { api, ApiError, type Agent, type Conversation, type ConversationFolder } from "@/lib/api";
 import type { PublicErrorPayload } from "@/lib/errors";
 import i18n from "@/lib/i18n";
-import type { NewPendingQuestionPayload } from "@/pages/chat/api";
+import type { ChatUploadLimits, NewPendingQuestionPayload, PreparedAttachment } from "@/pages/chat/api";
 import { useDraftAgentPreview } from "@/pages/chat/hooks/useDraftAgentPreview";
 import { useAuth } from "@/stores/auth";
 
@@ -89,8 +89,32 @@ export default function ChatPage() {
   // in this component should check this, not either flag alone.
   const isBusy = streaming || dr.streaming;
   const { isAdmin, isAIAdmin } = useAuth();
+  // Deep research runs its own pipeline and has no draft preview; the toggle
+  // must read as unavailable there rather than silently ignored.
+  const selectedIsDeepResearch = agents.find((a) => a.slug === selectedAgent)?.agent_type === "deep_research";
+  useEffect(() => {
+    if (selectedIsDeepResearch && testDraft) setTestDraft(false);
+  }, [selectedIsDeepResearch, testDraft]);
   const draftAgentPreview = useDraftAgentPreview(testDraft, selectedAgent, isAdmin() || isAIAdmin());
   const sendingRef = useRef(false);
+  // Mirror of activeId for async send-time paths — Composer's upload pipeline
+  // may create the conversation before handleSendImpl's render-stale copy
+  // of activeId has caught up; reading the ref prevents a second create.
+  const activeIdRef = useRef<string | null>(activeId);
+  activeIdRef.current = activeId;
+  // Bumped when the user switches conversations or starts a new chat, so the
+  // composer drops files staged against the previous conversation. Deliberately
+  // NOT bumped by ensureConversation: a send-created conversation keeps the
+  // files that were just attached for it.
+  const [composerEpoch, setComposerEpoch] = useState(0);
+  // Coalesces concurrent ensureConversation calls: two attaches fired before
+  // the first create resolves must share one conversation, not open two.
+  const pendingConversationRef = useRef<Promise<string> | null>(null);
+  const [uploadLimits, setUploadLimits] = useState<ChatUploadLimits>({
+    enabled: true,
+    max_file_size_mb: 25,
+    max_files_per_message: 5,
+  });
   const [resolution, setResolution] = useState<{
     id: string;
     state: "loading" | "not-found" | "unauthorized" | "error";
@@ -131,6 +155,9 @@ export default function ChatPage() {
   useEffect(() => {
     loadConversations();
     loadFolders();
+    api.getChatUploadLimits()
+      .then(setUploadLimits)
+      .catch(() => {});
     api.listAgents()
       .then((loaded) => {
         setAgents(loaded);
@@ -168,6 +195,7 @@ export default function ChatPage() {
   const openConversation = useCallback(async (id: string) => {
     setActiveId(id);
     setFocusKey((k) => k + 1);
+    setComposerEpoch((e) => e + 1);
     setMessages([]);
     setFeedbackMap({});
     const detail = await api.getConversation(id);
@@ -223,12 +251,21 @@ export default function ChatPage() {
   // stale load is ignored when the param has moved on.
   const urlParamRef = useRef<string | undefined>(urlConversationId);
   urlParamRef.current = urlConversationId;
+  const suppressParamRef = useRef<string | null>(null);
   useEffect(() => {
     if (!urlConversationId) {
       setResolution(null);
+      suppressParamRef.current = null;
       return;
     }
-    if (urlConversationId === activeId) return;
+    if (urlConversationId === suppressParamRef.current) return;
+    // Guard on the ref, not state: ensureConversation sets the ref
+    // synchronously before navigate(), while the activeId state update may
+    // not be committed yet on the render this effect sees. Using state here
+    // would re-open the just-created conversation and wipe the optimistic
+    // messages an in-flight send is streaming into.
+    if (urlConversationId === activeIdRef.current) return;
+    suppressParamRef.current = null;
     const requested = urlConversationId;
     setResolution({ id: requested, state: "loading" });
     openConversation(requested)
@@ -252,14 +289,17 @@ export default function ChatPage() {
 
 
   function newChat() {
+    suppressParamRef.current = urlConversationId ?? null;
+    if (location.pathname !== "/") navigate("/");
+    activeIdRef.current = null;
     setResolution(null);
     setActiveId(null);
+    setComposerEpoch((e) => e + 1);
     setMessages([]);
     setFocusKey((k) => k + 1);
     setSharedByMe(false);
     setSharedByName(null);
     setSharedBaseMessageCount(null);
-    if (location.pathname !== "/") navigate("/");
   }
 
   async function handleDelete(id: string) {
@@ -315,49 +355,51 @@ export default function ChatPage() {
     }
   }
 
-  async function handleSend(content: string, forcedAgent: string | null, files: File[] = []) {
+  async function ensureConversation(): Promise<string> {
+    if (activeIdRef.current) return activeIdRef.current;
+    pendingConversationRef.current ??= (async () => {
+      try {
+        const created = await api.createConversation();
+        activeIdRef.current = created.id;
+        // Set active before navigating so the URL-driven open effect sees
+        // param === activeId and does not reload over the optimistic messages.
+        setActiveId(created.id);
+        setConversations((cs) => [created, ...cs]);
+        navigate(`/${created.id}`);
+        return created.id;
+      } finally {
+        pendingConversationRef.current = null;
+      }
+    })();
+    return pendingConversationRef.current;
+  }
+
+  async function handleSend(content: string, forcedAgent: string | null, attachments: PreparedAttachment[] = []) {
     if (sendingRef.current) return;
     sendingRef.current = true;
     try {
-      await handleSendImpl(content, forcedAgent, files);
+      await handleSendImpl(content, forcedAgent, attachments);
     } finally {
       sendingRef.current = false;
     }
   }
 
-  async function handleSendImpl(content: string, forcedAgent: string | null, files: File[] = []) {
-    let conversationId = activeId;
-    if (!conversationId) {
-      const created = await api.createConversation();
-      conversationId = created.id;
-      // Set active before navigating so the URL-driven open effect sees
-      // param === activeId and does not reload over the optimistic messages.
-      setActiveId(created.id);
-      setConversations((cs) => [created, ...cs]);
-      navigate(`/${created.id}`);
-    }
+  async function handleSendImpl(content: string, forcedAgent: string | null, attachments: PreparedAttachment[] = []) {
+    const conversationId = await ensureConversation();
 
     const activeAgentSlug = forcedAgent ?? selectedAgent;
     const canUpload = agents.find((a) => a.slug === activeAgentSlug)?.allow_uploads !== false;
     const isDeepResearch = agents.find((a) => a.slug === activeAgentSlug)?.agent_type === "deep_research";
 
-    const attachmentIds: string[] = [];
-    const uploadedAttachments: { filename: string; extractedText: string | null; extractionStatus?: string | null }[] = [];
-    for (const file of canUpload ? files : []) {
-      try {
-        const att = await api.uploadChatFile(conversationId, file);
-        attachmentIds.push(att.id);
-        uploadedAttachments.push({
-          filename: att.filename,
-          extractedText: att.extracted_text,
-          extractionStatus: att.extraction_status,
-        });
-      } catch (err: unknown) {
-        const detail = err instanceof Error ? err.message : "Upload failed";
-        uploadedAttachments.push({ filename: file.name, extractedText: null });
-        console.warn("File upload failed:", detail);
-      }
-    }
+    // Attachments arrive already uploaded and extraction-verified by the
+    // composer; anything that failed never reaches this list.
+    const usable = canUpload && !isDeepResearch ? attachments : [];
+    const attachmentIds = usable.map((a) => a.id);
+    const uploadedAttachments = usable.map((a) => ({
+      filename: a.filename,
+      extractedText: a.extractedText,
+      extractionStatus: a.extractionStatus,
+    }));
 
     const agent = forcedAgent ?? selectedAgent;
     const isMentionForced = !!forcedAgent;
@@ -721,8 +763,8 @@ export default function ChatPage() {
         activeId={activeId}
         onSelect={(id) => {
           // A sidebar click is a fresh user intent: retry even if this id
-          // previously failed to resolve from the URL.
           setResolution(null);
+          suppressParamRef.current = urlConversationId ?? null;
           void openConversation(id);
           navigate(`/${id}`);
         }}
@@ -799,17 +841,18 @@ export default function ChatPage() {
                   <div className="group relative shrink-0">
                     <button
                       onClick={() => setTestDraft((v) => !v)}
+                      disabled={selectedIsDeepResearch}
                       aria-pressed={testDraft}
                       className={`flex h-7 w-7 items-center justify-center rounded-lg transition ${
                         testDraft
                           ? "bg-accent-gold-soft text-accent-gold"
                           : "text-tertiary hover:bg-hover hover:text-secondary"
-                      }`}
+                      } disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-tertiary`}
                     >
                       <FlaskConical className="h-3.5 w-3.5" />
                     </button>
                     <div className="pointer-events-none absolute right-0 top-full z-20 mt-1.5 whitespace-nowrap rounded-lg border border-line bg-popover px-2 py-1 text-xs text-secondary opacity-0 shadow-lg transition-opacity duration-100 group-hover:opacity-100">
-                      {t("chat.page.testDraft")}
+                      {selectedIsDeepResearch ? t("chat.page.testDraftUnavailableDeepResearch") : t("chat.page.testDraft")}
                     </div>
                   </div>
                 )}
@@ -957,6 +1000,11 @@ export default function ChatPage() {
               focusKey={focusKey}
               onSend={handleSend}
               onStop={handleStop}
+              uploadLimits={uploadLimits}
+              ensureConversation={ensureConversation}
+              uploadFile={api.uploadChatFile}
+              pollAttachment={api.getChatAttachment}
+              conversationEpoch={composerEpoch}
               awaitingClarification={!!dr.clarification}
               onClarificationResponse={handleClarificationResponse}
               awaitingPendingQuestion={messages.some((m) => m.pending_question && m.pending_question.answer === null)}

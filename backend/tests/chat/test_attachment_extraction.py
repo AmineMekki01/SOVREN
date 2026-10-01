@@ -368,3 +368,29 @@ async def test_extraction_task_is_durable_and_bounded():
     assert tasks_module.extract_attachment_text.max_retries == 2
     assert tasks_module.extract_attachment_text.acks_late
     assert tasks_module.extract_attachment_text.soft_time_limit == 300
+
+
+async def test_upload_settings_endpoint_reports_limits(
+    client, auth_headers, upload_env
+):
+    """Any authenticated user can read upload limits before picking files."""
+    res = await client.get("/api/chat/upload-settings", headers=auth_headers)
+    assert res.status_code == 200
+    body = res.json()
+    assert body["enabled"] is True
+    assert body["max_file_size_mb"] > 0
+    assert body["max_files_per_message"] == uploads_module.MAX_ATTACHMENTS_PER_MESSAGE
+
+
+async def test_upload_settings_endpoint_reports_disabled(
+    client, auth_headers
+):
+    """Without upload configuration the endpoint says disabled."""
+    res = await client.get("/api/chat/upload-settings", headers=auth_headers)
+    assert res.status_code == 200
+    assert res.json()["enabled"] is False
+
+
+async def test_upload_settings_endpoint_requires_auth(client):
+    res = await client.get("/api/chat/upload-settings")
+    assert res.status_code == 401
