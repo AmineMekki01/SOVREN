@@ -17,6 +17,7 @@ Un connecteur transforme un **[Secret](/docs/admin/secrets)** stocké en une con
    - **ID d'équipe Slack** : trouvé dans les paramètres de votre espace de travail Slack, ou dans l'URL une fois connecté à Slack dans un navigateur.
    - **Rôle, entrepôt, base de données, schéma Snowflake** : ces éléments existent déjà dans votre compte Snowflake. Trouvez-les dans l'interface web Snowflake sous Admin et Databases. **Schémas autorisés** (obligatoire) et **Tables autorisées** (optionnel) limitent ce qu'un [outil](/docs/admin/tools) `snowflake_query` peut toucher. **Lignes max** et **Délai de requête** sont des limites de sécurité optionnelles.
    - **SMTP Email** : aucun champ supplémentaire ; l'hôte, les identifiants et l'adresse d'expédition sont dans le secret SMTP lié. Utilisez-le sur un [outil Envoyer un e-mail](/docs/admin/tools) pour envoyer depuis votre propre compte mail dans les workflows.
+   - **S3** : **Bucket** et **Préfixes autorisés** (optionnels, séparés par des virgules) délimitent ce que les [outils](/docs/admin/tools) `s3_*` peuvent toucher. Une liste ou une clé hors des préfixes autorisés est rejetée avant même l'appel à S3. Laissez les champs vides pour un connecteur utilisé uniquement pour les téléversements dans le chat, dont le bucket vient des paramètres de téléversement.
 
    ![Configuration Snowflake entièrement remplie : secret, rôle, entrepôt, base de données, schéma, schémas/tables autorisés et limites de requête.](/docs-images/admin/connectors/03-snowflake-fields.jpg)
 

@@ -37,7 +37,6 @@ from app.domains.agents.content import as_text, strip_json_fence
 from app.domains.agents.llm import get_chat_model, resolve_internal_model
 from app.domains.agents.registry import AgentSpec
 from app.domains.agents.tool_registry import TOOL_REGISTRY
-from app.domains.agents.tools_snowflake import make_snowflake_definition_tools
 from app.core.execution_context import current_context, record_usage_from_context
 
 logger = logging.getLogger(__name__)
@@ -677,24 +676,13 @@ async def _execute_tool_step(node_def: dict, variables: dict, settings_map: dict
     if declared_args:
         args = {name: value for name, value in args.items() if name in declared_args}
 
-    if handler_key == "snowflake_query":
-        connector_slug = definition.get("connector_slug")
-        if not connector_slug:
-            raise ValueError(f"Tool '{tool_slug}' has no Snowflake connector")
-        tools = make_snowflake_definition_tools(
-            tool_slug,
-            connector_slug,
-            definition.get("description") or "Query approved Snowflake data.",
-            definition.get("resource_scope"),
-        )
-        tool = next(tool for tool in tools if tool.name == tool_slug)
-    elif handler_key == "send_email" and definition.get("connector_slug"):
-        from app.domains.agents.tools_email import make_email_connector_tool
+    from app.domains.agents.connector_tools import build_connector_bound_tools
 
-        tool = make_email_connector_tool(
-            tool_slug,
-            definition["connector_slug"],
-            definition.get("description") or "Send an email.",
+    built = build_connector_bound_tools(tool_slug, definition)
+    if built is not None:
+        tool = next(
+            (t for t in built if t.name in (tool_slug, tool_slug.replace("-", "_"))),
+            built[0],
         )
     else:
         tool = TOOL_REGISTRY.get(handler_key)

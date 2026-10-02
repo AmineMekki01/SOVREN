@@ -1762,6 +1762,45 @@ async def test_tool_node_binds_smtp_connector_when_tool_definition_has_one():
 
 
 @pytest.mark.asyncio
+async def test_tool_node_binds_s3_connector_when_tool_definition_has_one():
+    """An s3_* tool definition's connector_slug must reach the s3 factory so
+    the bucket and prefix scope come from the connector, never the node args."""
+    from app.domains.agents.workflows import _execute_workflow
+
+    workflow_def = {
+        "nodes": [
+            {"id": "input", "type": "input", "input_config": {"fields": [{"name": "folder"}]}},
+            {"id": "ls", "type": "tool", "tool_slug": "list-reports", "output_var": "files",
+             "inputs": [{"name": "prefix", "source": "input.folder"}]},
+            {"id": "output", "type": "output", "output_config": {"source": "ls.files"}},
+        ],
+        "edges": [
+            {"id": "e1", "source": "input", "target": "ls"},
+            {"id": "e2", "source": "ls", "target": "output"},
+        ],
+    }
+    settings_map = {
+        "a": {"tool_definitions": {
+            "list-reports": {"handler_key": "s3_list_objects", "connector_slug": "acme-s3", "description": "List."},
+        }},
+    }
+
+    bound_tool = MagicMock()
+    bound_tool.ainvoke = AsyncMock(return_value='{"ok": true, "objects": []}')
+    mock_factory = MagicMock(return_value=bound_tool)
+    with patch("app.domains.agents.tools_s3.make_s3_tool", mock_factory):
+        result = await _execute_workflow(
+            workflow_def, "", {"a": _spec("a")}, settings_map,
+            input_values={"folder": "exports/q3"},
+        )
+
+    mock_factory.assert_called_once_with("list-reports", "acme-s3", "List.", "s3_list_objects")
+    bound_tool.ainvoke.assert_awaited_once_with({"prefix": "exports/q3"})
+    ls_step = next(s for s in result.step_trace if s["node_id"] == "ls")
+    assert ls_step["status"] == "ok"
+
+
+@pytest.mark.asyncio
 async def test_tool_node_drops_inputs_not_declared_by_the_tool_schema():
     """A stale generic input row left over from before a tool had an
     input_schema must not reach ainvoke -- it would fail args validation."""

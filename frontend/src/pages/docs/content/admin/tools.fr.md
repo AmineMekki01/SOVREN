@@ -27,6 +27,9 @@ Le handler que vous choisissez détermine ce que l'outil fait réellement quand 
 | `get_my_jira_tickets` | Lister mes tickets Jira | Liste les tickets Jira de l'utilisateur actuel. | Oui | Même connecteur Jira automatique que ci-dessus. |
 | `get_jira_ticket` | Rechercher un ticket Jira | Recherche un ticket Jira précis appartenant à l'utilisateur actuel. | Oui | Même connecteur Jira automatique que ci-dessus. |
 | `send_email` | Envoyer un e-mail | Envoie un e-mail à un destinataire (`to`, `subject`, `body`, `to_name` optionnel). | Non, celui-ci envoie des e-mails | Optionnel : choisissez un [connecteur](/docs/admin/connectors) de type SMTP pour envoyer depuis votre propre compte mail. Vide signifie que le service de la plateforme est utilisé. Voir [Workflows](/docs/admin/workflows) pour la recette avec validation. |
+| `s3_list_objects` | Lister les objets S3 | Liste les objets du bucket du connecteur, filtrés par `prefix` (maximum 500 clés, avec un indicateur `truncated`). | Oui | **Obligatoire** : choisissez un [connecteur](/docs/admin/connectors) de type S3 configuré avec un bucket (et des préfixes autorisés optionnels). |
+| `s3_get_object` | Lire un objet S3 | Lit une clé `key` en texte UTF-8 (plafonné à 256 Ko, avec un indicateur `truncated` au-delà) ; les objets binaires renvoient uniquement leurs métadonnées, jamais leurs octets dans la conversation. | Oui | Même connecteur S3 obligatoire. Argument `max_chars` optionnel. |
+| `s3_put_object` | Écrire un objet S3 | Écrit un `content` texte (jusqu'à 1 Mo) sur une clé `key`, avec un `content_type` optionnel. | Non, celui-ci écrit des données | Même connecteur S3 obligatoire. Il n'existe volontairement aucun outil de suppression. |
 
 Les trois handlers Jira n'affichent pas de champ connecteur dans le formulaire. C'est différent de `snowflake_query`, qui exige d'en choisir un explicitement. Si vous avez exactement un connecteur Jira configuré, ce n'est pas un problème : l'outil l'utilise automatiquement. Si vous avez un jour besoin de plus d'une connexion Jira, enregistrez la seconde comme son propre connecteur et gardez à l'esprit que tous les outils Jira se résolvent actuellement vers un seul connecteur par tenant, pas un choisi.
 
@@ -40,7 +43,7 @@ Cette page ne fait que définir des outils. Elle ne les attache à rien. Pour do
 
 ## Exemple : un outil Snowflake restreint
 
-C'est le type d'outil le plus couramment configuré, car c'est le seul qui a besoin d'une vraie restriction de sécurité.
+C'est le type d'outil le plus couramment configuré, car il a besoin d'une vraie restriction de sécurité.
 
 1. Créez un [Secret](/docs/admin/secrets) Snowflake avec des identifiants pour un utilisateur de service ayant un accès en lecture aux tables que vous voulez exposer.
 2. Créez un [Connecteur](/docs/admin/connectors) Snowflake utilisant ce secret, et définissez son propre Rôle, Entrepôt, Base de données, et Schémas autorisés.
@@ -52,6 +55,16 @@ C'est le type d'outil le plus couramment configuré, car c'est le seul qui a bes
 5. Enregistrez, puis attachez l'outil à l'onglet Outils d'un agent pour qu'il puisse réellement être appelé.
 
 Le résultat est un outil qu'un agent peut utiliser pour répondre à de vraies questions métier à partir de données en direct, sans que cet agent (ou la personne qui l'interroge) ne voie jamais un identifiant de base de données brut, et sans qu'il puisse interroger quoi que ce soit en dehors des tables listées.
+
+## Exemple : un outil S3 restreint
+
+Les trois handlers `s3_*` partagent le même modèle : la portée peut vivre sur le connecteur, sur l'outil, ou les deux, et l'outil ne nomme que des clés à l'intérieur de la portée résolue.
+
+1. Créez un [Secret](/docs/admin/secrets) S3 avec des identifiants. Astuce : une connexion en lecture seule est simplement un secret dont la politique IAM n'a que `s3:Get*`/`s3:List*`. Si quelqu'un lie ensuite l'outil d'écriture, AWS refuse lui-même avec AccessDenied.
+2. Créez un [Connecteur](/docs/admin/connectors) S3 utilisant ce secret. Vous pouvez y définir **Bucket** et **Préfixes autorisés**, qui bornent alors tous les outils liés à ce connecteur. Un connecteur qui ne contient que des identifiants (par exemple celui déjà utilisé pour les téléversements) fonctionne aussi : chaque outil nomme alors son propre bucket à l'étape suivante.
+3. Sur cette page, créez un outil par opération à exposer : `s3_list_objects`, `s3_get_object`, `s3_put_object`, chacun lié à ce connecteur. L'éditeur affiche les champs **Bucket** et **Préfixes autorisés** ; utilisez-les pour restreindre à l'intérieur de la portée du connecteur (ou pour définir la portée quand le connecteur n'en épingle aucune). Un bucket en conflit avec celui du connecteur est refusé à l'enregistrement. Chaque clé doit se situer dans les préfixes résolus ; `..`, les chemins absolus et les antislashs sont rejetés, et un préfixe de liste hors de l'ensemble autorisé renvoie `key_not_allowed` au lieu de laisser fuiter les noms voisins.
+
+La recette workflow : un nœud Agent rédige un rapport, un nœud Outil exécute `s3_put_object` avec `key` en valeur fixe ou `{{input.name}}` et `content` mappé depuis la sortie du rapport.
 
 ## Étape suivante
 

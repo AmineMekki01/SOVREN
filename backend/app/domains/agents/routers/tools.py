@@ -17,7 +17,18 @@ REGISTERED_HANDLERS = {
     "execute_code": ("Execute analysis code", "Run isolated code for data analysis and charts.", "Analysis", True),
     "snowflake_query": ("Query Snowflake", "Use for live business data from the assigned Snowflake scope; runs read-only SELECT queries.", "Snowflake", True),
     "send_email": ("Send email", "Send one email through the platform mailer. Returns a JSON object with sent/error.", "Communication", False),
+    "s3_list_objects": ("List S3 objects", "List objects in the connector's S3 bucket under a prefix.", "Storage", True),
+    "s3_get_object": ("Get S3 object", "Read a text object from the connector's S3 bucket (metadata only for large or binary files).", "Storage", True),
+    "s3_put_object": ("Put S3 object", "Write text content to a key in the connector's S3 bucket.", "Storage", False),
 }
+
+CONNECTOR_REQUIRED_FOR = {
+    "snowflake_query": "snowflake",
+    "s3_list_objects": "s3",
+    "s3_get_object": "s3",
+    "s3_put_object": "s3",
+}
+CONNECTOR_ALLOWED_FOR = {"send_email": "smtp"}
 
 # Declared arguments for builtin handlers, seeded onto the ToolDefinition so
 # the workflow editor can render one labeled input row per argument instead
@@ -31,7 +42,58 @@ BUILTIN_INPUT_SCHEMAS: dict[str, dict] = {
             {"name": "to_name", "description": "Recipient display name (optional)"},
         ],
     },
+    "s3_list_objects": {
+        "fields": [
+            {"name": "prefix", "description": "Folder prefix to list under, e.g. exports/ (optional)"},
+            {"name": "max_keys", "description": "Maximum objects to return, up to 500 (optional)"},
+        ],
+    },
+    "s3_get_object": {
+        "fields": [
+            {"name": "key", "description": "Object key to read, e.g. reports/q3.txt"},
+            {"name": "max_chars", "description": "Maximum characters to return (optional)"},
+        ],
+    },
+    "s3_put_object": {
+        "fields": [
+            {"name": "key", "description": "Object key to write, e.g. exports/summary.txt"},
+            {"name": "content", "description": "Text content to store"},
+            {"name": "content_type", "description": "MIME type, defaults to text/plain (optional)"},
+        ],
+    },
 }
+
+
+async def _validate_connector_binding(
+    db: DbSession, handler_key: str, connector_slug: str | None, resource_scope: dict | None = None,
+) -> None:
+    """Enforce the connector contract for a handler: required connectors
+    must be present and resolve to the right connector type; optional ones
+    are only type-checked when set. For s3 handlers a resource_scope bucket
+    may fill in a credentials-only connector but can never conflict with a
+    bucket the connector already pins."""
+    required_type = CONNECTOR_REQUIRED_FOR.get(handler_key)
+    allowed_type = CONNECTOR_ALLOWED_FOR.get(handler_key)
+    if required_type is None and allowed_type is None:
+        return
+    if not connector_slug:
+        if required_type is not None:
+            raise HTTPException(status_code=422, detail=f"{handler_key} tools require a {required_type} connector")
+        return
+    expected = required_type or allowed_type
+    connector = await db.scalar(
+        select(Connector).where(Connector.slug == connector_slug, Connector.connector_type == expected)
+    )
+    if connector is None:
+        raise HTTPException(status_code=422, detail=f"{handler_key} tools require a {expected} connector")
+    if expected == "s3":
+        conn_bucket = str((connector.config or {}).get("bucket") or "").strip()
+        tool_bucket = str((resource_scope or {}).get("bucket") or "").strip()
+        if conn_bucket and tool_bucket and conn_bucket != tool_bucket:
+            raise HTTPException(
+                status_code=422,
+                detail="Tool bucket conflicts with the bucket pinned on the connector",
+            )
 
 
 def _handler_out(handler_key: str, value: tuple[str, str, str, bool]) -> dict:
@@ -49,8 +111,8 @@ async def _ensure_builtin_definitions(db: DbSession, user: AIAdminUser) -> None:
     existing = set((await db.scalars(select(ToolDefinition.slug))).all())
     dirty = False
     for handler_key, (name, description, category, read_only) in REGISTERED_HANDLERS.items():
-        if handler_key == "snowflake_query":
-            continue
+        if handler_key in CONNECTOR_REQUIRED_FOR:
+            continue  # connector-bound handlers only exist once an admin creates one
         if handler_key not in existing:
             db.add(ToolDefinition(
                 slug=handler_key,
@@ -83,7 +145,7 @@ async def list_registered_handlers(user: AIAdminUser):
 async def list_tool_definitions(user: AIAdminUser, db: DbSession):
     await _ensure_builtin_definitions(db, user)
     result = await db.scalars(select(ToolDefinition).order_by(ToolDefinition.category, ToolDefinition.name))
-    return [tool for tool in result.all() if tool.handler_key != "snowflake_query" or tool.connector_slug]
+    return [tool for tool in result.all() if tool.handler_key not in CONNECTOR_REQUIRED_FOR or tool.connector_slug]
 
 
 @router.post("/admin/tool-definitions", response_model=ToolDefinitionOut, status_code=status.HTTP_201_CREATED)
@@ -95,20 +157,14 @@ async def create_tool_definition(
 ):
     if body.handler_key not in REGISTERED_HANDLERS:
         raise HTTPException(status_code=422, detail="Unknown registered tool handler")
-    if body.handler_key == "snowflake_query":
-        if not body.connector_slug:
-            raise HTTPException(status_code=422, detail="Snowflake tools require a connector")
-        connector = await db.scalar(select(Connector).where(Connector.slug == body.connector_slug, Connector.connector_type == "snowflake"))
-        if connector is None:
-            raise HTTPException(status_code=422, detail="Snowflake connector not found")
-    if body.handler_key == "send_email" and body.connector_slug:
-        connector = await db.scalar(select(Connector).where(Connector.slug == body.connector_slug, Connector.connector_type == "smtp"))
-        if connector is None:
-            raise HTTPException(status_code=422, detail="send_email tools require an SMTP connector")
+    await _validate_connector_binding(db, body.handler_key, body.connector_slug, body.resource_scope)
     existing = await db.scalar(select(ToolDefinition).where(ToolDefinition.slug == body.slug))
     if existing:
         raise HTTPException(status_code=409, detail="Tool slug already exists")
-    tool = ToolDefinition(**body.model_dump(), created_by=user.email)
+    payload = body.model_dump()
+    if not payload.get("input_schema"):
+        payload["input_schema"] = BUILTIN_INPUT_SCHEMAS.get(body.handler_key)
+    tool = ToolDefinition(**payload, created_by=user.email)
     db.add(tool)
     await db.commit()
     await db.refresh(tool)
@@ -128,17 +184,11 @@ async def update_tool_definition(
     if tool is None:
         raise HTTPException(status_code=404, detail="Tool definition not found")
     update = body.model_dump(exclude_unset=True)
-    if tool.handler_key == "snowflake_query":
-        connector_slug = update.get("connector_slug", tool.connector_slug)
-        if not connector_slug:
-            raise HTTPException(status_code=422, detail="Snowflake tools require a connector")
-        connector = await db.scalar(select(Connector).where(Connector.slug == connector_slug, Connector.connector_type == "snowflake"))
-        if connector is None:
-            raise HTTPException(status_code=422, detail="Snowflake connector not found")
-    if tool.handler_key == "send_email" and update.get("connector_slug"):
-        connector = await db.scalar(select(Connector).where(Connector.slug == update["connector_slug"], Connector.connector_type == "smtp"))
-        if connector is None:
-            raise HTTPException(status_code=422, detail="send_email tools require an SMTP connector")
+    await _validate_connector_binding(
+        db, tool.handler_key,
+        update.get("connector_slug", tool.connector_slug),
+        update.get("resource_scope", tool.resource_scope),
+    )
     for field, value in update.items():
         setattr(tool, field, value)
     await db.commit()

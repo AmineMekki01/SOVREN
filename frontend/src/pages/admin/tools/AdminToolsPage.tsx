@@ -19,6 +19,8 @@ const EMPTY_FORM: ToolDefinitionCreate = {
   read_only: true,
 };
 
+const S3_HANDLERS = new Set(["s3_list_objects", "s3_get_object", "s3_put_object"]);
+
 export default function AdminToolsPage() {
   const { t } = useTranslation("admin");
   const [tools, setTools] = useState<ToolDefinition[]>([]);
@@ -26,6 +28,7 @@ export default function AdminToolsPage() {
   const [connectors, setConnectors] = useState<Connector[]>([]);
   const [form, setForm] = useState<ToolDefinitionCreate>(EMPTY_FORM);
   const [snowflakeTables, setSnowflakeTables] = useState("");
+  const [s3Scope, setS3Scope] = useState({ bucket: "", allowedPrefixes: "" });
   const [editingSlug, setEditingSlug] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [showEditor, setShowEditor] = useState(false);
@@ -60,6 +63,7 @@ export default function AdminToolsPage() {
     setEditingSlug(null);
     setForm(EMPTY_FORM);
     setSnowflakeTables("");
+    setS3Scope({ bucket: "", allowedPrefixes: "" });
     setShowEditor(true);
   };
 
@@ -77,6 +81,11 @@ export default function AdminToolsPage() {
     });
     const allowedTables = tool.resource_scope?.allowed_tables;
     setSnowflakeTables(Array.isArray(allowedTables) ? allowedTables.join(", ") : "");
+    const allowedPrefixes = tool.resource_scope?.allowed_prefixes;
+    setS3Scope({
+      bucket: String(tool.resource_scope?.bucket || ""),
+      allowedPrefixes: Array.isArray(allowedPrefixes) ? allowedPrefixes.join(", ") : "",
+    });
     setShowEditor(true);
   };
 
@@ -85,9 +94,14 @@ export default function AdminToolsPage() {
     setSaving(true);
     setError("");
     try {
-      const snowflakeScope = form.handler_key === "snowflake_query"
+      const resourceScope = form.handler_key === "snowflake_query"
         ? { allowed_tables: snowflakeTables.split(",").map((value) => value.trim()).filter(Boolean) }
-        : undefined;
+        : S3_HANDLERS.has(form.handler_key ?? "")
+          ? {
+              ...(s3Scope.bucket.trim() ? { bucket: s3Scope.bucket.trim() } : {}),
+              allowed_prefixes: s3Scope.allowedPrefixes.split(",").map((value) => value.trim()).filter(Boolean),
+            }
+          : undefined;
       if (editingSlug) {
         await api.updateToolDefinition(editingSlug, {
           name: form.name,
@@ -95,10 +109,10 @@ export default function AdminToolsPage() {
           category: form.category,
           read_only: form.read_only,
           connector_slug: form.connector_slug,
-          resource_scope: snowflakeScope,
+          resource_scope: resourceScope,
         });
       } else {
-        await api.createToolDefinition({ ...form, slug: form.slug.trim(), resource_scope: snowflakeScope });
+        await api.createToolDefinition({ ...form, slug: form.slug.trim(), resource_scope: resourceScope });
       }
       setShowEditor(false);
       setEditingSlug(null);
@@ -171,6 +185,17 @@ export default function AdminToolsPage() {
               <Input value={snowflakeTables} onChange={(e) => setSnowflakeTables(e.target.value)} placeholder={t("tools.allowedTablesPlaceholder")} />
             </div>
           )}
+          {S3_HANDLERS.has(form.handler_key ?? "") && (
+            <div className="space-y-3 rounded-lg border border-line bg-hover p-3">
+              <Select value={form.connector_slug ?? ""} onChange={(e) => setForm({ ...form, connector_slug: e.target.value })}>
+                <option value="">{t("tools.selectS3Connector")}</option>
+                {connectors.filter((connector) => connector.connector_type === "s3").map((connector) => <option key={connector.id} value={connector.slug}>{connector.name}</option>)}
+              </Select>
+              <Input value={s3Scope.bucket} onChange={(e) => setS3Scope({ ...s3Scope, bucket: e.target.value })} placeholder={t("tools.s3BucketPlaceholder")} />
+              <Input value={s3Scope.allowedPrefixes} onChange={(e) => setS3Scope({ ...s3Scope, allowedPrefixes: e.target.value })} placeholder={t("tools.s3PrefixesPlaceholder")} />
+              <p className="text-xs text-tertiary">{t("tools.s3ConnectorHint")}</p>
+            </div>
+          )}
           {form.handler_key === "send_email" && (
             <div className="space-y-2 rounded-lg border border-line bg-hover p-3">
               <Select value={form.connector_slug ?? ""} onChange={(e) => setForm({ ...form, connector_slug: e.target.value })}>
@@ -184,7 +209,7 @@ export default function AdminToolsPage() {
             <input type="checkbox" checked={form.read_only} onChange={(e) => setForm({ ...form, read_only: e.target.checked })} />
             {t("tools.readOnly")}
           </label>
-          <Button variant="primary" onClick={save} disabled={saving || !form.slug.trim() || !form.name.trim() || !form.description.trim() || (form.handler_key === "snowflake_query" && !form.connector_slug)}>
+          <Button variant="primary" onClick={save} disabled={saving || !form.slug.trim() || !form.name.trim() || !form.description.trim() || (form.handler_key === "snowflake_query" && !form.connector_slug) || (S3_HANDLERS.has(form.handler_key ?? "") && !form.connector_slug)}>
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
             {t(editingSlug ? "tools.updateTool" : "tools.saveTool")}
           </Button>

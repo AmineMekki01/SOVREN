@@ -185,7 +185,69 @@ async def test_create_send_email_tool_rejects_non_smtp_connector(client, admin_h
     )
 
     assert response.status_code == 422
-    assert "SMTP" in response.json()["detail"]
+    assert "smtp" in response.json()["detail"]
+
+
+async def _seed_s3_connector(session_factory, slug="acme-s3"):
+    async with session_factory() as session:
+        connector = Connector(
+            slug=slug,
+            name="Acme S3",
+            connector_type="s3",
+            config={"bucket": "acme-reports", "allowed_prefixes": ["exports/"]},
+        )
+        session.add(connector)
+        await session.commit()
+        return connector
+
+
+async def test_create_s3_tool_requires_s3_connector(client, admin_headers, session_factory, mock_runtime):
+    response = await client.post(
+        "/api/admin/tool-definitions",
+        headers=admin_headers,
+        json={
+            "slug": "list-reports",
+            "name": "List reports",
+            "description": "List report objects.",
+            "handler_key": "s3_list_objects",
+        },
+    )
+    assert response.status_code == 422
+    assert "connector" in response.json()["detail"]
+
+    await _seed_smtp_connector(session_factory)
+    response = await client.post(
+        "/api/admin/tool-definitions",
+        headers=admin_headers,
+        json={
+            "slug": "list-reports",
+            "name": "List reports",
+            "description": "List report objects.",
+            "handler_key": "s3_list_objects",
+            "connector_slug": "acme-smtp",
+        },
+    )
+    assert response.status_code == 422
+
+
+async def test_create_s3_tool_with_connector_seeds_input_schema(client, admin_headers, session_factory, mock_runtime):
+    await _seed_s3_connector(session_factory)
+    response = await client.post(
+        "/api/admin/tool-definitions",
+        headers=admin_headers,
+        json={
+            "slug": "put-report",
+            "name": "Put report",
+            "description": "Write a report object.",
+            "handler_key": "s3_put_object",
+            "connector_slug": "acme-s3",
+        },
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["connector_slug"] == "acme-s3"
+    assert {f["name"] for f in body["input_schema"]["fields"]} == {"key", "content", "content_type"}
 
 
 async def test_list_tool_definitions_backfills_missing_builtin_input_schema(client, admin_headers, session_factory, mock_runtime):

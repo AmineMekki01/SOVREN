@@ -54,6 +54,12 @@ By default emails go out under the platform sender (`EMAIL_FROM`). To send from 
 
 A connector-bound tool always sends through that account; the caller can never pick a different sender at run time.
 
+## Reading and writing files in S3
+
+The three S3 tools (`s3_list_objects`, `s3_get_object`, `s3_put_object` in the [Tool Catalog](/docs/admin/tools)) let a workflow browse, read, and write objects inside one connector's bucket and allowed prefixes. A typical recipe: an Agent node drafts a report, then a Tool node runs `s3_put_object` with `key` typed literally (`exports/weekly.md`) or built from inputs (`exports/{{input.week}}.md`) and `content` mapped to the report output.
+
+Each returns a JSON object with `ok` plus the result (`objects`, `content`/`etag`) or an `error`: `connector_not_found`, `connector_credentials_invalid`, `bucket_not_configured` (neither connector nor tool names a bucket), `bucket_scope_conflict` (tool bucket differs from the connector's), `key_not_allowed` (outside the connector's allowed prefixes), `not_found`, `empty_content`, `too_large`, `invalid_key`, `access_denied`, `s3_error`. A conditional arrow can branch on `ok` or a specific error code.
+
 ## Other toolbar controls
 
 - **Branch**: a shortcut that adds a second Agent node reading the currently selected node's output, positioned below it. Useful for quickly starting a second path from one node. It does not add a condition by itself; add one on the arrow afterward if you want it to be conditional.

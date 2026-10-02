@@ -17,6 +17,7 @@ A connector turns a stored **[Secret](/docs/admin/secrets)** into a specific, na
    - **Slack Team ID**: found in your Slack workspace settings, or in the URL when you are signed into Slack in a browser.
    - **Snowflake Role, Warehouse, Database, Schema**: these already exist in your Snowflake account. Find them in the Snowflake web UI under Admin and Databases. **Allowed Schemas** (required) and **Allowed Tables** (optional) cap what a `snowflake_query` [tool](/docs/admin/tools) is allowed to touch. **Max Rows** and **Query Timeout** are optional safety limits.
    - **SMTP Email**: no extra fields; the mail host, credentials, and sender address all live in the linked SMTP secret. Use it on a [Send email tool](/docs/admin/tools) to send from your own mail account in workflows.
+   - **S3**: **Bucket** and **Allowed prefixes** (optional, comma-separated) scope what the `s3_*` [tools](/docs/admin/tools) may touch. A listing or key outside the allowed prefixes is rejected before S3 is ever called. Leave the fields empty for a connector used only for chat file uploads, which take their bucket from [Upload settings](/docs/admin/connectors) instead.
 
    ![Snowflake-specific config fully filled: secret, role, warehouse, database, schema, allowed schemas/tables, and query limits.](/docs-images/admin/connectors/03-snowflake-fields.jpg)
 

@@ -55,6 +55,7 @@ from app.domains.agents.citations import apply_citation_registry
 from app.domains.agents.tools import _retrieve_and_format, detect_prompt_injection, search_history
 from app.domains.knowledge.rag import MAX_CHUNK_TOKENS
 from app.domains.agents.tools_snowflake import make_snowflake_definition_tools, make_snowflake_tools
+from app.domains.agents.connector_tools import CONNECTOR_TOOL_FACTORIES, build_connector_bound_tools
 from app.domains.agents.tools_analysis import run_execute_code
 from app.core.tracing import (
     llm_callbacks,
@@ -281,6 +282,7 @@ def _build_standard_agent_node(
     registry: dict[str, AgentSpec] | None = None,
     workflow_tools: list[StructuredTool] | None = None,
     snowflake_tools: list[StructuredTool] | None = None,
+    connector_tools: list[StructuredTool] | None = None,
     settings_map: dict[str, dict] | None = None,
     skills: list[dict] | None = None,
     agent_type: str = "standard",
@@ -321,6 +323,8 @@ def _build_standard_agent_node(
     for t in (spec.tools or []):
         definition = configured_tools.get(t, {})
         handler_key = definition.get("handler_key", t)
+        if definition.get("connector_slug") and handler_key in CONNECTOR_TOOL_FACTORIES:
+            continue
         if handler_key in TOOL_REGISTRY and handler_key != "retrieve":
             tool = TOOL_REGISTRY[handler_key]
             updates = {"name": t}
@@ -334,6 +338,7 @@ def _build_standard_agent_node(
     for wt in workflow_tools or []:
         agent_tools.append(wt)
     agent_tools.extend(snowflake_tools or [])
+    agent_tools.extend(connector_tools or [])
 
     llm_with_tools = llm.bind_tools(agent_tools) if agent_tools else llm
 
@@ -595,6 +600,7 @@ def make_agent_node(
     registry: dict[str, AgentSpec] | None = None,
     workflow_tools: list[StructuredTool] | None = None,
     snowflake_tools: list[StructuredTool] | None = None,
+    connector_tools: list[StructuredTool] | None = None,
     settings_map: dict[str, dict] | None = None,
     agent_type: str = "standard",
     research_config: dict | None = None,
@@ -699,7 +705,9 @@ def make_agent_node(
         review_config = LegalReviewConfig.from_dict(legal_config)
         _standard_node = _build_standard_agent_node(
             spec, source_ids, model, system_prompt, retrieval_top_k,
-            registry, workflow_tools, snowflake_tools, settings_map, skills, agent_type=agent_type,
+            registry, workflow_tools, snowflake_tools,
+            settings_map=settings_map, skills=skills,
+            agent_type=agent_type, connector_tools=connector_tools,
         )
 
         async def _legal_review_node(state: AgentState) -> dict:
@@ -732,7 +740,9 @@ def make_agent_node(
 
     return _build_standard_agent_node(
         spec, source_ids, model, system_prompt, retrieval_top_k,
-        registry, workflow_tools, snowflake_tools, settings_map, skills, agent_type=agent_type,
+        registry, workflow_tools, snowflake_tools,
+        settings_map=settings_map, skills=skills,
+        agent_type=agent_type, connector_tools=connector_tools,
     )
 
 
@@ -1009,6 +1019,7 @@ def make_tools_node(
     workflow_tool_lookup: dict[str, dict[str, StructuredTool]] | None = None,
     snowflake_tool_lookup: dict[str, dict[str, StructuredTool]] | None = None,
     tool_handler_lookup: dict[str, dict[str, str]] | None = None,
+    connector_tool_lookup: dict[str, dict[str, StructuredTool]] | None = None,
 ):
     """Build the shared tools executor node.
 
@@ -1289,9 +1300,17 @@ def make_tools_node(
                     await handler(args, outcome)
                 else:
                     snowflake_tool = (snowflake_tool_lookup or {}).get(current_agent, {}).get(name)
+                    connector_tool = (connector_tool_lookup or {}).get(current_agent, {}).get(name)
+                    registry_tool = TOOL_REGISTRY.get(handler_name)
                     if snowflake_tool is not None:
                         outcome["result"] = str(await snowflake_tool.ainvoke(args))
                         await _record_snowflake_tool_audit(state, name, args)
+                    elif connector_tool is not None:
+                        outcome["result"] = str(await connector_tool.ainvoke(args))
+                    elif registry_tool is not None and handler_name not in (
+                        "execute_code", "retrieve", "read_skill", "search_history",
+                    ):
+                        outcome["result"] = str(await registry_tool.ainvoke(args))
                     else:
                         workflow_tool = (workflow_tool_lookup or {}).get(current_agent, {}).get(name)
                         if workflow_tool is not None:
@@ -1530,6 +1549,7 @@ def build_graph(
 
     workflow_tool_lookup: dict[str, dict[str, StructuredTool]] = {}
     snowflake_tool_lookup: dict[str, dict[str, StructuredTool]] = {}
+    connector_tool_lookup: dict[str, dict[str, StructuredTool]] = {}
     tool_handler_lookup: dict[str, dict[str, str]] = {
         slug: {
             tool_slug: definition.get("handler_key", tool_slug)
@@ -1556,8 +1576,23 @@ def build_graph(
         ]
         legacy_tools = [] if catalog_snowflake_tools else make_snowflake_tools(settings_map.get(slug, {}).get("connected_connectors") or [])
         snowflake_tool_lookup[slug] = {tool.name: tool for tool in [*legacy_tools, *catalog_snowflake_tools]}
+        connector_bound: dict[str, StructuredTool] = {}
+        for tool_slug in settings_map.get(slug, {}).get("selected_tools", []):
+            definition = catalog.get(tool_slug, {})
+            if (definition.get("handler_key") or tool_slug) == "snowflake_query":
+                continue  # already covered by catalog_snowflake_tools above
+            try:
+                built = build_connector_bound_tools(tool_slug, definition)
+            except ValueError:
+                logger.warning("Skipping connector-bound tool %s for agent %s", tool_slug, slug)
+                continue
+            if built:
+                for built_tool in built:
+                    connector_bound[built_tool.name] = built_tool
+                    connector_bound[tool_slug] = built_tool
+        connector_tool_lookup[slug] = connector_bound
 
-    builder.add_node("tools", make_tools_node(settings_map, workflow_tool_lookup, snowflake_tool_lookup, tool_handler_lookup))
+    builder.add_node("tools", make_tools_node(settings_map, workflow_tool_lookup, snowflake_tool_lookup, tool_handler_lookup, connector_tool_lookup))
     builder.add_node("reflect", make_reflect_node())
     builder.add_node("turn_end", make_turn_end_node())
 
@@ -1591,6 +1626,7 @@ def build_graph(
                 registry=registry,
                 workflow_tools=list(workflow_tool_lookup.get(slug, {}).values()),
                 snowflake_tools=list(snowflake_tool_lookup.get(slug, {}).values()),
+                connector_tools=list({id(t): t for t in connector_tool_lookup.get(slug, {}).values()}.values()),
                 settings_map=settings_map,
                 agent_type=agent_type,
                 research_config=research_config,

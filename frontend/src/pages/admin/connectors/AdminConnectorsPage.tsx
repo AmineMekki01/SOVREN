@@ -47,6 +47,7 @@ export default function AdminConnectors() {
   const [projectKey, setProjectKey] = useState("");
   const [slackTeamId, setSlackTeamId] = useState("");
   const [snowflakeConfig, setSnowflakeConfig] = useState({ role: "", warehouse: "", database: "", schema: "", allowedSchemas: "", allowedTables: "", maxRows: "1000", timeout: "30" });
+  const [s3Config, setS3Config] = useState({ bucket: "", allowedPrefixes: "" });
   const [testStates, setTestStates] = useState<
     Record<string, { status: "loading" | "ok" | "error"; detail?: string | null }>
   >({});
@@ -85,6 +86,7 @@ export default function AdminConnectors() {
     setProjectKey("");
     setSlackTeamId("");
     setSnowflakeConfig({ role: "", warehouse: "", database: "", schema: "", allowedSchemas: "", allowedTables: "", maxRows: "1000", timeout: "30" });
+    setS3Config({ bucket: "", allowedPrefixes: "" });
   };
 
   const closeForm = () => {
@@ -109,6 +111,10 @@ export default function AdminConnectors() {
       maxRows: String(config.max_rows || 1000),
       timeout: String(config.query_timeout_seconds || 30),
     });
+    setS3Config({
+      bucket: String(config.bucket || ""),
+      allowedPrefixes: Array.isArray(config.allowed_prefixes) ? config.allowed_prefixes.join(", ") : "",
+    });
     setShowForm(true);
   };
 
@@ -127,6 +133,12 @@ export default function AdminConnectors() {
           allowed_tables: snowflakeConfig.allowedTables.split(",").map((v) => v.trim()).filter(Boolean),
           max_rows: Number(snowflakeConfig.maxRows) || 1000,
           query_timeout_seconds: Number(snowflakeConfig.timeout) || 30,
+        };
+      }
+      if (form.connector_type === "s3" && s3Config.bucket.trim()) {
+        body.config = {
+          bucket: s3Config.bucket.trim(),
+          allowed_prefixes: s3Config.allowedPrefixes.split(",").map((v) => v.trim()).filter(Boolean),
         };
       }
       if (editingSlug) {
@@ -280,6 +292,22 @@ export default function AdminConnectors() {
                 <Input type="number" min={1} max={10000} value={snowflakeConfig.maxRows} onChange={(e) => setSnowflakeConfig({ ...snowflakeConfig, maxRows: e.target.value })} placeholder="Max rows" />
                 <Input type="number" min={1} max={300} value={snowflakeConfig.timeout} onChange={(e) => setSnowflakeConfig({ ...snowflakeConfig, timeout: e.target.value })} placeholder="Timeout seconds" />
               </div>
+            </div>
+          )}
+
+          {form.connector_type === "s3" && (
+            <div className="space-y-3 border-t border-line pt-3">
+              <Input
+                value={s3Config.bucket}
+                onChange={(e) => setS3Config({ ...s3Config, bucket: e.target.value })}
+                placeholder={t("connectors.s3BucketPlaceholder")}
+              />
+              <Input
+                value={s3Config.allowedPrefixes}
+                onChange={(e) => setS3Config({ ...s3Config, allowedPrefixes: e.target.value })}
+                placeholder={t("connectors.s3PrefixesPlaceholder")}
+              />
+              <p className="text-xs text-tertiary">{t("connectors.s3ConfigHint")}</p>
             </div>
           )}
 

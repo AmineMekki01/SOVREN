@@ -54,6 +54,12 @@ Par défaut, les e-mails partent sous l'expéditeur de la plateforme (`EMAIL_FRO
 
 Un outil lié à un connecteur envoie toujours via ce compte ; l'appelant ne peut jamais choisir un autre expéditeur à l'exécution.
 
+## Lire et écrire des fichiers dans S3
+
+Les trois outils S3 (`s3_list_objects`, `s3_get_object`, `s3_put_object` dans le [catalogue d'outils](/docs/admin/tools)) permettent à un workflow de parcourir, lire et écrire des objets à l'intérieur du bucket et des préfixes autorisés d'un connecteur. Une recette typique : un nœud Agent rédige un rapport, puis un nœud Outil exécute `s3_put_object` avec `key` saisie en fixe (`exports/weekly.md`) ou construite depuis les entrées (`exports/{{input.week}}.md`) et `content` mappé sur la sortie du rapport.
+
+Chacun renvoie un objet JSON avec `ok` plus le résultat (`objects`, `content`/`etag`) ou un `error` : `connector_not_found`, `connector_credentials_invalid`, `bucket_not_configured` (ni le connecteur ni l'outil ne nomme de bucket), `bucket_scope_conflict` (le bucket de l'outil diffère de celui du connecteur), `key_not_allowed` (hors des préfixes autorisés du connecteur), `not_found`, `empty_content`, `too_large`, `invalid_key`, `access_denied`, `s3_error`. Une flèche conditionnelle peut brancher sur `ok` ou un code d'erreur précis.
+
 ## Autres contrôles de la barre d'outils
 
 - **Brancher** : un raccourci qui ajoute un second nœud Agent lisant la sortie du nœud actuellement sélectionné, positionné en dessous. Utile pour démarrer rapidement un second chemin depuis un nœud. Cela n'ajoute pas de condition par lui-même ; ajoutez-en une sur la flèche ensuite si vous voulez qu'elle soit conditionnelle.

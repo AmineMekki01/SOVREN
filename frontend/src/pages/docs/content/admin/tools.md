@@ -27,6 +27,9 @@ The Handler you pick determines what the tool actually does when an agent calls 
 | `get_my_jira_tickets` | List my Jira tickets | Lists the current user's Jira tickets. | Yes | Same automatic Jira connector as above. |
 | `get_jira_ticket` | Look up Jira ticket | Looks up one specific Jira ticket belonging to the current user. | Yes | Same automatic Jira connector as above. |
 | `send_email` | Send email | Sends one email to a recipient (`to`, `subject`, `body`, optional `to_name`). | No, this one sends mail | Optional: pick an SMTP-type [Connector](/docs/admin/connectors) to send from your own mail account. Empty means the platform mailer is used. See [Workflows](/docs/admin/workflows) for the approval-gated recipe. |
+| `s3_list_objects` | List S3 objects | Lists objects inside the connector's bucket, optionally narrowed by `prefix` (capped at 500 keys, with a `truncated` flag). | Yes | **Required**: pick an S3-type [Connector](/docs/admin/connectors) configured with a bucket (and optional allowed prefixes). |
+| `s3_get_object` | Read S3 object | Reads one object `key` as UTF-8 text (capped at 256 KB, flagged `truncated` when larger); binary objects return metadata only, never raw bytes into the conversation. | Yes | Same required S3 connector. Optional `max_chars` argument. |
+| `s3_put_object` | Write S3 object | Writes text `content` (up to 1 MB) to an object `key`, with optional `content_type`. | No, this one writes data | Same required S3 connector. There is intentionally no delete tool. |
 
 The three Jira handlers do not show a connector field in the form. This is different from `snowflake_query`, which requires you to pick one explicitly. If you have exactly one Jira connector set up, this is not a problem: the tool uses it automatically. If you ever need more than one Jira connection, register the second one as its own connector and be aware that all Jira tools currently resolve to a single connector per tenant, not a chosen one.
 
@@ -40,7 +43,7 @@ This page only defines tools. It does not attach them to anything. To give an ag
 
 ## Example: a scoped Snowflake tool
 
-This is the most commonly configured tool type, because it is the only one that needs real security scoping.
+This is the most commonly configured tool type, because it needs real security scoping.
 
 1. Create a Snowflake [Secret](/docs/admin/secrets) with credentials for a service user that has read access to the tables you want to expose.
 2. Create a Snowflake [Connector](/docs/admin/connectors) using that secret, and set its own Role, Warehouse, Database, and Allowed Schemas.
@@ -52,6 +55,16 @@ This is the most commonly configured tool type, because it is the only one that 
 5. Save, then attach the tool to an agent's Tools tab so it can actually be called.
 
 The result is a tool an agent can use to answer real business questions from live data, without that agent (or the person prompting it) ever seeing a raw database credential, and without it being able to query anything outside the tables you listed.
+
+## Example: a scoped S3 tool
+
+The three `s3_*` handlers share the same pattern: the scope can live on the connector, on the tool, or both, and the tool only names keys inside the resolved scope.
+
+1. Create an S3 [Secret](/docs/admin/secrets) with credentials. Tip: a read-only connection is simply a secret whose IAM policy has `s3:Get*`/`s3:List*` only. If someone later binds the write tool to it, AWS itself refuses with AccessDenied.
+2. Create an S3 [Connector](/docs/admin/connectors) using that secret. Optionally set **Bucket** plus **Allowed prefixes** there, which then cap every tool bound to the connector. A credentials-only connector (for example one already used for chat uploads) works too: each tool then names its own bucket in the next step.
+3. On this page, create one tool per operation you want to expose: `s3_list_objects`, `s3_get_object`, `s3_put_object`, each bound to that connector. The editor shows **Bucket** and **Allowed prefixes** fields; use them to narrow inside the connector's scope (or to set the scope when the connector pins none). A bucket that conflicts with a connector-pinned bucket is rejected at save. Every key must sit inside the resolved prefixes; `..`, absolute paths, and backslashes are rejected, and a listing prefix outside the allowed set returns `key_not_allowed` instead of leaking sibling names.
+
+The workflow recipe: an Agent node drafts a report, a Tool node runs `s3_put_object` with `key` set to a literal or `{{input.name}}` and `content` mapped from the report output.
 
 ## Next step
 
