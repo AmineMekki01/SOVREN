@@ -356,6 +356,38 @@ async def test_workflow_tool_call_sets_execution_context_from_state():
     assert current_context() is None
 
 
+async def test_mcp_tool_call_dispatches_through_connector_lookup():
+    """An mcp_tool-bound definition must reach the connector-bound tool built
+    by the mcp factory, never a registry or workflow fallback."""
+    fake_tool = MagicMock()
+    fake_tool.ainvoke = AsyncMock(return_value=json.dumps({"ok": True, "content": [{"type": "text", "text": "remote hi"}]}))
+    fake_registry_entry = MagicMock()
+    fake_registry_entry.ainvoke = AsyncMock(return_value="registry-response")
+
+    node = graph_module.make_tools_node(
+        agent_settings={"general": {"tool_definitions": {
+            "mcp-acme-mcp-get-user-deadbeef": {
+                "handler_key": "mcp_tool", "connector_slug": "acme-mcp",
+                "description": "Get user.",
+            },
+        }}},
+        tool_handler_lookup={"general": {"mcp_acme_mcp_get_user_deadbeef": "mcp_tool"}},
+        connector_tool_lookup={"general": {"mcp_acme_mcp_get_user_deadbeef": fake_tool}},
+    )
+    state = {
+        "messages": [_ai_message_calling("mcp_acme_mcp_get_user_deadbeef", {"q": "ada"})],
+        "current_agent": "general",
+        "sources": [],
+    }
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setitem(tool_registry_module.TOOL_REGISTRY, "mcp_tool", fake_registry_entry)
+        result = await node(state)
+
+    fake_tool.ainvoke.assert_awaited_once_with({"q": "ada"})
+    fake_registry_entry.ainvoke.assert_not_awaited()
+    assert "remote hi" in result["messages"][0].content
+
+
 async def test_unknown_tool_name_still_errors_when_not_in_the_workflow_lookup_either():
     node = graph_module.make_tools_node(
         agent_settings={"hr_specialist-1": {}},

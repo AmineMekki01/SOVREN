@@ -82,6 +82,10 @@ Here is a real workflow from this environment, showing five of the six addable n
 
 This shape, "gather data, call an agent to reason about it, branch on the result, ask a human when needed, then summarize," is a common pattern worth reusing for other approval or checklist-style processes.
 
+## Tool nodes and MCP tools
+
+A Tool node can run any catalog tool, including tools imported from an **[MCP connector](/docs/admin/connectors)**. For an imported MCP tool, the node's named inputs map to the remote tool's declared schema properties; values are checked against that schema (and JSON-coerced only for declared number, boolean, object, or array properties) before the remote server is called. The result is a JSON envelope: `ok` with `content` text blocks and optional `structured_content`, or `ok: false` with a stable error code. Remote tool errors surface as `ok: false`, not as a workflow crash, so you can branch on them.
+
 ## Editing
 
 The editor has two tabs: **Overview** (name, enabled or disabled toggle) and **Workflow** (the diagram canvas itself). Changes are saved as a **draft**. Use **Save Draft** to persist without publishing, or **Discard Draft** to throw away unpublished changes. The **Versions** panel lets you review and roll back to a previous published version, the same way agent versioning works.

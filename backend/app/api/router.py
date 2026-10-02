@@ -42,6 +42,7 @@ from app.domains.chat.routers.feedback import router as feedback_router
 from app.domains.connectors.routers.credentials import router as connector_credentials_router
 from app.domains.connectors.routers.secrets import router as secrets_router
 from app.domains.connectors.routers.browse import router as connector_browse_router
+from app.domains.connectors.routers.mcp import router as connector_mcp_router
 from app.domains.integrations.routers.slack import router as slack_integration_router
 from app.domains.gateway.routers.gateway import router as gateway_router
 from app.domains.gateway.routers.mcp import router as gateway_mcp_router
@@ -61,7 +62,7 @@ for _r in (
     admin_users_router, admin_audit_log_router, admin_status_router,
     admin_upload_settings_router, admin_llm_settings_router, admin_llm_connections_router, admin_sso_router,
     admin_traces_router, knowledge_sources_router, knowledge_documents_router, feedback_router,
-    connector_credentials_router, secrets_router, connector_browse_router,
+    connector_credentials_router, secrets_router, connector_browse_router, connector_mcp_router,
     slack_integration_router,
     gateway_router, gateway_mcp_router, gateway_admin_router,
 ):

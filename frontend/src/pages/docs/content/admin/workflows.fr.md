@@ -82,6 +82,10 @@ Voici un vrai workflow de cet environnement, montrant cinq des six types de nœu
 
 Ce schéma, « rassembler des données, appeler un agent pour raisonner dessus, brancher selon le résultat, demander à un humain si besoin, puis résumer », est un motif courant qu'il vaut la peine de réutiliser pour d'autres processus d'approbation ou de type checklist.
 
+## Nœuds Outil et outils MCP
+
+Un nœud Outil peut exécuter n'importe quel outil du catalogue, y compris les outils importés d'un **[connecteur MCP](/docs/admin/connectors)**. Pour un outil MCP importé, les entrées nommées du nœud correspondent aux propriétés du schéma déclaré par l'outil distant ; les valeurs sont vérifiées contre ce schéma (avec conversion JSON uniquement pour les propriétés déclarées nombre, booléen, objet ou tableau) avant l'appel au serveur distant. Le résultat est une enveloppe JSON : `ok` avec des blocs `content` texte et un `structured_content` optionnel, ou `ok: false` avec un code d'erreur stable. Les erreurs d'un outil distant apparaissent comme `ok: false`, pas comme un plantage du workflow, ce qui permet de brancher dessus.
+
 ## Modification
 
 L'éditeur a deux onglets : **Aperçu** (nom, interrupteur activé ou désactivé) et **Workflow** (le canevas du diagramme lui-même). Les changements sont enregistrés comme un **brouillon**. Utilisez **Enregistrer le brouillon** pour conserver sans publier, ou **Abandonner le brouillon** pour jeter les changements non publiés. Le panneau **Versions** permet de consulter et de revenir à une version publiée précédente, de la même façon que le versionnage des agents fonctionne.

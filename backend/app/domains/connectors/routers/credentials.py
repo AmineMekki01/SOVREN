@@ -8,7 +8,9 @@ from sqlalchemy import select
 
 from app.api.deps import AIAdminUser, DbSession
 from app.core.errors import ErrorCode, classify_exception, public_error
+from app.core.tenant_context import get_current_tenant
 from app.models import Connector, KnowledgeSource, Secret, UploadSettings
+from app.domains.connectors import mcp as mcp_service
 from app.domains.connectors.schemas import (
     ConnectorCreate,
     ConnectorOut,
@@ -23,10 +25,26 @@ router = APIRouter(prefix="/admin/connectors", tags=["admin"])
 
 
 async def _get_secret_or_404(secret_id, db: DbSession) -> Secret:
-    secret = await db.get(Secret, secret_id)
+    """Load a secret owned by the current tenant. The explicit tenant
+    predicate keeps a connector from binding to another tenant's secret even
+    where RLS is not in play."""
+    secret = await db.scalar(
+        select(Secret).where(
+            Secret.id == secret_id,
+            Secret.tenant_id == get_current_tenant(),
+        )
+    )
     if secret is None:
         raise HTTPException(status_code=404, detail="Secret not found")
     return secret
+
+
+async def _check_mcp_endpoint(url: str) -> None:
+    """Bounded DNS check that an MCP endpoint resolves publicly."""
+    try:
+        await mcp_service.validate_mcp_endpoint_dns(url)
+    except mcp_service.McpCallError as exc:
+        raise HTTPException(status_code=422, detail=exc.detail) from exc
 
 
 @router.get("", response_model=list[ConnectorOut])
@@ -53,12 +71,24 @@ async def create_connector(
     if existing:
         raise HTTPException(status_code=409, detail="Slug already exists")
 
-    secret = await _get_secret_or_404(body.secret_id, db)
-    if secret.secret_type != body.connector_type:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Secret type '{secret.secret_type}' does not match connector_type '{body.connector_type}'",
-        )
+    # A public MCP connector (auth_type 'none') links no secret at all; the
+    # schema already enforced secret_id is null in that case.
+    mcp_public = (
+        body.connector_type == "mcp"
+        and isinstance(body.config, dict)
+        and body.config.get("auth_type") == "none"
+    )
+    if not mcp_public:
+        secret = await _get_secret_or_404(body.secret_id, db)
+        if secret.secret_type != body.connector_type:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Secret type '{secret.secret_type}' does not match connector_type '{body.connector_type}'",
+            )
+
+    if body.connector_type == "mcp":
+        # body.config was already shape-validated and normalized by the schema.
+        await _check_mcp_endpoint((body.config or {})["url"])
 
     conn = Connector(
         slug=body.slug,
@@ -92,23 +122,82 @@ async def update_connector(
 
     if body.name is not None:
         conn.name = body.name
-    if body.secret_id is not None:
-        secret = await _get_secret_or_404(body.secret_id, db)
-        if secret.secret_type != conn.connector_type:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Secret type '{secret.secret_type}' does not match connector_type '{conn.connector_type}'",
-            )
-        conn.secret_id = body.secret_id
-    if body.config is not None:
+    if conn.connector_type == "mcp":
+        # The effective auth mode always comes from the normalized config:
+        # an explicit null config fails validation instead of being ignored,
+        # and a stored config is re-validated on every update so a malformed
+        # row cannot bypass the auth-mode rules. A name-only PATCH upgrades a
+        # legacy stored config to include auth_type.
         try:
-            _validate_connector_config(conn.connector_type, body.config)
+            merged_config = _validate_connector_config(
+                "mcp",
+                body.config if "config" in body.model_fields_set else conn.config,
+            )
         except ValueError as exc:
             logger.warning("Rejected connector configuration: %s", exc)
             raise HTTPException(
                 status_code=422, detail="The connector configuration is invalid."
             ) from exc
-        conn.config = body.config
+        if "config" in body.model_fields_set:
+            await _check_mcp_endpoint(merged_config["url"])
+        conn.config = merged_config
+        auth_type = merged_config["auth_type"]
+        secret_field_set = "secret_id" in body.model_fields_set
+        if secret_field_set and body.secret_id is not None:
+            if auth_type == "none":
+                raise HTTPException(
+                    status_code=422,
+                    detail="A public MCP connector does not use a secret.",
+                )
+            secret = await _get_secret_or_404(body.secret_id, db)
+            if secret.secret_type != "mcp":
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Secret type '{secret.secret_type}' does not match connector_type 'mcp'",
+                )
+            conn.secret_id = body.secret_id
+        elif auth_type == "none":
+            # Switching to public mode unlinks the secret automatically; the
+            # vault record itself is kept.
+            conn.secret_id = None
+        elif secret_field_set:
+            raise HTTPException(
+                status_code=422,
+                detail="A bearer MCP connector requires a secret.",
+            )
+        elif conn.secret_id is None:
+            raise HTTPException(
+                status_code=422,
+                detail="An MCP connector with bearer auth requires a secret.",
+            )
+        else:
+            # Re-verify the bound secret is still a same-tenant mcp secret.
+            secret = await _get_secret_or_404(conn.secret_id, db)
+            if secret.secret_type != "mcp":
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Secret type '{secret.secret_type}' does not match connector_type 'mcp'",
+                )
+    else:
+        if "secret_id" in body.model_fields_set:
+            if body.secret_id is None:
+                raise HTTPException(status_code=422, detail="secret_id cannot be cleared")
+            secret = await _get_secret_or_404(body.secret_id, db)
+            if secret.secret_type != conn.connector_type:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Secret type '{secret.secret_type}' does not match connector_type '{conn.connector_type}'",
+                )
+            conn.secret_id = body.secret_id
+        if body.config is not None:
+            try:
+                normalized = _validate_connector_config(conn.connector_type, body.config)
+            except ValueError as exc:
+                logger.warning("Rejected connector configuration: %s", exc)
+                raise HTTPException(
+                    status_code=422, detail="The connector configuration is invalid."
+                ) from exc
+            conn.config = normalized
 
     await db.commit()
     await db.refresh(conn)
@@ -192,6 +281,10 @@ async def _run_connector_test(conn: Connector) -> ConnectorTestResult:
             from app.domains.connectors.snowflake import test_connection
 
             await test_connection(conn.slug)
+        elif conn.connector_type == "mcp":
+            # One initialize + tools/list round trip; never a tools/call.
+            credentials = mcp_service.mcp_connector_credentials(conn)
+            await mcp_service.discover_tools(conn, credentials)
         else:
             return ConnectorTestResult(ok=False, detail=f"Unsupported connector type '{conn.connector_type}'")
     except HTTPException as exc:
@@ -201,6 +294,13 @@ async def _run_connector_test(conn: Connector) -> ConnectorTestResult:
             detail=error.detail,
             code=error.code.value,
             retryable=error.retryable,
+        )
+    except mcp_service.McpCallError as exc:
+        return ConnectorTestResult(
+            ok=False,
+            detail=exc.detail,
+            code=exc.code,
+            retryable=exc.code in ("timeout", "unavailable"),
         )
     except ValueError as exc:
         logger.warning("Connector credential test rejected for %s: %s", conn.slug, exc)

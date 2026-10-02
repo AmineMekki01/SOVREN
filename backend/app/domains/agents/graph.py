@@ -343,7 +343,11 @@ def _build_standard_agent_node(
     llm_with_tools = llm.bind_tools(agent_tools) if agent_tools else llm
 
     _tool_names = {getattr(t, "name", "") for t in agent_tools}
-    if _tool_names & {"retrieve", "web_search"}:
+    _mcp_bound = any(
+        (configured_tools.get(t) or {}).get("handler_key") == "mcp_tool"
+        for t in (spec.tools or [])
+    )
+    if _tool_names & {"retrieve", "web_search"} or _mcp_bound:
         prompt = prompt + _TOOL_CONTENT_GUARD
     if any(name.startswith("snowflake_") for name in _tool_names):
         prompt = prompt + _SNOWFLAKE_USAGE_GUARD

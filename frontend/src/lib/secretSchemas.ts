@@ -5,7 +5,7 @@ export interface SecretField {
   required: boolean;
 }
 
-export const SECRET_TYPES = ["jira", "s3", "notion", "gdrive", "slack", "snowflake", "smtp", "custom"] as const;
+export const SECRET_TYPES = ["jira", "s3", "notion", "gdrive", "slack", "snowflake", "smtp", "mcp", "custom"] as const;
 export type SecretType = (typeof SECRET_TYPES)[number];
 
 export const SECRET_TYPE_LABELS: Record<SecretType, string> = {
@@ -16,6 +16,7 @@ export const SECRET_TYPE_LABELS: Record<SecretType, string> = {
   slack: "Slack",
   snowflake: "Snowflake",
   smtp: "SMTP Email",
+  mcp: "MCP Server",
   custom: "Custom",
 };
 
@@ -55,5 +56,8 @@ export const SECRET_TYPE_SCHEMAS: Partial<Record<SecretType, SecretField[]>> = {
     { key: "password", label: "Password", sensitive: true, required: false },
     { key: "from_address", label: "Sender Address (From)", sensitive: false, required: true },
     { key: "from_name", label: "Sender Name (optional)", sensitive: false, required: false },
+  ],
+  mcp: [
+    { key: "bearer_token", label: "Bearer Token", sensitive: true, required: true },
   ],
 };

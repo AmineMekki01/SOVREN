@@ -95,4 +95,24 @@ describe("ToolsTab", () => {
     expect(screen.getByText("Query Revenue")).toBeInTheDocument();
     expect(screen.getByText("Use for current revenue questions.")).toBeInTheDocument();
   });
+
+  it("shows the MCP connector and remote tool name for an imported mcp_tool, not a tables scope", () => {
+    render(
+      <ToolsTab
+        selected={makeAgent({ tools: ["mcp-acme-mcp-get-user-deadbeef"] })}
+        setSelected={vi.fn()}
+        toggleTool={vi.fn()}
+        connectors={[{
+          id: "conn-1", slug: "acme-mcp", name: "Acme MCP", connector_type: "mcp", secret_id: null, secret_name: null, config: { url: "https://mcp.example.com/mcp" }, created_at: "",
+        }]}
+        toolDefinitions={[{
+          id: "tool-1", slug: "mcp-acme-mcp-get-user-deadbeef", name: "Get user", description: "Remote get_user.", handler_key: "mcp_tool", connector_slug: "acme-mcp", resource_scope: { tool_name: "get_user", schema_hash: "abc" }, input_schema: null, category: "MCP", read_only: false, is_enabled: true, created_by: null, created_at: "", updated_at: "",
+        }]}
+      />
+    );
+
+    expect(screen.getByText("toolsTab.mcpScope")).toBeInTheDocument();
+    expect(screen.queryByText("toolsTab.connectionScope")).not.toBeInTheDocument();
+    expect(screen.queryByText("toolsTab.connectorScope")).not.toBeInTheDocument();
+  });
 });

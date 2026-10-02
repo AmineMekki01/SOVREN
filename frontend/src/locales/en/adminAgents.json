@@ -27,6 +27,7 @@
     "cancelScope": "Cancel",
     "readOnly": "Read only",
     "writesData": "Writes data",
+    "mcpScope": "Connector {{connector}}, remote tool {{tool}}",
     "snowflakeConnections": "Snowflake connections",
     "snowflakeDescription": "Choose which Snowflake connections this agent can query.",
     "snowflakeListTables": "List tables",

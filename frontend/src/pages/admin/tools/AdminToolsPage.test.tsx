@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import AdminToolsPage from "./AdminToolsPage";
 import type { Connector, RegisteredToolHandler, ToolDefinition } from "@/lib/api";
@@ -97,5 +97,62 @@ describe("AdminToolsPage", () => {
       connector_slug: "snowflake-prod",
       resource_scope: { allowed_tables: ["REVENUE"] },
     }));
+  });
+
+  it("excludes the mcp_tool handler from the create picker and points to Connectors", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listRegisteredToolHandlers).mockResolvedValue([
+      ...handlers,
+      { handler_key: "mcp_tool", name: "MCP tool", description: "Imported remote tool.", category: "MCP", read_only: false },
+    ]);
+    render(<AdminToolsPage />);
+
+    await user.click(screen.getByText("tools.newTool"));
+
+    const handlerSelect = screen.getAllByRole("combobox")[0];
+    expect(within(handlerSelect).queryByRole("option", { name: "MCP tool" })).not.toBeInTheDocument();
+    expect(screen.getByText(/tools\.mcpImportHint/)).toBeInTheDocument();
+  });
+
+  it("shows the bound connector and remote name when editing an imported MCP tool, and saves only editable metadata", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listRegisteredToolHandlers).mockResolvedValue([
+      ...handlers,
+      { handler_key: "mcp_tool", name: "MCP tool", description: "Imported remote tool.", category: "MCP", read_only: false },
+    ]);
+    const mcpTool = makeTool({
+      slug: "mcp-acme-mcp-get-user-deadbeef",
+      name: "Get user",
+      handler_key: "mcp_tool",
+      connector_slug: "acme-mcp",
+      resource_scope: { tool_name: "get_user", schema_hash: "abc123" },
+      input_schema: { json_schema: { type: "object" }, fields: [{ name: "q", description: "" }] },
+      category: "MCP",
+      read_only: false,
+      is_enabled: true,
+    });
+    vi.mocked(api.listToolDefinitions).mockResolvedValue([mcpTool]);
+    vi.mocked(api.updateToolDefinition).mockResolvedValue({ ...mcpTool, is_enabled: false });
+    render(<AdminToolsPage />);
+
+    await user.click(await screen.findByTitle("tools.edit"));
+
+    expect(await screen.findByText(/tools\.mcpBoundTo: acme-mcp/)).toBeInTheDocument();
+    expect(screen.getByText(/tools\.mcpRemoteTool: get_user/)).toBeInTheDocument();
+    expect(screen.getByText("tools.mcpEditHint")).toBeInTheDocument();
+    // No connector picker is offered for an imported MCP tool.
+    expect(screen.queryByText("tools.selectSnowflakeConnector")).not.toBeInTheDocument();
+
+    await user.click(screen.getByText("tools.enabledLabel"));
+    await user.click(screen.getByText("tools.updateTool"));
+
+    expect(api.updateToolDefinition).toHaveBeenCalledWith(
+      "mcp-acme-mcp-get-user-deadbeef",
+      expect.not.objectContaining({ connector_slug: expect.anything(), resource_scope: expect.anything() })
+    );
+    expect(api.updateToolDefinition).toHaveBeenCalledWith(
+      "mcp-acme-mcp-get-user-deadbeef",
+      expect.objectContaining({ is_enabled: false })
+    );
   });
 });

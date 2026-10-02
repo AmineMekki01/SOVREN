@@ -47,6 +47,12 @@ def _snowflake_factory(tool_slug: str, connector_slug: str, definition: dict) ->
     )
 
 
+def _mcp_factory(tool_slug: str, connector_slug: str, definition: dict) -> list[StructuredTool]:
+    from app.domains.agents.tools_mcp import make_mcp_tool
+
+    return [make_mcp_tool(tool_slug, connector_slug, definition)]
+
+
 # handler_key -> (factory, connector_is_required)
 CONNECTOR_TOOL_FACTORIES: dict[str, tuple[Any, bool]] = {
     "snowflake_query": (_snowflake_factory, True),
@@ -54,6 +60,8 @@ CONNECTOR_TOOL_FACTORIES: dict[str, tuple[Any, bool]] = {
     "s3_list_objects": (_s3_factory, True),
     "s3_get_object": (_s3_factory, True),
     "s3_put_object": (_s3_factory, True),
+    # MCP tools are always bound to their connector: no registry fallback.
+    "mcp_tool": (_mcp_factory, True),
 }
 
 

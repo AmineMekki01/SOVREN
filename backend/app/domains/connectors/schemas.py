@@ -1,8 +1,12 @@
+import ipaddress
 from datetime import datetime
 from typing import Any
+from urllib.parse import urlsplit
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+
+from app.core.public_https import UnsafeEndpointError, validate_public_https_url
 
 _CONNECTOR_CONFIG_STRING_KEYS: dict[str, tuple[str, ...]] = {
     "jira": ("project_key",),
@@ -10,8 +14,57 @@ _CONNECTOR_CONFIG_STRING_KEYS: dict[str, tuple[str, ...]] = {
     "snowflake": ("role", "warehouse", "database", "schema"),
 }
 
+MCP_CONFIG_KEYS = frozenset({"url", "enabled", "auth_type"})
+MCP_AUTH_TYPES = frozenset({"bearer", "none"})
+
+
+def normalize_mcp_connector_config(config: dict[str, Any] | None) -> dict[str, Any]:
+    """Validate and normalize an MCP connector config.
+
+    The only accepted keys are ``url`` (a public HTTPS endpoint on port 443,
+    no credentials, query, or fragment), ``enabled`` (strict boolean,
+    default True), and ``auth_type`` (``bearer`` or ``none``, default
+    ``bearer``). Any other key is rejected so nothing sensitive can be
+    smuggled into the returned config.
+
+    Raises:
+        ValueError: If the config shape or endpoint is invalid.
+    """
+    config = config or {}
+    extra = set(config) - MCP_CONFIG_KEYS
+    if extra:
+        raise ValueError(f"config contains unsupported key(s): {', '.join(sorted(extra))}")
+    url = config.get("url")
+    if not isinstance(url, str) or not url.strip():
+        raise ValueError("config.url must be a non-empty string")
+    url = url.strip()
+    try:
+        hostname = validate_public_https_url(url)
+    except UnsafeEndpointError as exc:
+        raise ValueError("config.url must be a public HTTPS endpoint on port 443") from exc
+    # Literal IPs and localhost-style names never pass the public-address
+    # check, so reject them here for a clear error instead of a DNS failure.
+    try:
+        ipaddress.ip_address(hostname)
+        is_ip_literal = True
+    except ValueError:
+        is_ip_literal = False
+    if is_ip_literal or hostname == "localhost" or hostname.endswith((".localhost", ".local", ".internal")):
+        raise ValueError("config.url must use a public DNS hostname, not an IP address or local name")
+    if urlsplit(url).query or urlsplit(url).fragment:
+        raise ValueError("config.url must not contain a query string or fragment")
+    enabled = config.get("enabled", True)
+    if not isinstance(enabled, bool):
+        raise ValueError("config.enabled must be a boolean")
+    auth_type = config.get("auth_type", "bearer")
+    if not isinstance(auth_type, str) or auth_type not in MCP_AUTH_TYPES:
+        raise ValueError("config.auth_type must be 'bearer' or 'none'")
+    return {"url": url, "enabled": enabled, "auth_type": auth_type}
+
 
 def _validate_connector_config(connector_type: str, config: dict[str, Any] | None) -> dict[str, Any] | None:
+    if connector_type == "mcp":
+        return normalize_mcp_connector_config(config)
     for key in _CONNECTOR_CONFIG_STRING_KEYS.get(connector_type, ()):
         value = (config or {}).get(key)
         if value is not None and not isinstance(value, str):
@@ -58,18 +111,35 @@ class ConnectorCreate(BaseModel):
 
     Connectors reference a Secret for credentials rather than storing their
     own - `secret_id` must point to a Secret whose secret_type matches
-    connector_type.
+    connector_type. The one exception is a public MCP connector
+    (``config.auth_type`` ``"none"``), which must not link a secret at all.
     """
     slug: str
     name: str
     connector_type: str
-    secret_id: UUID
+    secret_id: UUID | None = None
     config: dict[str, Any] | None = None
 
     @field_validator("config")
     @classmethod
     def _check_config(cls, v: dict[str, Any] | None, info) -> dict[str, Any] | None:
         return _validate_connector_config(info.data.get("connector_type", ""), v)
+
+    @model_validator(mode="after")
+    def _check_secret_requirement(self) -> "ConnectorCreate":
+        """Only a public MCP connector may omit ``secret_id``."""
+        auth_type = "bearer"
+        if self.connector_type == "mcp":
+            # Normalize even when config is omitted or null, so a missing or
+            # malformed config can never reach the router as a KeyError.
+            self.config = normalize_mcp_connector_config(self.config)
+            auth_type = self.config["auth_type"]
+        if auth_type == "none":
+            if self.secret_id is not None:
+                raise ValueError("secret_id must be null when config.auth_type is 'none'")
+        elif self.secret_id is None:
+            raise ValueError("secret_id is required")
+        return self
 
 
 class ConnectorUpdate(BaseModel):

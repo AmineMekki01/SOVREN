@@ -69,6 +69,11 @@ def configure_logging() -> None:
     root.handlers[:] = [handler]
     root.setLevel(level)
 
+    # The MCP SDK logs raw JSON-RPC payloads (tool args and results) at
+    # debug level, and exceptions that embed payloads at error level. None
+    # of that content is safe for our logs.
+    logging.getLogger("mcp").setLevel(logging.CRITICAL)
+
 
 def get_logger(name: str) -> logging.Logger:
     """Return a logger with the given module name."""

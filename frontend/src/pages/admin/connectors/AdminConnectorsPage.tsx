@@ -5,6 +5,7 @@ import {
   AlertTriangle, CheckCircle2, ExternalLink, Loader2, Pencil, Plus, PlugZap, RefreshCw, Save, Trash2, Plug, XCircle,
 } from "lucide-react";
 import { api, type Connector, type ConnectorCreate, type KnowledgeSource, type Secret, type UploadSettings } from "@/lib/api";
+import MCPToolsDialog from "@/pages/admin/connectors/MCPToolsDialog";
 import ServiceIcon from "@/pages/admin/shared/ServiceIcon";
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
 import Button from "@/components/ui/Button";
@@ -48,6 +49,8 @@ export default function AdminConnectors() {
   const [slackTeamId, setSlackTeamId] = useState("");
   const [snowflakeConfig, setSnowflakeConfig] = useState({ role: "", warehouse: "", database: "", schema: "", allowedSchemas: "", allowedTables: "", maxRows: "1000", timeout: "30" });
   const [s3Config, setS3Config] = useState({ bucket: "", allowedPrefixes: "" });
+  const [mcpConfig, setMcpConfig] = useState<{ url: string; enabled: boolean; auth_type: "bearer" | "none" }>({ url: "", enabled: true, auth_type: "bearer" });
+  const [mcpDiscoverTarget, setMcpDiscoverTarget] = useState<Connector | null>(null);
   const [testStates, setTestStates] = useState<
     Record<string, { status: "loading" | "ok" | "error"; detail?: string | null }>
   >({});
@@ -80,6 +83,8 @@ export default function AdminConnectors() {
   }, []);
 
   const matchingSecrets = secrets.filter((s) => s.secret_type === form.connector_type);
+  // A public MCP server takes no credential; every other mode still requires one.
+  const requiresSecret = form.connector_type !== "mcp" || mcpConfig.auth_type !== "none";
 
   const resetForm = () => {
     setForm({ slug: "", name: "", connector_type: "notion", secret_id: "" });
@@ -87,6 +92,7 @@ export default function AdminConnectors() {
     setSlackTeamId("");
     setSnowflakeConfig({ role: "", warehouse: "", database: "", schema: "", allowedSchemas: "", allowedTables: "", maxRows: "1000", timeout: "30" });
     setS3Config({ bucket: "", allowedPrefixes: "" });
+    setMcpConfig({ url: "", enabled: true, auth_type: "bearer" });
   };
 
   const closeForm = () => {
@@ -115,11 +121,17 @@ export default function AdminConnectors() {
       bucket: String(config.bucket || ""),
       allowedPrefixes: Array.isArray(config.allowed_prefixes) ? config.allowed_prefixes.join(", ") : "",
     });
+    setMcpConfig({
+      url: String(config.url || ""),
+      enabled: config.enabled !== false,
+      // Connectors saved before auth modes existed are bearer.
+      auth_type: config.auth_type === "none" ? "none" : "bearer",
+    });
     setShowForm(true);
   };
 
   const saveConnector = async () => {
-    if (!form.slug.trim() || !form.name.trim() || !form.secret_id) return;
+    if (!form.slug.trim() || !form.name.trim() || (requiresSecret && !form.secret_id)) return;
     setSaving(true);
     setError(null);
     try {
@@ -141,8 +153,12 @@ export default function AdminConnectors() {
           allowed_prefixes: s3Config.allowedPrefixes.split(",").map((v) => v.trim()).filter(Boolean),
         };
       }
+      if (form.connector_type === "mcp") {
+        body.config = { url: mcpConfig.url.trim(), enabled: mcpConfig.enabled, auth_type: mcpConfig.auth_type };
+        if (mcpConfig.auth_type === "none") body.secret_id = null;
+      }
       if (editingSlug) {
-        await api.updateConnector(editingSlug, { name: body.name, secret_id: body.secret_id, config: body.config });
+        await api.updateConnector(editingSlug, { name: body.name, secret_id: body.secret_id ?? null, config: body.config });
       } else {
         await api.createConnector(body);
       }
@@ -241,9 +257,35 @@ export default function AdminConnectors() {
             <option value="slack">Slack</option>
             <option value="snowflake">Snowflake</option>
             <option value="smtp">SMTP Email</option>
+            <option value="mcp">MCP Server</option>
           </Select>
 
-          {matchingSecrets.length === 0 ? (
+          {form.connector_type === "mcp" && (
+            <div>
+              <label htmlFor="mcp-auth-type" className="block text-sm font-medium text-secondary">
+                {t("connectors.mcpAuthLabel")}
+              </label>
+              <Select
+                id="mcp-auth-type"
+                value={mcpConfig.auth_type}
+                onChange={(e) => {
+                  const authType = e.target.value === "none" ? "none" : "bearer";
+                  setMcpConfig({ ...mcpConfig, auth_type: authType });
+                  // Public mode sends no credential; switching back to
+                  // bearer requires picking a matching secret again.
+                  if (authType === "none") setForm({ ...form, secret_id: "" });
+                }}
+              >
+                <option value="bearer">{t("connectors.mcpAuthBearer")}</option>
+                <option value="none">{t("connectors.mcpAuthNone")}</option>
+              </Select>
+              {mcpConfig.auth_type === "none" && (
+                <p className="mt-1 text-xs text-tertiary">{t("connectors.mcpAuthNoneHint")}</p>
+              )}
+            </div>
+          )}
+
+          {requiresSecret && (matchingSecrets.length === 0 ? (
             <div className="border border-dashed border-line px-3 py-2.5 text-sm text-tertiary">
               {t("connectors.noSecretsYet", { type: form.connector_type })}{" "}
               <Link to="/admin/secrets" className="inline-flex items-center gap-1 text-brand hover:underline">
@@ -252,7 +294,7 @@ export default function AdminConnectors() {
             </div>
           ) : (
             <Select
-              value={form.secret_id}
+              value={form.secret_id ?? ""}
               onChange={(e) => setForm({ ...form, secret_id: e.target.value })}
             >
               <option value="">{t("connectors.selectASecret")}</option>
@@ -262,7 +304,7 @@ export default function AdminConnectors() {
                 </option>
               ))}
             </Select>
-          )}
+          ))}
 
           {form.connector_type === "jira" && (
             <Input
@@ -311,10 +353,33 @@ export default function AdminConnectors() {
             </div>
           )}
 
+          {form.connector_type === "mcp" && (
+            <div className="space-y-3 border-t border-line pt-3">
+              <label htmlFor="mcp-endpoint-url" className="block text-sm font-medium text-secondary">
+                {t("connectors.mcpUrlLabel")}
+              </label>
+              <Input
+                id="mcp-endpoint-url"
+                value={mcpConfig.url}
+                onChange={(e) => setMcpConfig({ ...mcpConfig, url: e.target.value })}
+                placeholder={t("connectors.mcpUrlPlaceholder")}
+              />
+              <label className="flex items-center gap-2 text-sm text-secondary">
+                <input
+                  type="checkbox"
+                  checked={mcpConfig.enabled}
+                  onChange={(e) => setMcpConfig({ ...mcpConfig, enabled: e.target.checked })}
+                />
+                {t("connectors.mcpEnabledLabel")}
+              </label>
+              <p className="text-xs text-tertiary">{t("connectors.mcpConfigHint")}</p>
+            </div>
+          )}
+
           <Button
             variant="primary"
             onClick={saveConnector}
-            disabled={saving || !form.secret_id || (form.connector_type === "slack" && !slackTeamId.trim()) || (form.connector_type === "snowflake" && (!snowflakeConfig.role.trim() || !snowflakeConfig.warehouse.trim() || !snowflakeConfig.database.trim() || !snowflakeConfig.schema.trim() || !snowflakeConfig.allowedSchemas.trim()))}
+            disabled={saving || (requiresSecret && !form.secret_id) || (form.connector_type === "slack" && !slackTeamId.trim()) || (form.connector_type === "mcp" && !mcpConfig.url.trim()) || (form.connector_type === "snowflake" && (!snowflakeConfig.role.trim() || !snowflakeConfig.warehouse.trim() || !snowflakeConfig.database.trim() || !snowflakeConfig.schema.trim() || !snowflakeConfig.allowedSchemas.trim()))}
           >
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
             {t(editingSlug ? "connectors.updateConnector" : "connectors.saveConnector")}
@@ -350,6 +415,11 @@ export default function AdminConnectors() {
               </div>
             </div>
             <div className="flex items-center gap-2">
+              {c.connector_type === "mcp" && (
+                <Button variant="secondary" size="sm" onClick={() => setMcpDiscoverTarget(c)}>
+                  {t("connectors.mcp.discover")}
+                </Button>
+              )}
               <button
                 onClick={() => openEdit(c)}
                 className="p-2 text-tertiary transition hover:bg-hover hover:text-primary"
@@ -401,6 +471,13 @@ export default function AdminConnectors() {
           </div>
         )}
       </div>
+
+      {mcpDiscoverTarget && (
+        <MCPToolsDialog
+          connector={mcpDiscoverTarget}
+          onClose={() => setMcpDiscoverTarget(null)}
+        />
+      )}
 
       {deleteTarget && (
         <Modal open onClose={() => setDeleteTarget(null)} ariaLabel={t("connectors.deleteConnectorTitle")} className="max-w-sm">

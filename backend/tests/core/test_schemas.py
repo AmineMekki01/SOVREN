@@ -2,6 +2,8 @@
 
 import uuid
 
+import pytest
+
 
 from app.models import Conversation, Message, User
 from app.domains.agents.schemas.settings import AgentSettingCreate, AgentSettingUpdate
@@ -89,6 +91,46 @@ def test_connector_create_validation():
     )
     assert conn.slug == "s3"
     assert conn.secret_id == secret_id
+
+
+def test_connector_create_public_mcp_needs_no_secret():
+    endpoint = "https://mcp.example.com/mcp"
+    conn = ConnectorCreate(
+        slug="pub", name="Pub", connector_type="mcp",
+        config={"url": endpoint, "auth_type": "none"},
+    )
+    assert conn.secret_id is None
+    assert conn.config == {"url": endpoint, "enabled": True, "auth_type": "none"}
+
+    # Bearer MCP, non-MCP, and public-with-secret all still reject.
+    with pytest.raises(ValueError):
+        ConnectorCreate(slug="b1", name="B", connector_type="mcp",
+                        config={"url": endpoint})
+    with pytest.raises(ValueError):
+        ConnectorCreate(slug="b2", name="B", connector_type="mcp")
+    with pytest.raises(ValueError):
+        ConnectorCreate(slug="b3", name="B", connector_type="s3")
+    with pytest.raises(ValueError):
+        ConnectorCreate(slug="b4", name="B", connector_type="mcp",
+                        secret_id=uuid.uuid4(),
+                        config={"url": endpoint, "auth_type": "none"})
+
+
+def test_connector_create_mcp_requires_config_even_with_secret():
+    """A bearer MCP connector with a real secret but no config must fail
+    validation instead of reaching the router with config None."""
+    endpoint = "https://mcp.example.com/mcp"
+    secret_id = uuid.uuid4()
+    with pytest.raises(ValueError):
+        ConnectorCreate(slug="m1", name="M", connector_type="mcp", secret_id=secret_id)
+    with pytest.raises(ValueError):
+        ConnectorCreate(slug="m2", name="M", connector_type="mcp",
+                        secret_id=secret_id, config=None)
+    conn = ConnectorCreate(
+        slug="m3", name="M", connector_type="mcp",
+        secret_id=secret_id, config={"url": endpoint},
+    )
+    assert conn.config == {"url": endpoint, "enabled": True, "auth_type": "bearer"}
 
 
 def test_knowledge_source_create_validation():

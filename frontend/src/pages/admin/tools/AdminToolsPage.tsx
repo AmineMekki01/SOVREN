@@ -17,6 +17,7 @@ const EMPTY_FORM: ToolDefinitionCreate = {
   handler_key: "web_search",
   category: "General",
   read_only: true,
+  is_enabled: true,
 };
 
 const S3_HANDLERS = new Set(["s3_list_objects", "s3_get_object", "s3_put_object"]);
@@ -78,6 +79,7 @@ export default function AdminToolsPage() {
       resource_scope: tool.resource_scope,
       category: tool.category,
       read_only: tool.read_only,
+      is_enabled: tool.is_enabled,
     });
     const allowedTables = tool.resource_scope?.allowed_tables;
     setSnowflakeTables(Array.isArray(allowedTables) ? allowedTables.join(", ") : "");
@@ -103,14 +105,29 @@ export default function AdminToolsPage() {
             }
           : undefined;
       if (editingSlug) {
-        await api.updateToolDefinition(editingSlug, {
-          name: form.name,
-          description: form.description,
-          category: form.category,
-          read_only: form.read_only,
-          connector_slug: form.connector_slug,
-          resource_scope: resourceScope,
-        });
+        const isMcpTool = tools.find((tool) => tool.slug === editingSlug)?.handler_key === "mcp_tool";
+        // The remote binding of an imported MCP tool is immutable; only
+        // catalog metadata and the enabled flag can change.
+        await api.updateToolDefinition(
+          editingSlug,
+          isMcpTool
+            ? {
+                name: form.name,
+                description: form.description,
+                category: form.category,
+                read_only: form.read_only,
+                is_enabled: form.is_enabled,
+              }
+            : {
+                name: form.name,
+                description: form.description,
+                category: form.category,
+                read_only: form.read_only,
+                is_enabled: form.is_enabled,
+                connector_slug: form.connector_slug,
+                resource_scope: resourceScope,
+              },
+        );
       } else {
         await api.createToolDefinition({ ...form, slug: form.slug.trim(), resource_scope: resourceScope });
       }
@@ -172,7 +189,9 @@ export default function AdminToolsPage() {
           <Textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder={t("tools.descriptionPlaceholder")} rows={4} />
           <div className="grid gap-3 sm:grid-cols-2">
             <Select disabled={!!editingSlug} value={form.handler_key} onChange={(e) => setForm({ ...form, handler_key: e.target.value })}>
-              {handlers.map((handler) => <option key={handler.handler_key} value={handler.handler_key}>{handler.name}</option>)}
+              {handlers
+                .filter((handler) => handler.handler_key !== "mcp_tool" || !!editingSlug)
+                .map((handler) => <option key={handler.handler_key} value={handler.handler_key}>{handler.name}</option>)}
             </Select>
             <Input value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} placeholder={t("tools.categoryPlaceholder")} />
           </div>
@@ -205,9 +224,27 @@ export default function AdminToolsPage() {
               <p className="text-xs text-tertiary">{t("tools.sendEmailConnectorHint")}</p>
             </div>
           )}
+          {form.handler_key === "mcp_tool" && (
+            <div className="space-y-2 rounded-lg border border-line bg-hover p-3 text-sm">
+              <p className="text-secondary">
+                {t("tools.mcpBoundTo")}: {form.connector_slug} · {t("tools.mcpRemoteTool")}: {String(form.resource_scope?.tool_name || "")}
+              </p>
+              <p className="text-xs text-tertiary">{t("tools.mcpEditHint")}</p>
+            </div>
+          )}
+          {!editingSlug && (
+            <p className="text-xs text-tertiary">
+              {t("tools.mcpImportHint")}{" "}
+              <a href="/admin/connectors" className="text-brand hover:underline">{t("tools.mcpImportLink")}</a>
+            </p>
+          )}
           <label className="flex items-center gap-2 text-sm text-secondary">
             <input type="checkbox" checked={form.read_only} onChange={(e) => setForm({ ...form, read_only: e.target.checked })} />
             {t("tools.readOnly")}
+          </label>
+          <label className="flex items-center gap-2 text-sm text-secondary">
+            <input type="checkbox" checked={form.is_enabled !== false} onChange={(e) => setForm({ ...form, is_enabled: e.target.checked })} />
+            {t("tools.enabledLabel")}
           </label>
           <Button variant="primary" onClick={save} disabled={saving || !form.slug.trim() || !form.name.trim() || !form.description.trim() || (form.handler_key === "snowflake_query" && !form.connector_slug) || (S3_HANDLERS.has(form.handler_key ?? "") && !form.connector_slug)}>
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}

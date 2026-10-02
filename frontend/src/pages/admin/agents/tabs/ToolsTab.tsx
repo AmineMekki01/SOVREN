@@ -90,6 +90,12 @@ export default function ToolsTab({ selected, setSelected, connectors = [], toolD
                           prefixes,
                         });
                       }
+                      if (tool.handler_key === "mcp_tool") {
+                        return t("toolsTab.mcpScope", {
+                          connector,
+                          tool: String(scope.tool_name || tool.slug),
+                        });
+                      }
                       return t("toolsTab.connectionScope", {
                         connector,
                         tables: Array.isArray(scope.allowed_tables) && scope.allowed_tables.length > 0

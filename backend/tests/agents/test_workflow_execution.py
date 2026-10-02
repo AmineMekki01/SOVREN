@@ -1794,10 +1794,162 @@ async def test_tool_node_binds_s3_connector_when_tool_definition_has_one():
             input_values={"folder": "exports/q3"},
         )
 
-    mock_factory.assert_called_once_with("list-reports", "acme-s3", "List.", "s3_list_objects")
+    mock_factory.assert_called_once_with("list-reports", "acme-s3", "List.", "s3_list_objects", None)
     bound_tool.ainvoke.assert_awaited_once_with({"prefix": "exports/q3"})
     ls_step = next(s for s in result.step_trace if s["node_id"] == "ls")
     assert ls_step["status"] == "ok"
+
+
+@pytest.mark.asyncio
+async def test_tool_node_binds_mcp_connector_and_maps_declared_inputs():
+    """An mcp_tool definition dispatches through the shared connector factory:
+    the node's named inputs (filtered to the imported schema's declared
+    fields) become the remote tool's arguments, and the envelope's parsed
+    JSON feeds output extraction."""
+    from app.domains.agents.workflows import _execute_workflow
+
+    tool_slug = "mcp-acme-mcp-get-user-deadbeef"
+    workflow_def = {
+        "nodes": [
+            {"id": "input", "type": "input", "input_config": {"fields": [{"name": "who"}]}},
+            {"id": "lookup", "type": "tool", "tool_slug": tool_slug, "output_var": "answer",
+             "inputs": [{"name": "q", "source": "input.who"}],
+             "outputs": [{"name": "answer", "path": "structured_content.name"}]},
+            {"id": "output", "type": "output", "output_config": {"source": "lookup.answer"}},
+        ],
+        "edges": [
+            {"id": "e1", "source": "input", "target": "lookup"},
+            {"id": "e2", "source": "lookup", "target": "output"},
+        ],
+    }
+    settings_map = {
+        "a": {"tool_definitions": {
+            tool_slug: {
+                "handler_key": "mcp_tool",
+                "connector_slug": "acme-mcp",
+                "description": "Get a user.",
+                "resource_scope": {"tool_name": "get_user", "schema_hash": "abc"},
+                "input_schema": {"json_schema": {"type": "object"}, "fields": [{"name": "q", "description": "Query"}]},
+            },
+        }},
+    }
+
+    bound_tool = MagicMock()
+    bound_tool.name = tool_slug.replace("-", "_")
+    bound_tool.ainvoke = AsyncMock(
+        return_value='{"ok": true, "content": [{"type": "text", "text": "found"}], "structured_content": {"name": "Ada"}}'
+    )
+    mock_factory = MagicMock(return_value=bound_tool)
+    with patch("app.domains.agents.tools_mcp.make_mcp_tool", mock_factory):
+        result = await _execute_workflow(
+            workflow_def, "", {"a": _spec("a")}, settings_map,
+            input_values={"who": "ada"},
+        )
+
+    mock_factory.assert_called_once()
+    bound_tool.ainvoke.assert_awaited_once_with({"q": "ada"})
+    lookup_step = next(s for s in result.step_trace if s["node_id"] == "lookup")
+    assert lookup_step["status"] == "ok"
+    assert result.output == "Ada"
+
+
+@pytest.mark.asyncio
+async def test_mcp_tool_node_coerces_literal_values_by_declared_type():
+    """Only the workflow path JSON-decodes literal strings for non-string
+    declared properties; chat invocation stays strict."""
+    from app.domains.agents.workflows import _execute_workflow
+
+    tool_slug = "mcp-acme-mcp-get-user-deadbeef"
+    json_schema = {
+        "type": "object",
+        "properties": {"q": {"type": "string"}, "n": {"type": "integer"}, "flag": {"type": "boolean"}},
+    }
+    workflow_def = {
+        "nodes": [
+            {"id": "input", "type": "input", "input_config": {"fields": [{"name": "who"}, {"name": "num"}, {"name": "yes"}]}},
+            {"id": "lookup", "type": "tool", "tool_slug": tool_slug, "output_var": "result",
+             "inputs": [
+                 {"name": "q", "source": "input.who"},
+                 {"name": "n", "source": "input.num"},
+                 {"name": "flag", "source": "input.yes"},
+             ]},
+            {"id": "output", "type": "output", "output_config": {"source": "lookup.result"}},
+        ],
+        "edges": [
+            {"id": "e1", "source": "input", "target": "lookup"},
+            {"id": "e2", "source": "lookup", "target": "output"},
+        ],
+    }
+    settings_map = {
+        "a": {"tool_definitions": {
+            tool_slug: {
+                "handler_key": "mcp_tool",
+                "connector_slug": "acme-mcp",
+                "description": "Get a user.",
+                "resource_scope": {"tool_name": "get_user", "schema_hash": "abc"},
+                "input_schema": {"json_schema": json_schema, "fields": [{"name": "q"}, {"name": "n"}, {"name": "flag"}]},
+            },
+        }},
+    }
+
+    bound_tool = MagicMock()
+    bound_tool.name = tool_slug.replace("-", "_")
+    bound_tool.ainvoke = AsyncMock(return_value='{"ok": true, "content": []}')
+    with patch("app.domains.agents.tools_mcp.make_mcp_tool", MagicMock(return_value=bound_tool)):
+        await _execute_workflow(
+            workflow_def, "", {"a": _spec("a")}, settings_map,
+            input_values={"who": "ada", "num": "42", "yes": "true"},
+        )
+
+    bound_tool.ainvoke.assert_awaited_once_with({"q": "ada", "n": 42, "flag": True})
+
+
+@pytest.mark.asyncio
+async def test_mcp_tool_node_preserves_exact_declared_input_names():
+    """A declared property name is the exact remote argument key; a long
+    name must reach the tool untruncated, or it would be dropped as
+    undeclared and sent as a wrong key."""
+    from app.domains.agents.workflows import _execute_workflow
+
+    long_name = "p" * 129
+    tool_slug = "mcp-acme-mcp-get-user-deadbeef"
+    workflow_def = {
+        "nodes": [
+            {"id": "input", "type": "input", "input_config": {"fields": [{"name": "v"}]}},
+            {"id": "lookup", "type": "tool", "tool_slug": tool_slug, "output_var": "result",
+             "inputs": [{"name": long_name, "source": "input.v"}]},
+            {"id": "output", "type": "output", "output_config": {"source": "lookup.result"}},
+        ],
+        "edges": [
+            {"id": "e1", "source": "input", "target": "lookup"},
+            {"id": "e2", "source": "lookup", "target": "output"},
+        ],
+    }
+    settings_map = {
+        "a": {"tool_definitions": {
+            tool_slug: {
+                "handler_key": "mcp_tool",
+                "connector_slug": "acme-mcp",
+                "description": "Get a user.",
+                "resource_scope": {"tool_name": "get_user", "schema_hash": "abc"},
+                "input_schema": {
+                    "json_schema": {"type": "object", "properties": {long_name: {"type": "string"}}},
+                    "fields": [{"name": long_name, "description": ""}],
+                },
+            },
+        }},
+    }
+
+    bound_tool = MagicMock()
+    bound_tool.name = tool_slug.replace("-", "_")
+    bound_tool.ainvoke = AsyncMock(return_value='{"ok": true, "content": []}')
+    with patch("app.domains.agents.tools_mcp.make_mcp_tool", MagicMock(return_value=bound_tool)):
+        await _execute_workflow(
+            workflow_def, "", {"a": _spec("a")}, settings_map,
+            input_values={"v": "ada"},
+        )
+
+    bound_tool.ainvoke.assert_awaited_once_with({long_name: "ada"})
 
 
 @pytest.mark.asyncio

@@ -20,6 +20,7 @@ REGISTERED_HANDLERS = {
     "s3_list_objects": ("List S3 objects", "List objects in the connector's S3 bucket under a prefix.", "Storage", True),
     "s3_get_object": ("Get S3 object", "Read a text object from the connector's S3 bucket (metadata only for large or binary files).", "Storage", True),
     "s3_put_object": ("Put S3 object", "Write text content to a key in the connector's S3 bucket.", "Storage", False),
+    "mcp_tool": ("MCP tool", "Tool imported from a remote MCP server via connector discovery.", "MCP", False),
 }
 
 CONNECTOR_REQUIRED_FOR = {
@@ -27,6 +28,7 @@ CONNECTOR_REQUIRED_FOR = {
     "s3_list_objects": "s3",
     "s3_get_object": "s3",
     "s3_put_object": "s3",
+    "mcp_tool": "mcp",
 }
 CONNECTOR_ALLOWED_FOR = {"send_email": "smtp"}
 
@@ -157,6 +159,11 @@ async def create_tool_definition(
 ):
     if body.handler_key not in REGISTERED_HANDLERS:
         raise HTTPException(status_code=422, detail="Unknown registered tool handler")
+    if body.handler_key == "mcp_tool":
+        raise HTTPException(
+            status_code=422,
+            detail="MCP tools are imported through connector discovery, not created here",
+        )
     await _validate_connector_binding(db, body.handler_key, body.connector_slug, body.resource_scope)
     existing = await db.scalar(select(ToolDefinition).where(ToolDefinition.slug == body.slug))
     if existing:
@@ -184,6 +191,15 @@ async def update_tool_definition(
     if tool is None:
         raise HTTPException(status_code=404, detail="Tool definition not found")
     update = body.model_dump(exclude_unset=True)
+    if tool.handler_key == "mcp_tool":
+        # The remote binding is immutable after import: a changed remote
+        # schema means a new import decision, not an in-place edit.
+        for field in ("connector_slug", "resource_scope", "input_schema"):
+            if field in update and update[field] != getattr(tool, field):
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"{field} is immutable for MCP tools; delete and re-import via the connector instead",
+                )
     await _validate_connector_binding(
         db, tool.handler_key,
         update.get("connector_slug", tool.connector_slug),

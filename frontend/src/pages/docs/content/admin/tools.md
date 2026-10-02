@@ -66,6 +66,14 @@ The three `s3_*` handlers share the same pattern: the scope can live on the conn
 
 The workflow recipe: an Agent node drafts a report, a Tool node runs `s3_put_object` with `key` set to a literal or `{{input.name}}` and `content` mapped from the report output.
 
+## Imported MCP tools
+
+Tools with the `mcp_tool` handler are not created on this page. They come from an **[MCP connector](/docs/admin/connectors)** via its **Discover tools** action, where you select remote tools and acknowledge that they come from an untrusted server. Each imported tool is pinned to the connector, the exact remote tool name, and a hash of the schemas seen at import time.
+
+On this page you can rename an imported tool, edit its description and category, or disable it with the **Enabled** toggle. The bound connector, remote name, and schema snapshot are immutable and are preserved when you edit. To re-scope the tool, delete it and re-import from the connector; if the server changed the schema, re-import returns a conflict so the change is reviewed rather than overwritten.
+
+When an agent calls an imported MCP tool, the arguments are validated against the imported schema before anything is sent, and the result comes back as a JSON envelope (`ok` plus text content and optional `structured_content`). Binary image or audio results are omitted and reported as such. Tool errors and failures return `ok: false` with a stable error code, not a platform error.
+
 ## Next step
 
 Once your tools exist, either build a **[Workflow](/docs/admin/workflows)** that uses them in a fixed sequence, or attach them directly to an **[Agent](/docs/admin/manage-agents)** for free-form use.

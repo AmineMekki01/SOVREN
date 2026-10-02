@@ -272,3 +272,101 @@ async def test_list_tool_definitions_backfills_missing_builtin_input_schema(clie
     tool = next(t for t in response.json() if t["slug"] == "send_email")
     field_names = {f["name"] for f in tool["input_schema"]["fields"]}
     assert field_names == {"to", "subject", "body", "to_name"}
+
+
+async def _seed_mcp_connector(session_factory, slug="acme-mcp"):
+    async with session_factory() as session:
+        connector = Connector(
+            slug=slug,
+            name="Acme MCP",
+            connector_type="mcp",
+            config={"url": "https://mcp.example.com/mcp", "enabled": True},
+        )
+        session.add(connector)
+        await session.commit()
+        return connector
+
+
+async def _seed_mcp_tool(session_factory, slug="mcp-acme-mcp-get-user-deadbeef", connector_slug="acme-mcp"):
+    async with session_factory() as session:
+        tool = ToolDefinition(
+            slug=slug,
+            name="Get user",
+            description="Remote get_user.",
+            handler_key="mcp_tool",
+            connector_slug=connector_slug,
+            resource_scope={"tool_name": "get_user", "schema_hash": "abc123"},
+            input_schema={"json_schema": {"type": "object", "properties": {"q": {"type": "string"}}}, "fields": [{"name": "q", "description": ""}]},
+            category="MCP",
+            read_only=False,
+            is_enabled=True,
+        )
+        session.add(tool)
+        await session.commit()
+        return tool
+
+
+async def test_mcp_tool_cannot_be_created_via_generic_endpoint(client, admin_headers, session_factory, mock_runtime):
+    await _seed_mcp_connector(session_factory)
+    response = await client.post(
+        "/api/admin/tool-definitions",
+        headers=admin_headers,
+        json={
+            "slug": "sneaky-mcp",
+            "name": "Sneaky MCP",
+            "description": "Should not be creatable directly.",
+            "handler_key": "mcp_tool",
+            "connector_slug": "acme-mcp",
+            "resource_scope": {"tool_name": "x", "schema_hash": "0" * 64},
+        },
+    )
+
+    assert response.status_code == 422
+    assert "discovery" in response.json()["detail"]
+
+
+async def test_connectorless_mcp_tool_is_never_seeded(client, admin_headers):
+    response = await client.get("/api/admin/tool-definitions", headers=admin_headers)
+
+    assert response.status_code == 200
+    assert "mcp_tool" not in {tool["handler_key"] for tool in response.json() if not tool["connector_slug"]}
+
+
+async def test_mcp_handler_is_listed_for_editing(client, admin_headers):
+    response = await client.get("/api/admin/tool-definitions/handlers", headers=admin_headers)
+
+    assert "mcp_tool" in {handler["handler_key"] for handler in response.json()}
+
+
+async def test_mcp_tool_update_keeps_remote_binding_immutable(client, admin_headers, session_factory, mock_runtime):
+    await _seed_mcp_connector(session_factory)
+    await _seed_mcp_tool(session_factory)
+    slug = "mcp-acme-mcp-get-user-deadbeef"
+
+    for payload in (
+        {"resource_scope": {"tool_name": "other", "schema_hash": "abc123"}},
+        {"connector_slug": "other-connector"},
+        {"connector_slug": None},
+        {"input_schema": {"json_schema": {"type": "object"}}},
+    ):
+        response = await client.put(
+            f"/api/admin/tool-definitions/{slug}",
+            headers=admin_headers,
+            json=payload,
+        )
+        assert response.status_code == 422, payload
+
+    # Equal values are accepted as a no-op, and metadata stays editable.
+    response = await client.put(
+        f"/api/admin/tool-definitions/{slug}",
+        headers=admin_headers,
+        json={
+            "resource_scope": {"tool_name": "get_user", "schema_hash": "abc123"},
+            "name": "Renamed MCP tool",
+            "is_enabled": False,
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["name"] == "Renamed MCP tool"
+    assert response.json()["is_enabled"] is False
+    assert response.json()["resource_scope"]["tool_name"] == "get_user"

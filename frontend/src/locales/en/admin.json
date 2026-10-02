@@ -37,7 +37,33 @@
     "retry": "Retry",
     "testConnection": "Test connection",
     "testOk": "Connected",
-    "testFailed": "Connection failed"
+    "testFailed": "Connection failed",
+    "mcpUrlLabel": "Endpoint URL",
+    "mcpUrlPlaceholder": "https://host/path",
+    "mcpEnabledLabel": "Enabled",
+    "mcpConfigHint": "Remote MCP server over public HTTPS on port 443 using the Streamable HTTP transport.",
+    "mcpAuthLabel": "Authentication",
+    "mcpAuthBearer": "Bearer token",
+    "mcpAuthNone": "No authentication (public server)",
+    "mcpAuthNoneHint": "No credentials are sent to this server. Only use this for servers that are meant to be public.",
+    "mcp": {
+      "dialogTitle": "MCP tools",
+      "discover": "Discover tools",
+      "loading": "Contacting the MCP server...",
+      "loadFailed": "Failed to reach the MCP server",
+      "empty": "The server does not advertise any tools",
+      "importedBadge": "Imported as {{slug}}",
+      "unsupportedBadge": "Unsupported",
+      "readOnlyHint": "read-only hint (untrusted)",
+      "schemaDetails": "Input schema",
+      "acknowledgeLabel": "I understand these tools are provided by a remote server, that their descriptions and behavior are not verified, and that imported tools can act on external data once attached to an agent.",
+      "importSelected": "Import selected",
+      "importing": "Importing...",
+      "importedResult": "Imported {{imported}} tool(s), {{existing}} already imported.",
+      "viewTools": "Review in Tools",
+      "importFailed": "Import failed",
+      "selectionLimit": "You can import at most 50 tools at once."
+    }
   },
   "tools": {
     "title": "Tool Catalog",
@@ -68,7 +94,13 @@
     "deleteConfirm": "Delete {{name}}?",
     "loadFailed": "Failed to load tools",
     "saveFailed": "Failed to save tool",
-    "deleteFailed": "Failed to delete tool"
+    "deleteFailed": "Failed to delete tool",
+    "enabledLabel": "Enabled",
+    "mcpBoundTo": "Bound connector",
+    "mcpRemoteTool": "Remote tool",
+    "mcpEditHint": "The remote binding, connector, and schema snapshot are immutable after import. To change them, delete this tool and re-import it from the connector.",
+    "mcpImportHint": "MCP server tools are imported from a connector, not created here.",
+    "mcpImportLink": "Open Connectors"
   },
   "workflows": {
     "title": "Workflows",

@@ -37,7 +37,33 @@
     "retry": "Réessayer",
     "testConnection": "Tester la connexion",
     "testOk": "Connecté",
-    "testFailed": "Échec de la connexion"
+    "testFailed": "Échec de la connexion",
+    "mcpUrlLabel": "URL du point d'accès",
+    "mcpUrlPlaceholder": "https://hôte/chemin",
+    "mcpEnabledLabel": "Activé",
+    "mcpConfigHint": "Serveur MCP distant en HTTPS public sur le port 443 via le transport Streamable HTTP.",
+    "mcpAuthLabel": "Authentification",
+    "mcpAuthBearer": "Jeton bearer",
+    "mcpAuthNone": "Aucune authentification (serveur public)",
+    "mcpAuthNoneHint": "Aucun identifiant n'est envoyé à ce serveur. N'utilisez ce mode que pour des serveurs destinés à être publics.",
+    "mcp": {
+      "dialogTitle": "Outils MCP",
+      "discover": "Découvrir les outils",
+      "loading": "Connexion au serveur MCP...",
+      "loadFailed": "Impossible de joindre le serveur MCP",
+      "empty": "Le serveur ne propose aucun outil",
+      "importedBadge": "Importé sous {{slug}}",
+      "unsupportedBadge": "Non pris en charge",
+      "readOnlyHint": "indice lecture seule (non vérifié)",
+      "schemaDetails": "Schéma d'entrée",
+      "acknowledgeLabel": "Je comprends que ces outils sont fournis par un serveur distant, que leurs descriptions et leur comportement ne sont pas vérifiés, et que les outils importés peuvent agir sur des données externes une fois attachés à un agent.",
+      "importSelected": "Importer la sélection",
+      "importing": "Importation...",
+      "importedResult": "{{imported}} outil(s) importé(s), {{existing}} déjà importé(s).",
+      "viewTools": "Voir dans Outils",
+      "importFailed": "Échec de l'import",
+      "selectionLimit": "Vous pouvez importer au maximum 50 outils à la fois."
+    }
   },
   "tools": {
     "title": "Catalogue des outils",
@@ -68,7 +94,13 @@
     "deleteConfirm": "Supprimer {{name}} ?",
     "loadFailed": "Échec du chargement des outils",
     "saveFailed": "Échec de l'enregistrement de l'outil",
-    "deleteFailed": "Échec de la suppression de l'outil"
+    "deleteFailed": "Échec de la suppression de l'outil",
+    "enabledLabel": "Activé",
+    "mcpBoundTo": "Connecteur lié",
+    "mcpRemoteTool": "Outil distant",
+    "mcpEditHint": "La liaison distante, le connecteur et le schéma figé sont immuables après l'import. Pour les modifier, supprimez l'outil et réimportez-le depuis le connecteur.",
+    "mcpImportHint": "Les outils d'un serveur MCP s'importent depuis un connecteur, ils ne se créent pas ici.",
+    "mcpImportLink": "Ouvrir Connecteurs"
   },
   "workflows": {
     "title": "Workflows",

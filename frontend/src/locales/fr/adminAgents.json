@@ -27,6 +27,7 @@
     "cancelScope": "Annuler",
     "readOnly": "Lecture seule",
     "writesData": "Écrit des données",
+    "mcpScope": "Connecteur {{connector}}, outil distant {{tool}}",
     "snowflakeConnections": "Connexions Snowflake",
     "snowflakeDescription": "Choisissez les connexions Snowflake que cet agent peut interroger.",
     "snowflakeListTables": "Lister les tables",

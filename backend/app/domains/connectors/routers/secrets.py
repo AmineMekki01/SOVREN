@@ -8,7 +8,12 @@ from app.api.deps import AIAdminUser, DbSession
 from app.models import Connector, Secret
 from app.domains.connectors.schemas import SecretCreate, SecretDetailOut, SecretOut, SecretUpdate
 from app.domains.usage.services.audit import record_audit
-from app.domains.connectors.secret_schemas import non_sensitive_fields, validate_credentials, validate_s3_region
+from app.domains.connectors.secret_schemas import (
+    non_sensitive_fields,
+    validate_credentials,
+    validate_mcp_credentials,
+    validate_s3_region,
+)
 from app.domains.connectors.service import decrypt_credentials, encrypt_credentials
 
 router = APIRouter(prefix="/admin/secrets", tags=["admin"])
@@ -51,6 +56,9 @@ async def create_secret(user: AIAdminUser, db: DbSession, body: SecretCreate) ->
     region_error = validate_s3_region(body.secret_type, body.credentials)
     if region_error:
         raise HTTPException(status_code=400, detail=region_error)
+    mcp_error = validate_mcp_credentials(body.secret_type, body.credentials)
+    if mcp_error:
+        raise HTTPException(status_code=400, detail=mcp_error)
 
     secret = Secret(
         slug=body.slug,
@@ -109,6 +117,9 @@ async def update_secret(slug: str, user: AIAdminUser, db: DbSession, body: Secre
         region_error = validate_s3_region(secret.secret_type, merged)
         if region_error:
             raise HTTPException(status_code=400, detail=region_error)
+        mcp_error = validate_mcp_credentials(secret.secret_type, merged)
+        if mcp_error:
+            raise HTTPException(status_code=400, detail=mcp_error)
         secret.credentials_encrypted = encrypt_credentials(merged)
         await record_audit(
             db, actor_email=user.email, actor_user_id=user.id,

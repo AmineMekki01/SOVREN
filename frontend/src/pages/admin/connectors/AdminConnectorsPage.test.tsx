@@ -14,6 +14,7 @@ vi.mock("@/lib/api", () => ({
     createConnector: vi.fn(),
     deleteConnector: vi.fn(),
     testConnector: vi.fn(),
+    listMcpTools: vi.fn(),
   },
 }));
 
@@ -163,6 +164,163 @@ describe("AdminConnectorsPage", () => {
     await user.selectOptions(screen.getByDisplayValue("Notion"), "jira");
 
     expect(screen.getByPlaceholderText("connectors.jiraProjectKeyPlaceholder")).toBeInTheDocument();
+  });
+
+  it("selecting the MCP type shows the URL field and requires it before saving", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listSecrets).mockResolvedValue([makeSecret({ id: "sec-4", secret_type: "mcp" })]);
+    renderPage();
+
+    await screen.findByText("connectors.noConnectorsConfigured");
+    await user.click(screen.getByText("connectors.addConnector"));
+    await user.selectOptions(screen.getByDisplayValue("Notion"), "mcp");
+    await user.selectOptions(screen.getByText("connectors.selectASecret").closest("select")!, "sec-4");
+
+    const urlField = screen.getByPlaceholderText("connectors.mcpUrlPlaceholder");
+    expect(urlField).toBeInTheDocument();
+    expect(screen.getByText("connectors.mcpEnabledLabel")).toBeInTheDocument();
+    expect(screen.getByText("connectors.saveConnector").closest("button")).toBeDisabled();
+
+    await user.type(urlField, "https://mcp.example.com/mcp");
+    await user.type(screen.getByPlaceholderText("connectors.slugPlaceholder"), "acme-mcp");
+    await user.type(screen.getByPlaceholderText("connectors.namePlaceholder"), "Acme MCP");
+    await user.click(screen.getByText("connectors.saveConnector"));
+
+    await waitFor(() =>
+      expect(api.createConnector).toHaveBeenCalledWith(
+        expect.objectContaining({
+          connector_type: "mcp",
+          config: { url: "https://mcp.example.com/mcp", enabled: true, auth_type: "bearer" },
+        })
+      )
+    );
+  });
+
+  it("public MCP mode hides the secret picker and saves with no secret", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.createConnector).mockResolvedValue(makeConnector());
+    renderPage();
+
+    await screen.findByText("connectors.noConnectorsConfigured");
+    await user.click(screen.getByText("connectors.addConnector"));
+    await user.selectOptions(screen.getByDisplayValue("Notion"), "mcp");
+
+    // The authentication selector defaults to bearer.
+    const authSelect = screen.getByLabelText("connectors.mcpAuthLabel");
+    expect(authSelect).toHaveValue("bearer");
+
+    await user.selectOptions(authSelect, "none");
+
+    // No secret picker and no create-secret CTA in public mode.
+    expect(screen.queryByText("connectors.selectASecret")).not.toBeInTheDocument();
+    expect(screen.queryByText("connectors.createOne")).not.toBeInTheDocument();
+    expect(screen.getByText("connectors.mcpAuthNoneHint")).toBeInTheDocument();
+
+    await user.type(screen.getByPlaceholderText("connectors.slugPlaceholder"), "public-mcp");
+    await user.type(screen.getByPlaceholderText("connectors.namePlaceholder"), "Public MCP");
+    await user.type(screen.getByPlaceholderText("connectors.mcpUrlPlaceholder"), "https://mcp.data.gouv.fr/mcp");
+
+    const saveButton = screen.getByText("connectors.saveConnector").closest("button")!;
+    expect(saveButton).not.toBeDisabled();
+    await user.click(saveButton);
+
+    await waitFor(() =>
+      expect(api.createConnector).toHaveBeenCalledWith(
+        expect.objectContaining({
+          connector_type: "mcp",
+          secret_id: null,
+          config: { url: "https://mcp.data.gouv.fr/mcp", enabled: true, auth_type: "none" },
+        })
+      )
+    );
+  });
+
+  it("switching MCP auth mode changes the save gating and clears the secret", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listSecrets).mockResolvedValue([makeSecret({ id: "sec-4", secret_type: "mcp" })]);
+    renderPage();
+
+    await screen.findByText("connectors.noConnectorsConfigured");
+    await user.click(screen.getByText("connectors.addConnector"));
+    await user.selectOptions(screen.getByDisplayValue("Notion"), "mcp");
+    await user.type(screen.getByPlaceholderText("connectors.slugPlaceholder"), "acme-mcp");
+    await user.type(screen.getByPlaceholderText("connectors.namePlaceholder"), "Acme MCP");
+    await user.type(screen.getByPlaceholderText("connectors.mcpUrlPlaceholder"), "https://mcp.example.com/mcp");
+
+    const saveButton = screen.getByText("connectors.saveConnector").closest("button")!;
+    // Bearer mode still requires a secret.
+    expect(saveButton).toBeDisabled();
+
+    const authSelect = screen.getByLabelText("connectors.mcpAuthLabel");
+    await user.selectOptions(authSelect, "none");
+    expect(saveButton).not.toBeDisabled();
+
+    // Switching back to bearer re-locks the form until a secret is picked,
+    // even if one had been selected before.
+    await user.selectOptions(authSelect, "bearer");
+    expect(saveButton).toBeDisabled();
+    await user.selectOptions(screen.getByText("connectors.selectASecret").closest("select")!, "sec-4");
+    expect(saveButton).not.toBeDisabled();
+  });
+
+  it("editing a public MCP connector restores the public mode", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listConnectors).mockResolvedValue([
+      makeConnector({
+        slug: "public-mcp",
+        name: "Public MCP",
+        connector_type: "mcp",
+        secret_id: null,
+        config: { url: "https://mcp.data.gouv.fr/mcp", enabled: true, auth_type: "none" },
+      }),
+    ]);
+    renderPage();
+
+    await user.click(await screen.findByTitle("connectors.edit"));
+
+    expect(screen.getByLabelText("connectors.mcpAuthLabel")).toHaveValue("none");
+    expect(screen.queryByText("connectors.selectASecret")).not.toBeInTheDocument();
+  });
+
+  it("editing a legacy MCP connector restores the bearer mode", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listConnectors).mockResolvedValue([
+      makeConnector({
+        slug: "acme-mcp",
+        name: "Acme MCP",
+        connector_type: "mcp",
+        config: { url: "https://mcp.example.com/mcp", enabled: true },
+      }),
+    ]);
+    vi.mocked(api.listSecrets).mockResolvedValue([makeSecret({ id: "sec-4", secret_type: "mcp" })]);
+    renderPage();
+
+    await user.click(await screen.findByTitle("connectors.edit"));
+
+    expect(screen.getByLabelText("connectors.mcpAuthLabel")).toHaveValue("bearer");
+    expect(screen.getByText("connectors.selectASecret")).toBeInTheDocument();
+  });
+
+  it("shows a Discover tools action on an MCP connector card that opens the dialog", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listConnectors).mockResolvedValue([
+      makeConnector({ slug: "acme-mcp", name: "Acme MCP", connector_type: "mcp", config: { url: "https://mcp.example.com/mcp" } }),
+    ]);
+    vi.mocked(api.listMcpTools).mockResolvedValue([]);
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "connectors.mcp.discover" }));
+
+    expect(await screen.findByText("connectors.mcp.dialogTitle")).toBeInTheDocument();
+    expect(api.listMcpTools).toHaveBeenCalledWith("acme-mcp");
+  });
+
+  it("does not show the Discover tools action on non-MCP connectors", async () => {
+    vi.mocked(api.listConnectors).mockResolvedValue([makeConnector()]);
+    renderPage();
+
+    await screen.findByText("Notion Main");
+    expect(screen.queryByRole("button", { name: "connectors.mcp.discover" })).not.toBeInTheDocument();
   });
 
   it("selecting the Slack type requires a team id before the save button enables", async () => {

@@ -66,6 +66,14 @@ Les trois handlers `s3_*` partagent le même modèle : la portée peut vivre sur
 
 La recette workflow : un nœud Agent rédige un rapport, un nœud Outil exécute `s3_put_object` avec `key` en valeur fixe ou `{{input.name}}` et `content` mappé depuis la sortie du rapport.
 
+## Outils MCP importés
+
+Les outils avec le handler `mcp_tool` ne se créent pas sur cette page. Ils proviennent d'un **[connecteur MCP](/docs/admin/connectors)** via son action **Découvrir les outils**, où vous sélectionnez les outils distants et confirmez qu'ils viennent d'un serveur non vérifié. Chaque outil importé est épinglé au connecteur, au nom distant exact et à une empreinte des schémas vus à l'import.
+
+Sur cette page, vous pouvez renommer un outil importé, modifier sa description et sa catégorie, ou le désactiver avec la case **Activé**. Le connecteur lié, le nom distant et le schéma figé sont immuables et sont préservés lors de l'édition. Pour en changer, supprimez l'outil et réimportez-le depuis le connecteur ; si le serveur a modifié le schéma, la réimportation renvoie un conflit pour que le changement soit revu plutôt qu'écrasé.
+
+Quand un agent appelle un outil MCP importé, les arguments sont validés contre le schéma importé avant tout envoi, et le résultat revient sous forme d'enveloppe JSON (`ok` avec des blocs de texte et un `structured_content` optionnel). Les résultats binaires image ou audio sont omis et signalés comme tels. Les erreurs d'outil et les échecs renvoient `ok: false` avec un code d'erreur stable, pas une erreur de plateforme.
+
 ## Étape suivante
 
 Une fois vos outils créés, construisez soit un **[Workflow](/docs/admin/workflows)** qui les utilise dans une séquence fixe, soit attachez-les directement à un **[Agent](/docs/admin/manage-agents)** pour un usage libre.

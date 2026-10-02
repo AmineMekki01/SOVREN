@@ -691,6 +691,16 @@ async def _execute_tool_step(node_def: dict, variables: dict, settings_map: dict
         if tool_slug != handler_key:
             tool = tool.model_copy(update={"name": tool_slug, "description": definition.get("description") or tool.description})
 
+    if handler_key == "mcp_tool":
+        # Workflow literal values may arrive as JSON text; decode them per the
+        # imported schema's declared property types. Chat paths stay strict.
+        from app.domains.agents.tools_mcp import coerce_mcp_workflow_arguments
+
+        args = coerce_mcp_workflow_arguments(
+            (definition.get("input_schema") or {}).get("json_schema") or {},
+            args,
+        )
+
     result = await tool.ainvoke(args)
     text = str(getattr(result, "content", result))
     output_var = node_def.get("output_var", "output")

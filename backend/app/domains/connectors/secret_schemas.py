@@ -48,7 +48,14 @@ SECRET_TYPE_SCHEMAS: dict[str, list[SecretField]] = {
         SecretField("from_address", "Sender Address", sensitive=False),
         SecretField("from_name", "Sender Name", sensitive=False, required=False),
     ],
+    "mcp": [
+        SecretField("bearer_token", "Bearer Token", sensitive=True),
+    ],
 }
+
+# A bearer token travels in an HTTP header on every MCP request, so it must
+# stay a single line and small enough for header limits.
+MCP_BEARER_TOKEN_MAX_LENGTH = 2000
 
 DEFAULT_S3_REGION = "eu-west-3"
 
@@ -89,6 +96,26 @@ def validate_s3_region(secret_type: str, credentials: dict) -> str | None:
             f"region '{region}' is not an EU AWS region; use one of: "
             f"{', '.join(sorted(EU_AWS_REGIONS))}"
         )
+    return None
+
+
+def validate_mcp_credentials(secret_type: str, credentials: dict) -> str | None:
+    """Validate an MCP secret's bearer token.
+
+    Returns a static rejection detail, or None when the secret_type is not
+    ``mcp`` or the token is acceptable.
+    """
+    if secret_type != "mcp":
+        return None
+    token = credentials.get("bearer_token")
+    if not isinstance(token, str) or not token.strip():
+        return "bearer_token must be a non-empty string"
+    if len(token) > MCP_BEARER_TOKEN_MAX_LENGTH:
+        return "bearer_token must be at most 2000 characters"
+    # The token travels in an HTTP Authorization header, so anything that is
+    # not printable ASCII (CR/LF, control bytes, non-ASCII) is unsafe.
+    if not token.isascii() or not token.isprintable():
+        return "bearer_token must contain only printable ASCII characters"
     return None
 
 
