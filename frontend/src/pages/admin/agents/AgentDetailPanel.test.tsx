@@ -1,15 +1,27 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ComponentProps } from "react";
+import { useState, type ComponentProps } from "react";
 import AgentDetailPanel from "./AgentDetailPanel";
 import type { AgentSetting } from "@/lib/api";
 
 vi.mock("@/pages/admin/agents/AgentIcon", () => ({ default: () => <div data-testid="agent-icon" /> }));
 vi.mock("./tabs/OverviewTab", () => ({ default: () => <div data-testid="overview-tab" /> }));
-vi.mock("./tabs/ToolsTab", () => ({ default: () => <div data-testid="tools-tab" /> }));
-vi.mock("./tabs/SkillsTab", () => ({ default: () => <div data-testid="skills-tab" /> }));
-vi.mock("./tabs/KnowledgeTab", () => ({ default: () => <div data-testid="knowledge-tab" /> }));
+vi.mock("./tabs/ToolsTab", () => ({ default: () => {
+  const [pending, setPending] = useState(false);
+  return <button data-testid="tools-tab" onClick={() => setPending(true)}>{pending ? "pending" : "empty"}</button>;
+} }));
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({ t: (key: string, options?: { count?: number }) => key === "detailPanel.metaTools" ? `${options?.count} ${key}` : key }),
+}));
+vi.mock("./tabs/SkillsTab", () => ({ default: (props: { agentName?: string; agentSlug: string; isPublished?: boolean }) => {
+  const [pending, setPending] = useState(false);
+  return <button data-testid="skills-tab" data-agent-name={props.agentName} data-agent-slug={props.agentSlug} data-published={String(props.isPublished)} onClick={() => setPending(true)}>{pending ? "pending" : "empty"}</button>;
+} }));
+vi.mock("./tabs/KnowledgeTab", () => ({ default: () => {
+  const [pending, setPending] = useState(false);
+  return <button data-testid="knowledge-tab" onClick={() => setPending(true)}>{pending ? "pending" : "empty"}</button>;
+} }));
 vi.mock("./tabs/DeployTab", () => ({ default: () => <div data-testid="deploy-tab" /> }));
 vi.mock("./tabs/RoutingTab", () => ({ default: () => <div data-testid="routing-tab" /> }));
 vi.mock("./tabs/PromptsTab", () => ({ default: () => <div data-testid="prompts-tab" /> }));
@@ -288,6 +300,42 @@ describe("AgentDetailPanel", () => {
     rerender(<AgentDetailPanel {...baseProps({ activeTab: "evaluation" })} />);
     expect(screen.getByTestId("evaluation-tab")).toBeInTheDocument();
     expect(screen.queryByTestId("overview-tab")).not.toBeInTheDocument();
+  });
+
+  it("shows the selected tool count instead of a static catalog total", () => {
+    const selected = makeAgent({ tools: ["one", "two", "three", "four", "five", "six"] });
+    render(<AgentDetailPanel {...baseProps({ selected })} />);
+    expect(screen.getByRole("button", { name: /tabs.tools/ })).toHaveTextContent("6 detailPanel.metaTools");
+    expect(screen.queryByText("detailPanel.metaOfTotal")).not.toBeInTheDocument();
+  });
+
+  it.each(["knowledge", "tools", "skills"] as const)("resets local %s tab state only when the agent changes", async (activeTab) => {
+    const user = userEvent.setup();
+    const props = baseProps({ activeTab });
+    const { rerender } = render(<AgentDetailPanel {...props} />);
+    const testId = `${activeTab}-tab`;
+    expect(screen.getByTestId(testId)).toHaveTextContent("empty");
+    await user.click(screen.getByTestId(testId));
+    expect(screen.getByTestId(testId)).toHaveTextContent("pending");
+    rerender(<AgentDetailPanel {...props} selected={makeAgent({ name: "HR edited" })} />);
+    expect(screen.getByTestId(testId)).toHaveTextContent("pending");
+    rerender(<AgentDetailPanel {...props} selected={makeAgent({ slug: "finance", name: "Finance" })} />);
+    expect(screen.getByTestId(testId)).toHaveTextContent("empty");
+  });
+
+  it("counts agent and assigned managed skills together and passes the review target", () => {
+    render(<AgentDetailPanel {...baseProps({ activeTab: "skills", selected: makeAgent({ name: "Human Resources", is_published: true }), agentSkills: [{ id: "agent-skill" } as any], assignedSkillIds: new Set(["shared-1", "missing"]) })} />);
+    expect(screen.getByRole("button", { name: /tabs.skills/ })).toHaveTextContent("3");
+    expect(screen.getByTestId("skills-tab")).toHaveAttribute("data-agent-name", "Human Resources");
+    expect(screen.getByTestId("skills-tab")).toHaveAttribute("data-agent-slug", "hr");
+    expect(screen.getByTestId("skills-tab")).toHaveAttribute("data-published", "true");
+  });
+
+  it("shows an assigned-only managed skills badge rather than empty", () => {
+    render(<AgentDetailPanel {...baseProps({ assignedSkillIds: new Set(["shared-1"]) })} />);
+    const badge = screen.getByRole("button", { name: /tabs.skills/ });
+    expect(badge).toHaveTextContent("1");
+    expect(badge).not.toHaveTextContent("detailPanel.metaEmpty");
   });
 
   it("renders no modal when every modal-trigger prop is falsy", () => {

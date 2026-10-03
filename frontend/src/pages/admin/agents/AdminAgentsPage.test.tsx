@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import AdminAgentsPage from "./AdminAgentsPage";
 import { useAuth } from "@/stores/auth";
-import type { AgentSetting, User } from "@/lib/api";
+import type { AgentSetting, Skill, User } from "@/lib/api";
 
 const mockNavigate = vi.hoisted(() => vi.fn());
 const mockUseParams = vi.hoisted(() => vi.fn(() => ({} as { agentSlug?: string; tab?: string })));
@@ -121,6 +121,17 @@ vi.mock("@/pages/admin/agents/AgentDetailPanel", () => ({
       <div data-testid="detail-slug">{props.selected.slug}</div>
       <div data-testid="detail-active-tab">{props.activeTab}</div>
       <div data-testid="detail-is-dirty">{String(props.isDirty)}</div>
+      <div data-testid="detail-name">{props.selected.name}</div>
+      <div data-testid="detail-tools">{JSON.stringify(props.selected.tools)}</div>
+      <div data-testid="detail-sources">{JSON.stringify(props.selected.connected_sources)}</div>
+      <div data-testid="detail-draft">{JSON.stringify(props.selected.draft_config)}</div>
+      <div data-testid="detail-updated-at">{props.selected.updated_at}</div>
+      <div data-testid="detail-agent-skill-ids">{JSON.stringify(props.agentSkills.map((skill: Skill) => skill.id))}</div>
+      <div data-testid="detail-assigned-skill-ids">{JSON.stringify([...props.assignedSkillIds])}</div>
+      <div data-testid="detail-shared-skill-ids">{JSON.stringify(props.sharedSkills.map((skill: Skill) => skill.id))}</div>
+      <div data-testid="detail-skills-loading">{String(props.skillsLoading)}</div>
+      <button onClick={() => props.onBatchAssignSkills(["managed-1"], []).catch(() => {})}>assign-managed-skill</button>
+      <button onClick={() => props.setSelected({ ...props.selected, connected_sources: ["source-1"] })}>edit-sources</button>
       <div data-testid="detail-eval-gate-failure">{props.evalGateFailure ? "present" : "none"}</div>
       <div data-testid="detail-version-detail">{props.versionDetail ? props.versionDetail.id : "none"}</div>
       <button onClick={props.onClose}>close-detail</button>
@@ -453,6 +464,158 @@ describe("AdminAgentsPage", () => {
     expect(bodyArg).not.toHaveProperty("id");
     expect(bodyArg).not.toHaveProperty("slug");
     expect(bodyArg).not.toHaveProperty("draft_config");
+  });
+
+  it("preserves unsaved name, tools and knowledge after managed assignment until explicit Save Changes", async () => {
+    const user = userEvent.setup();
+    const agent = makeAgent({ is_published: true });
+    vi.mocked(api.listAgentSettings).mockResolvedValue([agent]);
+    render(<AdminAgentsPage />);
+    await user.click(await screen.findByText("HR"));
+    await user.click(screen.getByText("edit-name"));
+    await user.click(screen.getByText("toggle-tool"));
+    await user.click(screen.getByText("edit-sources"));
+    const refreshed = makeAgent({ is_published: true, draft_config: { skill_ids: ["managed-1"] }, updated_at: "fresh" });
+    vi.mocked(api.listAgentSettings).mockResolvedValue([refreshed]);
+    await user.click(screen.getByText("assign-managed-skill"));
+    await waitFor(() => expect(screen.getByTestId("detail-draft")).toHaveTextContent('"skill_ids":["managed-1"]'));
+    expect(api.batchUpdateAgentSkills).toHaveBeenCalledExactlyOnceWith("hr", { assign: ["managed-1"], unassign: [] });
+    expect(screen.getByTestId("detail-name")).toHaveTextContent("Edited Name");
+    expect(screen.getByTestId("detail-tools")).toHaveTextContent('["web_search"]');
+    expect(screen.getByTestId("detail-sources")).toHaveTextContent('["source-1"]');
+    expect(screen.getByTestId("detail-updated-at")).toHaveTextContent("fresh");
+    expect(screen.getByTestId("detail-is-dirty")).toHaveTextContent("true");
+    expect(api.updateAgentSetting).not.toHaveBeenCalled();
+    expect(api.publishAgent).not.toHaveBeenCalled();
+    vi.mocked(api.listAgentSettings).mockResolvedValue([makeAgent({ ...refreshed, draft_config: { skill_ids: ["managed-1"], name: "Edited Name", tools: ["web_search"], connected_sources: ["source-1"] } })]);
+    await user.click(screen.getByText("save-detail"));
+    await waitFor(() => expect(api.updateAgentSetting).toHaveBeenCalledExactlyOnceWith("hr", expect.objectContaining({ name: "Edited Name", tools: ["web_search"], connected_sources: ["source-1"] })));
+    expect(vi.mocked(api.updateAgentSetting).mock.calls[0][1]).not.toHaveProperty("draft_config");
+    await waitFor(() => expect(screen.getByTestId("detail-is-dirty")).toHaveTextContent("false"));
+    expect(screen.getByTestId("detail-draft")).toHaveTextContent('"skill_ids":["managed-1"]');
+  });
+
+  it("preserves edits made during the assignment refresh", async () => {
+    const user = userEvent.setup();
+    render(<AdminAgentsPage />);
+    await user.click(await screen.findByText("HR"));
+    let resolve!: (agents: AgentSetting[]) => void;
+    vi.mocked(api.listAgentSettings).mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
+    await user.click(screen.getByText("assign-managed-skill"));
+    await waitFor(() => expect(api.listAgentSettings).toHaveBeenCalledTimes(2));
+    await user.click(screen.getByText("edit-name"));
+    await user.click(screen.getByText("toggle-tool"));
+    await act(async () => resolve([makeAgent({ draft_config: { skill_ids: ["managed-1"] } })]));
+    await waitFor(() => expect(screen.getByTestId("detail-draft")).toHaveTextContent("managed-1"));
+    expect(screen.getByTestId("detail-name")).toHaveTextContent("Edited Name");
+    expect(screen.getByTestId("detail-tools")).toHaveTextContent("web_search");
+    expect(screen.getByTestId("detail-is-dirty")).toHaveTextContent("true");
+  });
+
+  it("does not let an old assignment refresh overwrite a newly selected agent", async () => {
+    const user = userEvent.setup();
+    const sales = makeAgent({ id: "agent-2", slug: "sales", name: "Sales" });
+    vi.mocked(api.listAgentSettings).mockResolvedValue([makeAgent(), sales]);
+    mockUseParams.mockReturnValue({ agentSlug: "hr", tab: "overview" });
+    const { rerender } = render(<AdminAgentsPage />);
+    await screen.findByTestId("agent-detail-panel");
+    let resolve!: (agents: AgentSetting[]) => void;
+    vi.mocked(api.listAgentSettings).mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
+    await user.click(screen.getByText("assign-managed-skill"));
+    await waitFor(() => expect(api.listAgentSettings).toHaveBeenCalledTimes(2));
+    mockUseParams.mockReturnValue({ agentSlug: "sales", tab: "overview" });
+    rerender(<AdminAgentsPage />);
+    await waitFor(() => expect(screen.getByTestId("detail-slug")).toHaveTextContent("sales"));
+    await user.click(screen.getByText("edit-name"));
+    await act(async () => resolve([makeAgent({ draft_config: { skill_ids: ["managed-1"] } }), sales]));
+    await waitFor(() => expect(api.listAgentSettings).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId("detail-slug")).toHaveTextContent("sales");
+    expect(screen.getByTestId("detail-name")).toHaveTextContent("Edited Name");
+    expect(screen.getByTestId("detail-is-dirty")).toHaveTextContent("true");
+  });
+
+  it.each(["success", "failure"])("ignores a late old-agent skill refetch %s after switching agents", async (outcome) => {
+    const user = userEvent.setup();
+    const sales = makeAgent({ id: "agent-2", slug: "sales", name: "Sales" });
+    const hrSkills = [{ id: "hr-agent", scope: "agent" }, { id: "hr-shared", scope: "shared" }] as Skill[];
+    const salesSkills = [{ id: "sales-agent", scope: "agent" }, { id: "sales-shared", scope: "shared" }] as Skill[];
+    vi.mocked(api.listAgentSettings).mockResolvedValue([makeAgent(), sales]);
+    vi.mocked(api.listAllSkills).mockResolvedValue([hrSkills[1], salesSkills[1]]);
+    let resolve!: (skills: Skill[]) => void;
+    let reject!: (error: Error) => void;
+    const oldResponse = new Promise<Skill[]>((done, fail) => { resolve = done; reject = fail; });
+    let hrRequests = 0;
+    vi.mocked(api.listAgentSkills).mockImplementation((slug) => {
+      if (slug === "sales") return Promise.resolve(salesSkills);
+      hrRequests += 1;
+      return hrRequests === 1 ? Promise.resolve(hrSkills) : oldResponse;
+    });
+    mockUseParams.mockReturnValue({ agentSlug: "hr", tab: "skills" });
+    const { rerender } = render(<AdminAgentsPage />);
+    await waitFor(() => expect(screen.getByTestId("detail-assigned-skill-ids")).toHaveTextContent('["hr-shared"]'));
+    await user.click(screen.getByText("assign-managed-skill"));
+    await waitFor(() => expect(hrRequests).toBe(2));
+    mockUseParams.mockReturnValue({ agentSlug: "sales", tab: "skills" });
+    rerender(<AdminAgentsPage />);
+    await waitFor(() => expect(screen.getByTestId("detail-assigned-skill-ids")).toHaveTextContent('["sales-shared"]'));
+    await user.click(screen.getByText("edit-name"));
+    await act(async () => {
+      if (outcome === "success") resolve(hrSkills);
+      else reject(new Error("Old request failed"));
+    });
+    expect(screen.getByTestId("detail-slug")).toHaveTextContent("sales");
+    expect(screen.getByTestId("detail-agent-skill-ids")).toHaveTextContent('["sales-agent"]');
+    expect(screen.getByTestId("detail-assigned-skill-ids")).toHaveTextContent('["sales-shared"]');
+    expect(screen.getByTestId("detail-shared-skill-ids")).toHaveTextContent('["hr-shared","sales-shared"]');
+    expect(screen.getByTestId("detail-name")).toHaveTextContent("Edited Name");
+    expect(screen.getByTestId("detail-is-dirty")).toHaveTextContent("true");
+    expect(screen.getByTestId("detail-skills-loading")).toHaveTextContent("false");
+  });
+
+  it("does not start an old-agent skill load after late assignment completion while the new agent is loading", async () => {
+    const user = userEvent.setup();
+    const sales = makeAgent({ id: "agent-2", slug: "sales", name: "Sales" });
+    const hrSkills = [{ id: "hr-agent", scope: "agent" }, { id: "hr-shared", scope: "shared" }] as Skill[];
+    const salesSkills = [{ id: "sales-agent", scope: "agent" }, { id: "sales-shared", scope: "shared" }] as Skill[];
+    vi.mocked(api.listAgentSettings).mockResolvedValue([makeAgent(), sales]);
+    let resolveMutation!: () => void;
+    vi.mocked(api.batchUpdateAgentSkills).mockImplementationOnce(() => new Promise((done) => { resolveMutation = () => done(undefined as any); }));
+    let resolveSales!: (skills: Skill[]) => void;
+    const salesResponse = new Promise<Skill[]>((done) => { resolveSales = done; });
+    vi.mocked(api.listAgentSkills).mockImplementation((slug) => slug === "sales" ? salesResponse : Promise.resolve(hrSkills));
+    mockUseParams.mockReturnValue({ agentSlug: "hr", tab: "skills" });
+    const { rerender } = render(<AdminAgentsPage />);
+    await waitFor(() => expect(screen.getByTestId("detail-assigned-skill-ids")).toHaveTextContent('["hr-shared"]'));
+    await user.click(screen.getByText("assign-managed-skill"));
+    mockUseParams.mockReturnValue({ agentSlug: "sales", tab: "skills" });
+    rerender(<AdminAgentsPage />);
+    await waitFor(() => expect(api.listAgentSkills).toHaveBeenCalledWith("sales"));
+    await act(async () => resolveMutation());
+    expect(vi.mocked(api.listAgentSkills).mock.calls.filter(([slug]) => slug === "hr")).toHaveLength(1);
+    expect(screen.getByTestId("detail-skills-loading")).toHaveTextContent("true");
+    await act(async () => resolveSales(salesSkills));
+    expect(screen.getByTestId("detail-agent-skill-ids")).toHaveTextContent('["sales-agent"]');
+    expect(screen.getByTestId("detail-assigned-skill-ids")).toHaveTextContent('["sales-shared"]');
+    expect(screen.getByTestId("detail-skills-loading")).toHaveTextContent("false");
+  });
+
+  it("clears agent-specific skill metadata on a slug change while retaining the shared catalog", async () => {
+    const sales = makeAgent({ id: "agent-2", slug: "sales", name: "Sales" });
+    const hrSkills = [{ id: "hr-agent", scope: "agent" }, { id: "hr-shared", scope: "shared" }] as Skill[];
+    vi.mocked(api.listAgentSettings).mockResolvedValue([makeAgent(), sales]);
+    vi.mocked(api.listAgentSkills).mockResolvedValue(hrSkills);
+    vi.mocked(api.listAllSkills).mockResolvedValue([hrSkills[1]]);
+    mockUseParams.mockReturnValue({ agentSlug: "hr", tab: "skills" });
+    const { rerender } = render(<AdminAgentsPage />);
+    await waitFor(() => expect(screen.getByTestId("detail-assigned-skill-ids")).toHaveTextContent('["hr-shared"]'));
+    mockUseParams.mockReturnValue({ agentSlug: "sales", tab: "overview" });
+    rerender(<AdminAgentsPage />);
+    await waitFor(() => expect(screen.getByTestId("detail-slug")).toHaveTextContent("sales"));
+    expect(screen.getByTestId("detail-agent-skill-ids")).toHaveTextContent("[]");
+    expect(screen.getByTestId("detail-assigned-skill-ids")).toHaveTextContent("[]");
+    expect(screen.getByTestId("detail-shared-skill-ids")).toHaveTextContent('["hr-shared"]');
+    expect(screen.getByTestId("detail-skills-loading")).toHaveTextContent("false");
+    expect(api.listAgentSkills).toHaveBeenCalledTimes(1);
   });
 
   it("publishing calls api.publishAgent and closes the publish modal", async () => {

@@ -1,4 +1,6 @@
 import { useState } from "react";
+import Button from "@/components/ui/Button";
+import Tag from "@/components/ui/Tag";
 import { useTranslation } from "react-i18next";
 import { api, type AgentSetting, type AgentSettingCreate, type Connector, type ToolDefinition } from "@/lib/api";
 import Input from "@/components/ui/Input";
@@ -15,17 +17,30 @@ interface Props {
 export default function ToolsTab({ selected, setSelected, connectors = [], toolDefinitions = [] }: Props) {
   const { t } = useTranslation("adminAgents");
   const [showToolPicker, setShowToolPicker] = useState(false);
-  const [refreshedTools, setRefreshedTools] = useState<ToolDefinition[] | null>(null);
+  const [refreshedTools, setRefreshedTools] = useState<{ definitions: ToolDefinition[]; sourceCatalog: ToolDefinition[] } | null>(null);
   const [editingScopeSlug, setEditingScopeSlug] = useState<string | null>(null);
   const [scopeForm, setScopeForm] = useState({ bucket: "", allowedPrefixes: "" });
   const [savingScope, setSavingScope] = useState(false);
-  const catalogTools = (refreshedTools ?? toolDefinitions).filter((tool) => tool.is_enabled);
+  const allTools = refreshedTools?.sourceCatalog === toolDefinitions ? refreshedTools.definitions : toolDefinitions;
+  const catalogTools = allTools.filter((tool) => tool.is_enabled);
   const [toolSearch, setToolSearch] = useState("");
+  const [pendingSlugs, setPendingSlugs] = useState<string[]>([]);
+  const [review, setReview] = useState(false);
   const filteredCatalogTools = catalogTools.filter((tool) => {
     const query = toolSearch.trim().toLowerCase();
     return !query || [tool.name, tool.slug, tool.description, tool.category].some((value) => value.toLowerCase().includes(query));
   });
   const selectedToolSlugs = selected.tools ?? [];
+  const pendingTools = pendingSlugs.flatMap((slug) => {
+    const tool = catalogTools.find((item) => item.slug === slug);
+    return tool && !selectedToolSlugs.includes(slug) ? [tool] : [];
+  });
+  const closeToolPicker = () => {
+    setShowToolPicker(false);
+    setPendingSlugs([]);
+    setToolSearch("");
+    setReview(false);
+  };
 
   const openScopeEditor = (tool: ToolDefinition) => {
     const scope = tool.resource_scope || {};
@@ -45,7 +60,7 @@ export default function ToolsTab({ selected, setSelected, connectors = [], toolD
           allowed_prefixes: scopeForm.allowedPrefixes.split(",").map((v) => v.trim()).filter(Boolean),
         },
       });
-      setRefreshedTools(await api.listToolDefinitions());
+      setRefreshedTools({ definitions: await api.listToolDefinitions(), sourceCatalog: toolDefinitions });
       setEditingScopeSlug(null);
     } finally {
       setSavingScope(false);
@@ -54,26 +69,30 @@ export default function ToolsTab({ selected, setSelected, connectors = [], toolD
 
   return (
     <div className="max-w-[920px] space-y-4">
-      {catalogTools.length > 0 && (
-        <div className="space-y-3 border border-line bg-card p-4">
+        <div className="space-y-3 rounded-[14px] border border-line bg-card p-4">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="eyebrow">{t("toolsTab.toolCatalog")}</p>
+              <p className="eyebrow">{t("toolsTab.toolCatalog")} · {selectedToolSlugs.length}</p>
               <p className="mt-0.5 text-xs text-tertiary">{t("toolsTab.toolCatalogDescription")}</p>
             </div>
-            <button type="button" onClick={() => { setToolSearch(""); setShowToolPicker(true); }} className="rounded-lg border border-line px-2.5 py-1.5 text-xs font-medium text-secondary hover:bg-hover hover:text-primary">
+            <Button type="button" className="shrink-0" onClick={() => { setToolSearch(""); setPendingSlugs([]); setReview(false); setShowToolPicker(true); }}>
               {t("toolsTab.addTool")}
-            </button>
+            </Button>
           </div>
           <div className="space-y-2">
-            {catalogTools.filter((tool) => selectedToolSlugs.includes(tool.slug)).map((tool) => (
-              <div key={tool.id} className="rounded-lg bg-hover px-3 py-2">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-sm font-medium text-primary">{tool.name}</span>
-                  <button type="button" onClick={() => setSelected({ ...selected, tools: selectedToolSlugs.filter((slug) => slug !== tool.slug) })} className="text-xs text-tertiary hover:text-danger">
+            {selectedToolSlugs.map((slug) => {
+              const tool = allTools.find((item) => item.slug === slug);
+              const name = tool?.name ?? slug;
+              return (
+              <div key={slug} className="rounded-lg bg-hover px-3 py-2">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <span className="min-w-0 break-words text-sm font-medium text-primary">{name}</span>
+                  {(!tool || !tool.is_enabled) && <Tag variant="warning">{t(tool ? "attachmentPicker.disabled" : "attachmentPicker.unavailable")}</Tag>}
+                  <Button type="button" variant="ghost" size="sm" aria-label={`${t("toolsTab.removeTool")} ${name}`} onClick={() => setSelected({ ...selected, tools: selectedToolSlugs.filter((item) => item !== slug) })}>
                     {t("toolsTab.removeTool")}
-                  </button>
+                  </Button>
                 </div>
+                {tool && <>
                 <p className="mt-0.5 text-xs leading-relaxed text-secondary">{tool.description}</p>
                 {tool.connector_slug && (
                   <p className="mt-1 text-[11px] text-tertiary">
@@ -126,31 +145,73 @@ export default function ToolsTab({ selected, setSelected, connectors = [], toolD
                     </button>
                   )
                 )}
+                </>}
               </div>
-            ))}
-            {selectedToolSlugs.every((slug) => !catalogTools.some((tool) => tool.slug === slug)) && (
+              );
+            })}
+            {selectedToolSlugs.length === 0 && (
               <p className="text-xs text-tertiary">{t("toolsTab.noToolsSelected")}</p>
             )}
           </div>
-          <Modal open={showToolPicker} onClose={() => setShowToolPicker(false)} title={t("toolsTab.toolPickerTitle")} className="max-w-2xl">
-            <div className="space-y-3 p-5">
-              <Input autoFocus value={toolSearch} onChange={(e) => setToolSearch(e.target.value)} placeholder={t("toolsTab.toolSearchPlaceholder")} />
-              <div className="max-h-[min(60vh,420px)] space-y-1 overflow-y-auto">
-                {filteredCatalogTools.map((tool) => {
-                  const checked = selectedToolSlugs.includes(tool.slug);
-                  return (
-                    <label key={tool.id} className="flex cursor-pointer gap-3 rounded-lg border border-transparent px-3 py-2.5 hover:border-line hover:bg-hover">
-                      <input type="checkbox" checked={checked} onChange={() => setSelected({ ...selected, tools: checked ? selectedToolSlugs.filter((slug) => slug !== tool.slug) : [...selectedToolSlugs, tool.slug] })} />
-                      <span className="min-w-0"><span className="block text-sm font-medium text-primary">{tool.name}</span><span className="mt-0.5 block text-xs leading-relaxed text-secondary">{tool.description}</span><span className="mt-1 block text-[10px] text-tertiary">{tool.category} · {tool.read_only ? t("toolsTab.readOnly") : t("toolsTab.writesData")}</span></span>
-                    </label>
-                  );
-                })}
-                {filteredCatalogTools.length === 0 && <p className="px-3 py-8 text-center text-sm text-tertiary">{t("toolsTab.noToolsFound")}</p>}
+          <Modal open={showToolPicker} onClose={closeToolPicker} title={t(review ? "toolsTab.reviewTitle" : "toolsTab.toolPickerTitle")} className="flex max-h-[calc(100dvh-2rem)] max-w-2xl flex-col overflow-hidden">
+            <div className="flex min-h-0 flex-col">
+              <div className="space-y-3 overflow-y-auto p-5">
+                {review ? (
+                  <>
+                    <div className="rounded-lg border border-line bg-hover p-3">
+                      <p className="eyebrow">{t("attachmentPicker.targetAgent")}</p>
+                      <p className="text-sm font-semibold text-primary">{selected.name || selected.slug}</p>
+                      <p className="break-all font-mono text-xs text-tertiary">{selected.slug}</p>
+                    </div>
+                    <p className="text-sm text-secondary">{t("toolsTab.accessNote")}</p>
+                    <div className="divide-y divide-line rounded-lg border border-line">
+                      {pendingTools.map((tool) => (
+                        <div key={tool.slug} className="px-3 py-2.5">
+                          <p className="break-words text-sm font-medium text-primary">{tool.name}</p>
+                          <p className="mt-0.5 text-xs text-secondary">{tool.description}</p>
+                          <p className="mt-1 text-[11px] text-tertiary">{tool.category} · {tool.read_only ? t("toolsTab.readOnly") : t("toolsTab.writesData")}</p>
+                        </div>
+                      ))}
+                    </div>
+                    {pendingTools.length !== pendingSlugs.length && <p className="text-xs text-warning">{t("attachmentPicker.selectionChanged")}</p>}
+                    {pendingTools.some((tool) => tool.read_only === false) && <p className="rounded-lg border border-warning/30 bg-warning-soft p-3 text-xs leading-relaxed text-warning">{t("toolsTab.writeWarning")}</p>}
+                    <p className="text-xs leading-relaxed text-tertiary">{t("attachmentPicker.editorSavePublishNote")}</p>
+                  </>
+                ) : (
+                  <>
+                    <Input autoFocus aria-label={t("toolsTab.toolSearchPlaceholder")} value={toolSearch} onChange={(e) => setToolSearch(e.target.value)} placeholder={t("toolsTab.toolSearchPlaceholder")} />
+                    <p className="text-xs text-tertiary">{t("attachmentPicker.selectionHint")}</p>
+                    <div className="space-y-1">
+                      {filteredCatalogTools.map((tool) => {
+                        const alreadyAdded = selectedToolSlugs.includes(tool.slug);
+                        return (
+                          <label key={tool.id} className={`flex gap-3 rounded-lg border border-line px-3 py-2.5 ${alreadyAdded ? "opacity-60" : "cursor-pointer hover:bg-hover"}`}>
+                            <input type="checkbox" aria-label={tool.name} checked={alreadyAdded || pendingSlugs.includes(tool.slug)} disabled={alreadyAdded} onChange={(e) => setPendingSlugs((current) => e.target.checked ? [...current, tool.slug] : current.filter((slug) => slug !== tool.slug))} className="mt-0.5 h-[15px] w-[15px] shrink-0 accent-brand" />
+                            <span className="min-w-0"><span className="block break-words text-sm font-medium text-primary">{tool.name}</span><span className="mt-0.5 block text-xs leading-relaxed text-secondary">{tool.description}</span><span className="mt-1 block text-[11px] text-tertiary">{tool.category} · {tool.read_only ? t("toolsTab.readOnly") : t("toolsTab.writesData")}</span>{alreadyAdded && <span className="mt-1 block text-xs text-tertiary">{t("attachmentPicker.alreadyAdded")}</span>}</span>
+                          </label>
+                        );
+                      })}
+                      {filteredCatalogTools.length === 0 && <p className="px-3 py-8 text-center text-sm text-tertiary">{t(catalogTools.length === 0 ? "toolsTab.noToolsConfigured" : "toolsTab.noToolsFound")}</p>}
+                    </div>
+                  </>
+                )}
+              </div>
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line p-4">
+                <p className="text-xs text-tertiary"><span className="font-semibold text-primary">{pendingTools.length}</span> {t("attachmentPicker.selectedCount", { count: pendingTools.length })}</p>
+                <div className="flex flex-wrap gap-2">
+                  {review && <Button type="button" autoFocus onClick={() => setReview(false)}>{t("attachmentPicker.back")}</Button>}
+                  <Button type="button" variant="ghost" onClick={closeToolPicker}>{t("attachmentPicker.cancel")}</Button>
+                  <Button type="button" variant="primary" disabled={pendingTools.length === 0} onClick={() => {
+                    if (!review) { setReview(true); return; }
+                    if (pendingTools.length === 0) return;
+                    setSelected({ ...selected, tools: [...new Set([...selectedToolSlugs, ...pendingTools.map((tool) => tool.slug)])] });
+                    closeToolPicker();
+                  }}>{t(review ? "attachmentPicker.confirmAdd" : "attachmentPicker.addSelected")}</Button>
+                </div>
               </div>
             </div>
           </Modal>
         </div>
-      )}
     </div>
   );
 }

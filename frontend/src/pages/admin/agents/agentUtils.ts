@@ -211,6 +211,13 @@ function editableAgentFields(agent: AgentSetting): Record<string, unknown> {
   return rest;
 }
 
+export function mergeUnsavedAgentEdits(current: AgentSetting, baseline: AgentSetting, refreshed: AgentSetting): AgentSetting {
+  const currentFields = editableAgentFields(current);
+  const baselineFields = editableAgentFields(baseline);
+  const changed = Object.fromEntries(Object.entries(currentFields).filter(([key, value]) => key !== "published_version_id" && key !== "sovereignty_status" && JSON.stringify(value) !== JSON.stringify(baselineFields[key])));
+  return { ...refreshed, ...changed };
+}
+
 export function hasUnsavedEdits(current: AgentSetting | null, baseline: AgentSetting | null): boolean {
   if (!current || !baseline) return false;
   return JSON.stringify(editableAgentFields(current)) !== JSON.stringify(editableAgentFields(baseline));

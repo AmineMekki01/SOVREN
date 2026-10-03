@@ -5,6 +5,7 @@ import {
   formatElapsedDuration,
   hasUnsavedEdits,
   mergeAgentDraft,
+  mergeUnsavedAgentEdits,
   resolveSourceNames,
 } from "./agentUtils";
 import type { AgentSetting } from "@/lib/api";
@@ -121,6 +122,37 @@ describe("mergeAgentDraft", () => {
     const merged = mergeAgentDraft(agent);
     expect(merged.system_prompt).toBe("draft prompt");
     expect(merged.suggested_prompts).toEqual(["draft chip"]);
+  });
+});
+
+describe("mergeUnsavedAgentEdits", () => {
+  it("preserves only locally changed editable fields while retaining server skill drafts and metadata", () => {
+    const baseline = makeAgent();
+    const current = makeAgent({ name: "Local name", tools: ["web_search"], connected_sources: ["source-1"], visibility: "restricted", allowed_users: ["local@example.com"], updated_at: "local", draft_config: { skill_ids: ["old"] }, published_version_id: "local-version", sovereignty_status: "frontier_only" });
+    const refreshed = makeAgent({ name: "Server name", description: "Server description", tools: ["server-tool"], connected_sources: ["server-source"], visibility: "admin_only", allowed_users: ["server@example.com"], updated_at: "fresh", draft_config: { skill_ids: ["managed-1"] }, published_at: "fresh-published", published_version_id: "fresh-version", sovereignty_status: "sovereign_only" });
+    const snapshots = [baseline, current, refreshed].map((value) => JSON.stringify(value));
+    const merged = mergeUnsavedAgentEdits(current, baseline, refreshed);
+    expect(merged).toMatchObject({ name: "Local name", tools: ["web_search"], connected_sources: ["source-1"], description: "Server description", visibility: "admin_only", allowed_users: ["server@example.com"], updated_at: "fresh", published_at: "fresh-published", draft_config: { skill_ids: ["managed-1"] } });
+    expect(merged.published_version_id).toBe("fresh-version");
+    expect(merged.sovereignty_status).toBe("sovereign_only");
+    expect(merged).not.toBe(refreshed);
+    expect([baseline, current, refreshed].map((value) => JSON.stringify(value))).toEqual(snapshots);
+    expect(hasUnsavedEdits(merged, refreshed)).toBe(true);
+  });
+
+  it("respects all refreshed fields when the editor has no local changes", () => {
+    const baseline = makeAgent();
+    const refreshed = makeAgent({ name: "Updated name", tools: ["server-tool"], connected_sources: ["server-source"], description: "Updated description", draft_config: { skill_ids: ["managed-1"] } });
+    const merged = mergeUnsavedAgentEdits(makeAgent(), baseline, refreshed);
+    expect(merged).toEqual(refreshed);
+    expect(hasUnsavedEdits(merged, refreshed)).toBe(false);
+  });
+
+  it("preserves locally cleared and null fields using value comparisons", () => {
+    const baseline = makeAgent({ tools: ["web_search"], name: "Name", connected_sources: ["source-1"] });
+    const current = makeAgent({ tools: [], name: null, connected_sources: null });
+    const refreshed = makeAgent({ tools: ["other"], name: "Server", connected_sources: ["other"] });
+    expect(mergeUnsavedAgentEdits(current, baseline, refreshed)).toMatchObject({ tools: [], name: null, connected_sources: null });
   });
 });
 

@@ -10,7 +10,7 @@ import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
 import AgentDetailPanel from "@/pages/admin/agents/AgentDetailPanel";
 import { DeleteConfirmModal } from "@/pages/admin/agents/modals/SimpleModals";
 import { useAuth } from "@/stores/auth";
-import { mergeAgentDraft, makeDefaultNewAgent, hasUnsavedEdits, hasDraftChanges, type TabKey } from "@/pages/admin/agents/agentUtils";
+import { mergeAgentDraft, mergeUnsavedAgentEdits, makeDefaultNewAgent, hasUnsavedEdits, hasDraftChanges, type TabKey } from "@/pages/admin/agents/agentUtils";
 
 const VALID_TABS: TabKey[] = ["overview","tools","skills","knowledge","routing","workflow","prompts","deploy","versions","feedback","evaluation"];
 
@@ -74,6 +74,7 @@ export default function AdminAgents() {
   const [sharedSkills, setSharedSkills] = useState<Skill[]>([]);
   const [assignedSkillIds, setAssignedSkillIds] = useState<Set<string>>(new Set());
   const [skillsLoading, setSkillsLoading] = useState(false);
+  const skillsRequestSequenceRef = useRef(0);
 
   const closeSelected = () => {
     setSelected(null);
@@ -89,7 +90,9 @@ export default function AdminAgents() {
     }
   };
 
-  const refresh = async () => {
+  const refresh = async (preserveUnsavedEdits = false) => {
+    const capturedSelected = selected;
+    const capturedBaseline = baselineRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -111,10 +114,15 @@ export default function AdminAgents() {
       setUsers(userData);
       setModels(modelData);
 
-      if (selected) {
-        const updated = mergedAgents.find((a) => a.slug === selected.slug);
+      if (capturedSelected && baselineRef.current?.slug === capturedSelected.slug) {
+        const updated = mergedAgents.find((a) => a.slug === capturedSelected.slug);
         if (updated) {
-          setSelected(updated);
+          setSelected((current) => {
+            if (!current || current.slug !== capturedSelected.slug) return current;
+            return preserveUnsavedEdits && capturedBaseline
+              ? mergeUnsavedAgentEdits(current, capturedBaseline, updated)
+              : updated;
+          });
           baselineRef.current = updated;
         }
       }
@@ -219,25 +227,37 @@ export default function AdminAgents() {
   }, [selected, activeTab, loadEvalData]);
 
   const loadSkills = useCallback(async (slug: string) => {
+    if (baselineRef.current?.slug !== slug) return;
+    const sequence = ++skillsRequestSequenceRef.current;
+    const isCurrentRequest = () => skillsRequestSequenceRef.current === sequence && baselineRef.current?.slug === slug;
     setSkillsLoading(true);
     try {
       const [agentSkillList, allShared] = await Promise.all([
         api.listAgentSkills(slug),
         api.listAllSkills(),
       ]);
+      if (!isCurrentRequest()) return;
       setAgentSkills(agentSkillList.filter((s) => s.scope === "agent"));
       const shared = allShared.filter((s) => s.scope === "shared");
       setSharedSkills(shared);
       const assigned = new Set(agentSkillList.filter((s) => s.scope === "shared").map((s) => s.id));
       setAssignedSkillIds(assigned);
     } catch {
+      if (!isCurrentRequest()) return;
       setAgentSkills([]);
       setSharedSkills([]);
       setAssignedSkillIds(new Set());
     } finally {
-      setSkillsLoading(false);
+      if (isCurrentRequest()) setSkillsLoading(false);
     }
   }, []);
+
+  useEffect(() => {
+    skillsRequestSequenceRef.current += 1;
+    setAgentSkills([]);
+    setAssignedSkillIds(new Set());
+    setSkillsLoading(false);
+  }, [selected?.slug]);
 
   useEffect(() => {
     if (selected && activeTab === "skills") {
@@ -303,7 +323,7 @@ export default function AdminAgents() {
     try {
       await api.batchUpdateAgentSkills(selected.slug, { assign, unassign });
       await loadSkills(selected.slug);
-      await refresh();
+      await refresh(true);
     } catch (e) {
       setError((e as Error).message || t("page.skillAssignFailed"));
       throw e;
@@ -566,7 +586,7 @@ export default function AdminAgents() {
             <Plus className="h-3.5 w-3.5" />
             {t("page.createAgent")}
           </Button>
-          <Button variant="secondary" onClick={refresh}>
+          <Button variant="secondary" onClick={() => refresh()}>
             <RefreshCw className="h-3.5 w-3.5" />
             {t("page.refresh")}
           </Button>

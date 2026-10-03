@@ -7,7 +7,7 @@ import type {
   AgentEvalRunDetail, AgentEvalSchedule, DbUser, KnowledgeSource, UploadSettings,
   ModelOption, Skill, SkillCreate, EvalGateFailureDetail, Connector, ToolDefinition,
 } from "@/lib/api";
-import { getAllTabs, getToolInfo, hasDraftChanges, AVAILABLE_TOOLS, type TabKey } from "./agentUtils";
+import { getAllTabs, getToolInfo, hasDraftChanges, type TabKey } from "./agentUtils";
 import OverviewTab from "./tabs/OverviewTab";
 import ToolsTab from "./tabs/ToolsTab";
 import SkillsTab from "./tabs/SkillsTab";
@@ -159,7 +159,9 @@ function tabMeta(
         : { text: t("detailPanel.metaEmpty"), empty: true };
     case "tools": {
       const n = s.tools?.length ?? 0;
-      return { text: t("detailPanel.metaOfTotal", { count: n, total: AVAILABLE_TOOLS.length }), empty: n === 0 };
+      return n > 0
+        ? { text: t("detailPanel.metaTools", { count: n }), empty: false }
+        : { text: t("detailPanel.metaEmpty"), empty: true };
     }
     case "routing":
       if (s.is_orchestrator) return { text: t("detailPanel.metaSupervising"), empty: false };
@@ -212,7 +214,7 @@ export default function AgentDetailPanel(props: Props) {
     : allTabs;
   const showDiscardAndTest = s.is_published && hasDraftChanges(s);
   const metaExtra = {
-    agentSkillsCount: props.agentSkills.length,
+    agentSkillsCount: props.agentSkills.length + props.assignedSkillIds.size,
     versionsCount: props.versions.length,
     evalTestsCount: props.evalTestSets.length,
     feedbackTotal: props.feedbackSummary?.total ?? 0,
@@ -348,11 +350,14 @@ export default function AgentDetailPanel(props: Props) {
               <OverviewTab selected={s} setSelected={props.setSelected} users={props.users} models={props.models} />
             )}
             {props.activeTab === "tools" && (
-              <ToolsTab selected={s} setSelected={props.setSelected} toggleTool={props.toggleTool} connectors={props.connectors} toolDefinitions={props.toolDefinitions} />
+              <ToolsTab key={s.slug} selected={s} setSelected={props.setSelected} toggleTool={props.toggleTool} connectors={props.connectors} toolDefinitions={props.toolDefinitions} />
             )}
             {props.activeTab === "skills" && (
               <SkillsTab
+                key={s.slug}
                 agentSlug={s.slug}
+                agentName={s.name || s.slug}
+                isPublished={s.is_published}
                 agentSkills={props.agentSkills}
                 sharedSkills={props.sharedSkills}
                 assignedSkillIds={props.assignedSkillIds}
@@ -365,7 +370,7 @@ export default function AgentDetailPanel(props: Props) {
               />
             )}
             {props.activeTab === "knowledge" && (
-              <KnowledgeTab selected={s} setSelected={props.setSelected} sources={props.sources} uploadSettings={props.uploadSettings} />
+              <KnowledgeTab key={s.slug} selected={s} setSelected={props.setSelected} sources={props.sources} uploadSettings={props.uploadSettings} />
             )}
             {props.activeTab === "deploy" && (
               <DeployTab
