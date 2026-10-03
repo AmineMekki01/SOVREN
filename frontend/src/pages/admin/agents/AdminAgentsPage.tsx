@@ -411,7 +411,7 @@ export default function AdminAgents() {
     setError(null);
     try {
       const {
-        id, slug, created_at, updated_at, is_published, published_at, draft_config,
+        id, slug, created_at, updated_at, updated_by, is_published, published_at, draft_config,
         visibility, allowed_users, beta_users, ...rest
       } = selected;
       await api.updateAgentSetting(selected.slug, rest as any);

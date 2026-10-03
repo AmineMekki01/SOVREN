@@ -103,6 +103,7 @@ async def deploy_agent_template(
         agent_config["allowed_users"] = allowed
 
     agent_row = AgentSettings(**agent_config)
+    agent_row.updated_by = user.email
     db.add(agent_row)
     await db.flush()
     await db.refresh(agent_row)

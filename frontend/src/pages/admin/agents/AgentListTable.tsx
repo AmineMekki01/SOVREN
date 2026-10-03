@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2, Trash2 } from "lucide-react";
 import type { AgentSetting, DbUser } from "@/lib/api";
-import { hasDraftChanges } from "@/pages/admin/agents/agentUtils";
+import { formatDateTime, hasDraftChanges } from "@/pages/admin/agents/agentUtils";
 import Input from "@/components/ui/Input";
 import Select from "@/components/ui/Select";
 import Tag from "@/components/ui/Tag";
@@ -99,6 +99,8 @@ export default function AgentListTable({
             <TH>{t("listTable.colModel")}</TH>
             <TH>{t("listTable.colKnowledge")}</TH>
             <TH>{t("listTable.colTools")}</TH>
+            <TH>{t("listTable.colCreated")}</TH>
+            <TH>{t("listTable.colModified")}</TH>
             <TH>{t("listTable.colPublished")}</TH>
             <TH></TH>
           </THead>
@@ -137,6 +139,15 @@ export default function AgentListTable({
                     {sourceCount > 0 ? t("listTable.sourceCount", { count: sourceCount }) : "—"}
                   </TCell>
                   <TCell className="text-secondary">{a.tools && a.tools.length > 0 ? a.tools.join(", ") : "—"}</TCell>
+                  <TCell className="whitespace-nowrap text-secondary">{formatDateTime(a.created_at)}</TCell>
+                  <TCell className="whitespace-nowrap text-secondary">
+                    <span className="block">{formatDateTime(a.updated_at)}</span>
+                    {a.updated_by && (
+                      <span className="block text-[11px] text-tertiary">
+                        {t("listTable.modifiedBy", { name: formatOwnerLabel(a.updated_by) })}
+                      </span>
+                    )}
+                  </TCell>
                   <TCell>
                     {a.is_published ? (
                       draft ? (
@@ -165,7 +176,7 @@ export default function AgentListTable({
             })}
             {!loading && agents.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-5 py-14 text-center">
+                <td colSpan={9} className="px-5 py-14 text-center">
                   <p className="text-sm font-medium text-secondary">{t("listTable.noAgentsConfigured")}</p>
                   <p className="mt-0.5 text-xs text-tertiary">{t("listTable.createAgentHint")}</p>
                 </td>
@@ -173,7 +184,7 @@ export default function AgentListTable({
             )}
             {!loading && agents.length > 0 && filtered.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-5 py-14 text-center">
+                <td colSpan={9} className="px-5 py-14 text-center">
                   <p className="text-sm text-tertiary">{t("listTable.noMatches")}</p>
                 </td>
               </tr>

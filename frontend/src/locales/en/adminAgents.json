@@ -280,6 +280,7 @@
     "colOwner": "Owner",
     "colCreated": "Created",
     "colModified": "Modified",
+    "modifiedBy": "by {{name}}",
     "colPublished": "Published",
     "colModel": "Model",
     "colKnowledge": "Knowledge",

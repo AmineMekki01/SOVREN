@@ -370,6 +370,7 @@ async def create_agent_setting(
             allowed_users.insert(0, data["created_by"])
         data["allowed_users"] = allowed_users
     row = AgentSettings(**data)
+    row.updated_by = user.email
     db.add(row)
     try:
         await db.commit()
@@ -488,6 +489,7 @@ async def update_agent_setting(
         for key, value in draft_data.items():
             setattr(row, key, value)
 
+    row.updated_by = user.email
     await db.commit()
     await db.refresh(row)
 
@@ -666,6 +668,7 @@ async def save_agent_draft(
         filtered_draft[key] = value
 
     row.draft_config = filtered_draft if filtered_draft else None
+    row.updated_by = user.email
     await db.commit()
     await db.refresh(row)
 
@@ -795,6 +798,7 @@ async def publish_agent(
     await _enforce_sovereignty(db, row.llm_model, row.research_config)
     row.is_published = True
     row.published_at = func.now()
+    row.updated_by = user.email
     await record_audit(
         db, actor_email=user.email, actor_user_id=user.id,
         action="agent.publish", target_type="agent", target_id=slug,
@@ -878,6 +882,7 @@ async def restore_agent_version(
 
     row.published_version_id = new_version.id
     row.draft_config = None
+    row.updated_by = user.email
     await db.commit()
     await db.refresh(row)
 
@@ -902,6 +907,7 @@ async def discard_agent_draft(
     if row is None:
         raise HTTPException(status_code=404, detail="Agent not found")
     row.draft_config = None
+    row.updated_by = user.email
     await db.commit()
     await db.refresh(row)
 

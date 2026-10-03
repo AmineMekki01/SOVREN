@@ -62,6 +62,7 @@ export interface AgentSetting {
   memory_enabled: boolean;
   created_at: string;
   updated_at: string;
+  updated_by?: string | null;
   draft_config: Record<string, unknown> | null;
   is_published: boolean;
   published_at: string | null;

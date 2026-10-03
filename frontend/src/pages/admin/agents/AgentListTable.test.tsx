@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import AgentListTable from "./AgentListTable";
+import { formatDateTime } from "./agentUtils";
 import type { AgentSetting, DbUser } from "@/lib/api";
 
 function makeAgent(overrides: Partial<AgentSetting> = {}): AgentSetting {
@@ -115,6 +116,44 @@ describe("AgentListTable", () => {
     );
 
     expect(screen.getByText("listTable.unassigned")).toBeInTheDocument();
+  });
+
+  it("shows the created and modified dates for each agent", () => {
+    render(
+      <AgentListTable
+        agents={[makeAgent({ created_at: "2026-01-01T00:00:00Z", updated_at: "2026-02-03T04:05:00Z" })]}
+        users={[]}
+        loading={false}
+        selectedSlug={null}
+        onSelect={vi.fn()}
+        onDelete={vi.fn()}
+      />
+    );
+
+    const table = screen.getByRole("table");
+    expect(within(table).getByText("listTable.colCreated")).toBeInTheDocument();
+    expect(within(table).getByText("listTable.colModified")).toBeInTheDocument();
+    expect(within(table).getByText(formatDateTime("2026-01-01T00:00:00Z"))).toBeInTheDocument();
+    expect(within(table).getByText(formatDateTime("2026-02-03T04:05:00Z"))).toBeInTheDocument();
+  });
+
+  it("shows who last modified the agent and hides the byline when unknown", () => {
+    render(
+      <AgentListTable
+        agents={[
+          makeAgent({ slug: "hr", updated_by: "mark@example.com" }),
+          makeAgent({ slug: "sales", name: "Sales", updated_by: null }),
+        ]}
+        users={[]}
+        loading={false}
+        selectedSlug={null}
+        onSelect={vi.fn()}
+        onDelete={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText("listTable.modifiedBy")).toBeInTheDocument();
+    expect(screen.getAllByText("listTable.modifiedBy")).toHaveLength(1);
   });
 
   it("shows 'not published' when the agent has no published version", () => {

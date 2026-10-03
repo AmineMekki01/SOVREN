@@ -89,6 +89,7 @@ class AgentSettingOut(BaseModel):
     memory_enabled: bool = False
     created_at: datetime
     updated_at: datetime
+    updated_by: str | None = None
     draft_config: dict[str, Any] | None = None
     is_published: bool = False
     published_at: datetime | None = None

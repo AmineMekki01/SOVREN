@@ -205,7 +205,7 @@ export function hasDraftChanges(agent: AgentSetting | null): boolean {
 
 function editableAgentFields(agent: AgentSetting): Record<string, unknown> {
   const {
-    id, slug, created_at, updated_at, is_published, published_at, draft_config,
+    id, slug, created_at, updated_at, updated_by, is_published, published_at, draft_config,
     visibility, allowed_users, beta_users, ...rest
   } = agent;
   return rest;

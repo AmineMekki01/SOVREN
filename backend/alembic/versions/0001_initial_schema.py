@@ -187,6 +187,7 @@ def upgrade() -> None:
         sa.Column("research_config", sa.JSON(), nullable=True),
         sa.Column("legal_config", sa.JSON(), nullable=True),
         sa.Column("created_by", sa.String(length=255), nullable=True),
+        sa.Column("updated_by", sa.String(length=255), nullable=True),
         sa.Column("allow_uploads", sa.Boolean(), nullable=False, server_default=sa.true()),
         sa.Column("allowed_users", sa.JSON(), nullable=True, server_default="[]"),
         sa.Column("draft_config", sa.JSON(), nullable=True),

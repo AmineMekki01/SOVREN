@@ -20,6 +20,17 @@ async def _refresh_runtime(request: Request) -> None:
         await runtime.refresh_graph()
 
 
+def _touch_agent(agent: AgentSettings | None, user_email: str) -> None:
+    """Stamp who last changed the agent's effective configuration.
+
+    Skill create/edit/delete/assign calls mutate draft_config or AgentSkill
+    links without going through the settings endpoints, so they stamp the row
+    here. The DB trigger bumps updated_at on the resulting UPDATE.
+    """
+    if agent is not None:
+        agent.updated_by = user_email
+
+
 async def _get_published_skill_ids(db, slug: str) -> list[str]:
     """Get the current published shared skill IDs for an agent."""
     result = await db.execute(
@@ -28,7 +39,7 @@ async def _get_published_skill_ids(db, slug: str) -> list[str]:
     return [str(row[0]) for row in result.all()]
 
 
-async def _save_draft_skill_ids(db, slug: str, skill_ids: list[str]) -> None:
+async def _save_draft_skill_ids(db, slug: str, skill_ids: list[str], user_email: str) -> None:
     """Store skill_ids in draft_config for a published agent."""
     row = await db.scalar(select(AgentSettings).where(AgentSettings.slug == slug))
     if row is None:
@@ -36,6 +47,7 @@ async def _save_draft_skill_ids(db, slug: str, skill_ids: list[str]) -> None:
     draft = dict(row.draft_config or {})
     draft["skill_ids"] = skill_ids
     row.draft_config = draft
+    row.updated_by = user_email
     await db.commit()
 
 
@@ -195,10 +207,12 @@ async def create_agent_skill(user: AIAdminUser, db: DbSession, request: Request,
         }
         draft["skill_creates"] = creates
         agent.draft_config = draft
+        _touch_agent(agent, user.email)
         await db.commit()
         now = datetime.now(timezone.utc)
         return _skill_out_from_body(uuid.UUID(pending_id), creates[pending_id], slug, user.email, now, now)
 
+    _touch_agent(agent, user.email)
     skill = Skill(
         name=body.name,
         description=body.description,
@@ -228,6 +242,7 @@ async def update_agent_skill(user: AIAdminUser, db: DbSession, request: Request,
             creates[sid] = {**creates[sid], **body.model_dump(exclude_unset=True)}
             draft["skill_creates"] = creates
             agent.draft_config = draft
+            _touch_agent(agent, user.email)
             await db.commit()
             now = datetime.now(timezone.utc)
             return _skill_out_from_body(skill_id, creates[sid], slug, user.email, now, now)
@@ -250,12 +265,14 @@ async def update_agent_skill(user: AIAdminUser, db: DbSession, request: Request,
         elif "skill_deletes" in draft:
             del draft["skill_deletes"]
         agent.draft_config = draft
+        _touch_agent(agent, user.email)
         await db.commit()
         return _skill_out_from_body(skill_id, merged, slug, skill.created_by, skill.created_at, datetime.now(timezone.utc))
 
     skill = await db.get(Skill, skill_id)
     if not skill or skill.agent_slug != slug:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Skill not found")
+    _touch_agent(agent, user.email)
     for field, value in body.model_dump(exclude_unset=True).items():
         setattr(skill, field, value)
     await db.commit()
@@ -277,6 +294,7 @@ async def delete_agent_skill(user: AIAdminUser, db: DbSession, request: Request,
             del creates[sid]
             draft["skill_creates"] = creates
             agent.draft_config = draft
+            _touch_agent(agent, user.email)
             await db.commit()
             return
 
@@ -295,12 +313,14 @@ async def delete_agent_skill(user: AIAdminUser, db: DbSession, request: Request,
             deletes.append(sid)
         draft["skill_deletes"] = deletes
         agent.draft_config = draft
+        _touch_agent(agent, user.email)
         await db.commit()
         return
 
     skill = await db.get(Skill, skill_id)
     if not skill or skill.agent_slug != slug:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Skill not found")
+    _touch_agent(agent, user.email)
     await db.delete(skill)
     await db.commit()
     await _refresh_runtime(request)
@@ -322,6 +342,7 @@ async def toggle_agent_skill(user: AIAdminUser, db: DbSession, request: Request,
             creates[sid] = {**creates[sid], "is_enabled": not creates[sid].get("is_enabled", True)}
             draft["skill_creates"] = creates
             agent.draft_config = draft
+            _touch_agent(agent, user.email)
             await db.commit()
             now = datetime.now(timezone.utc)
             return _skill_out_from_body(skill_id, creates[sid], slug, user.email, now, now)
@@ -345,6 +366,7 @@ async def toggle_agent_skill(user: AIAdminUser, db: DbSession, request: Request,
         edits[sid] = merged
         draft["skill_edits"] = edits
         agent.draft_config = draft
+        _touch_agent(agent, user.email)
         await db.commit()
         return _skill_out_from_body(skill_id, merged, slug, skill.created_by, skill.created_at, datetime.now(timezone.utc))
 
@@ -364,6 +386,8 @@ async def toggle_agent_skill(user: AIAdminUser, db: DbSession, request: Request,
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Shared skill not assigned to this agent")
 
     skill.is_enabled = not skill.is_enabled
+    if skill.scope == "agent":
+        _touch_agent(agent, user.email)
     await db.commit()
     await db.refresh(skill)
     _logger.info("SKILL TOGGLE | agent=%s skill=%s scope=%s is_enabled=%s", slug, skill.name, skill.scope, skill.is_enabled)
@@ -389,13 +413,14 @@ async def assign_shared_skill(user: AIAdminUser, db: DbSession, request: Request
         if sid in current:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Skill already assigned")
         new_ids = [*current, sid]
-        await _save_draft_skill_ids(db, slug, new_ids)
+        await _save_draft_skill_ids(db, slug, new_ids, user.email)
     else:
         existing = await db.execute(
             select(AgentSkill).where(AgentSkill.agent_slug == slug, AgentSkill.skill_id == body.skill_id)
         )
         if existing.scalar_one_or_none():
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Skill already assigned")
+        _touch_agent(agent, user.email)
         db.add(AgentSkill(agent_slug=slug, skill_id=body.skill_id))
         await db.commit()
         await _refresh_runtime(request)
@@ -414,7 +439,7 @@ async def unassign_shared_skill(user: AIAdminUser, db: DbSession, request: Reque
         if sid not in current:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Skill not assigned to this agent")
         new_ids = [s for s in current if s != sid]
-        await _save_draft_skill_ids(db, slug, new_ids)
+        await _save_draft_skill_ids(db, slug, new_ids, user.email)
     else:
         result = await db.execute(
             select(AgentSkill).where(AgentSkill.agent_slug == slug, AgentSkill.skill_id == skill_id)
@@ -422,6 +447,7 @@ async def unassign_shared_skill(user: AIAdminUser, db: DbSession, request: Reque
         link = result.scalar_one_or_none()
         if not link:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Skill not assigned to this agent")
+        _touch_agent(agent, user.email)
         await db.delete(link)
         await db.commit()
         await _refresh_runtime(request)
@@ -447,7 +473,7 @@ async def batch_update_agent_skills(
         for skill_id in body.unassign:
             current_set.discard(str(skill_id))
         new_ids = list(current_set)
-        await _save_draft_skill_ids(db, slug, new_ids)
+        await _save_draft_skill_ids(db, slug, new_ids, user.email)
         _logger.info(
             "SKILL BATCH (draft) | agent=%s assigned=%d unassigned=%d",
             slug, len(body.assign), len(body.unassign),
@@ -468,6 +494,7 @@ async def batch_update_agent_skills(
             if link:
                 await db.delete(link)
 
+        _touch_agent(agent, user.email)
         await db.commit()
         _logger.info(
             "SKILL BATCH | agent=%s assigned=%d unassigned=%d",
