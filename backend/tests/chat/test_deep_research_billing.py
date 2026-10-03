@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.domains.agents.deep_research import DeepResearchConfig
+from app.domains.agents.specialties.deep_research import DeepResearchConfig
 from app.domains.chat.routers import ws as chat_ws
 
 

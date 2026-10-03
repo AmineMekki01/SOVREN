@@ -226,7 +226,7 @@ async def test_agent_graph_is_built_per_tenant(pg_engine, pg_session_factory, mo
     theirs.
     """
     from app.core.tenant_context import reset_current_tenant, set_current_tenant
-    from app.domains.agents.runtime import AgentRuntime
+    from app.domains.agents.runtime.loader import AgentRuntime
 
     tid_a, tid_b, _, _ = await _seed_two_tenants(pg_engine)
     async with pg_engine.begin() as conn:

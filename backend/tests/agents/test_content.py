@@ -1,6 +1,6 @@
 import json
 
-from app.domains.agents.content import as_text, strip_json_fence
+from app.domains.agents.graph.content import as_text, strip_json_fence
 
 
 def test_plain_string_passes_through():

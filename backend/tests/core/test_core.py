@@ -177,7 +177,7 @@ def test_json_formatter_extra_fields():
 
     formatter = JsonFormatter()
     record = _logging.LogRecord(
-        name="app.domains.agents.graph",
+        name="app.domains.agents.graph.builder",
         level=_logging.WARNING,
         pathname="graph.py",
         lineno=100,

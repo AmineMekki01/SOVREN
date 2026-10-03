@@ -4,12 +4,12 @@ as opposed to the CRUD router tested in test_agent_workflows.py."""
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from app.domains.agents.catalogue import DEFAULT_MODEL
-from app.domains.agents import workflows as workflows_module
+from app.domains.agents.runtime.catalogue import DEFAULT_MODEL
+from app.domains.agents.workflows import engine as workflows_module
 
 
 def _spec(slug: str, tools=None):
-    from app.domains.agents.graph import AgentSpec
+    from app.domains.agents.graph.builder import AgentSpec
 
     return AgentSpec(
         slug=slug, name=slug, description=f"{slug} test agent", system_prompt=f"You are {slug}.",
@@ -24,7 +24,7 @@ def _abnormal(step_trace):
 
 @pytest.mark.asyncio
 async def test_execute_workflow_runs_a_catalog_tool_node_with_mapped_input():
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     fake_tool = MagicMock()
     fake_tool.description = "Look up information."
@@ -50,7 +50,7 @@ async def test_execute_workflow_runs_a_catalog_tool_node_with_mapped_input():
         },
     }
 
-    with patch.dict("app.domains.agents.tool_registry.TOOL_REGISTRY", {"web_search": fake_tool}):
+    with patch.dict("app.domains.agents.tools.registry.TOOL_REGISTRY", {"web_search": fake_tool}):
         result = await _execute_workflow(workflow_def, "hello", registry, settings_map)
 
     assert result.output == "ok"
@@ -59,7 +59,7 @@ async def test_execute_workflow_runs_a_catalog_tool_node_with_mapped_input():
 
 @pytest.mark.asyncio
 async def test_tool_node_accepts_literal_and_template_input_values():
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     fake_tool = MagicMock()
     fake_tool.description = "Send email."
@@ -94,7 +94,7 @@ async def test_tool_node_accepts_literal_and_template_input_values():
         },
     }
 
-    with patch.dict("app.domains.agents.tool_registry.TOOL_REGISTRY", {"send_email": fake_tool}):
+    with patch.dict("app.domains.agents.tools.registry.TOOL_REGISTRY", {"send_email": fake_tool}):
         result = await _execute_workflow(workflow_def, "hello", registry, settings_map)
 
     fake_tool.ainvoke.assert_awaited_once_with({
@@ -107,7 +107,7 @@ async def test_tool_node_accepts_literal_and_template_input_values():
 
 @pytest.mark.asyncio
 async def test_execute_workflow_runs_a_two_step_chain_and_renders_output():
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = {
         "enabled": True,
@@ -125,7 +125,7 @@ async def test_execute_workflow_runs_a_two_step_chain_and_renders_output():
     settings_map = {"a": {}, "b": {}}
 
     fake_final_state = {"response_text": "final answer"}
-    with patch("app.domains.agents.graph.build_graph") as mock_build:
+    with patch("app.domains.agents.graph.builder.build_graph") as mock_build:
         mock_graph = AsyncMock()
         mock_graph.ainvoke.return_value = fake_final_state
         mock_build.return_value = mock_graph
@@ -155,7 +155,7 @@ async def test_execute_workflow_passes_user_id_and_conversation_id_into_agent_st
     from app.core.execution_context import (
         ExecutionContext, reset_execution_context, set_execution_context,
     )
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = {
         "nodes": [
@@ -169,7 +169,7 @@ async def test_execute_workflow_passes_user_id_and_conversation_id_into_agent_st
     settings_map = {"a": {}}
 
     fake_final_state = {"response_text": "final answer"}
-    with patch("app.domains.agents.graph.build_graph") as mock_build:
+    with patch("app.domains.agents.graph.builder.build_graph") as mock_build:
         mock_graph = AsyncMock()
         mock_graph.ainvoke.return_value = fake_final_state
         mock_build.return_value = mock_graph
@@ -194,7 +194,7 @@ async def test_input_steps_trace_shows_the_seeded_values_not_a_blank():
     with {} right after the Input node's own trace entry was built. The
     trace's "input" step showed a blank output with no way to see what was
     actually passed in."""
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = {
         "nodes": [
@@ -211,7 +211,7 @@ async def test_input_steps_trace_shows_the_seeded_values_not_a_blank():
     async def fake_ainvoke(state, **kwargs):
         return {"response_text": "done"}
 
-    with patch("app.domains.agents.graph.build_graph") as mock_build:
+    with patch("app.domains.agents.graph.builder.build_graph") as mock_build:
         mock_graph = AsyncMock()
         mock_graph.ainvoke = fake_ainvoke
         mock_build.return_value = mock_graph
@@ -226,7 +226,7 @@ async def test_input_steps_trace_shows_the_seeded_values_not_a_blank():
 @pytest.mark.asyncio
 async def test_input_reference_from_a_later_level_node_still_resolves():
     """Test that input references from later level nodes still resolve"""
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = {
         "nodes": [
@@ -248,7 +248,7 @@ async def test_input_reference_from_a_later_level_node_still_resolves():
             seen_prompts.append(prompt)
         return {"response_text": "done"}
 
-    with patch("app.domains.agents.graph.build_graph") as mock_build:
+    with patch("app.domains.agents.graph.builder.build_graph") as mock_build:
         mock_graph = AsyncMock()
         mock_graph.ainvoke = fake_ainvoke
         mock_build.return_value = mock_graph
@@ -263,7 +263,7 @@ async def test_input_reference_from_a_later_level_node_still_resolves():
 @pytest.mark.asyncio
 async def test_instructions_field_renders_variable_placeholders():
     """Test that instructions field renders variable placeholders"""
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = {
         "enabled": True,
@@ -281,7 +281,7 @@ async def test_instructions_field_renders_variable_placeholders():
     settings_map = {"a": {}, "b": {}}
 
     fake_final_state = {"response_text": "final answer"}
-    with patch("app.domains.agents.graph.build_graph") as mock_build:
+    with patch("app.domains.agents.graph.builder.build_graph") as mock_build:
         mock_graph = AsyncMock()
         mock_graph.ainvoke.return_value = fake_final_state
         mock_build.return_value = mock_graph
@@ -302,7 +302,7 @@ async def test_step_trace_output_is_always_a_string_even_for_numeric_step_output
     HTTP step extracting a price) crashed the whole test-run endpoint with a
     500 at response-model validation, after every step had already run and
     been billed."""
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = {
         "enabled": True,
@@ -326,7 +326,7 @@ async def test_step_trace_output_is_always_a_string_even_for_numeric_step_output
 
 @pytest.mark.asyncio
 async def test_execute_workflow_runs_independent_nodes_in_parallel():
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = {
         "enabled": True, "input_schema": [{"name": "query"}],
@@ -342,7 +342,7 @@ async def test_execute_workflow_runs_independent_nodes_in_parallel():
     registry = {"a": _spec("a"), "b": _spec("b"), "c": _spec("c")}
     settings_map = {"a": {}, "b": {}, "c": {}}
 
-    with patch("app.domains.agents.graph.build_graph") as mock_build:
+    with patch("app.domains.agents.graph.builder.build_graph") as mock_build:
         mock_graph = AsyncMock()
         mock_graph.ainvoke.return_value = {"response_text": "done"}
         mock_build.return_value = mock_graph
@@ -357,7 +357,7 @@ async def test_execute_workflow_runs_independent_nodes_in_parallel():
 
 @pytest.mark.asyncio
 async def test_execute_workflow_raises_on_cycle():
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = {
         "enabled": True, "input_schema": [{"name": "query"}],
@@ -376,7 +376,7 @@ async def test_workflow_step_invokes_sub_agent_with_forced_agent_and_no_persiste
     with checkpointer=None (ephemeral, no cross-turn memory bleed) and
     workflows={} (no recursive workflow triggering), using forced_agent to
     reach the target agent's real node directly."""
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = {
         "enabled": True, "input_schema": [{"name": "query"}],
@@ -385,7 +385,7 @@ async def test_workflow_step_invokes_sub_agent_with_forced_agent_and_no_persiste
     }
     registry = {"a": _spec("a")}
 
-    with patch("app.domains.agents.graph.build_graph") as mock_build:
+    with patch("app.domains.agents.graph.builder.build_graph") as mock_build:
         mock_graph = AsyncMock()
         mock_graph.ainvoke.return_value = {"response_text": "ok"}
         mock_build.return_value = mock_graph
@@ -400,7 +400,7 @@ async def test_workflow_step_invokes_sub_agent_with_forced_agent_and_no_persiste
 
 @pytest.mark.asyncio
 async def test_unsatisfied_condition_skips_the_node_and_records_a_reason():
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = {
         "enabled": True, "input_schema": [{"name": "query"}],
@@ -416,7 +416,7 @@ async def test_unsatisfied_condition_skips_the_node_and_records_a_reason():
     }
     registry = {"a": _spec("a"), "b": _spec("b")}
 
-    with patch("app.domains.agents.graph.build_graph") as mock_build:
+    with patch("app.domains.agents.graph.builder.build_graph") as mock_build:
         mock_graph = AsyncMock()
         mock_graph.ainvoke.return_value = {"response_text": "rejected"}
         mock_build.return_value = mock_graph
@@ -436,7 +436,7 @@ async def test_unsatisfied_condition_skips_the_node_and_records_a_reason():
 
 @pytest.mark.asyncio
 async def test_satisfied_condition_runs_the_node():
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = {
         "enabled": True, "input_schema": [{"name": "query"}],
@@ -452,7 +452,7 @@ async def test_satisfied_condition_runs_the_node():
     }
     registry = {"a": _spec("a"), "b": _spec("b")}
 
-    with patch("app.domains.agents.graph.build_graph") as mock_build:
+    with patch("app.domains.agents.graph.builder.build_graph") as mock_build:
         mock_graph = AsyncMock()
         mock_graph.ainvoke.return_value = {"response_text": "approved by manager"}
         mock_build.return_value = mock_graph
@@ -466,7 +466,7 @@ async def test_satisfied_condition_runs_the_node():
 
 @pytest.mark.asyncio
 async def test_skip_cascades_to_a_node_only_reachable_through_a_skipped_node():
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = {
         "enabled": True, "input_schema": [{"name": "query"}],
@@ -483,7 +483,7 @@ async def test_skip_cascades_to_a_node_only_reachable_through_a_skipped_node():
     }
     registry = {"a": _spec("a"), "b": _spec("b"), "c": _spec("c")}
 
-    with patch("app.domains.agents.graph.build_graph") as mock_build:
+    with patch("app.domains.agents.graph.builder.build_graph") as mock_build:
         mock_graph = AsyncMock()
         mock_graph.ainvoke.return_value = {"response_text": "rejected"}
         mock_build.return_value = mock_graph
@@ -502,7 +502,7 @@ async def test_skip_cascades_to_a_node_only_reachable_through_a_skipped_node():
 
 @pytest.mark.asyncio
 async def test_merge_node_runs_if_any_incoming_edge_is_satisfied():
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = {
         "enabled": True, "input_schema": [{"name": "query"}],
@@ -519,7 +519,7 @@ async def test_merge_node_runs_if_any_incoming_edge_is_satisfied():
     }
     registry = {"a": _spec("a"), "b": _spec("b"), "c": _spec("c")}
 
-    with patch("app.domains.agents.graph.build_graph") as mock_build:
+    with patch("app.domains.agents.graph.builder.build_graph") as mock_build:
         mock_graph = AsyncMock()
         mock_graph.ainvoke.return_value = {"response_text": "rejected"}
         mock_build.return_value = mock_graph
@@ -533,7 +533,7 @@ async def test_merge_node_runs_if_any_incoming_edge_is_satisfied():
 
 @pytest.mark.asyncio
 async def test_a_failing_step_is_isolated_and_recorded_without_killing_siblings():
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = {
         "enabled": True, "input_schema": [{"name": "query"}],
@@ -551,7 +551,7 @@ async def test_a_failing_step_is_isolated_and_recorded_without_killing_siblings(
             raise RuntimeError("boom")
         return {"response_text": "b ran fine"}
 
-    with patch("app.domains.agents.graph.build_graph") as mock_build:
+    with patch("app.domains.agents.graph.builder.build_graph") as mock_build:
         mock_graph = AsyncMock()
         mock_graph.ainvoke.side_effect = _ainvoke
         mock_build.return_value = mock_graph
@@ -570,7 +570,7 @@ async def test_a_failing_step_is_isolated_and_recorded_without_killing_siblings(
 
 @pytest.mark.asyncio
 async def test_a_downstream_conditional_edge_from_a_failed_step_is_treated_as_unsatisfied():
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = {
         "enabled": True, "input_schema": [{"name": "query"}],
@@ -586,7 +586,7 @@ async def test_a_downstream_conditional_edge_from_a_failed_step_is_treated_as_un
     }
     registry = {"a": _spec("a"), "b": _spec("b")}
 
-    with patch("app.domains.agents.graph.build_graph") as mock_build:
+    with patch("app.domains.agents.graph.builder.build_graph") as mock_build:
         mock_graph = AsyncMock()
         mock_graph.ainvoke.side_effect = RuntimeError("boom")
         mock_build.return_value = mock_graph
@@ -601,7 +601,7 @@ async def test_a_downstream_conditional_edge_from_a_failed_step_is_treated_as_un
 
 @pytest.mark.asyncio
 async def test_input_values_seed_variables_directly_when_provided():
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = {
         "enabled": True, "input_schema": [{"name": "topic"}, {"name": "tone"}],
@@ -611,7 +611,7 @@ async def test_input_values_seed_variables_directly_when_provided():
     }
     registry = {"a": _spec("a")}
 
-    with patch("app.domains.agents.graph.build_graph") as mock_build:
+    with patch("app.domains.agents.graph.builder.build_graph") as mock_build:
         mock_graph = AsyncMock()
         mock_graph.ainvoke.return_value = {"response_text": "done"}
         mock_build.return_value = mock_graph
@@ -655,7 +655,7 @@ def _mock_http_client(body: bytes):
 
 @pytest.mark.asyncio
 async def test_execute_workflow_mixes_agent_http_and_transform_steps():
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = {
         "enabled": True, "input_schema": [{"name": "order_id"}],
@@ -683,8 +683,8 @@ async def test_execute_workflow_mixes_agent_http_and_transform_steps():
 
     mock_client = _mock_http_client(b'{"status": "shipped"}')
 
-    with patch("app.domains.agents.workflows.httpx.AsyncClient", return_value=mock_client), \
-         patch("app.domains.agents.graph.build_graph") as mock_build:
+    with patch("app.domains.agents.workflows.engine.httpx.AsyncClient", return_value=mock_client), \
+         patch("app.domains.agents.graph.builder.build_graph") as mock_build:
         mock_graph = AsyncMock()
         mock_graph.ainvoke.return_value = {"response_text": "Order shipped notification sent"}
         mock_build.return_value = mock_graph
@@ -706,7 +706,7 @@ async def test_execute_workflow_mixes_agent_http_and_transform_steps():
 
 @pytest.mark.asyncio
 async def test_execute_workflow_isolates_a_failing_http_step():
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = {
         "enabled": True, "input_schema": [],
@@ -725,7 +725,7 @@ async def test_execute_workflow_isolates_a_failing_http_step():
     registry = {"a": _spec("a")}
     settings_map = {"a": {}}
 
-    with patch("app.domains.agents.graph.build_graph") as mock_build:
+    with patch("app.domains.agents.graph.builder.build_graph") as mock_build:
         mock_graph = AsyncMock()
         mock_graph.ainvoke.return_value = {"response_text": "sibling ran fine"}
         mock_build.return_value = mock_graph
@@ -743,7 +743,7 @@ async def test_execute_workflow_isolates_a_failing_http_step():
 
 @pytest.mark.asyncio
 async def test_execute_workflow_conditional_edge_from_an_http_step_output():
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = {
         "enabled": True, "input_schema": [],
@@ -768,8 +768,8 @@ async def test_execute_workflow_conditional_edge_from_an_http_step_output():
 
     mock_client = _mock_http_client(b'{"status": "pending"}')
 
-    with patch("app.domains.agents.workflows.httpx.AsyncClient", return_value=mock_client), \
-         patch("app.domains.agents.graph.build_graph") as mock_build:
+    with patch("app.domains.agents.workflows.engine.httpx.AsyncClient", return_value=mock_client), \
+         patch("app.domains.agents.graph.builder.build_graph") as mock_build:
         mock_graph = AsyncMock()
         mock_build.return_value = mock_graph
 
@@ -783,7 +783,7 @@ async def test_execute_workflow_conditional_edge_from_an_http_step_output():
 
 @pytest.mark.asyncio
 async def test_persist_workflow_run_result_updates_the_row(monkeypatch, session_factory):
-    from app.domains.agents.workflows import _persist_workflow_run_result
+    from app.domains.agents.workflows.engine import _persist_workflow_run_result
     from app.models import AgentSettings, AgentWorkflow
 
     monkeypatch.setattr("app.db.session.async_session_factory", session_factory)
@@ -806,7 +806,7 @@ async def test_persist_workflow_run_result_updates_the_row(monkeypatch, session_
 
 @pytest.mark.asyncio
 async def test_persist_workflow_run_result_is_a_noop_when_no_workflow_row_exists(monkeypatch, session_factory):
-    from app.domains.agents.workflows import _persist_workflow_run_result
+    from app.domains.agents.workflows.engine import _persist_workflow_run_result
 
     monkeypatch.setattr("app.db.session.async_session_factory", session_factory)
 
@@ -816,7 +816,7 @@ async def test_persist_workflow_run_result_is_a_noop_when_no_workflow_row_exists
 
 @pytest.mark.asyncio
 async def test_persist_workflow_run_result_only_updates_the_matching_slug(monkeypatch, session_factory):
-    from app.domains.agents.workflows import _persist_workflow_run_result
+    from app.domains.agents.workflows.engine import _persist_workflow_run_result
     from app.models import AgentSettings, AgentWorkflow
 
     monkeypatch.setattr("app.db.session.async_session_factory", session_factory)
@@ -841,7 +841,7 @@ async def test_persist_workflow_run_result_only_updates_the_matching_slug(monkey
 
 @pytest.mark.asyncio
 async def test_synthesize_input_output_nodes_upgrades_a_legacy_definition():
-    from app.domains.agents.workflows import _synthesize_input_output_nodes
+    from app.domains.agents.workflows.engine import _synthesize_input_output_nodes
 
     workflow_def = {
         "input_schema": [{"name": "employee_id", "description": "numeric id"}],
@@ -871,7 +871,7 @@ async def test_synthesize_input_output_nodes_upgrades_a_legacy_definition():
 
 @pytest.mark.asyncio
 async def test_synthesize_input_output_nodes_composes_a_multi_ref_legacy_template():
-    from app.domains.agents.workflows import _synthesize_input_output_nodes
+    from app.domains.agents.workflows.engine import _synthesize_input_output_nodes
 
     workflow_def = {
         "input_schema": [],
@@ -901,7 +901,7 @@ async def test_synthesize_input_output_nodes_composes_a_multi_ref_legacy_templat
 
 @pytest.mark.asyncio
 async def test_synthesize_input_output_nodes_is_a_no_op_on_the_new_shape():
-    from app.domains.agents.workflows import _synthesize_input_output_nodes
+    from app.domains.agents.workflows.engine import _synthesize_input_output_nodes
 
     workflow_def = {
         "nodes": [
@@ -915,7 +915,7 @@ async def test_synthesize_input_output_nodes_is_a_no_op_on_the_new_shape():
 
 @pytest.mark.asyncio
 async def test_execute_workflow_output_node_resolves_its_source_reference():
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = {
         "nodes": [
@@ -930,7 +930,7 @@ async def test_execute_workflow_output_node_resolves_its_source_reference():
     settings_map = {"a": {}}
 
     fake_final_state = {"response_text": "step one result"}
-    with patch("app.domains.agents.graph.build_graph") as mock_build:
+    with patch("app.domains.agents.graph.builder.build_graph") as mock_build:
         mock_graph = AsyncMock()
         mock_graph.ainvoke.return_value = fake_final_state
         mock_build.return_value = mock_graph
@@ -946,7 +946,7 @@ async def test_execute_workflow_output_node_resolves_its_source_reference():
 
 @pytest.mark.asyncio
 async def test_execute_workflow_summarize_node_calls_the_internal_model():
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = {
         "nodes": [
@@ -967,9 +967,9 @@ async def test_execute_workflow_summarize_node_calls_the_internal_model():
 
     fake_final_state = {"response_text": "step one result"}
     fake_summary_response = AsyncMock(return_value=type("R", (), {"content": "a tidy summary"})())
-    with patch("app.domains.agents.graph.build_graph") as mock_build, \
-         patch("app.domains.agents.workflows.resolve_internal_model", new=AsyncMock(return_value="test-model")), \
-         patch("app.domains.agents.workflows.get_chat_model") as mock_get_chat_model:
+    with patch("app.domains.agents.graph.builder.build_graph") as mock_build, \
+         patch("app.domains.agents.workflows.engine.resolve_internal_model", new=AsyncMock(return_value="test-model")), \
+         patch("app.domains.agents.workflows.engine.get_chat_model") as mock_get_chat_model:
         mock_graph = AsyncMock()
         mock_graph.ainvoke.return_value = fake_final_state
         mock_build.return_value = mock_graph
@@ -989,7 +989,7 @@ async def test_execute_workflow_summarize_node_calls_the_internal_model():
 
 @pytest.mark.asyncio
 async def test_execute_workflow_summarize_node_failure_is_isolated():
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = {
         "nodes": [
@@ -1008,9 +1008,9 @@ async def test_execute_workflow_summarize_node_failure_is_isolated():
     settings_map = {"a": {}}
 
     fake_final_state = {"response_text": "step one result"}
-    with patch("app.domains.agents.graph.build_graph") as mock_build, \
-         patch("app.domains.agents.workflows.resolve_internal_model", new=AsyncMock(return_value="test-model")), \
-         patch("app.domains.agents.workflows.get_chat_model") as mock_get_chat_model:
+    with patch("app.domains.agents.graph.builder.build_graph") as mock_build, \
+         patch("app.domains.agents.workflows.engine.resolve_internal_model", new=AsyncMock(return_value="test-model")), \
+         patch("app.domains.agents.workflows.engine.get_chat_model") as mock_get_chat_model:
         mock_graph = AsyncMock()
         mock_graph.ainvoke.return_value = fake_final_state
         mock_build.return_value = mock_graph
@@ -1040,7 +1040,7 @@ async def test_execute_summarize_step_records_token_usage_when_a_workflow_is_run
     from app.core.execution_context import (
         ExecutionContext, reset_execution_context, set_execution_context,
     )
-    from app.domains.agents.workflows import _execute_summarize_step
+    from app.domains.agents.workflows.engine import _execute_summarize_step
 
     node_def = {"summarize_config": {"instructions": "Summarize: {{step_1.out1}}"}}
     variables = {"step_1": {"out1": "step one result"}}
@@ -1050,8 +1050,8 @@ async def test_execute_summarize_step_records_token_usage_when_a_workflow_is_run
         content="a tidy summary", usage_metadata={"input_tokens": 40, "output_tokens": 8},
     ))
     record_usage = AsyncMock()
-    with patch("app.domains.agents.workflows.resolve_internal_model", new=AsyncMock(return_value="test-model")), \
-         patch("app.domains.agents.workflows.get_chat_model", return_value=mock_llm), \
+    with patch("app.domains.agents.workflows.engine.resolve_internal_model", new=AsyncMock(return_value="test-model")), \
+         patch("app.domains.agents.workflows.engine.get_chat_model", return_value=mock_llm), \
          patch("app.domains.usage.services.token_tracker.record_usage", record_usage):
         token = set_execution_context(ExecutionContext(user_id="user-1", conversation_id="conv-1", agent_slug="hr"))
         try:
@@ -1071,7 +1071,7 @@ async def test_jinja_template_to_jmespath_round_trips_through_a_transform_node()
     """The migration-synthesized transform node's JMESPath expression must
     actually reconstruct the original template's text when executed, not
     just look plausible."""
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = {
         "nodes": [
@@ -1089,7 +1089,7 @@ async def test_jinja_template_to_jmespath_round_trips_through_a_transform_node()
         agent = state["forced_agent"]
         return {"response_text": "hr steps" if agent == "x" else "it steps"}
 
-    with patch("app.domains.agents.graph.build_graph") as mock_build:
+    with patch("app.domains.agents.graph.builder.build_graph") as mock_build:
         mock_graph = AsyncMock()
         mock_graph.ainvoke = fake_ainvoke
         mock_build.return_value = mock_graph
@@ -1114,7 +1114,7 @@ async def test_jinja_template_to_jmespath_tolerates_a_skipped_reference():
     workflow's entire final answer on every run where the branch didn't
     fire, with no visible error anywhere the LLM-facing tool result
     surfaces."""
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = {
         "nodes": [
@@ -1133,7 +1133,7 @@ async def test_jinja_template_to_jmespath_tolerates_a_skipped_reference():
     async def fake_ainvoke(state, **kwargs):
         return {"response_text": "hr steps, no finance needed"}
 
-    with patch("app.domains.agents.graph.build_graph") as mock_build:
+    with patch("app.domains.agents.graph.builder.build_graph") as mock_build:
         mock_graph = AsyncMock()
         mock_graph.ainvoke = fake_ainvoke
         mock_build.return_value = mock_graph
@@ -1155,7 +1155,7 @@ async def test_agent_declared_output_is_reachable_by_name_in_text_mode():
     the way http/transform outputs are -- so referencing "step_1.summary"
     from elsewhere silently resolved empty even though the (aliased) value
     existed."""
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = {
         "enabled": True,
@@ -1169,7 +1169,7 @@ async def test_agent_declared_output_is_reachable_by_name_in_text_mode():
     registry = {"a": _spec("a")}
     settings_map = {"a": {}}
 
-    with patch("app.domains.agents.graph.build_graph") as mock_build:
+    with patch("app.domains.agents.graph.builder.build_graph") as mock_build:
         mock_graph = AsyncMock()
         mock_graph.ainvoke.return_value = {"response_text": "the final answer"}
         mock_build.return_value = mock_graph
@@ -1185,7 +1185,7 @@ async def test_agent_json_response_format_extracts_independent_outputs():
     """response_format=json gives each declared output a real,
     independently-extracted value -- unlike the default text mode, where
     every declared output aliases the identical raw response."""
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = {
         "enabled": True,
@@ -1200,7 +1200,7 @@ async def test_agent_json_response_format_extracts_independent_outputs():
     registry = {"a": _spec("a")}
     settings_map = {"a": {}}
 
-    with patch("app.domains.agents.graph.build_graph") as mock_build:
+    with patch("app.domains.agents.graph.builder.build_graph") as mock_build:
         mock_graph = AsyncMock()
         mock_graph.ainvoke.return_value = {"response_text": '{"summary": "all good", "risk_level": "low"}'}
         mock_build.return_value = mock_graph
@@ -1217,7 +1217,7 @@ async def test_agent_json_response_format_extracts_independent_outputs():
 
 @pytest.mark.asyncio
 async def test_agent_json_response_format_uses_a_declared_outputs_custom_path():
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = {
         "enabled": True,
@@ -1232,7 +1232,7 @@ async def test_agent_json_response_format_uses_a_declared_outputs_custom_path():
     registry = {"a": _spec("a")}
     settings_map = {"a": {}}
 
-    with patch("app.domains.agents.graph.build_graph") as mock_build:
+    with patch("app.domains.agents.graph.builder.build_graph") as mock_build:
         mock_graph = AsyncMock()
         mock_graph.ainvoke.return_value = {"response_text": '{"risk": {"level": "high"}}'}
         mock_build.return_value = mock_graph
@@ -1248,7 +1248,7 @@ async def test_agent_json_response_format_tolerates_a_json_code_fence():
     """Some models wrap "return ONLY JSON" responses in a ```json fence
     despite being told not to -- strip_json_fence must be applied before
     parsing, the same as the internal-model JSON call sites already do."""
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = {
         "enabled": True,
@@ -1263,7 +1263,7 @@ async def test_agent_json_response_format_tolerates_a_json_code_fence():
     registry = {"a": _spec("a")}
     settings_map = {"a": {}}
 
-    with patch("app.domains.agents.graph.build_graph") as mock_build:
+    with patch("app.domains.agents.graph.builder.build_graph") as mock_build:
         mock_graph = AsyncMock()
         mock_graph.ainvoke.return_value = {"response_text": '```json\n{"summary": "fenced"}\n```'}
         mock_build.return_value = mock_graph
@@ -1276,7 +1276,7 @@ async def test_agent_json_response_format_tolerates_a_json_code_fence():
 
 @pytest.mark.asyncio
 async def test_agent_json_response_format_fails_the_step_on_unparseable_json():
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = {
         "enabled": True,
@@ -1291,7 +1291,7 @@ async def test_agent_json_response_format_fails_the_step_on_unparseable_json():
     registry = {"a": _spec("a")}
     settings_map = {"a": {}}
 
-    with patch("app.domains.agents.graph.build_graph") as mock_build:
+    with patch("app.domains.agents.graph.builder.build_graph") as mock_build:
         mock_graph = AsyncMock()
         mock_graph.ainvoke.return_value = {"response_text": "not json at all"}
         mock_build.return_value = mock_graph
@@ -1305,7 +1305,7 @@ async def test_agent_json_response_format_fails_the_step_on_unparseable_json():
 
 @pytest.mark.asyncio
 async def test_agent_json_response_format_tolerates_one_missing_field_among_several():
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = {
         "enabled": True,
@@ -1320,7 +1320,7 @@ async def test_agent_json_response_format_tolerates_one_missing_field_among_seve
     registry = {"a": _spec("a")}
     settings_map = {"a": {}}
 
-    with patch("app.domains.agents.graph.build_graph") as mock_build:
+    with patch("app.domains.agents.graph.builder.build_graph") as mock_build:
         mock_graph = AsyncMock()
         mock_graph.ainvoke.return_value = {"response_text": '{"summary": "all good"}'}
         mock_build.return_value = mock_graph
@@ -1352,7 +1352,7 @@ def _ask_user_workflow():
 
 @pytest.mark.asyncio
 async def test_execute_workflow_pauses_on_unanswered_ask_user_node():
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     result = await _execute_workflow(
         workflow_def=_ask_user_workflow(), user_message="hi", registry={}, settings_map={},
@@ -1365,7 +1365,7 @@ async def test_execute_workflow_pauses_on_unanswered_ask_user_node():
 
 @pytest.mark.asyncio
 async def test_execute_workflow_resumes_and_completes_with_the_answer():
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     paused = await _execute_workflow(
         workflow_def=_ask_user_workflow(), user_message="hi", registry={}, settings_map={},
@@ -1410,7 +1410,7 @@ def _two_branch_ask_user_workflow():
 
 @pytest.mark.asyncio
 async def test_two_ask_user_nodes_in_one_level_pause_on_the_first_by_id_order():
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     result = await _execute_workflow(
         workflow_def=_two_branch_ask_user_workflow(), user_message="", registry={}, settings_map={},
@@ -1421,7 +1421,7 @@ async def test_two_ask_user_nodes_in_one_level_pause_on_the_first_by_id_order():
 
 @pytest.mark.asyncio
 async def test_resuming_the_first_pauses_again_on_the_second_not_re_asking_the_first():
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     first_pause = await _execute_workflow(
         workflow_def=_two_branch_ask_user_workflow(), user_message="", registry={}, settings_map={},
@@ -1492,7 +1492,7 @@ class _FakePausedRun:
 
 @pytest.mark.asyncio
 async def test_resume_workflow_run_injects_the_answer_and_completes():
-    from app.domains.agents.workflows import resume_workflow_run
+    from app.domains.agents.workflows.engine import resume_workflow_run
 
     paused_run = _FakePausedRun(
         variables={"input": {}},
@@ -1510,7 +1510,7 @@ async def test_resume_workflow_run_injects_the_answer_and_completes():
 
 @pytest.mark.asyncio
 async def test_resume_workflow_run_can_pause_again_on_a_second_ask_user_node():
-    from app.domains.agents.workflows import resume_workflow_run
+    from app.domains.agents.workflows.engine import resume_workflow_run
 
     paused_run = _FakePausedRun(
         variables={"input": {}},
@@ -1558,7 +1558,7 @@ def _pending_question_artifact(node_id: str = "ask_office"):
 async def test_create_pending_question_records_persists_message_and_paused_run(monkeypatch, session_factory):
     from sqlalchemy import select
 
-    from app.domains.agents.workflows import _create_pending_question_records
+    from app.domains.agents.workflows.engine import _create_pending_question_records
     from app.models import Message, WorkflowPausedRun
 
     monkeypatch.setattr("app.db.session.async_session_factory", session_factory)
@@ -1588,7 +1588,7 @@ async def test_create_pending_question_records_backs_off_instead_of_crashing_on_
     constraint. The second call must back off gracefully instead."""
     from sqlalchemy import select
 
-    from app.domains.agents.workflows import _create_pending_question_records
+    from app.domains.agents.workflows.engine import _create_pending_question_records
     from app.models import WorkflowPausedRun
 
     monkeypatch.setattr("app.db.session.async_session_factory", session_factory)
@@ -1653,7 +1653,7 @@ _EMAIL_SETTINGS = {
 
 @pytest.mark.asyncio
 async def test_email_approval_workflow_pauses_with_a_templated_question():
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     result = await _execute_workflow(
         _email_approval_workflow(), "", {"a": _spec("a")}, _EMAIL_SETTINGS, input_values=_EMAIL_INPUT,
@@ -1667,7 +1667,7 @@ async def test_email_approval_workflow_pauses_with_a_templated_question():
 
 @pytest.mark.asyncio
 async def test_email_approval_workflow_cancel_skips_the_send_node():
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = _email_approval_workflow()
     paused = await _execute_workflow(
@@ -1678,7 +1678,7 @@ async def test_email_approval_workflow_cancel_skips_the_send_node():
 
     fake_tool = MagicMock()
     fake_tool.ainvoke = AsyncMock(return_value='{"sent": true}')
-    with patch.dict("app.domains.agents.tool_registry.TOOL_REGISTRY", {"send_email": fake_tool}):
+    with patch.dict("app.domains.agents.tools.registry.TOOL_REGISTRY", {"send_email": fake_tool}):
         final = await _execute_workflow(
             workflow_def, "", {"a": _spec("a")}, _EMAIL_SETTINGS,
             resume_variables=variables, resume_skipped=set(paused.skipped_node_ids or []),
@@ -1691,7 +1691,7 @@ async def test_email_approval_workflow_cancel_skips_the_send_node():
 
 @pytest.mark.asyncio
 async def test_email_approval_workflow_send_invokes_the_tool_with_mapped_args():
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = _email_approval_workflow()
     paused = await _execute_workflow(
@@ -1703,7 +1703,7 @@ async def test_email_approval_workflow_send_invokes_the_tool_with_mapped_args():
     fake_tool = MagicMock()
     fake_tool.description = "Send an email."
     fake_tool.ainvoke = AsyncMock(return_value='{"sent": true}')
-    with patch.dict("app.domains.agents.tool_registry.TOOL_REGISTRY", {"send_email": fake_tool}):
+    with patch.dict("app.domains.agents.tools.registry.TOOL_REGISTRY", {"send_email": fake_tool}):
         final = await _execute_workflow(
             workflow_def, "", {"a": _spec("a")}, _EMAIL_SETTINGS,
             resume_variables=variables, resume_skipped=set(paused.skipped_node_ids or []),
@@ -1720,7 +1720,7 @@ async def test_email_approval_workflow_send_invokes_the_tool_with_mapped_args():
 async def test_tool_node_binds_smtp_connector_when_tool_definition_has_one():
     """A send_email tool definition carrying connector_slug must produce the
     connector-bound tool (tenant SMTP), not the platform-mailer registry one."""
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = {
         "nodes": [
@@ -1747,7 +1747,7 @@ async def test_tool_node_binds_smtp_connector_when_tool_definition_has_one():
     bound_tool = MagicMock()
     bound_tool.ainvoke = AsyncMock(return_value='{"sent": true}')
     mock_factory = MagicMock(return_value=bound_tool)
-    with patch("app.domains.agents.tools_email.make_email_connector_tool", mock_factory):
+    with patch("app.domains.agents.tools.email.make_email_connector_tool", mock_factory):
         result = await _execute_workflow(
             workflow_def, "", {"a": _spec("a")}, settings_map,
             input_values={"recipient": "client@example.com"},
@@ -1765,7 +1765,7 @@ async def test_tool_node_binds_smtp_connector_when_tool_definition_has_one():
 async def test_tool_node_binds_s3_connector_when_tool_definition_has_one():
     """An s3_* tool definition's connector_slug must reach the s3 factory so
     the bucket and prefix scope come from the connector, never the node args."""
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = {
         "nodes": [
@@ -1788,7 +1788,7 @@ async def test_tool_node_binds_s3_connector_when_tool_definition_has_one():
     bound_tool = MagicMock()
     bound_tool.ainvoke = AsyncMock(return_value='{"ok": true, "objects": []}')
     mock_factory = MagicMock(return_value=bound_tool)
-    with patch("app.domains.agents.tools_s3.make_s3_tool", mock_factory):
+    with patch("app.domains.agents.tools.s3.make_s3_tool", mock_factory):
         result = await _execute_workflow(
             workflow_def, "", {"a": _spec("a")}, settings_map,
             input_values={"folder": "exports/q3"},
@@ -1806,7 +1806,7 @@ async def test_tool_node_binds_mcp_connector_and_maps_declared_inputs():
     the node's named inputs (filtered to the imported schema's declared
     fields) become the remote tool's arguments, and the envelope's parsed
     JSON feeds output extraction."""
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     tool_slug = "mcp-acme-mcp-get-user-deadbeef"
     workflow_def = {
@@ -1840,7 +1840,7 @@ async def test_tool_node_binds_mcp_connector_and_maps_declared_inputs():
         return_value='{"ok": true, "content": [{"type": "text", "text": "found"}], "structured_content": {"name": "Ada"}}'
     )
     mock_factory = MagicMock(return_value=bound_tool)
-    with patch("app.domains.agents.tools_mcp.make_mcp_tool", mock_factory):
+    with patch("app.domains.agents.tools.mcp.make_mcp_tool", mock_factory):
         result = await _execute_workflow(
             workflow_def, "", {"a": _spec("a")}, settings_map,
             input_values={"who": "ada"},
@@ -1857,7 +1857,7 @@ async def test_tool_node_binds_mcp_connector_and_maps_declared_inputs():
 async def test_mcp_tool_node_coerces_literal_values_by_declared_type():
     """Only the workflow path JSON-decodes literal strings for non-string
     declared properties; chat invocation stays strict."""
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     tool_slug = "mcp-acme-mcp-get-user-deadbeef"
     json_schema = {
@@ -1895,7 +1895,7 @@ async def test_mcp_tool_node_coerces_literal_values_by_declared_type():
     bound_tool = MagicMock()
     bound_tool.name = tool_slug.replace("-", "_")
     bound_tool.ainvoke = AsyncMock(return_value='{"ok": true, "content": []}')
-    with patch("app.domains.agents.tools_mcp.make_mcp_tool", MagicMock(return_value=bound_tool)):
+    with patch("app.domains.agents.tools.mcp.make_mcp_tool", MagicMock(return_value=bound_tool)):
         await _execute_workflow(
             workflow_def, "", {"a": _spec("a")}, settings_map,
             input_values={"who": "ada", "num": "42", "yes": "true"},
@@ -1909,7 +1909,7 @@ async def test_mcp_tool_node_preserves_exact_declared_input_names():
     """A declared property name is the exact remote argument key; a long
     name must reach the tool untruncated, or it would be dropped as
     undeclared and sent as a wrong key."""
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     long_name = "p" * 129
     tool_slug = "mcp-acme-mcp-get-user-deadbeef"
@@ -1943,7 +1943,7 @@ async def test_mcp_tool_node_preserves_exact_declared_input_names():
     bound_tool = MagicMock()
     bound_tool.name = tool_slug.replace("-", "_")
     bound_tool.ainvoke = AsyncMock(return_value='{"ok": true, "content": []}')
-    with patch("app.domains.agents.tools_mcp.make_mcp_tool", MagicMock(return_value=bound_tool)):
+    with patch("app.domains.agents.tools.mcp.make_mcp_tool", MagicMock(return_value=bound_tool)):
         await _execute_workflow(
             workflow_def, "", {"a": _spec("a")}, settings_map,
             input_values={"v": "ada"},
@@ -1956,7 +1956,7 @@ async def test_mcp_tool_node_preserves_exact_declared_input_names():
 async def test_tool_node_drops_inputs_not_declared_by_the_tool_schema():
     """A stale generic input row left over from before a tool had an
     input_schema must not reach ainvoke -- it would fail args validation."""
-    from app.domains.agents.workflows import _execute_workflow
+    from app.domains.agents.workflows.engine import _execute_workflow
 
     workflow_def = {
         "nodes": [
@@ -1987,7 +1987,7 @@ async def test_tool_node_drops_inputs_not_declared_by_the_tool_schema():
 
     fake_tool = MagicMock()
     fake_tool.ainvoke = AsyncMock(return_value='{"sent": true}')
-    with patch.dict("app.domains.agents.tool_registry.TOOL_REGISTRY", {"send_email": fake_tool}):
+    with patch.dict("app.domains.agents.tools.registry.TOOL_REGISTRY", {"send_email": fake_tool}):
         result = await _execute_workflow(
             workflow_def, "", {"a": _spec("a")}, settings_map,
             input_values={"recipient": "client@example.com"},

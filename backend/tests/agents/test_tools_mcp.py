@@ -18,7 +18,7 @@ from app.core.config import settings
 from app.core.tenant_context import reset_current_tenant, set_current_tenant
 from app.domains.connectors import mcp as mcp_service
 from app.domains.connectors.service import encrypt_credentials
-from app.domains.agents.tools_mcp import make_mcp_tool
+from app.domains.agents.tools.mcp import make_mcp_tool
 from app.models import Connector, Secret, ToolDefinition
 from tests.conftest import DEFAULT_TEST_TENANT
 

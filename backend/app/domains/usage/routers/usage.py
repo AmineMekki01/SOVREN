@@ -237,7 +237,7 @@ async def get_usage_summary(
         cost_status = row.get("cost_status")
         provider = row.get("provider")
         if billing_class == "legacy":
-            from app.domains.agents.catalogue import get_entry
+            from app.domains.agents.runtime.catalogue import get_entry
 
             entry = get_entry(model)
             billing_class = (

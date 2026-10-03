@@ -2,9 +2,9 @@ import logging
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from app.domains.agents.catalogue import get_entry, is_available
-from app.domains.agents.content import as_text
-from app.domains.agents.llm import get_chat_model, resolve_internal_model
+from app.domains.agents.runtime.catalogue import get_entry, is_available
+from app.domains.agents.graph.content import as_text
+from app.domains.agents.runtime.llm import get_chat_model, resolve_internal_model
 from app.core.execution_context import record_usage_from_context
 
 logger = logging.getLogger(__name__)

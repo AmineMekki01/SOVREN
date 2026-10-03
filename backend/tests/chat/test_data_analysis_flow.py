@@ -11,10 +11,10 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from langgraph.checkpoint.memory import MemorySaver
 from pydantic import PrivateAttr
 
-from app.domains.agents import graph as graph_module
-from app.domains.agents import llm as llm_module
-from app.domains.agents.registry import AgentSpec
-from app.domains.agents.runtime import AgentRuntime
+from app.domains.agents.graph import builder as graph_module
+from app.domains.agents.runtime import llm as llm_module
+from app.domains.agents.runtime.registry import AgentSpec
+from app.domains.agents.runtime.loader import AgentRuntime
 from app.domains.chat.routers import chat as chat_module
 from app.main import app as fastapi_app
 from app.models import AgentSettings
@@ -141,7 +141,7 @@ async def test_data_analysis_agent_streams_and_persists_chart_data(client, auth_
 
     fake_sandbox_result = {"stdout": "chart made", "error": None, "charts": {"revenue": FAKE_CHART}}
     with patch(
-        "app.domains.agents.tools_analysis.call_sandbox",
+        "app.domains.agents.tools.analysis.call_sandbox",
         new=AsyncMock(return_value=fake_sandbox_result),
     ):
         res = await client.post(
@@ -203,12 +203,12 @@ async def test_followup_turn_still_sees_the_conversations_spreadsheets(
         seen["refs"] = dataframe_refs
         return {"stdout": "ok", "error": None, "charts": {}}
 
-    with patch("app.domains.agents.tools_analysis.call_sandbox", new=capture), patch(
-        "app.domains.agents.graph.resolve_s3_upload_client", new=AsyncMock(return_value=object())
+    with patch("app.domains.agents.tools.analysis.call_sandbox", new=capture), patch(
+        "app.domains.agents.graph.builder.resolve_s3_upload_client", new=AsyncMock(return_value=object())
     ), patch(
-        "app.domains.agents.graph.presigned_get_url", new=lambda c, b, k: f"https://get/{b}/{k}"
+        "app.domains.agents.graph.builder.presigned_get_url", new=lambda c, b, k: f"https://get/{b}/{k}"
     ), patch(
-        "app.domains.agents.graph.presigned_put_url", new=lambda c, b, k: f"https://put/{b}/{k}"
+        "app.domains.agents.graph.builder.presigned_put_url", new=lambda c, b, k: f"https://put/{b}/{k}"
     ):
         res = await client.post(
             f"/api/chat/{convo['id']}/stream",
@@ -249,7 +249,7 @@ async def test_regenerate_passes_the_conversations_spreadsheets(
         ))
         await session.commit()
 
-    with patch("app.domains.agents.tools_analysis.call_sandbox", new=AsyncMock(
+    with patch("app.domains.agents.tools.analysis.call_sandbox", new=AsyncMock(
         return_value={"stdout": "ok", "error": None, "charts": {}}
     )):
         await client.post(
@@ -337,7 +337,7 @@ async def test_prompt_names_the_exact_dataframe_keys(
 
     monkeypatch.setattr(ScriptedChatModel, "_agenerate", capture)
 
-    with patch("app.domains.agents.tools_analysis.call_sandbox", new=AsyncMock(
+    with patch("app.domains.agents.tools.analysis.call_sandbox", new=AsyncMock(
         return_value={"stdout": "ok", "error": None, "charts": {}}
     )):
         res = await client.post(

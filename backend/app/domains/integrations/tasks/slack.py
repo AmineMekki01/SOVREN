@@ -31,10 +31,10 @@ from app.domains.chat.services.credits import (
 )
 from app.core.tracing import new_langfuse_handler, trace_config, trace_url_from_id
 from app.db.celery_session import run_async, tenant_scoped_session
-from app.domains.agents.content import as_text
-from app.domains.agents.context import resolve_effective_mode
-from app.domains.agents.graph import CHAT_AGENT_SLUG, build_graph, clean_citations, extract_mention, get_builtin_chat_spec
-from app.domains.agents.runtime import build_graph_config
+from app.domains.agents.graph.content import as_text
+from app.domains.agents.graph.context import resolve_effective_mode
+from app.domains.agents.graph.builder import CHAT_AGENT_SLUG, build_graph, clean_citations, extract_mention, get_builtin_chat_spec
+from app.domains.agents.runtime.loader import build_graph_config
 from app.domains.agents.services.visibility import agent_allowed, agent_visible
 from app.domains.chat.services.titles import generate_title
 from app.domains.connectors.service import decrypt_credentials

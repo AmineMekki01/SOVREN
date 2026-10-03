@@ -13,9 +13,9 @@ from typing import Any, Literal
 from langchain_core.messages import HumanMessage
 from pydantic import BaseModel
 
-from app.domains.agents.catalogue import DEFAULT_MODEL
-from app.domains.agents.legal_review_prompts import LEGAL_REVIEW_PROMPT
-from app.domains.agents.llm import get_chat_model
+from app.domains.agents.runtime.catalogue import DEFAULT_MODEL
+from app.domains.agents.specialties.legal_review_prompts import LEGAL_REVIEW_PROMPT
+from app.domains.agents.runtime.llm import get_chat_model
 from app.core.execution_context import record_usage_from_context
 
 logger = logging.getLogger(__name__)

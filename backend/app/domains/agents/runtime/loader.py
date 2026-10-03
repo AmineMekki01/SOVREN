@@ -9,9 +9,9 @@ from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 from sqlalchemy import select
 
-from app.domains.agents.catalogue import DEFAULT_MODEL
-from app.domains.agents.graph import build_graph, get_builtin_chat_spec, CHAT_AGENT_SLUG
-from app.domains.agents.registry import AgentSpec
+from app.domains.agents.runtime.catalogue import DEFAULT_MODEL
+from app.domains.agents.graph.builder import build_graph, get_builtin_chat_spec, CHAT_AGENT_SLUG
+from app.domains.agents.runtime.registry import AgentSpec
 from app.core.config import settings
 from app.core.tenant_context import get_current_tenant
 from app.db.session import tenant_scoped_session

@@ -1,25 +1,25 @@
 """A bug in token-usage recording silently undercounts billing with no
 alerting if it logs at debug -- these two call sites must surface at warning
-or above (see app.domains.agents.graph)."""
+or above (see app.domains.agents.graph.builder)."""
 
 import asyncio
 from types import SimpleNamespace
 
 from app.domains.agents import background as background_module
-from app.domains.agents import graph as graph_module
+from app.domains.agents.graph import builder as graph_module
 from app.core.execution_context import (
     ExecutionContext,
     record_usage_from_context,
     reset_execution_context,
     set_execution_context,
 )
-from app.domains.agents.graph import _extract_and_record_tokens
+from app.domains.agents.graph.builder import _extract_and_record_tokens
 
 
 def test_extract_and_record_tokens_is_a_noop_outside_a_turn(caplog):
     response = SimpleNamespace(usage_metadata={"input_tokens": 5, "output_tokens": 3})
 
-    with caplog.at_level("WARNING", logger="app.domains.agents.graph"):
+    with caplog.at_level("WARNING", logger="app.domains.agents.graph.builder"):
         _extract_and_record_tokens(response, "chat", "gpt-4", None)
 
     assert not caplog.records

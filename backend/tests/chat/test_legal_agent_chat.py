@@ -14,11 +14,11 @@ from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langgraph.checkpoint.memory import MemorySaver
 from sqlalchemy import select
 
-from app.domains.agents import graph as graph_module
-from app.domains.agents import llm as llm_module
-from app.domains.agents.legal_review import ClauseFinding, ContractReview
-from app.domains.agents.registry import AgentSpec
-from app.domains.agents.runtime import AgentRuntime
+from app.domains.agents.graph import builder as graph_module
+from app.domains.agents.runtime import llm as llm_module
+from app.domains.agents.specialties.legal_review import ClauseFinding, ContractReview
+from app.domains.agents.runtime.registry import AgentSpec
+from app.domains.agents.runtime.loader import AgentRuntime
 from app.domains.chat.routers import chat as chat_module
 from app.main import app as fastapi_app
 from app.models import AgentSettings, ChatAttachment, User
@@ -83,7 +83,7 @@ async def legal_chat_env(monkeypatch, session_factory):
     # active for right now -- a later patch on the module attribute would
     # never reach the already-built node, so tests must assert against
     # this exact mock instance, not a fresh one of their own.
-    with patch("app.domains.agents.legal_review.run_legal_review", mock_run_review):
+    with patch("app.domains.agents.specialties.legal_review.run_legal_review", mock_run_review):
         seed_runtime(runtime, agent_registry, graph_module.build_graph(
             MemorySaver(), agent_registry=agent_registry, agent_settings=agent_settings,
         ))

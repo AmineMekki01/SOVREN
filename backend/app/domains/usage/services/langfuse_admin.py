@@ -489,7 +489,7 @@ def sync_model_pricing() -> int:
         from langfuse.api import ModelUsageUnit
         from langfuse.api.commons.errors.error import Error as LangfuseApiError
 
-        from app.domains.agents.catalogue import CATALOGUE
+        from app.domains.agents.runtime.catalogue import CATALOGUE
 
         existing = {m.model_name for m in client.api.models.list().data}
         created = 0

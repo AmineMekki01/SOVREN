@@ -19,7 +19,7 @@ from langchain_core.messages import HumanMessage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domains.agents.llm import get_chat_model
+from app.domains.agents.runtime.llm import get_chat_model
 from app.core.execution_context import (
     UsageMeterCallback,
     derive_context,
@@ -215,7 +215,7 @@ async def run_single_test(
             "trace_url": trace_url_for(handler),
         }
         try:
-            from app.domains.agents.catalogue import DEFAULT_MODEL
+            from app.domains.agents.runtime.catalogue import DEFAULT_MODEL
             from ragas.dataset_schema import SingleTurnSample
             from ragas.metrics import AnswerCorrectness, AnswerRelevancy, Faithfulness
 

@@ -130,7 +130,7 @@ async def test_run_evaluation_with_tests():
 
     with patch("app.db.celery_session.get_celery_session_factory", return_value=mock_sf), \
          patch("app.domains.evals.tasks.run_single_test", new_callable=AsyncMock) as mock_run_test, \
-         patch("app.domains.agents.graph.build_graph", return_value=MagicMock()), \
+         patch("app.domains.agents.graph.builder.build_graph", return_value=MagicMock()), \
          patch("app.domains.evals.tasks.resolve_eval_judge_model", new_callable=AsyncMock, return_value="mistral-small-2603"), \
          patch("app.domains.evals.tasks.snapshot_agent_config", return_value={}):
 
@@ -199,8 +199,8 @@ async def test_run_evaluation_uses_draft_config_when_present():
     mock_graph = MagicMock()
 
     with patch("app.db.celery_session.get_celery_session_factory", return_value=mock_sf), \
-         patch("app.domains.agents.runtime.load_graph_config_data", new_callable=AsyncMock) as mock_build_config, \
-         patch("app.domains.agents.graph.build_graph", return_value=mock_graph) as mock_build_graph, \
+         patch("app.domains.agents.runtime.loader.load_graph_config_data", new_callable=AsyncMock) as mock_build_config, \
+         patch("app.domains.agents.graph.builder.build_graph", return_value=mock_graph) as mock_build_graph, \
          patch("app.domains.evals.tasks.run_single_test", new_callable=AsyncMock) as mock_run_test, \
          patch("app.domains.evals.tasks.resolve_eval_judge_model", new_callable=AsyncMock, return_value="mistral-small-2603"):
 
@@ -266,7 +266,7 @@ async def test_run_evaluation_test_exception_handled():
 
     with patch("app.db.celery_session.get_celery_session_factory", return_value=mock_sf), \
          patch("app.domains.evals.tasks.run_single_test", new_callable=AsyncMock) as mock_run_test, \
-         patch("app.domains.agents.graph.build_graph", return_value=MagicMock()), \
+         patch("app.domains.agents.graph.builder.build_graph", return_value=MagicMock()), \
          patch("app.domains.evals.tasks.resolve_eval_judge_model", new_callable=AsyncMock, return_value="mistral-small-2603"), \
          patch("app.domains.evals.tasks.snapshot_agent_config", return_value={}):
 
@@ -409,7 +409,7 @@ async def test_run_evaluation_stops_after_cancel_between_tests():
 
     with patch("app.db.celery_session.get_celery_session_factory", return_value=mock_sf), \
          patch("app.domains.evals.tasks.run_single_test", new_callable=AsyncMock) as mock_run_test, \
-         patch("app.domains.agents.graph.build_graph", return_value=MagicMock()), \
+         patch("app.domains.agents.graph.builder.build_graph", return_value=MagicMock()), \
          patch("app.domains.evals.tasks.resolve_eval_judge_model", new_callable=AsyncMock, return_value="mistral-small-2603"), \
          patch("app.domains.evals.tasks.snapshot_agent_config", return_value={}):
 
@@ -492,9 +492,9 @@ async def test_run_evaluation_uses_snapshot_without_live_load():
     mock_graph = MagicMock()
 
     with patch("app.db.celery_session.get_celery_session_factory", return_value=mock_sf), \
-         patch("app.domains.agents.runtime.load_graph_config_data",
+         patch("app.domains.agents.runtime.loader.load_graph_config_data",
                new_callable=AsyncMock, side_effect=AssertionError("live load must not happen")) as mock_load, \
-         patch("app.domains.agents.graph.build_graph", return_value=mock_graph), \
+         patch("app.domains.agents.graph.builder.build_graph", return_value=mock_graph), \
          patch("app.domains.evals.tasks.run_single_test", new_callable=AsyncMock) as mock_run_test, \
          patch("app.domains.evals.tasks.resolve_eval_judge_model", new_callable=AsyncMock, return_value="judge"):
 
@@ -532,7 +532,7 @@ async def test_run_evaluation_rejects_changed_test_snapshot():
     mock_session.execute = AsyncMock(side_effect=AssertionError("must not read live tests"))
 
     with patch("app.db.celery_session.get_celery_session_factory", return_value=mock_sf), \
-         patch("app.domains.agents.graph.build_graph") as mock_build_graph, \
+         patch("app.domains.agents.graph.builder.build_graph") as mock_build_graph, \
          patch("app.domains.evals.tasks.run_single_test", new_callable=AsyncMock) as mock_run_test, \
          patch("app.domains.evals.tasks.resolve_eval_judge_model", new_callable=AsyncMock, return_value="judge"):
         from app.domains.evals.tasks import _run_evaluation
@@ -561,7 +561,7 @@ async def test_run_evaluation_judge_failure_records_judge_failed():
     with patch("app.db.celery_session.get_celery_session_factory", return_value=mock_sf), \
          patch("app.domains.evals.tasks.run_single_test",
                new_callable=AsyncMock, side_effect=EvalJudgeError("answer_correctness")), \
-         patch("app.domains.agents.graph.build_graph", return_value=MagicMock()), \
+         patch("app.domains.agents.graph.builder.build_graph", return_value=MagicMock()), \
          patch("app.domains.evals.tasks.resolve_eval_judge_model", new_callable=AsyncMock, return_value="judge"):
 
         from app.domains.evals.tasks import _run_evaluation
@@ -600,7 +600,7 @@ async def test_run_evaluation_checks_assertions_when_judge_fails():
          patch("app.domains.evals.tasks.run_single_test",
                new_callable=AsyncMock,
                side_effect=EvalJudgeError("answer_correctness", partial_result=partial)), \
-         patch("app.domains.agents.graph.build_graph", return_value=MagicMock()), \
+         patch("app.domains.agents.graph.builder.build_graph", return_value=MagicMock()), \
          patch("app.domains.evals.tasks.resolve_eval_judge_model", new_callable=AsyncMock, return_value="judge"):
         from app.domains.evals.tasks import _run_evaluation
         await _run_evaluation(str(mock_run.id), None)
@@ -633,7 +633,7 @@ async def test_run_evaluation_dependency_failure_records_dependency_failed():
     with patch("app.db.celery_session.get_celery_session_factory", return_value=mock_sf), \
          patch("app.domains.evals.tasks.run_single_test",
                new_callable=AsyncMock, side_effect=RateLimitError("429")), \
-         patch("app.domains.agents.graph.build_graph", return_value=MagicMock()), \
+         patch("app.domains.agents.graph.builder.build_graph", return_value=MagicMock()), \
          patch("app.domains.evals.tasks.resolve_eval_judge_model", new_callable=AsyncMock, return_value="judge"):
 
         from app.domains.evals.tasks import _run_evaluation
@@ -664,7 +664,7 @@ async def test_run_evaluation_skips_tests_with_existing_results():
 
     with patch("app.db.celery_session.get_celery_session_factory", return_value=mock_sf), \
          patch("app.domains.evals.tasks.run_single_test", new_callable=AsyncMock) as mock_run_test, \
-         patch("app.domains.agents.graph.build_graph", return_value=MagicMock()), \
+         patch("app.domains.agents.graph.builder.build_graph", return_value=MagicMock()), \
          patch("app.domains.evals.tasks.resolve_eval_judge_model", new_callable=AsyncMock, return_value="judge"):
 
         mock_run_test.return_value = {
@@ -801,7 +801,7 @@ async def test_deterministic_failure_blocks_a_test_without_changing_ragas_score(
     mock_graph = MagicMock()
 
     with patch("app.db.celery_session.get_celery_session_factory", return_value=mock_sf), \
-         patch("app.domains.agents.graph.build_graph", return_value=mock_graph), \
+         patch("app.domains.agents.graph.builder.build_graph", return_value=mock_graph), \
          patch("app.domains.evals.tasks.run_single_test", new_callable=AsyncMock) as mock_run_test, \
          patch("app.domains.evals.tasks.resolve_eval_judge_model", new_callable=AsyncMock, return_value="judge"):
         mock_run_test.return_value = {

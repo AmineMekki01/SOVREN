@@ -12,7 +12,7 @@ import uuid
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
-from app.domains.agents.catalogue import DEFAULT_MODEL, is_premium_model
+from app.domains.agents.runtime.catalogue import DEFAULT_MODEL, is_premium_model
 from app.domains.chat.services import history_summary
 from app.domains.chat.services.history_summary import FULL_REBUILD_EVERY, maintain_history_summary
 

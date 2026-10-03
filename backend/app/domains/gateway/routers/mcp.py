@@ -24,7 +24,7 @@ from app.domains.chat.services.credits import (
     estimate_reservation_eur,
     release_tenant_credit_reservation,
 )
-from app.domains.agents.runtime import AgentRuntime, get_runtime
+from app.domains.agents.runtime.loader import AgentRuntime, get_runtime
 from app.domains.gateway.routers.gateway import (
     _ensure_conversation,
     _persist_assistant_message,

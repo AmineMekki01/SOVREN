@@ -9,7 +9,7 @@ from app.domains.agents.schemas.workflows import (
     WorkflowNode,
     WorkflowOutputConfig,
 )
-from app.domains.agents.workflow_validation import (
+from app.domains.agents.workflows.validation import (
     MAX_WORKFLOW_NODES,
     topological_levels,
     validate_workflow_definition,

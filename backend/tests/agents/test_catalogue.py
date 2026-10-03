@@ -1,6 +1,6 @@
 import pytest
 
-from app.domains.agents.catalogue import CATALOGUE, cheapest_model_id, get_entry, models_for_profile
+from app.domains.agents.runtime.catalogue import CATALOGUE, cheapest_model_id, get_entry, models_for_profile
 
 
 def test_every_model_declares_a_known_profile():
@@ -83,7 +83,7 @@ def test_context_windows_are_positive():
 
 
 def test_resolve_context_window_is_exact():
-    from app.domains.agents.context import resolve_context_window
+    from app.domains.agents.graph.context import resolve_context_window
 
     assert resolve_context_window("gpt-5.6-luna") == 1_050_000
     with pytest.raises(ValueError):
@@ -93,7 +93,7 @@ def test_resolve_context_window_is_exact():
 
 
 def test_default_model_is_in_the_catalogue():
-    from app.domains.agents.catalogue import DEFAULT_MODEL
+    from app.domains.agents.runtime.catalogue import DEFAULT_MODEL
 
     assert get_entry(DEFAULT_MODEL) is not None, (
         f"DEFAULT_MODEL {DEFAULT_MODEL!r} is not a catalogue id; every agent "
@@ -105,13 +105,13 @@ def test_default_model_belongs_to_the_default_sovereignty_profile():
     """The default profile is eu_sovereign, so the default model must be too.
     A frontier default would silently send a never-configured tenant's prompts
     to a US provider."""
-    from app.domains.agents.catalogue import DEFAULT_MODEL
+    from app.domains.agents.runtime.catalogue import DEFAULT_MODEL
 
     assert get_entry(DEFAULT_MODEL).profile == "eu_sovereign"
 
 
 def test_validate_model_allowed_accepts_a_model_in_profile():
-    from app.domains.agents.catalogue import EU_SOVEREIGN, validate_model_allowed
+    from app.domains.agents.runtime.catalogue import EU_SOVEREIGN, validate_model_allowed
 
     validate_model_allowed("glm-5.2", EU_SOVEREIGN)  # must not raise
 
@@ -119,7 +119,7 @@ def test_validate_model_allowed_accepts_a_model_in_profile():
 def test_validate_model_allowed_rejects_a_model_outside_profile():
     """The whole point of this check: a frontier model must never validate
     as allowed under the eu_sovereign profile, regardless of who's asking."""
-    from app.domains.agents.catalogue import EU_SOVEREIGN, SovereigntyViolation, validate_model_allowed
+    from app.domains.agents.runtime.catalogue import EU_SOVEREIGN, SovereigntyViolation, validate_model_allowed
 
     with pytest.raises(SovereigntyViolation):
         validate_model_allowed("gpt-5.6-sol", EU_SOVEREIGN)
@@ -128,7 +128,7 @@ def test_validate_model_allowed_rejects_a_model_outside_profile():
 def test_validate_model_allowed_rejects_an_unknown_model_id():
     """An id that isn't in the catalogue at all must fail closed, not pass
     through as if it were fine."""
-    from app.domains.agents.catalogue import EU_SOVEREIGN, SovereigntyViolation, validate_model_allowed
+    from app.domains.agents.runtime.catalogue import EU_SOVEREIGN, SovereigntyViolation, validate_model_allowed
 
     with pytest.raises(SovereigntyViolation):
         validate_model_allowed("not-a-real-model", EU_SOVEREIGN)
@@ -170,7 +170,7 @@ def test_cheapest_model_id_picks_the_lowest_blended_cost(monkeypatch):
     eu_sovereign, so the ranking shouldn't depend on the input/output mix.
     Credentials aren't configured in this sandbox, so every model is made
     available here to isolate the cost-ranking logic from that."""
-    import app.domains.agents.catalogue as catalogue_module
+    import app.domains.agents.runtime.catalogue as catalogue_module
 
     monkeypatch.setattr(catalogue_module, "is_available", lambda entry: True)
     assert cheapest_model_id("eu_sovereign") == "deepseek-v4-flash-0731"
@@ -179,7 +179,7 @@ def test_cheapest_model_id_picks_the_lowest_blended_cost(monkeypatch):
 def test_cheapest_model_id_only_considers_available_models(monkeypatch):
     """Excluding the cheapest model (deepseek-v4-flash-0731) must fall
     through to the next-cheapest (mistral-small-2603), not skip further."""
-    import app.domains.agents.catalogue as catalogue_module
+    import app.domains.agents.runtime.catalogue as catalogue_module
 
     monkeypatch.setattr(
         catalogue_module,
@@ -190,7 +190,7 @@ def test_cheapest_model_id_only_considers_available_models(monkeypatch):
 
 
 def test_cheapest_model_id_falls_back_to_default_when_profile_is_unusable(monkeypatch):
-    import app.domains.agents.catalogue as catalogue_module
+    import app.domains.agents.runtime.catalogue as catalogue_module
 
     monkeypatch.setattr(catalogue_module, "is_available", lambda entry: False)
     assert cheapest_model_id("eu_sovereign") == catalogue_module.DEFAULT_MODEL
@@ -216,27 +216,27 @@ def test_models_for_profile_sovereign_ignores_the_flag():
 
 
 def test_validate_model_allowed_accepts_sovereign_model_for_opted_in_frontier_tenant():
-    from app.domains.agents.catalogue import FRONTIER, validate_model_allowed
+    from app.domains.agents.runtime.catalogue import FRONTIER, validate_model_allowed
 
     validate_model_allowed("glm-5.2", FRONTIER, include_sovereign=True)  # must not raise
 
 
 def test_validate_model_allowed_rejects_sovereign_model_for_frontier_tenant_by_default():
-    from app.domains.agents.catalogue import FRONTIER, SovereigntyViolation, validate_model_allowed
+    from app.domains.agents.runtime.catalogue import FRONTIER, SovereigntyViolation, validate_model_allowed
 
     with pytest.raises(SovereigntyViolation):
         validate_model_allowed("glm-5.2", FRONTIER)
 
 
 def test_validate_model_allowed_ignores_flag_for_sovereign_profile():
-    from app.domains.agents.catalogue import EU_SOVEREIGN, SovereigntyViolation, validate_model_allowed
+    from app.domains.agents.runtime.catalogue import EU_SOVEREIGN, SovereigntyViolation, validate_model_allowed
 
     with pytest.raises(SovereigntyViolation):
         validate_model_allowed("gpt-5.6-sol", EU_SOVEREIGN, include_sovereign=True)
 
 
 def test_models_for_profile_includes_sovereign_when_opted_in():
-    from app.domains.agents.catalogue import models_for_profile
+    from app.domains.agents.runtime.catalogue import models_for_profile
 
     ids_default = {e.id for e in models_for_profile("frontier_eu_resident")}
     ids_opted_in = {e.id for e in models_for_profile("frontier_eu_resident", include_sovereign=True)}

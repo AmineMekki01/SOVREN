@@ -14,8 +14,8 @@ from dataclasses import dataclass
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from sqlalchemy import func, select, update
 
-from app.domains.agents.deep_research import DeepResearchConfig, run_deep_research
-from app.domains.agents.runtime import AgentRuntime
+from app.domains.agents.specialties.deep_research import DeepResearchConfig, run_deep_research
+from app.domains.agents.runtime.loader import AgentRuntime
 from app.domains.agents.services.visibility import agent_visible
 from app.core.config import settings
 from app.core.errors import ErrorCode, PublicError, classify_exception, public_error

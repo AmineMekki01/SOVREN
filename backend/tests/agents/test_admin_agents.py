@@ -230,7 +230,7 @@ async def test_create_agent_defaults_llm_model_to_cheapest_in_profile(client, ad
         json={"slug": "no-model-agent", "name": "No Model Agent"},
     )
     assert res.status_code == 201
-    from app.domains.agents.catalogue import cheapest_model_id
+    from app.domains.agents.runtime.catalogue import cheapest_model_id
     assert res.json()["llm_model"] == cheapest_model_id("eu_sovereign")
 
 
@@ -245,7 +245,7 @@ async def test_create_agent_fills_missing_research_config_model_fields(client, a
         },
     )
     assert res.status_code == 201
-    from app.domains.agents.catalogue import cheapest_model_id
+    from app.domains.agents.runtime.catalogue import cheapest_model_id
     cheapest = cheapest_model_id("eu_sovereign")
     research_config = res.json()["research_config"]
     for field in ("clarification_model", "research_model", "compression_model", "final_report_model"):

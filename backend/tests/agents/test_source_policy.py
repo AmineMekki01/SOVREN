@@ -6,9 +6,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.domains.agents import deep_research
-from app.domains.agents.deep_research import DeepResearchConfig
-from app.domains.agents.source_policy import resolve_allowed_source_ids
+from app.domains.agents.specialties import deep_research
+from app.domains.agents.specialties.deep_research import DeepResearchConfig
+from app.domains.agents.tools.source_policy import resolve_allowed_source_ids
 
 
 def test_source_policy_normalizes_empty_and_deduplicates_configured_ids():
@@ -22,7 +22,7 @@ def test_source_policy_normalizes_empty_and_deduplicates_configured_ids():
 @pytest.mark.asyncio
 async def test_legacy_slug_is_resolved_to_the_tenant_scoped_source_uuid():
     """The session is tenant-scoped; only its tenant's duplicate slug resolves."""
-    from app.domains.agents.runtime import AgentRuntime
+    from app.domains.agents.runtime.loader import AgentRuntime
 
     tenant_hr_id = uuid.uuid4()
 

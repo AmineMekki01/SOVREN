@@ -9,14 +9,15 @@ import pytest
 from langchain_core.messages import AIMessage
 from qdrant_client import models
 
-import app.domains.agents.graph as graph_module
+import app.domains.agents.graph.builder as graph_module
 from app.core.execution_context import (
     ExecutionContext,
     reset_execution_context,
     set_execution_context,
 )
-from app.domains.agents import deep_research, tools
-from app.domains.agents.deep_research import DeepResearchConfig
+from app.domains.agents.specialties import deep_research
+from app.domains.agents.tools import builtins as tools
+from app.domains.agents.specialties.deep_research import DeepResearchConfig
 from app.domains.knowledge.rag import (
     RAGService,
     RetrievalResult,

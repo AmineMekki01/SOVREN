@@ -14,9 +14,9 @@ import pytest
 from langgraph.checkpoint.memory import MemorySaver
 from sqlalchemy import select
 
-from app.domains.agents import graph as graph_module
-from app.domains.agents.registry import AgentSpec
-from app.domains.agents.runtime import AgentRuntime
+from app.domains.agents.graph import builder as graph_module
+from app.domains.agents.runtime.registry import AgentSpec
+from app.domains.agents.runtime.loader import AgentRuntime
 from app.domains.chat import tasks as tasks_module
 from app.domains.chat.routers import uploads as uploads_module
 from app.main import app as fastapi_app

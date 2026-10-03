@@ -17,7 +17,7 @@ from app.models import (
     AgentEvalRun, AgentEvalResult, AgentEvalSchedule, AgentEvalTest, AgentEvalTestSet,
     AgentSettings,
 )
-from app.domains.agents.llm import resolve_eval_judge_model
+from app.domains.agents.runtime.llm import resolve_eval_judge_model
 from app.domains.evals.assertions import evaluate_deterministic_assertions
 from app.domains.evals.runner import (
     hash_agent_config,
@@ -57,8 +57,8 @@ def execute_eval_run(self, run_id: str, test_set_ids: list[str] | None = None, t
 async def _run_evaluation(run_id: str, test_set_ids: list[str] | None = None):
     from datetime import datetime, timezone
 
-    from app.domains.agents.graph import build_graph
-    from app.domains.agents.runtime import compile_graph_config, load_graph_config_data
+    from app.domains.agents.graph.builder import build_graph
+    from app.domains.agents.runtime.loader import compile_graph_config, load_graph_config_data
     from app.domains.evals.runner import EvalJudgeError
 
     ctx_token = None
@@ -386,7 +386,7 @@ async def create_eval_run(
     db, *, agent, name, thresholds, created_by, test_set_ids=None
 ) -> AgentEvalRun:
     """Persist agent and test snapshots before the run is queued."""
-    from app.domains.agents.runtime import load_graph_config_data
+    from app.domains.agents.runtime.loader import load_graph_config_data
 
     use_draft = bool(agent.draft_config)
     config_snapshot = await load_graph_config_data(db, slug=agent.slug)

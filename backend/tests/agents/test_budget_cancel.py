@@ -9,14 +9,14 @@ import pytest
 from langchain_core.messages import AIMessage
 from langgraph.graph import END
 
-import app.domains.agents.graph as graph_module
-import app.domains.agents.deep_research as dr_module
+import app.domains.agents.graph.builder as graph_module
+import app.domains.agents.specialties.deep_research as dr_module
 from app.core.execution_context import (
     ExecutionContext,
     reset_execution_context,
     set_execution_context,
 )
-from app.domains.agents.loop_budgets import (
+from app.domains.agents.graph.budgets import (
     DATA_ANALYSIS_DEEP_BUDGET,
     DEEP_BUDGET,
     MID_BUDGET,

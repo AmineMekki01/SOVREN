@@ -62,7 +62,7 @@ class WorkflowOutputConfig(BaseModel):
 class WorkflowSummarizeConfig(BaseModel):
     """Config for a "summarize" workflow node: sends the rendered
     `instructions` to a single lightweight internal-model call (see
-    resolve_internal_model in app.domains.agents.llm) -- no tools, no agent
+    resolve_internal_model in app.domains.agents.runtime.llm) -- no tools, no agent
     persona, unlike an "agent" node."""
     instructions: str
 

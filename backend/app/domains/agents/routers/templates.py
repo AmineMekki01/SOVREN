@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from app.api.deps import AIAdminUser, DbSession
 from app.domains.agents.routers.admin import _default_llm_model, _fill_missing_model_defaults
-from app.domains.agents.singleton_agents import SINGLETON_AGENT_SLUGS
+from app.domains.agents.runtime.singleton_agents import SINGLETON_AGENT_SLUGS
 from app.domains.agents.templates import load_all_templates, load_template
 from app.models import AgentSettings, AgentWorkflow, Skill
 from app.domains.agents.schemas.settings import (

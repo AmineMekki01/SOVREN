@@ -10,7 +10,7 @@ from langchain_core.tools import InjectedToolArg, tool
 from app.core.execution_context import current_context
 from app.core.tracing import record_retrieval_stats
 from app.domains.agents.citations import rank_for
-from app.domains.agents.context import clamp_retrieval_context
+from app.domains.agents.graph.context import clamp_retrieval_context
 from app.domains.knowledge.rag import (
     RetrievedChunk,
     RetrievalResult,

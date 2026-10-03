@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from app.domains.agents.tools_email import send_email
+from app.domains.agents.tools.email import send_email
 
 
 def _call(**overrides):
@@ -17,7 +17,7 @@ def _call(**overrides):
 @pytest.mark.asyncio
 async def test_send_email_rejects_an_invalid_recipient():
     mock_send = AsyncMock(return_value=True)
-    with patch("app.domains.agents.tools_email.send_plain_email", mock_send):
+    with patch("app.domains.agents.tools.email.send_plain_email", mock_send):
         result = json.loads(await _call(to="not-an-email"))
 
     assert result == {"sent": False, "error": "invalid_recipient"}
@@ -41,8 +41,8 @@ async def test_send_email_rejects_oversized_content():
 @pytest.mark.asyncio
 async def test_send_email_reports_unconfigured_mailer_without_calling_it():
     mock_send = AsyncMock(return_value=True)
-    with patch("app.domains.agents.tools_email.is_configured", return_value=False), \
-         patch("app.domains.agents.tools_email.send_plain_email", mock_send):
+    with patch("app.domains.agents.tools.email.is_configured", return_value=False), \
+         patch("app.domains.agents.tools.email.send_plain_email", mock_send):
         result = json.loads(await _call())
 
     assert result == {"sent": False, "error": "email_not_configured"}
@@ -52,8 +52,8 @@ async def test_send_email_reports_unconfigured_mailer_without_calling_it():
 @pytest.mark.asyncio
 async def test_send_email_returns_sent_true_and_maps_arguments():
     mock_send = AsyncMock(return_value=True)
-    with patch("app.domains.agents.tools_email.is_configured", return_value=True), \
-         patch("app.domains.agents.tools_email.send_plain_email", mock_send):
+    with patch("app.domains.agents.tools.email.is_configured", return_value=True), \
+         patch("app.domains.agents.tools.email.send_plain_email", mock_send):
         result = json.loads(await _call(to_name="Client Team"))
 
     assert result == {"sent": True}
@@ -68,8 +68,8 @@ async def test_send_email_returns_sent_true_and_maps_arguments():
 @pytest.mark.asyncio
 async def test_send_email_surfaces_provider_rejection_as_structured_error():
     mock_send = AsyncMock(return_value=False)
-    with patch("app.domains.agents.tools_email.is_configured", return_value=True), \
-         patch("app.domains.agents.tools_email.send_plain_email", mock_send):
+    with patch("app.domains.agents.tools.email.is_configured", return_value=True), \
+         patch("app.domains.agents.tools.email.send_plain_email", mock_send):
         result = json.loads(await _call())
 
     assert result == {"sent": False, "error": "provider_rejected"}
@@ -94,7 +94,7 @@ async def test_send_plain_email_escapes_html_in_the_body():
 
 @pytest.mark.asyncio
 async def test_send_via_connector_resolves_and_sends_with_tenant_smtp():
-    from app.domains.agents.tools_email import send_via_smtp_connector
+    from app.domains.agents.tools.email import send_via_smtp_connector
 
     connector = MagicMock()
     mock_lookup = AsyncMock(return_value=connector)
@@ -103,9 +103,9 @@ async def test_send_via_connector_resolves_and_sends_with_tenant_smtp():
         "host": "smtp.acme.com", "port": "587", "username": "acme",
         "password": "secret", "from_address": "reports@acme.com", "from_name": "Acme Reports",
     }
-    with patch("app.domains.agents.tools_email._get_smtp_connector", mock_lookup), \
-         patch("app.domains.agents.tools_email.get_connector_credentials", return_value=creds), \
-         patch("app.domains.agents.tools_email.send_smtp_email", mock_send):
+    with patch("app.domains.agents.tools.email._get_smtp_connector", mock_lookup), \
+         patch("app.domains.agents.tools.email.get_connector_credentials", return_value=creds), \
+         patch("app.domains.agents.tools.email.send_smtp_email", mock_send):
         result = json.loads(await send_via_smtp_connector("acme-mail", "client@x.com", "Report", "Body here"))
 
     assert result == {"sent": True}
@@ -119,9 +119,9 @@ async def test_send_via_connector_resolves_and_sends_with_tenant_smtp():
 
 @pytest.mark.asyncio
 async def test_send_via_connector_reports_missing_connector():
-    from app.domains.agents.tools_email import send_via_smtp_connector
+    from app.domains.agents.tools.email import send_via_smtp_connector
 
-    with patch("app.domains.agents.tools_email._get_smtp_connector", AsyncMock(return_value=None)):
+    with patch("app.domains.agents.tools.email._get_smtp_connector", AsyncMock(return_value=None)):
         result = json.loads(await send_via_smtp_connector("gone", "client@x.com", "s", "b"))
 
     assert result == {"sent": False, "error": "connector_not_found"}
@@ -129,10 +129,10 @@ async def test_send_via_connector_reports_missing_connector():
 
 @pytest.mark.asyncio
 async def test_send_via_connector_reports_incomplete_credentials():
-    from app.domains.agents.tools_email import send_via_smtp_connector
+    from app.domains.agents.tools.email import send_via_smtp_connector
 
-    with patch("app.domains.agents.tools_email._get_smtp_connector", AsyncMock(return_value=MagicMock())), \
-         patch("app.domains.agents.tools_email.get_connector_credentials", return_value={"host": "smtp.acme.com"}):
+    with patch("app.domains.agents.tools.email._get_smtp_connector", AsyncMock(return_value=MagicMock())), \
+         patch("app.domains.agents.tools.email.get_connector_credentials", return_value={"host": "smtp.acme.com"}):
         result = json.loads(await send_via_smtp_connector("acme-mail", "client@x.com", "s", "b"))
 
     assert result == {"sent": False, "error": "connector_credentials_invalid"}
@@ -140,10 +140,10 @@ async def test_send_via_connector_reports_incomplete_credentials():
 
 @pytest.mark.asyncio
 async def test_send_via_connector_validates_recipient_before_any_lookup():
-    from app.domains.agents.tools_email import send_via_smtp_connector
+    from app.domains.agents.tools.email import send_via_smtp_connector
 
     mock_lookup = AsyncMock()
-    with patch("app.domains.agents.tools_email._get_smtp_connector", mock_lookup):
+    with patch("app.domains.agents.tools.email._get_smtp_connector", mock_lookup):
         result = json.loads(await send_via_smtp_connector("acme-mail", "nope", "s", "b"))
 
     assert result == {"sent": False, "error": "invalid_recipient"}

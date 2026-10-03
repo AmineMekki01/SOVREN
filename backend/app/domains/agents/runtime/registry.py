@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 
-from app.domains.agents.catalogue import DEFAULT_MODEL
+from app.domains.agents.runtime.catalogue import DEFAULT_MODEL
 
 
 @dataclass(frozen=True)

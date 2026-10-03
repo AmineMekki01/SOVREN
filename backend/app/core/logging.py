@@ -4,7 +4,7 @@ In production, logs are emitted as JSON objects for machine-parseable
 filtering and alerting. In other environments, human-readable text is used.
 
 Example production output:
-    {"timestamp": "2026-06-28T01:05:00Z", "level": "warning", "event": "agent_response", "logger": "app.domains.agents.graph", "agent": "it_agent", "len": 1234, "conv": "abc-123"}
+    {"timestamp": "2026-06-28T01:05:00Z", "level": "warning", "event": "agent_response", "logger": "app.domains.agents.graph.builder", "agent": "it_agent", "len": 1234, "conv": "abc-123"}
 """
 
 import json

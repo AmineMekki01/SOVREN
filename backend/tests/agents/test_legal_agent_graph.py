@@ -6,9 +6,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
-from app.domains.agents.catalogue import DEFAULT_MODEL
-from app.domains.agents.legal_review import ClauseFinding, ContractReview
-from app.domains.agents.registry import AgentSpec
+from app.domains.agents.runtime.catalogue import DEFAULT_MODEL
+from app.domains.agents.specialties.legal_review import ClauseFinding, ContractReview
+from app.domains.agents.runtime.registry import AgentSpec
 
 pytestmark = pytest.mark.asyncio
 
@@ -39,7 +39,7 @@ def _mock_llm() -> MagicMock:
 
 
 async def test_legal_agent_routes_to_review_pipeline_when_contract_pending():
-    from app.domains.agents.graph import make_agent_node
+    from app.domains.agents.graph.builder import make_agent_node
 
     review = ContractReview(
         critical_count=1,
@@ -59,7 +59,7 @@ async def test_legal_agent_routes_to_review_pipeline_when_contract_pending():
     )
     mock_run_review = AsyncMock(return_value=review)
 
-    with patch("app.domains.agents.legal_review.run_legal_review", mock_run_review):
+    with patch("app.domains.agents.specialties.legal_review.run_legal_review", mock_run_review):
         node = make_agent_node(_legal_spec(), agent_type="legal", legal_config=_legal_spec().legal_config)
         state = {
             "messages": [HumanMessage(content="Please review this contract.")],
@@ -80,14 +80,14 @@ async def test_legal_agent_routes_to_review_pipeline_when_contract_pending():
 
 
 async def test_legal_agent_falls_back_to_standard_chat_without_attachment(monkeypatch):
-    from app.domains.agents import graph as graph_module
+    from app.domains.agents.graph import builder as graph_module
 
     mock_llm = _mock_llm()
     monkeypatch.setattr(graph_module, "get_chat_model", MagicMock(return_value=mock_llm))
     mock_run_review = AsyncMock()
 
     spec = _legal_spec()
-    with patch("app.domains.agents.legal_review.run_legal_review", mock_run_review):
+    with patch("app.domains.agents.specialties.legal_review.run_legal_review", mock_run_review):
         node = graph_module.make_agent_node(
             spec, agent_type="legal", legal_config=spec.legal_config, registry={"legal": spec},
         )

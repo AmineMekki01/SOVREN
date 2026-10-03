@@ -111,7 +111,7 @@ async def test_deploy_template_defaults_llm_model_when_template_omits_it(client,
         json={"slug": "deployed-no-model"},
     )
     assert res.status_code == 201
-    from app.domains.agents.catalogue import cheapest_model_id
+    from app.domains.agents.runtime.catalogue import cheapest_model_id
     assert res.json()["llm_model"] == cheapest_model_id("eu_sovereign")
 
 
@@ -140,7 +140,7 @@ async def test_deploy_deep_research_template_fills_in_per_step_model_defaults(cl
     )
     assert res.status_code == 201
     body = res.json()
-    from app.domains.agents.catalogue import cheapest_model_id
+    from app.domains.agents.runtime.catalogue import cheapest_model_id
     cheapest = cheapest_model_id("eu_sovereign")
     for field in ("clarification_model", "research_model", "compression_model", "final_report_model"):
         assert body["research_config"][field] == cheapest, field
@@ -221,7 +221,7 @@ async def test_deploy_legal_template(client, admin_headers, mock_runtime):
     assert body["agent_type"] == "legal"
     assert body["allow_uploads"] is True
     assert body["slug"] == "legal_contract"
-    from app.domains.agents.catalogue import cheapest_model_id
+    from app.domains.agents.runtime.catalogue import cheapest_model_id
     assert body["legal_config"] == {
         "guidelines_text": "", "guidelines_filename": "", "template_text": "", "template_filename": "",
         "review_model": cheapest_model_id("eu_sovereign"),

@@ -6,7 +6,7 @@ import logging
 from dataclasses import dataclass
 from typing import Literal
 
-from app.domains.agents.catalogue import CATALOGUE, get_entry
+from app.domains.agents.runtime.catalogue import CATALOGUE, get_entry
 
 logger = logging.getLogger(__name__)
 

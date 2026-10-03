@@ -7,7 +7,7 @@ silently degrades to one blocking ainvoke, so a long generation (the deep
 research final report) ran to completion against the non-streaming request
 timeout and died at 60s instead of arriving token by token.
 """
-from app.domains.agents.llm import get_chat_model
+from app.domains.agents.runtime.llm import get_chat_model
 
 
 def test_astream_is_not_silently_downgraded_to_a_blocking_call():

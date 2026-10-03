@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from app.domains.agents.legal_review import (
+from app.domains.agents.specialties.legal_review import (
     ClauseCitation,
     ClauseFinding,
     ContractReview,
@@ -116,7 +116,7 @@ async def test_run_legal_review_computes_counts_from_findings():
         template_filename="template.docx",
     )
 
-    with patch("app.domains.agents.legal_review.get_chat_model", return_value=mock_model):
+    with patch("app.domains.agents.specialties.legal_review.get_chat_model", return_value=mock_model):
         review = await run_legal_review(
             contract_text="Full contract text...",
             contract_filename="vendor-contract.pdf",
@@ -133,7 +133,7 @@ async def test_run_legal_review_computes_counts_from_findings():
 
 
 async def test_run_legal_review_records_token_usage(monkeypatch):
-    from app.domains.agents import legal_review as legal_review_module
+    from app.domains.agents.specialties import legal_review as legal_review_module
 
     mock_parsed = MagicMock(findings=[])
     mock_raw = MagicMock(usage_metadata={"input_tokens": 3000, "output_tokens": 500})
@@ -147,7 +147,7 @@ async def test_run_legal_review_records_token_usage(monkeypatch):
     record_usage = AsyncMock()
     monkeypatch.setattr(legal_review_module, "record_usage_from_context", record_usage)
 
-    with patch("app.domains.agents.legal_review.get_chat_model", return_value=mock_model):
+    with patch("app.domains.agents.specialties.legal_review.get_chat_model", return_value=mock_model):
         await run_legal_review(
             contract_text="Full contract text...",
             contract_filename="vendor-contract.pdf",
@@ -171,7 +171,7 @@ async def test_run_legal_review_records_token_usage(monkeypatch):
 async def test_run_legal_review_records_usage_even_when_parsing_fails():
     """The API call already cost money whether or not the model's output
     parsed cleanly -- a parse failure must still be billed, not silently free."""
-    from app.domains.agents import legal_review as legal_review_module
+    from app.domains.agents.specialties import legal_review as legal_review_module
 
     mock_raw = MagicMock(usage_metadata={"input_tokens": 2000, "output_tokens": 100})
     mock_structured_model = MagicMock()
@@ -182,7 +182,7 @@ async def test_run_legal_review_records_usage_even_when_parsing_fails():
     mock_model.with_structured_output.return_value = mock_structured_model
 
     record_usage = AsyncMock()
-    with patch("app.domains.agents.legal_review.get_chat_model", return_value=mock_model), \
+    with patch("app.domains.agents.specialties.legal_review.get_chat_model", return_value=mock_model), \
          patch.object(legal_review_module, "record_usage_from_context", record_usage):
         with pytest.raises(ValueError, match="bad json"):
             await run_legal_review(

@@ -6,7 +6,7 @@ import pytest
 
 
 async def test_retrieve_tool_is_deny_by_default_when_invoked_directly():
-    from app.domains.agents import tools
+    from app.domains.agents.tools import builtins as tools
 
     result = await tools.retrieve.ainvoke({"query": "vacation policy"})
     data = json.loads(result)
@@ -17,21 +17,21 @@ async def test_retrieve_tool_is_deny_by_default_when_invoked_directly():
 
 
 async def test_retrieve_tool_schema_does_not_expose_sources():
-    from app.domains.agents import tools
+    from app.domains.agents.tools import builtins as tools
 
     schema = tools.retrieve.args_schema.model_json_schema()
     assert set(schema["properties"]) == {"query"}
 
 
 async def test_retrieve_tool_ignores_model_supplied_sources():
-    from app.domains.agents import tools
+    from app.domains.agents.tools import builtins as tools
 
     result = await tools.retrieve.ainvoke({"query": "test", "sources": ["finance"]})
     assert json.loads(result)["text"] == "No knowledge sources are configured for this agent."
 
 
 async def test_web_search_no_api_key(monkeypatch):
-    from app.domains.agents import tools
+    from app.domains.agents.tools import builtins as tools
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "linkup_api_key", "")
@@ -59,7 +59,7 @@ class _FakeLinkupClient:
 async def test_web_search_success(monkeypatch):
     from linkup import LinkupSearchResults, LinkupSearchTextResult
 
-    from app.domains.agents import tools
+    from app.domains.agents.tools import builtins as tools
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "linkup_api_key", "fake-key")
@@ -83,7 +83,7 @@ async def test_web_search_success(monkeypatch):
 async def test_web_search_uses_configured_max_results(monkeypatch):
     from linkup import LinkupSearchResults
 
-    from app.domains.agents import tools
+    from app.domains.agents.tools import builtins as tools
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "linkup_api_key", "fake-key")
@@ -97,7 +97,7 @@ async def test_web_search_uses_configured_max_results(monkeypatch):
 async def test_web_search_clamps_max_results(monkeypatch):
     from linkup import LinkupSearchResults
 
-    from app.domains.agents import tools
+    from app.domains.agents.tools import builtins as tools
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "linkup_api_key", "fake-key")
@@ -111,7 +111,7 @@ async def test_web_search_clamps_max_results(monkeypatch):
 async def test_web_search_no_results(monkeypatch):
     from linkup import LinkupSearchResults
 
-    from app.domains.agents import tools
+    from app.domains.agents.tools import builtins as tools
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "linkup_api_key", "fake-key")
@@ -124,7 +124,7 @@ async def test_web_search_no_results(monkeypatch):
 
 
 async def test_web_search_error(monkeypatch):
-    from app.domains.agents import tools
+    from app.domains.agents.tools import builtins as tools
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "linkup_api_key", "fake-key")
@@ -141,7 +141,7 @@ async def test_web_search_wraps_results_as_untrusted_content(monkeypatch):
     own instructions -- our own status strings (checked elsewhere) don't."""
     from linkup import LinkupSearchResults, LinkupSearchTextResult
 
-    from app.domains.agents import tools
+    from app.domains.agents.tools import builtins as tools
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "linkup_api_key", "fake-key")
@@ -166,7 +166,7 @@ async def test_retrieve_and_format_wraps_chunks_as_untrusted_content(monkeypatch
     and keep testing retrieve()'s own pass-through behavior unchanged.)"""
     from unittest.mock import AsyncMock, MagicMock
 
-    from app.domains.agents import tools
+    from app.domains.agents.tools import builtins as tools
     from app.domains.knowledge.rag import RetrievedChunk, RetrievalResult, RetrievalStatus
 
     chunk = RetrievedChunk(
@@ -197,7 +197,7 @@ async def test_retrieve_and_format_wraps_chunks_as_untrusted_content(monkeypatch
 async def test_retrieve_and_format_deduplicates_source_citations(monkeypatch):
     from unittest.mock import AsyncMock, MagicMock
 
-    from app.domains.agents import tools
+    from app.domains.agents.tools import builtins as tools
     from app.domains.knowledge.rag import RetrievedChunk, RetrievalResult, RetrievalStatus
 
     chunks = [
@@ -239,13 +239,13 @@ async def test_retrieve_and_format_deduplicates_source_citations(monkeypatch):
     ],
 )
 def test_detect_prompt_injection(text, expected_match):
-    from app.domains.agents.tools import detect_prompt_injection
+    from app.domains.agents.tools.builtins import detect_prompt_injection
 
     result = detect_prompt_injection(text)
     assert (result is not None) == expected_match
 
 
 def test_detect_prompt_injection_returns_none_for_clean_text():
-    from app.domains.agents.tools import detect_prompt_injection
+    from app.domains.agents.tools.builtins import detect_prompt_injection
 
     assert detect_prompt_injection("The weather in Paris is sunny today.") is None

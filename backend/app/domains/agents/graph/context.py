@@ -6,7 +6,7 @@ from typing import Literal
 
 from langchain_core.messages import BaseMessage, trim_messages
 
-from app.domains.agents.catalogue import MODEL_CONTEXT_WINDOWS, get_entry
+from app.domains.agents.runtime.catalogue import MODEL_CONTEXT_WINDOWS, get_entry
 
 __all__ = ["MODEL_CONTEXT_WINDOWS", "resolve_context_window"]
 

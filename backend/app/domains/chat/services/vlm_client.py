@@ -7,7 +7,7 @@ import base64
 
 from langchain_core.messages import HumanMessage
 
-from app.domains.agents.llm import get_chat_model, resolve_vision_model
+from app.domains.agents.runtime.llm import get_chat_model, resolve_vision_model
 from app.core.execution_context import record_usage_from_context
 
 _DESCRIBE_IMAGE_PROMPT = (

@@ -14,8 +14,8 @@ from langchain_core.tools import StructuredTool
 from langgraph.graph import END, START, StateGraph
 
 from app.domains.agents.background import spawn_background
-from app.domains.agents.tool_registry import TOOL_REGISTRY
-from app.domains.agents.workflows import _create_pending_question_records, make_workflow_tool
+from app.domains.agents.tools.registry import TOOL_REGISTRY
+from app.domains.agents.workflows.engine import _create_pending_question_records, make_workflow_tool
 from app.core.execution_context import (
     ExecutionContext,
     current_context,
@@ -24,27 +24,27 @@ from app.core.execution_context import (
     reset_execution_context,
     set_execution_context,
 )
-from app.domains.agents.catalogue import (
+from app.domains.agents.runtime.catalogue import (
     DEFAULT_MODEL,
     get_entry,
 )
-from app.domains.agents.content import as_text
-from app.domains.agents.context import (
+from app.domains.agents.graph.content import as_text
+from app.domains.agents.graph.context import (
     get_mode_profile,
     resolve_effective_mode,
     resolve_runtime_context_window,
     trim_history,
 )
-from app.domains.agents.llm import get_chat_model, resolve_agent_model, resolve_internal_model
-from app.domains.agents.memory_nodes import (
+from app.domains.agents.runtime.llm import get_chat_model, resolve_agent_model, resolve_internal_model
+from app.domains.agents.graph.memory_nodes import (
     make_memory_check_node,
     make_memory_post_node,
     make_memory_pre_node,
 )
-from app.domains.agents.registry import AgentSpec
-from app.domains.agents.source_policy import resolve_allowed_source_ids
-from app.domains.agents.state import AgentState
-from app.domains.agents.loop_budgets import loop_budget
+from app.domains.agents.runtime.registry import AgentSpec
+from app.domains.agents.tools.source_policy import resolve_allowed_source_ids
+from app.domains.agents.graph.state import AgentState
+from app.domains.agents.graph.budgets import loop_budget
 from app.domains.agents.services.sandbox_client import (
     build_dataframe_refs,
     dataframe_internal_ids,
@@ -52,11 +52,11 @@ from app.domains.agents.services.sandbox_client import (
     resolve_s3_upload_client,
 )
 from app.domains.agents.citations import apply_citation_registry
-from app.domains.agents.tools import _retrieve_and_format, detect_prompt_injection, search_history
+from app.domains.agents.tools.builtins import _retrieve_and_format, detect_prompt_injection, search_history
 from app.domains.knowledge.rag import MAX_CHUNK_TOKENS
-from app.domains.agents.tools_snowflake import make_snowflake_definition_tools, make_snowflake_tools
-from app.domains.agents.connector_tools import CONNECTOR_TOOL_FACTORIES, build_connector_bound_tools
-from app.domains.agents.tools_analysis import run_execute_code
+from app.domains.agents.tools.snowflake import make_snowflake_definition_tools, make_snowflake_tools
+from app.domains.agents.tools.connector import CONNECTOR_TOOL_FACTORIES, build_connector_bound_tools
+from app.domains.agents.tools.analysis import run_execute_code
 from app.core.tracing import (
     llm_callbacks,
     new_langfuse_handler,
@@ -623,7 +623,7 @@ def make_agent_node(
         Agent node function
     """
     if agent_type == "deep_research":
-        from app.domains.agents.deep_research import DeepResearchConfig, run_deep_research
+        from app.domains.agents.specialties.deep_research import DeepResearchConfig, run_deep_research
 
         dr_config = DeepResearchConfig.from_dict(research_config)
         # The agent's connected_sources is the sole retrieval authority. A
@@ -704,7 +704,7 @@ def make_agent_node(
         return _deep_research_node
 
     if agent_type == "legal":
-        from app.domains.agents.legal_review import LegalReviewConfig, run_legal_review
+        from app.domains.agents.specialties.legal_review import LegalReviewConfig, run_legal_review
 
         review_config = LegalReviewConfig.from_dict(legal_config)
         _standard_node = _build_standard_agent_node(

@@ -13,20 +13,20 @@ pytestmark = pytest.mark.asyncio
 def _target(client, bucket="acme-reports", prefixes=None):
     """Patch _resolve_s3_target to return a fake client/bucket/scope lists."""
     return patch(
-        "app.domains.agents.tools_s3._resolve_s3_target",
+        "app.domains.agents.tools.s3._resolve_s3_target",
         AsyncMock(return_value=(client, bucket, [prefixes] if prefixes else [], None)),
     )
 
 
 def _failed_target(error="connector_not_found"):
     return patch(
-        "app.domains.agents.tools_s3._resolve_s3_target",
+        "app.domains.agents.tools.s3._resolve_s3_target",
         AsyncMock(return_value=(None, "", [], error)),
     )
 
 
 async def test_list_objects_returns_keys_inside_scope():
-    from app.domains.agents.tools_s3 import _list_objects
+    from app.domains.agents.tools.s3 import _list_objects
 
     client = MagicMock()
     client.list_objects_v2.return_value = {
@@ -47,7 +47,7 @@ async def test_list_objects_returns_keys_inside_scope():
 
 
 async def test_list_objects_rejects_prefix_outside_scope():
-    from app.domains.agents.tools_s3 import _list_objects
+    from app.domains.agents.tools.s3 import _list_objects
 
     client = MagicMock()
     with _target(client, prefixes=["exports/"]):
@@ -61,7 +61,7 @@ async def test_list_objects_rejects_prefix_outside_scope():
 
 
 async def test_list_objects_reports_missing_connector():
-    from app.domains.agents.tools_s3 import _list_objects
+    from app.domains.agents.tools.s3 import _list_objects
 
     with _failed_target():
         result = json.loads(await _list_objects("gone", "exports", None))
@@ -70,7 +70,7 @@ async def test_list_objects_reports_missing_connector():
 
 
 async def test_get_object_returns_text_and_truncates():
-    from app.domains.agents.tools_s3 import _get_object
+    from app.domains.agents.tools.s3 import _get_object
 
     body = io.BytesIO(b"a" * 10 + b"rest")
     client = MagicMock()
@@ -87,7 +87,7 @@ async def test_get_object_returns_text_and_truncates():
 
 
 async def test_get_object_marks_binary_without_content():
-    from app.domains.agents.tools_s3 import _get_object
+    from app.domains.agents.tools.s3 import _get_object
 
     client = MagicMock()
     client.get_object.return_value = {
@@ -102,7 +102,7 @@ async def test_get_object_marks_binary_without_content():
 
 
 async def test_get_object_maps_no_such_key_to_not_found():
-    from app.domains.agents.tools_s3 import _get_object
+    from app.domains.agents.tools.s3 import _get_object
     from botocore.exceptions import ClientError
 
     client = MagicMock()
@@ -116,7 +116,7 @@ async def test_get_object_maps_no_such_key_to_not_found():
 
 
 async def test_put_object_writes_and_rejects_out_of_scope_key():
-    from app.domains.agents.tools_s3 import _put_object
+    from app.domains.agents.tools.s3 import _put_object
 
     client = MagicMock()
     client.put_object.return_value = {"ETag": '"abc123"'}
@@ -134,7 +134,7 @@ async def test_put_object_writes_and_rejects_out_of_scope_key():
 
 
 async def test_put_object_rejects_empty_and_oversized_content():
-    from app.domains.agents.tools_s3 import _put_object
+    from app.domains.agents.tools.s3 import _put_object
 
     client = MagicMock()
     with _target(client):
@@ -149,7 +149,7 @@ async def test_put_object_rejects_empty_and_oversized_content():
 async def test_resolve_target_uses_tool_scope_bucket_for_credentials_only_connector():
     """A connector with no config.bucket (e.g. an uploads connector) takes
     the bucket from the tool definition's resource_scope."""
-    from app.domains.agents.tools_s3 import _resolve_s3_target
+    from app.domains.agents.tools.s3 import _resolve_s3_target
 
     connector = MagicMock()
     connector.config = None
@@ -159,11 +159,11 @@ async def test_resolve_target_uses_tool_scope_bucket_for_credentials_only_connec
     session_ctx.__aenter__ = AsyncMock(return_value=session)
     session_ctx.__aexit__ = AsyncMock(return_value=None)
 
-    with patch("app.domains.agents.tools_s3.tenant_scoped_session", return_value=session_ctx), \
-         patch("app.domains.agents.tools_s3.get_current_tenant", return_value="t1"), \
-         patch("app.domains.agents.tools_s3.get_connector_credentials",
+    with patch("app.domains.agents.tools.s3.tenant_scoped_session", return_value=session_ctx), \
+         patch("app.domains.agents.tools.s3.get_current_tenant", return_value="t1"), \
+         patch("app.domains.agents.tools.s3.get_connector_credentials",
                return_value={"access_key": "ak", "secret_key": "sk"}), \
-         patch("app.domains.agents.tools_s3.get_s3_client", return_value=MagicMock()):
+         patch("app.domains.agents.tools.s3.get_s3_client", return_value=MagicMock()):
         client, bucket, scopes, error = await _resolve_s3_target(
             "s3-conn-minio", {"bucket": "tool-bucket", "allowed_prefixes": ["exports/"]},
         )
@@ -174,7 +174,7 @@ async def test_resolve_target_uses_tool_scope_bucket_for_credentials_only_connec
 
 
 async def test_resolve_target_rejects_tool_bucket_conflicting_with_connector():
-    from app.domains.agents.tools_s3 import _resolve_s3_target
+    from app.domains.agents.tools.s3 import _resolve_s3_target
 
     connector = MagicMock()
     connector.config = {"bucket": "conn-bucket"}
@@ -184,8 +184,8 @@ async def test_resolve_target_rejects_tool_bucket_conflicting_with_connector():
     session_ctx.__aenter__ = AsyncMock(return_value=session)
     session_ctx.__aexit__ = AsyncMock(return_value=None)
 
-    with patch("app.domains.agents.tools_s3.tenant_scoped_session", return_value=session_ctx), \
-         patch("app.domains.agents.tools_s3.get_current_tenant", return_value="t1"):
+    with patch("app.domains.agents.tools.s3.tenant_scoped_session", return_value=session_ctx), \
+         patch("app.domains.agents.tools.s3.get_current_tenant", return_value="t1"):
         _, _, _, error = await _resolve_s3_target("acme-s3", {"bucket": "other-bucket"})
 
     assert error == "bucket_scope_conflict"
@@ -193,12 +193,12 @@ async def test_resolve_target_rejects_tool_bucket_conflicting_with_connector():
 
 async def test_tool_level_prefixes_narrow_connector_scope():
     """A tool's resource_scope prefixes apply on top of the connector's."""
-    from app.domains.agents.tools_s3 import _put_object
+    from app.domains.agents.tools.s3 import _put_object
 
     client = MagicMock()
     client.put_object.return_value = {"ETag": '"e"'}
     with patch(
-        "app.domains.agents.tools_s3._resolve_s3_target",
+        "app.domains.agents.tools.s3._resolve_s3_target",
         AsyncMock(return_value=(client, "acme-reports", [["exports/"], ["exports/reports/"]], None)),
     ):
         ok = json.loads(await _put_object("acme-s3", "exports/reports/a.txt", "x", None))
@@ -209,7 +209,7 @@ async def test_tool_level_prefixes_narrow_connector_scope():
 
 
 async def test_make_s3_tool_binds_connector_and_names_by_slug():
-    from app.domains.agents.tools_s3 import make_s3_tool
+    from app.domains.agents.tools.s3 import make_s3_tool
 
     client = MagicMock()
     client.list_objects_v2.return_value = {"IsTruncated": False, "Contents": []}

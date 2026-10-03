@@ -17,7 +17,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import AIAdminUser, DbSession
 from app.core.tenant_context import get_current_tenant
-from app.domains.agents.tools_mcp import MCP_TOOL_HANDLER
+from app.domains.agents.tools.mcp import MCP_TOOL_HANDLER
 from app.domains.connectors import mcp as mcp_service
 from app.domains.usage.services.audit import record_audit
 from app.models import Connector, ToolDefinition

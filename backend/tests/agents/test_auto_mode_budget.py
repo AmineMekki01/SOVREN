@@ -5,10 +5,10 @@ import uuid
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
-from app.domains.agents import graph as graph_module
-from app.domains.agents.context import PROFILE_DEEP, PROFILE_MID, PROFILE_QUICK, auto_select_mode
-from app.domains.agents.graph import _route_from_agent, make_agent_node
-from app.domains.agents.registry import AgentSpec
+from app.domains.agents.graph import builder as graph_module
+from app.domains.agents.graph.context import PROFILE_DEEP, PROFILE_MID, PROFILE_QUICK, auto_select_mode
+from app.domains.agents.graph.builder import _route_from_agent, make_agent_node
+from app.domains.agents.runtime.registry import AgentSpec
 
 pytestmark = pytest.mark.asyncio
 

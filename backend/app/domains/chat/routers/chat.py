@@ -10,11 +10,11 @@ from sqlalchemy import func, select, update
 from sse_starlette.sse import EventSourceResponse
 
 from app.domains.agents.citations import unmatched_citation_ranks
-from app.domains.agents.content import as_text
-from app.domains.agents.catalogue import DEFAULT_MODEL, get_entry
-from app.domains.agents.context import resolve_effective_mode
-from app.domains.agents.graph import build_graph, clean_citations
-from app.domains.agents.runtime import RuntimeDep
+from app.domains.agents.graph.content import as_text
+from app.domains.agents.runtime.catalogue import DEFAULT_MODEL, get_entry
+from app.domains.agents.graph.context import resolve_effective_mode
+from app.domains.agents.graph.builder import build_graph, clean_citations
+from app.domains.agents.runtime.loader import RuntimeDep
 from app.domains.agents.services.visibility import agent_allowed, agent_visible
 from app.domains.chat.routers.conversations import get_owned_conversation
 from app.domains.chat.routers.uploads import _sanitize_filename
@@ -725,7 +725,7 @@ async def chat_stream(
     graph = tenant_graph
     draft_registry = agent_registry
     if body.draft and user.role in (UserRole.ADMIN, UserRole.AI_ADMIN) and agent_row:
-        from app.domains.agents.runtime import build_graph_config
+        from app.domains.agents.runtime.loader import build_graph_config
         registry, settings_map, workflows = await build_graph_config(db, slug=agent)
         graph = build_graph(checkpointer=None, agent_registry=registry, agent_settings=settings_map, workflows=workflows)
         draft_registry = registry
@@ -894,12 +894,12 @@ async def answer_pending_question(
     docs/superpowers/specs/2026-08-10-ask-user-workflow-node-design.md.
     """
     from app.domains.agents.background import spawn_background
-    from app.domains.agents.workflows import (
+    from app.domains.agents.workflows.engine import (
         _create_pending_question_records,
         _persist_workflow_run_result,
         resume_workflow_run,
     )
-    from app.domains.agents.runtime import build_graph_config
+    from app.domains.agents.runtime.loader import build_graph_config
     from app.core.tracing import new_langfuse_handler, reset_trace_handler, set_trace_handler
     from app.models import AgentWorkflow, WorkflowPausedRun
 
@@ -1434,8 +1434,8 @@ async def generate_jira_ticket_draft(
         transcript_lines.append(f"{role}: {m.content}")
     transcript = "\n\n".join(transcript_lines)
 
-    from app.domains.agents.content import as_text
-    from app.domains.agents.llm import get_chat_model, resolve_internal_model
+    from app.domains.agents.graph.content import as_text
+    from app.domains.agents.runtime.llm import get_chat_model, resolve_internal_model
 
     model_id = await resolve_internal_model()
     turn_ctx = await new_turn_context(

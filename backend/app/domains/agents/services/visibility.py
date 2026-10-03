@@ -1,7 +1,7 @@
 """Whether a user can see/use a given agent -- shared by every entry point
 that lists or invokes agents (chat, Slack), not just the chat router that
 originally owned this check."""
-from app.domains.agents.graph import CHAT_AGENT_SLUG
+from app.domains.agents.graph.builder import CHAT_AGENT_SLUG
 from app.models import AgentSettings, UserRole
 
 

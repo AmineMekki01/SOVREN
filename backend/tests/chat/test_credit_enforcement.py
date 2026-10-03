@@ -5,10 +5,10 @@ from langchain_core.messages import AIMessage
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langgraph.checkpoint.memory import MemorySaver
 
-from app.domains.agents import graph as graph_module
-from app.domains.agents import llm as llm_module
-from app.domains.agents.registry import AgentSpec
-from app.domains.agents.runtime import AgentRuntime
+from app.domains.agents.graph import builder as graph_module
+from app.domains.agents.runtime import llm as llm_module
+from app.domains.agents.runtime.registry import AgentSpec
+from app.domains.agents.runtime.loader import AgentRuntime
 from app.domains.chat.routers import chat as chat_module
 from app.domains.chat.services import credits as credits_module
 from app.core.config import settings

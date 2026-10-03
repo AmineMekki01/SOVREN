@@ -8,13 +8,13 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-import app.domains.agents.graph as graph_module
+import app.domains.agents.graph.builder as graph_module
 from app.core.execution_context import (
     ExecutionContext,
     reset_execution_context,
     set_execution_context,
 )
-from app.domains.agents.graph import _expand_query
+from app.domains.agents.graph.builder import _expand_query
 
 pytestmark = pytest.mark.asyncio
 

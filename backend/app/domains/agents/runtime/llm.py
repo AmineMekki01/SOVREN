@@ -14,7 +14,7 @@ from pydantic import PrivateAttr
 from app.core.config import settings
 from app.core.errors import AppError, ErrorCode
 from app.core.public_https import PublicHTTPSAsyncTransport
-from app.domains.agents.catalogue import CATALOGUE, FRONTIER, cheapest_model_id, get_entry, is_model_allowed
+from app.domains.agents.runtime.catalogue import CATALOGUE, FRONTIER, cheapest_model_id, get_entry, is_model_allowed
 
 logger = logging.getLogger(__name__)
 

@@ -213,7 +213,7 @@ def new_langfuse_handler(trace_id: str | None = None):
 
 def score_injection_heuristic(trace_id: str | None, *, tool_name: str, matched_pattern: str) -> None:
     """Attach a Langfuse score flagging that a tool's output tripped the
-    prompt-injection heuristic (see app.domains.agents.tools.detect_prompt_injection),
+    prompt-injection heuristic (see app.domains.agents.tools.builtins.detect_prompt_injection),
     so an admin reviewing the trace sees it rather than debugging a weird
     answer blind. Best-effort and never raises, tracing being unavailable
     must never break the actual tool call this is just annotating.

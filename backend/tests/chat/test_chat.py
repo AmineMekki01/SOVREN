@@ -4,10 +4,10 @@ from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import MemorySaver
 
 from app.domains.agents import background as background_module
-from app.domains.agents import graph as graph_module
-from app.domains.agents import llm as llm_module
-from app.domains.agents.registry import AgentSpec
-from app.domains.agents.runtime import AgentRuntime
+from app.domains.agents.graph import builder as graph_module
+from app.domains.agents.runtime import llm as llm_module
+from app.domains.agents.runtime.registry import AgentSpec
+from app.domains.agents.runtime.loader import AgentRuntime
 from app.domains.chat.routers import chat as chat_module
 from app.main import app as fastapi_app
 from app.models import AgentSettings
@@ -182,7 +182,7 @@ async def test_chat_stream_threads_agent_message_id_into_memory_post_processing(
         captured["conversation_id"] = conversation_id
 
     monkeypatch.setattr(
-        "app.domains.agents.memory_nodes._run_memory_post_processing", fake_post_processing
+        "app.domains.agents.graph.memory_nodes._run_memory_post_processing", fake_post_processing
     )
 
     convo = (await client.post("/api/conversations", headers=auth_headers)).json()
@@ -565,8 +565,8 @@ async def test_chat_foreign_conversation_404(client, auth_headers, chat_env, cre
 
 
 async def test_router_respects_forced_agent(monkeypatch):
-    from app.domains.agents.graph import make_router_node
-    from app.domains.agents.registry import AgentSpec
+    from app.domains.agents.graph.builder import make_router_node
+    from app.domains.agents.runtime.registry import AgentSpec
 
     registry = {
         "general": AgentSpec(slug="general", name="General", description="General", tools=[]),
@@ -588,8 +588,8 @@ async def test_router_respects_forced_agent(monkeypatch):
 async def test_router_routes_at_mention():
     from langchain_core.messages import HumanMessage
 
-    from app.domains.agents.graph import make_router_node
-    from app.domains.agents.registry import AgentSpec
+    from app.domains.agents.graph.builder import make_router_node
+    from app.domains.agents.runtime.registry import AgentSpec
 
     registry = {
         "general": AgentSpec(slug="general", name="General", description="General", tools=[]),
@@ -609,8 +609,8 @@ async def test_router_routes_at_mention():
 
 
 async def test_non_orchestrator_stays_fixed():
-    from app.domains.agents.graph import make_router_node
-    from app.domains.agents.registry import AgentSpec
+    from app.domains.agents.graph.builder import make_router_node
+    from app.domains.agents.runtime.registry import AgentSpec
 
     registry = {
         "hr": AgentSpec(slug="hr", name="HR", description="HR", tools=[]),
@@ -630,8 +630,8 @@ async def test_non_orchestrator_stays_fixed():
 
 
 async def test_router_restricts_to_orchestrator_routes(monkeypatch):
-    from app.domains.agents.graph import make_router_node
-    from app.domains.agents.registry import AgentSpec
+    from app.domains.agents.graph.builder import make_router_node
+    from app.domains.agents.runtime.registry import AgentSpec
 
     registry = {
         "general": AgentSpec(slug="general", name="General", description="General", tools=[]),
@@ -645,7 +645,7 @@ async def test_router_restricts_to_orchestrator_routes(monkeypatch):
         captured_registry["slugs"] = list(registry.keys())
         return "hr"
 
-    monkeypatch.setattr("app.domains.agents.graph._llm_route", fake_llm_route)
+    monkeypatch.setattr("app.domains.agents.graph.builder._llm_route", fake_llm_route)
 
     node = make_router_node(registry, routes_map={"general": ["hr"]}, orchestrator_slugs={"general"}, default_agent="general")
     state = {
@@ -662,8 +662,8 @@ async def test_router_restricts_to_orchestrator_routes(monkeypatch):
 
 
 async def test_orchestrator_empty_routes_only_routes_to_self(monkeypatch):
-    from app.domains.agents.graph import make_router_node
-    from app.domains.agents.registry import AgentSpec
+    from app.domains.agents.graph.builder import make_router_node
+    from app.domains.agents.runtime.registry import AgentSpec
 
     registry = {
         "general": AgentSpec(slug="general", name="General", description="General", tools=[], is_orchestrator=True, routes_to=[]),
@@ -673,7 +673,7 @@ async def test_orchestrator_empty_routes_only_routes_to_self(monkeypatch):
     async def fake_llm_route(user_msg, current_agent, registry):
         return "hr"
 
-    monkeypatch.setattr("app.domains.agents.graph._llm_route", fake_llm_route)
+    monkeypatch.setattr("app.domains.agents.graph.builder._llm_route", fake_llm_route)
 
     node = make_router_node(registry, routes_map={"general": []}, orchestrator_slugs={"general"}, default_agent="general")
     state = {
@@ -689,8 +689,8 @@ async def test_orchestrator_empty_routes_only_routes_to_self(monkeypatch):
 
 
 async def test_non_orchestrator_stays_fixed_despite_cross_domain_message(monkeypatch):
-    from app.domains.agents.graph import make_router_node
-    from app.domains.agents.registry import AgentSpec
+    from app.domains.agents.graph.builder import make_router_node
+    from app.domains.agents.runtime.registry import AgentSpec
 
     registry = {
         "it": AgentSpec(slug="it", name="IT", description="IT", tools=[]),
@@ -700,7 +700,7 @@ async def test_non_orchestrator_stays_fixed_despite_cross_domain_message(monkeyp
     async def fake_llm_route(user_msg, current_agent, registry):
         return "finance"
 
-    monkeypatch.setattr("app.domains.agents.graph._llm_route", fake_llm_route)
+    monkeypatch.setattr("app.domains.agents.graph.builder._llm_route", fake_llm_route)
 
     node = make_router_node(registry, routes_map={}, orchestrator_slugs=set(), default_agent="it")
     state = {
@@ -721,8 +721,8 @@ async def test_router_skips_llm_call_when_registry_has_single_candidate(monkeypa
     rate limits) in that case, so it must be skipped entirely."""
     from langchain_core.messages import HumanMessage
 
-    from app.domains.agents.graph import CHAT_AGENT_SLUG, make_router_node
-    from app.domains.agents.registry import AgentSpec
+    from app.domains.agents.graph.builder import CHAT_AGENT_SLUG, make_router_node
+    from app.domains.agents.runtime.registry import AgentSpec
 
     called = False
 
@@ -731,7 +731,7 @@ async def test_router_skips_llm_call_when_registry_has_single_candidate(monkeypa
         called = True
         return CHAT_AGENT_SLUG
 
-    monkeypatch.setattr("app.domains.agents.graph._llm_route", fake_llm_route)
+    monkeypatch.setattr("app.domains.agents.graph.builder._llm_route", fake_llm_route)
 
     registry = {
         CHAT_AGENT_SLUG: AgentSpec(slug=CHAT_AGENT_SLUG, name="Chat", description="Chat", tools=[]),
@@ -785,7 +785,7 @@ async def test_chat_still_allows_the_builtin_chat_agent_with_no_settings_row(
     agent into every tenant's registry (get_builtin_chat_spec) without a backing
     row, so a tenant that never customised it has nothing to look up. Denying on
     a missing row must not take that path down with it."""
-    from app.domains.agents.graph import CHAT_AGENT_SLUG, get_builtin_chat_spec
+    from app.domains.agents.graph.builder import CHAT_AGENT_SLUG, get_builtin_chat_spec
 
     tenant_registry, _ = fastapi_app.state.runtime._tenant_graphs[DEFAULT_TEST_TENANT]
     tenant_registry[CHAT_AGENT_SLUG] = get_builtin_chat_spec()

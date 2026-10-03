@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.domains.agents.context import (
+from app.domains.agents.graph.context import (
     MODEL_CONTEXT_WINDOWS,
     BudgetProfile,
     auto_select_mode,

@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.domains.agents.llm import get_chat_model, resolve_agent_model, resolve_eval_judge_model, resolve_internal_model
+from app.domains.agents.runtime.llm import get_chat_model, resolve_agent_model, resolve_eval_judge_model, resolve_internal_model
 
 
 def _unwrap(model):
@@ -55,7 +55,7 @@ def test_bind_tools_is_available():
 
 
 def test_local_model_forwards_tool_and_structured_output_arguments_correctly():
-    from app.domains.agents.llm import _TenantLocalChatModel
+    from app.domains.agents.runtime.llm import _TenantLocalChatModel
 
     class RecordingModel:
         def __init__(self):
@@ -86,7 +86,7 @@ def test_local_model_forwards_tool_and_structured_output_arguments_correctly():
 
 @pytest.mark.asyncio
 async def test_customer_model_closes_its_pinned_http_client(monkeypatch):
-    from app.domains.agents.llm import _TenantLocalChatModel
+    from app.domains.agents.runtime.llm import _TenantLocalChatModel
 
     class RecordingModel:
         async def ainvoke(self, messages, **kwargs):
@@ -110,7 +110,7 @@ async def test_customer_model_closes_its_pinned_http_client(monkeypatch):
 @pytest.mark.asyncio
 async def test_customer_model_runtime_uses_public_ip_pinning(monkeypatch):
     from app.core.public_https import PublicHTTPSAsyncTransport
-    from app.domains.agents.llm import _TenantLocalChatModel
+    from app.domains.agents.runtime.llm import _TenantLocalChatModel
 
     tenant_id = uuid.uuid4()
     model_row = SimpleNamespace(external_model_id="customer-model", supports_tools=True)
@@ -162,7 +162,7 @@ async def test_customer_chat_model_forces_calls_through_its_private_client():
     from langchain_core.messages import HumanMessage
     from openai import AsyncOpenAI
 
-    from app.domains.agents.llm import _CustomerChatLiteLLM
+    from app.domains.agents.runtime.llm import _CustomerChatLiteLLM
 
     seen: list[str] = []
 
@@ -217,7 +217,7 @@ def test_scaleway_models_are_registered_as_tool_capable():
     even though the endpoint handles tools fine. Verified live."""
     import litellm
 
-    from app.domains.agents.catalogue import CATALOGUE
+    from app.domains.agents.runtime.catalogue import CATALOGUE
 
     for entry in CATALOGUE:
         if entry.litellm_model.startswith("scaleway/"):
@@ -256,7 +256,7 @@ def test_get_num_tokens_survives_tools_binding():
 
 def test_get_num_tokens_never_raises_on_an_unknown_tokenizer():
     """Token accounting must never break a chat turn."""
-    from app.domains.agents.llm import _ConcurrencyLimitedChatModel, _api_semaphore
+    from app.domains.agents.runtime.llm import _ConcurrencyLimitedChatModel, _api_semaphore
 
     wrapper = _ConcurrencyLimitedChatModel(object(), _api_semaphore, "nonsense/not-a-model")
     assert wrapper.get_num_tokens("x" * 400) > 0
@@ -287,8 +287,8 @@ def test_reasoning_effort_is_ignored_for_openai_models_without_the_flag(monkeypa
     model's tool calling -- fall back to the safe "none" default instead.
     Every current OpenAI catalogue entry has the flag set, so this patches
     one to False to exercise the guard directly."""
-    import app.domains.agents.llm as llm_module
-    from app.domains.agents.catalogue import CATALOGUE, ModelEntry
+    import app.domains.agents.runtime.llm as llm_module
+    from app.domains.agents.runtime.catalogue import CATALOGUE, ModelEntry
 
     entry = next(e for e in CATALOGUE if e.litellm_model.startswith("openai/"))
     stripped = ModelEntry(
@@ -487,7 +487,7 @@ async def test_resolve_agent_model_falls_back_when_stranded_outside_the_current_
     """The exact bug this was built for: an agent published while the tenant
     was on frontier keeps its frontier model id forever unless something
     checks it live against whatever profile is active *now*."""
-    from app.domains.agents.catalogue import cheapest_model_id
+    from app.domains.agents.runtime.catalogue import cheapest_model_id
 
     _patch_resolve_agent_model(monkeypatch, tenant_id=uuid.uuid4(), tenant_profile="eu_sovereign")
     resolved = await resolve_agent_model("gpt-5.6-sol")  # frontier-only model
@@ -519,7 +519,7 @@ async def test_resolve_agent_model_keeps_an_enabled_tenant_local_model(monkeypat
 
 @pytest.mark.asyncio
 async def test_resolve_agent_model_falls_back_when_tenant_local_model_is_disabled(monkeypatch):
-    from app.domains.agents.catalogue import cheapest_model_id
+    from app.domains.agents.runtime.catalogue import cheapest_model_id
 
     class _LocalSession(_NullSession):
         async def scalar(self, query):

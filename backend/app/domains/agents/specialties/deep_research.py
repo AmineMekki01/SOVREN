@@ -29,7 +29,7 @@ from langgraph.types import Command
 from pydantic import BaseModel, Field
 from typing_extensions import TypedDict
 
-from app.domains.agents.deep_research_prompts import (
+from app.domains.agents.specialties.deep_research_prompts import (
     CLARIFY_INSTRUCTIONS,
     COMPRESS_PROMPT,
     FINAL_REPORT_PROMPT,
@@ -37,11 +37,11 @@ from app.domains.agents.deep_research_prompts import (
     RESEARCH_BRIEF_PROMPT,
     SUPERVISOR_PROMPT,
 )
-from app.domains.agents.catalogue import DEFAULT_MODEL
-from app.domains.agents.content import as_text
-from app.domains.agents.llm import get_chat_model
-from app.domains.agents.source_policy import resolve_allowed_source_ids
-from app.domains.agents.tools import web_search
+from app.domains.agents.runtime.catalogue import DEFAULT_MODEL
+from app.domains.agents.graph.content import as_text
+from app.domains.agents.runtime.llm import get_chat_model
+from app.domains.agents.tools.source_policy import resolve_allowed_source_ids
+from app.domains.agents.tools.builtins import web_search
 from app.core.execution_context import current_context, record_usage_from_context
 from app.core.tracing import trace_config
 from app.core.errors import classify_exception
@@ -269,7 +269,7 @@ async def _retrieve_and_format(
     citation_registry: dict | None = None,
 ) -> tuple[str, list[dict]]:
     """Retrieve from internal KB and format results."""
-    from app.domains.agents.tools import _retrieve_and_format as _raf
+    from app.domains.agents.tools.builtins import _retrieve_and_format as _raf
     return await _raf(
         query, source_ids=source_ids, top_k=top_k, citation_registry=citation_registry
     )

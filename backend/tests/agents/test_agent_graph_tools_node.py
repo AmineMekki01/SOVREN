@@ -11,9 +11,9 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 
-import app.domains.agents.graph as graph_module
+import app.domains.agents.graph.builder as graph_module
 from app.core.execution_context import current_context
-from app.domains.agents import tool_registry as tool_registry_module
+from app.domains.agents.tools import registry as tool_registry_module
 
 pytestmark = pytest.mark.asyncio
 

@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.domains.agents.runtime import AgentRuntime
+from app.domains.agents.runtime.loader import AgentRuntime
 
 _TID = uuid.UUID("00000000-0000-0000-0000-0000000000aa")
 
@@ -86,8 +86,8 @@ async def test_build_graph_config_handles_agent_with_no_llm_model(session_factor
     ended up empty -- every agent invisible to chat, with a 200 OK on publish
     and no visible error.
     """
-    from app.domains.agents.catalogue import DEFAULT_MODEL
-    from app.domains.agents.runtime import build_graph_config
+    from app.domains.agents.runtime.catalogue import DEFAULT_MODEL
+    from app.domains.agents.runtime.loader import build_graph_config
     from app.models import AgentSettings
 
     async with session_factory() as session:
@@ -139,7 +139,7 @@ async def test_normalize_sources_batches_slug_lookup_in_a_single_query(session_f
 @pytest.mark.asyncio
 async def test_build_graph_config_includes_workflow_name(session_factory):
     """Test that workflow name is included in the workflow dict"""
-    from app.domains.agents.runtime import build_graph_config
+    from app.domains.agents.runtime.loader import build_graph_config
     from app.models import AgentSettings, AgentWorkflow
 
     async with session_factory() as session:

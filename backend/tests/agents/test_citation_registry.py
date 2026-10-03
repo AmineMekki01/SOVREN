@@ -12,14 +12,15 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from langchain_core.messages import AIMessage
 
-import app.domains.agents.graph as graph_module
-from app.domains.agents import deep_research, tool_registry as tool_registry_module
+import app.domains.agents.graph.builder as graph_module
+from app.domains.agents.specialties import deep_research
+from app.domains.agents.tools import registry as tool_registry_module
 from app.domains.agents.citations import (
     apply_citation_registry,
     rank_for,
     unmatched_citation_ranks,
 )
-from app.domains.agents.deep_research import DeepResearchConfig
+from app.domains.agents.specialties.deep_research import DeepResearchConfig
 from app.domains.knowledge.rag import RetrievalResult, RetrievalStatus
 
 pytestmark = pytest.mark.asyncio
@@ -100,7 +101,7 @@ async def test_second_search_keeps_ranks_stable(monkeypatch):
     """One registry across tool calls: a source found twice keeps its rank,
     a new source continues the sequence -- the CITE-01 failure mode was a
     second retrieve restarting at [1] for a different document."""
-    import app.domains.agents.tools as tools_module
+    import app.domains.agents.tools.builtins as tools_module
 
     fake_rag = _rag_returning([[_chunk("docA")], [_chunk("docA"), _chunk("docB")]])
     monkeypatch.setattr(tools_module, "get_rag_service", lambda: fake_rag)
@@ -141,7 +142,7 @@ async def test_second_search_keeps_ranks_stable(monkeypatch):
 async def test_attachment_ranks_survive_retrieval(monkeypatch):
     """Attachments seed the registry (ranks 1..N); retrieved sources continue
     after them instead of reusing rank 1."""
-    import app.domains.agents.tools as tools_module
+    import app.domains.agents.tools.builtins as tools_module
 
     fake_rag = _rag_returning([[_chunk("docA")]])
     monkeypatch.setattr(tools_module, "get_rag_service", lambda: fake_rag)
@@ -168,7 +169,7 @@ async def test_attachment_ranks_survive_retrieval(monkeypatch):
 
 
 async def test_web_search_sources_join_the_registry(monkeypatch):
-    import app.domains.agents.tools as tools_module
+    import app.domains.agents.tools.builtins as tools_module
 
     fake_rag = _rag_returning([[_chunk("docA")]])
     monkeypatch.setattr(tools_module, "get_rag_service", lambda: fake_rag)
@@ -215,7 +216,7 @@ async def test_web_search_sources_join_the_registry(monkeypatch):
 
 
 async def test_deep_research_shares_one_registry_across_calls(monkeypatch):
-    import app.domains.agents.tools as tools_module
+    import app.domains.agents.tools.builtins as tools_module
 
     fake_rag = _rag_returning([[_chunk("docA")], [_chunk("docB")]])
     monkeypatch.setattr(tools_module, "get_rag_service", lambda: fake_rag)

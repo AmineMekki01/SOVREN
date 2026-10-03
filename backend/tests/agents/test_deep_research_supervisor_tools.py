@@ -19,7 +19,7 @@ import json
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from app.domains.agents.deep_research import (
+from app.domains.agents.specialties.deep_research import (
     DeepResearchConfig,
     compress_research,
     researcher_tools,
@@ -29,7 +29,7 @@ from app.domains.agents.deep_research import (
 
 @pytest.mark.asyncio
 async def test_supervisor_tools_preserves_original_tool_call_order(monkeypatch):
-    from app.domains.agents import deep_research
+    from app.domains.agents.specialties import deep_research
 
     class _FakeSubgraph:
         async def ainvoke(self, payload, _config=None):
@@ -69,7 +69,7 @@ async def test_supervisor_tools_preserves_original_tool_call_order(monkeypatch):
 async def test_supervisor_tools_never_emits_empty_tool_message_content(monkeypatch):
     """A researcher subgraph returning compressed_research='' must not produce
     an empty ToolMessage -- LiteLLM's Mistral transform drops those."""
-    from app.domains.agents import deep_research
+    from app.domains.agents.specialties import deep_research
 
     class _FakeSubgraph:
         async def ainvoke(self, _payload, _config=None):
@@ -97,7 +97,7 @@ async def test_supervisor_tools_never_emits_empty_tool_message_content(monkeypat
 async def test_compress_research_falls_back_to_raw_findings_on_empty_output(monkeypatch):
     """Compression model returning empty content must fall back to the raw
     tool findings instead of propagating '' into a supervisor ToolMessage."""
-    from app.domains.agents import deep_research
+    from app.domains.agents.specialties import deep_research
 
     class _EmptyModel:
         async def ainvoke(self, _messages):
@@ -123,7 +123,7 @@ async def test_compress_research_falls_back_to_raw_findings_on_empty_output(monk
 
 
 def test_deep_research_falls_back_to_generic_slug_outside_a_turn():
-    from app.domains.agents import deep_research
+    from app.domains.agents.specialties import deep_research
 
     assert deep_research._turn_identity() == (None, None, "deep_research")
 
@@ -137,7 +137,7 @@ async def test_compress_research_records_tokens_under_the_agents_own_slug(monkey
     since every agent's real slug carries a numeric suffix (e.g.
     "deep_research-1") that the literal never matched. The slug now comes
     from the turn's execution context instead of the config object."""
-    from app.domains.agents import deep_research
+    from app.domains.agents.specialties import deep_research
     from app.core.execution_context import (
         ExecutionContext, reset_execution_context, set_execution_context,
     )
@@ -180,7 +180,7 @@ async def test_researcher_tools_records_each_billable_web_search_and_enforces_bu
     """Deep research bypasses the standard graph tool executor, so it must
     meter Linkup itself. The configured per-researcher call limit must also
     apply when one model response contains multiple web-search calls."""
-    from app.domains.agents import deep_research
+    from app.domains.agents.specialties import deep_research
 
     class _WebSearch:
         name = "web_search"

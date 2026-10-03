@@ -73,7 +73,7 @@ async def test_models_without_a_configured_key_are_hidden(client, admin_headers)
     """A model whose API key is unset must never be offered -- selecting one
     would 500 on first use. Asserted against live config rather than a
     hardcoded id, so adding a key does not break the test."""
-    from app.domains.agents.catalogue import CATALOGUE, is_available
+    from app.domains.agents.runtime.catalogue import CATALOGUE, is_available
 
     r = await client.get("/api/admin/agents/models", headers=admin_headers)
     offered = {m["name"] for m in r.json()}

@@ -12,7 +12,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import noload
 
-from app.domains.agents.catalogue import (
+from app.domains.agents.runtime.catalogue import (
     CATALOGUE,
     DEFAULT_MODEL,
     SovereigntyViolation,
@@ -27,7 +27,7 @@ from app.domains.settings.routers.llm_connections import parse_local_model_key
 from app.domains.agents.services.sovereignty import agent_sovereignty_status
 from app.api.deps import AIAdminUser, AnalystUser, DbSession
 from app.core.config import settings
-from app.domains.agents.singleton_agents import SINGLETON_AGENT_SLUGS
+from app.domains.agents.runtime.singleton_agents import SINGLETON_AGENT_SLUGS
 from app.models import AgentSettings, AgentSkill, AgentVersion, AgentWorkflow, Connector, LLMSettings, LLMConnection, LLMConnectionModel, Skill, UploadSettings
 from app.domains.usage.services.audit import record_audit
 from app.domains.evals.runner import get_latest_eval_status, snapshot_agent_config
@@ -699,7 +699,7 @@ async def publish_agent(
 
     eval_config_source = "draft" if row.draft_config else "published"
     current_eval_config = row.draft_config if eval_config_source == "draft" else await snapshot_agent_config(db, row)
-    from app.domains.agents.runtime import load_graph_config_data
+    from app.domains.agents.runtime.loader import load_graph_config_data
     current_snapshot = await load_graph_config_data(db, slug=slug)
     eval_status = await get_latest_eval_status(
         db, row.id, eval_config_source, current_eval_config, current_snapshot=current_snapshot

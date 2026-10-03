@@ -13,11 +13,11 @@ from typing import Any
 
 from langchain_core.tools import StructuredTool
 
-from app.domains.agents.tools_snowflake import make_snowflake_definition_tools
+from app.domains.agents.tools.snowflake import make_snowflake_definition_tools
 
 
 def _s3_factory(tool_slug: str, connector_slug: str, definition: dict) -> list[StructuredTool]:
-    from app.domains.agents.tools_s3 import make_s3_tool
+    from app.domains.agents.tools.s3 import make_s3_tool
 
     return [make_s3_tool(
         tool_slug,
@@ -29,7 +29,7 @@ def _s3_factory(tool_slug: str, connector_slug: str, definition: dict) -> list[S
 
 
 def _email_factory(tool_slug: str, connector_slug: str, definition: dict) -> list[StructuredTool]:
-    from app.domains.agents.tools_email import make_email_connector_tool
+    from app.domains.agents.tools.email import make_email_connector_tool
 
     return [make_email_connector_tool(
         tool_slug,
@@ -48,7 +48,7 @@ def _snowflake_factory(tool_slug: str, connector_slug: str, definition: dict) ->
 
 
 def _mcp_factory(tool_slug: str, connector_slug: str, definition: dict) -> list[StructuredTool]:
-    from app.domains.agents.tools_mcp import make_mcp_tool
+    from app.domains.agents.tools.mcp import make_mcp_tool
 
     return [make_mcp_tool(tool_slug, connector_slug, definition)]
 

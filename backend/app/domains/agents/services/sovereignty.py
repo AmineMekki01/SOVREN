@@ -15,7 +15,7 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domains.agents.catalogue import get_entry, is_model_allowed
+from app.domains.agents.runtime.catalogue import get_entry, is_model_allowed
 from app.domains.notifications.services.dispatch import notify_tenant_admins
 from app.models import AgentSettings
 

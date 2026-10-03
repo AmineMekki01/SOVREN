@@ -28,8 +28,8 @@ import uuid
 
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 
-from app.domains.agents.content import as_text
-from app.domains.agents.llm import get_chat_model, resolve_internal_model
+from app.domains.agents.graph.content import as_text
+from app.domains.agents.runtime.llm import get_chat_model, resolve_internal_model
 from app.core.execution_context import record_usage_from_context
 from app.db.session import tenant_scoped_session
 from app.models import Conversation

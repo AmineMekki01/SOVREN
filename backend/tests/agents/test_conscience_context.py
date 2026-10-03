@@ -1,6 +1,6 @@
 """Tests for memory context injection into agent system prompt."""
 
-from app.domains.agents.graph import CHAT_SYSTEM_PROMPT, get_builtin_chat_spec
+from app.domains.agents.graph.builder import CHAT_SYSTEM_PROMPT, get_builtin_chat_spec
 
 
 def test_chat_system_prompt_has_memory_keywords():
@@ -22,7 +22,7 @@ def test_chat_spec_is_router_and_orchestrator():
 
 
 def test_memory_pipeline_enabled_in_state_allows_injection():
-    from app.domains.agents.state import AgentState
+    from app.domains.agents.graph.state import AgentState
     fields = AgentState.__annotations__
     assert "memory_context" in fields
     assert "commitment_context" in fields

@@ -8,10 +8,10 @@ but this node's own "thinking" entry for the entire research run.
 import pytest
 from langchain_core.messages import HumanMessage
 
-from app.domains.agents import deep_research as deep_research_module
-from app.domains.agents import graph as graph_module
-from app.domains.agents.graph import make_agent_node
-from app.domains.agents.registry import AgentSpec
+from app.domains.agents.specialties import deep_research as deep_research_module
+from app.domains.agents.graph import builder as graph_module
+from app.domains.agents.graph.builder import make_agent_node
+from app.domains.agents.runtime.registry import AgentSpec
 
 pytestmark = pytest.mark.asyncio
 

@@ -33,10 +33,10 @@ from app.core.workflow_http import (
     MAX_WORKFLOW_HTTP_TIMEOUT_LIMIT_SECONDS,
 )
 from app.domains.agents.background import spawn_background
-from app.domains.agents.content import as_text, strip_json_fence
-from app.domains.agents.llm import get_chat_model, resolve_internal_model
-from app.domains.agents.registry import AgentSpec
-from app.domains.agents.tool_registry import TOOL_REGISTRY
+from app.domains.agents.graph.content import as_text, strip_json_fence
+from app.domains.agents.runtime.llm import get_chat_model, resolve_internal_model
+from app.domains.agents.runtime.registry import AgentSpec
+from app.domains.agents.tools.registry import TOOL_REGISTRY
 from app.core.execution_context import current_context, record_usage_from_context
 
 logger = logging.getLogger(__name__)
@@ -590,7 +590,7 @@ def _synthesize_input_output_nodes(workflow_def: dict) -> dict:
     if "input" in node_ids and "output" in node_ids:
         return workflow_def
 
-    from app.domains.agents.workflow_validation import topological_levels
+    from app.domains.agents.workflows.validation import topological_levels
 
     edges = list(workflow_def.get("edges", []))
 
@@ -676,7 +676,7 @@ async def _execute_tool_step(node_def: dict, variables: dict, settings_map: dict
     if declared_args:
         args = {name: value for name, value in args.items() if name in declared_args}
 
-    from app.domains.agents.connector_tools import build_connector_bound_tools
+    from app.domains.agents.tools.connector import build_connector_bound_tools
 
     built = build_connector_bound_tools(tool_slug, definition)
     if built is not None:
@@ -694,7 +694,7 @@ async def _execute_tool_step(node_def: dict, variables: dict, settings_map: dict
     if handler_key == "mcp_tool":
         # Workflow literal values may arrive as JSON text; decode them per the
         # imported schema's declared property types. Chat paths stay strict.
-        from app.domains.agents.tools_mcp import coerce_mcp_workflow_arguments
+        from app.domains.agents.tools.mcp import coerce_mcp_workflow_arguments
 
         args = coerce_mcp_workflow_arguments(
             (definition.get("input_schema") or {}).get("json_schema") or {},
@@ -753,7 +753,7 @@ async def _execute_workflow(
     resume_skipped: set[str] | None = None,
 ) -> WorkflowExecutionResult:
     """Execute a workflow DAG, running independent nodes in parallel."""
-    from app.domains.agents.workflow_validation import topological_levels
+    from app.domains.agents.workflows.validation import topological_levels
 
     workflow_def = _synthesize_input_output_nodes(workflow_def)
 
@@ -787,7 +787,7 @@ async def _execute_workflow(
 
     # Deferred: build_graph lives in graph.py, which imports make_workflow_tool
     # from this module. A module-level import here would be circular.
-    from app.domains.agents.graph import build_graph
+    from app.domains.agents.graph.builder import build_graph
 
     step_graph = build_graph(checkpointer=None, agent_registry=registry, agent_settings=settings_map, workflows={})
 

@@ -8,7 +8,7 @@ from prometheus_fastapi_instrumentator import Instrumentator
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 
-from app.domains.agents.runtime import AgentRuntime
+from app.domains.agents.runtime.loader import AgentRuntime
 from app.api.router import api_router
 from app.core.config import settings
 from app.core.errors import ErrorCode, AppError, classify_exception, public_error
@@ -78,7 +78,7 @@ def _check_model_credentials() -> None:
     key is missing fails at first use, in front of a customer. The default
     model is fatal-by-log because every agent falls back to it.
     """
-    from app.domains.agents.catalogue import (
+    from app.domains.agents.runtime.catalogue import (
         CATALOGUE,
         DEFAULT_MODEL,
         get_entry,

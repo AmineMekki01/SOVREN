@@ -26,8 +26,8 @@ from app.domains.chat.services.credits import (
     estimate_reservation_eur,
     release_tenant_credit_reservation,
 )
-from app.domains.agents.workflows import _execute_workflow, _synthesize_input_output_nodes, resume_workflow_run
-from app.domains.agents.runtime import build_graph_config
+from app.domains.agents.workflows.engine import _execute_workflow, _synthesize_input_output_nodes, resume_workflow_run
+from app.domains.agents.runtime.loader import build_graph_config
 from app.models import AgentSettings, AgentWorkflow, AgentWorkflowVersion, ToolDefinition
 from app.domains.agents.schemas.workflows import (
     AgentWorkflowOut,
@@ -44,7 +44,7 @@ from app.domains.agents.schemas.workflows import (
     WorkflowTestRunResult,
 )
 
-from app.domains.agents.workflow_validation import MAX_WORKFLOWS_PER_AGENT, validate_workflow_definition
+from app.domains.agents.workflows.validation import MAX_WORKFLOWS_PER_AGENT, validate_workflow_definition
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin/agents", tags=["admin"])
@@ -136,7 +136,7 @@ def _estimate_workflow_reservation_eur(
     paused_at_node_id: str | None = None,
     skipped_node_ids: set[str] | None = None,
 ) -> float:
-    from app.domains.agents.workflow_validation import topological_levels
+    from app.domains.agents.workflows.validation import topological_levels
 
     nodes = {node["id"]: node for node in definition.get("nodes", [])}
     levels = topological_levels(nodes, definition.get("edges", []))
@@ -447,7 +447,7 @@ async def test_run_agent_workflow(
 
     registry, settings_map, _ = await build_graph_config(db)
     workflow_def = body.definition.model_dump()
-    from app.domains.agents.llm import resolve_internal_model
+    from app.domains.agents.runtime.llm import resolve_internal_model
 
     turn_ctx = await new_turn_context(
         db=db,
@@ -541,7 +541,7 @@ async def continue_test_run_agent_workflow(
         skipped_node_ids=state["skipped_node_ids"],
     )
     workflow_def = body.definition.model_dump()
-    from app.domains.agents.llm import resolve_internal_model
+    from app.domains.agents.runtime.llm import resolve_internal_model
 
     turn_ctx = await new_turn_context(
         db=db,

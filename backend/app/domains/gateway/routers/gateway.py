@@ -26,9 +26,9 @@ from app.core.execution_context import (
     set_execution_context,
 )
 from app.core.tracing import reset_tracing_mode, set_tracing_mode
-from app.domains.agents.content import as_text
-from app.domains.agents.graph import clean_citations
-from app.domains.agents.runtime import get_runtime
+from app.domains.agents.graph.content import as_text
+from app.domains.agents.graph.builder import clean_citations
+from app.domains.agents.runtime.loader import get_runtime
 from app.domains.gateway.schemas import AgentInfo, InvokeRequest, InvokeResponse, SourceOut
 from app.domains.usage.services.audit import record_audit
 from app.models import AgentSettings, Conversation, Message, User

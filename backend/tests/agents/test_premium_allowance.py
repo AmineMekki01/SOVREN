@@ -8,7 +8,7 @@ allowance, so admins can pick any model in their tenant's sovereignty
 profile for deep research and it's up to them what they spend.)
 """
 
-from app.domains.agents.catalogue import (
+from app.domains.agents.runtime.catalogue import (
     CATALOGUE,
     DEFAULT_MODEL,
     get_entry,

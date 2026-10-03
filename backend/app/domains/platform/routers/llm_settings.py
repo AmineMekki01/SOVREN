@@ -6,7 +6,7 @@ from sqlalchemy import select
 
 from app.api.deps import DbSession, PlatformStaff
 from app.core.tenant_settings_cache import invalidate_platform
-from app.domains.agents.catalogue import EU_SOVEREIGN, FRONTIER, SovereigntyViolation, models_for_profile, validate_model_allowed
+from app.domains.agents.runtime.catalogue import EU_SOVEREIGN, FRONTIER, SovereigntyViolation, models_for_profile, validate_model_allowed
 from app.domains.platform.schemas import (
     PlatformLLMSettingsOut,
     PlatformLLMSettingsUpdate,

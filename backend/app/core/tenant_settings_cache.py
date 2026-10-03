@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.tracing import DEFAULT_TRACING_MODE
 from app.core.workflow_http import DEFAULT_WORKFLOW_HTTP_TIMEOUT_LIMIT_SECONDS
-from app.domains.agents.catalogue import DEFAULT_MODEL, EU_SOVEREIGN
+from app.domains.agents.runtime.catalogue import DEFAULT_MODEL, EU_SOVEREIGN
 from app.models.llm_settings import LLMSettings
 from app.models.platform_llm_settings import PlatformLLMSettings
 from app.models.tenant import Tenant

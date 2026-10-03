@@ -94,7 +94,7 @@ async def test_get_single_workflow_404s_when_missing(client, admin_headers, agen
 
 @pytest.mark.asyncio
 async def test_max_workflows_per_agent_is_enforced(client, admin_headers, agent, helper_agent):
-    from app.domains.agents.workflow_validation import MAX_WORKFLOWS_PER_AGENT
+    from app.domains.agents.workflows.validation import MAX_WORKFLOWS_PER_AGENT
 
     for i in range(MAX_WORKFLOWS_PER_AGENT):
         r = await client.post(
@@ -248,7 +248,7 @@ async def test_rejects_a_cycle(client, admin_headers, agent, helper_agent):
 
 @pytest.mark.asyncio
 async def test_rejects_over_node_cap(client, admin_headers, agent, helper_agent):
-    from app.domains.agents.workflow_validation import MAX_WORKFLOW_NODES
+    from app.domains.agents.workflows.validation import MAX_WORKFLOW_NODES
 
     nodes = [_INPUT_NODE] + [
         {"id": f"n{i}", "agent_slug": "helper", "output_var": "out"} for i in range(MAX_WORKFLOW_NODES + 1)
@@ -355,7 +355,7 @@ async def test_test_run_executes_the_posted_definition_without_saving_anything(
     from unittest.mock import AsyncMock
 
     async def fake_execute_workflow(workflow_def, user_message, registry, settings_map, input_values=None):
-        from app.domains.agents.workflows import WorkflowExecutionResult
+        from app.domains.agents.workflows.engine import WorkflowExecutionResult
 
         return WorkflowExecutionResult(
             status="completed", output="hello back", step_trace=[
@@ -442,7 +442,7 @@ async def test_test_run_does_not_touch_last_run_fields(client, admin_headers, ag
     from unittest.mock import AsyncMock
 
     async def fake_execute_workflow(workflow_def, user_message, registry, settings_map, input_values=None):
-        from app.domains.agents.workflows import WorkflowExecutionResult
+        from app.domains.agents.workflows.engine import WorkflowExecutionResult
 
         return WorkflowExecutionResult(
             status="completed", output="ok", step_trace=[
@@ -531,7 +531,7 @@ async def test_test_run_is_rate_limited(client, admin_headers, agent, helper_age
     monkeypatch.setattr(app_settings, "rate_limit_expensive", "2/minute")
 
     async def fake_execute_workflow(workflow_def, user_message, registry, settings_map, input_values=None):
-        from app.domains.agents.workflows import WorkflowExecutionResult
+        from app.domains.agents.workflows.engine import WorkflowExecutionResult
 
         return WorkflowExecutionResult(status="completed", output="hello back", step_trace=[])
 
