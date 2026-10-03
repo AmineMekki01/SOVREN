@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import AdminToolsPage from "./AdminToolsPage";
 import type { Connector, RegisteredToolHandler, ToolDefinition } from "@/lib/api";
@@ -83,11 +83,15 @@ describe("AdminToolsPage", () => {
     render(<AdminToolsPage />);
 
     await user.click(screen.getByText("tools.newTool"));
-    await user.type(screen.getByPlaceholderText("tools.slugPlaceholder"), "query-revenue");
-    await user.type(screen.getByPlaceholderText("tools.namePlaceholder"), "Query Revenue");
+    await user.click(screen.getByText("Query Snowflake"));
+    const nameInput = screen.getByPlaceholderText("tools.namePlaceholder");
+    expect(nameInput).toHaveValue("Query Snowflake");
+    await user.clear(nameInput);
+    await user.type(nameInput, "Query Revenue");
+    expect(screen.getByPlaceholderText("tools.slugPlaceholder")).toHaveValue("query-revenue");
+    await user.clear(screen.getByPlaceholderText("tools.descriptionPlaceholder"));
     await user.type(screen.getByPlaceholderText("tools.descriptionPlaceholder"), "Use for current revenue questions.");
-    await user.selectOptions(screen.getAllByRole("combobox")[0], "snowflake_query");
-    await user.selectOptions(screen.getAllByRole("combobox")[1], connector.slug);
+    await user.selectOptions(screen.getByRole("combobox"), connector.slug);
     await user.type(screen.getByPlaceholderText("tools.allowedTablesPlaceholder"), "REVENUE");
     await user.click(screen.getByText("tools.saveTool"));
 
@@ -99,7 +103,44 @@ describe("AdminToolsPage", () => {
     }));
   });
 
-  it("excludes the mcp_tool handler from the create picker and points to Connectors", async () => {
+  it("shows the handler gallery and returns to it with Back", async () => {
+    const user = userEvent.setup();
+    render(<AdminToolsPage />);
+
+    await user.click(screen.getByText("tools.newTool"));
+
+    expect(screen.getByText("Web search")).toBeInTheDocument();
+    expect(screen.getByText("Query Snowflake")).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("tools.slugPlaceholder")).not.toBeInTheDocument();
+
+    await user.click(screen.getByText("Web search"));
+    expect(screen.getByPlaceholderText("tools.namePlaceholder")).toHaveValue("Web search");
+
+    await user.click(screen.getByText("tools.back"));
+    expect(screen.getByText("Query Snowflake")).toBeInTheDocument();
+  });
+
+  it("filters the gallery by category chip and search text", async () => {
+    const user = userEvent.setup();
+    render(<AdminToolsPage />);
+
+    await user.click(screen.getByText("tools.newTool"));
+
+    await user.click(screen.getByRole("button", { name: "Snowflake" }));
+    expect(screen.getByText("Query Snowflake")).toBeInTheDocument();
+    expect(screen.queryByText("Web search")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "tools.allCategories" }));
+    await user.type(screen.getByPlaceholderText("tools.gallerySearchPlaceholder"), "snowflake");
+    expect(screen.getByText("Query Snowflake")).toBeInTheDocument();
+    expect(screen.queryByText("Web search")).not.toBeInTheDocument();
+
+    await user.clear(screen.getByPlaceholderText("tools.gallerySearchPlaceholder"));
+    await user.type(screen.getByPlaceholderText("tools.gallerySearchPlaceholder"), "nonexistent");
+    expect(screen.getByText("tools.noTypesFound")).toBeInTheDocument();
+  });
+
+  it("excludes the mcp_tool handler from the create gallery and points to Connectors", async () => {
     const user = userEvent.setup();
     vi.mocked(api.listRegisteredToolHandlers).mockResolvedValue([
       ...handlers,
@@ -109,8 +150,7 @@ describe("AdminToolsPage", () => {
 
     await user.click(screen.getByText("tools.newTool"));
 
-    const handlerSelect = screen.getAllByRole("combobox")[0];
-    expect(within(handlerSelect).queryByRole("option", { name: "MCP tool" })).not.toBeInTheDocument();
+    expect(screen.queryByText("MCP tool")).not.toBeInTheDocument();
     expect(screen.getByText(/tools\.mcpImportHint/)).toBeInTheDocument();
   });
 

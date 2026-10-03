@@ -100,7 +100,16 @@
     "mcpRemoteTool": "Outil distant",
     "mcpEditHint": "La liaison distante, le connecteur et le schéma figé sont immuables après l'import. Pour les modifier, supprimez l'outil et réimportez-le depuis le connecteur.",
     "mcpImportHint": "Les outils d'un serveur MCP s'importent depuis un connecteur, ils ne se créent pas ici.",
-    "mcpImportLink": "Ouvrir Connecteurs"
+    "mcpImportLink": "Ouvrir Connecteurs",
+    "galleryTitle": "Choisir un type d'outil",
+    "galleryHint": "Choisissez la capacité fournie par cet outil, puis configurez-la.",
+    "configureTitle": "Configurer l'outil",
+    "typeLabel": "Type",
+    "back": "Retour",
+    "cancel": "Annuler",
+    "gallerySearchPlaceholder": "Rechercher un type d'outil...",
+    "allCategories": "Tous",
+    "noTypesFound": "Aucun type d'outil ne correspond à vos filtres."
   },
   "workflows": {
     "title": "Workflows",

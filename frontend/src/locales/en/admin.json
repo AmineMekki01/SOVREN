@@ -100,7 +100,16 @@
     "mcpRemoteTool": "Remote tool",
     "mcpEditHint": "The remote binding, connector, and schema snapshot are immutable after import. To change them, delete this tool and re-import it from the connector.",
     "mcpImportHint": "MCP server tools are imported from a connector, not created here.",
-    "mcpImportLink": "Open Connectors"
+    "mcpImportLink": "Open Connectors",
+    "galleryTitle": "Choose a tool type",
+    "galleryHint": "Pick the capability this tool provides, then configure it.",
+    "configureTitle": "Configure tool",
+    "typeLabel": "Type",
+    "back": "Back",
+    "cancel": "Cancel",
+    "gallerySearchPlaceholder": "Search tool types...",
+    "allCategories": "All",
+    "noTypesFound": "No tool types match your filters."
   },
   "workflows": {
     "title": "Workflows",

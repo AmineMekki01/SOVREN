@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
-import { Loader2, Pencil, Plus, RefreshCw, Save, Trash2, Wrench, X } from "lucide-react";
+import {
+  ArrowLeft, Database, Globe, HardDrive, Loader2, Mail, Pencil, Plug, Plus,
+  RefreshCw, Save, SquareTerminal, Ticket, Trash2, Wrench,
+  type LucideIcon,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import Button from "@/components/ui/Button";
-import Card from "@/components/ui/Card";
 import Input from "@/components/ui/Input";
+import Modal from "@/components/ui/Modal";
 import Select from "@/components/ui/Select";
+import Tag from "@/components/ui/Tag";
 import Textarea from "@/components/ui/Textarea";
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
 import { api, type Connector, type RegisteredToolHandler, type ToolDefinition, type ToolDefinitionCreate } from "@/lib/api";
@@ -22,6 +27,26 @@ const EMPTY_FORM: ToolDefinitionCreate = {
 
 const S3_HANDLERS = new Set(["s3_list_objects", "s3_get_object", "s3_put_object"]);
 
+const HANDLER_ICONS: Record<string, LucideIcon> = {
+  web_search: Globe,
+  create_jira_ticket: Ticket,
+  get_my_jira_tickets: Ticket,
+  get_jira_ticket: Ticket,
+  execute_code: SquareTerminal,
+  snowflake_query: Database,
+  send_email: Mail,
+  s3_list_objects: HardDrive,
+  s3_get_object: HardDrive,
+  s3_put_object: HardDrive,
+  mcp_tool: Plug,
+};
+
+const slugify = (value: string) =>
+  value.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+
+const handlerIcon = (handlerKey: string | undefined) =>
+  HANDLER_ICONS[handlerKey ?? ""] ?? Wrench;
+
 export default function AdminToolsPage() {
   const { t } = useTranslation("admin");
   const [tools, setTools] = useState<ToolDefinition[]>([]);
@@ -32,7 +57,11 @@ export default function AdminToolsPage() {
   const [s3Scope, setS3Scope] = useState({ bucket: "", allowedPrefixes: "" });
   const [editingSlug, setEditingSlug] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [showEditor, setShowEditor] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editorStep, setEditorStep] = useState<"pick" | "configure">("pick");
+  const [slugTouched, setSlugTouched] = useState(false);
+  const [gallerySearch, setGallerySearch] = useState("");
+  const [galleryCategory, setGalleryCategory] = useState("all");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -60,12 +89,37 @@ export default function AdminToolsPage() {
     load();
   }, [load]);
 
+  const closeEditor = () => {
+    if (saving) return;
+    setEditorOpen(false);
+    setEditingSlug(null);
+  };
+
   const openCreate = () => {
     setEditingSlug(null);
     setForm(EMPTY_FORM);
     setSnowflakeTables("");
     setS3Scope({ bucket: "", allowedPrefixes: "" });
-    setShowEditor(true);
+    setSlugTouched(false);
+    setGallerySearch("");
+    setGalleryCategory("all");
+    setEditorStep("pick");
+    setEditorOpen(true);
+  };
+
+  const pickHandler = (handler: RegisteredToolHandler) => {
+    setForm({
+      slug: slugify(handler.name),
+      name: handler.name,
+      description: handler.description,
+      handler_key: handler.handler_key,
+      connector_slug: "",
+      category: handler.category,
+      read_only: handler.read_only,
+      is_enabled: true,
+    });
+    setSlugTouched(false);
+    setEditorStep("configure");
   };
 
   const openEdit = (tool: ToolDefinition) => {
@@ -88,7 +142,9 @@ export default function AdminToolsPage() {
       bucket: String(tool.resource_scope?.bucket || ""),
       allowedPrefixes: Array.isArray(allowedPrefixes) ? allowedPrefixes.join(", ") : "",
     });
-    setShowEditor(true);
+    setSlugTouched(true);
+    setEditorStep("configure");
+    setEditorOpen(true);
   };
 
   const save = async () => {
@@ -131,7 +187,7 @@ export default function AdminToolsPage() {
       } else {
         await api.createToolDefinition({ ...form, slug: form.slug.trim(), resource_scope: resourceScope });
       }
-      setShowEditor(false);
+      setEditorOpen(false);
       setEditingSlug(null);
       await load();
     } catch (e) {
@@ -157,6 +213,23 @@ export default function AdminToolsPage() {
     }
   };
 
+  const creatableHandlers = handlers.filter((handler) => handler.handler_key !== "mcp_tool");
+  const galleryCategories = [...new Set(creatableHandlers.map((handler) => handler.category))];
+  const visibleHandlers = creatableHandlers.filter((handler) => {
+    if (galleryCategory !== "all" && handler.category !== galleryCategory) return false;
+    const query = gallerySearch.trim().toLowerCase();
+    return !query || [handler.name, handler.description, handler.category].some((value) => value.toLowerCase().includes(query));
+  });
+  const selectedHandler = handlers.find((handler) => handler.handler_key === form.handler_key);
+  const SelectedIcon = handlerIcon(form.handler_key);
+  const saveDisabled =
+    saving ||
+    !form.slug.trim() ||
+    !form.name.trim() ||
+    !form.description.trim() ||
+    (form.handler_key === "snowflake_query" && !form.connector_slug) ||
+    (S3_HANDLERS.has(form.handler_key ?? "") && !form.connector_slug);
+
   return (
     <div>
       <AdminPageHeader title={t("tools.title")} description={t("tools.description")} icon={Wrench}>
@@ -176,82 +249,153 @@ export default function AdminToolsPage() {
         <Input value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder={t("tools.searchPlaceholder")} />
       </div>
 
-      {showEditor && (
-        <Card className="mb-6 max-w-2xl space-y-3">
-          <div className="flex items-center justify-between">
-            <p className="eyebrow">{t(editingSlug ? "tools.editTool" : "tools.newTool")}</p>
-            <button type="button" onClick={() => setShowEditor(false)} className="rounded p-1 text-tertiary hover:bg-hover hover:text-primary">
-              <X className="h-4 w-4" />
-            </button>
+      <Modal
+        open={editorOpen}
+        onClose={closeEditor}
+        title={t(editingSlug ? "tools.editTool" : editorStep === "pick" ? "tools.galleryTitle" : "tools.configureTitle")}
+        className="flex max-h-[calc(100dvh-2rem)] max-w-2xl flex-col overflow-hidden"
+      >
+        <div className="flex min-h-0 flex-col">
+          <div className="space-y-3 overflow-y-auto p-5">
+            {editorStep === "pick" ? (
+              <>
+                <p className="text-xs text-tertiary">{t("tools.galleryHint")}</p>
+                <Input
+                  autoFocus
+                  aria-label={t("tools.gallerySearchPlaceholder")}
+                  value={gallerySearch}
+                  onChange={(e) => setGallerySearch(e.target.value)}
+                  placeholder={t("tools.gallerySearchPlaceholder")}
+                />
+                <div className="flex flex-wrap gap-1.5">
+                  {["all", ...galleryCategories].map((category) => (
+                    <button
+                      key={category}
+                      type="button"
+                      onClick={() => setGalleryCategory(category)}
+                      className={`rounded-full border px-2.5 py-1 text-xs transition ${galleryCategory === category ? "border-brand bg-brand-soft font-medium text-brand" : "border-line bg-card text-secondary hover:bg-hover"}`}
+                    >
+                      {category === "all" ? t("tools.allCategories") : category}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {visibleHandlers.map((handler) => {
+                    const Icon = handlerIcon(handler.handler_key);
+                    return (
+                      <button
+                        key={handler.handler_key}
+                        type="button"
+                        onClick={() => pickHandler(handler)}
+                        className="rounded-lg border border-line p-3 text-left transition hover:border-brand hover:bg-brand-soft"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Icon className="h-4 w-4 shrink-0 text-brand" />
+                          <span className="truncate text-sm font-medium text-primary">{handler.name}</span>
+                        </span>
+                        <span className="mt-1.5 block text-xs leading-relaxed text-secondary">{handler.description}</span>
+                        <span className="mt-2 flex items-center gap-1.5">
+                          <span className="rounded-md border border-line bg-hover px-1.5 py-0.5 text-[10px] text-tertiary">{handler.category}</span>
+                          <Tag variant={handler.read_only ? "neutral" : "warning"}>
+                            {t(handler.read_only ? "tools.readOnly" : "tools.writesData")}
+                          </Tag>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {visibleHandlers.length === 0 && (
+                  <p className="py-8 text-center text-sm text-tertiary">{t("tools.noTypesFound")}</p>
+                )}
+                <p className="text-xs text-tertiary">
+                  {t("tools.mcpImportHint")}{" "}
+                  <a href="/admin/connectors" className="text-brand hover:underline">{t("tools.mcpImportLink")}</a>
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="flex items-center gap-2 rounded-lg border border-line bg-hover p-3">
+                  <SelectedIcon className="h-4 w-4 shrink-0 text-brand" />
+                  <p className="text-sm font-medium text-primary">{selectedHandler?.name || form.handler_key}</p>
+                  <span className="rounded-md border border-line bg-card px-1.5 py-0.5 text-[10px] text-tertiary">{t("tools.typeLabel")}</span>
+                  <Tag variant={selectedHandler?.read_only ?? form.read_only ? "neutral" : "warning"}>
+                    {t((selectedHandler?.read_only ?? form.read_only) ? "tools.readOnly" : "tools.writesData")}
+                  </Tag>
+                </div>
+                <Input autoFocus value={form.name} onChange={(e) => {
+                  const name = e.target.value;
+                  setForm({ ...form, name, slug: slugTouched ? form.slug : slugify(name) });
+                }} placeholder={t("tools.namePlaceholder")} />
+                <Input disabled={!!editingSlug} value={form.slug} onChange={(e) => { setSlugTouched(true); setForm({ ...form, slug: e.target.value }); }} placeholder={t("tools.slugPlaceholder")} />
+                <Textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder={t("tools.descriptionPlaceholder")} rows={4} />
+                <Input value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} placeholder={t("tools.categoryPlaceholder")} />
+                {form.handler_key === "snowflake_query" && (
+                  <div className="space-y-3 rounded-lg border border-line bg-hover p-3">
+                    <Select value={form.connector_slug ?? ""} onChange={(e) => setForm({ ...form, connector_slug: e.target.value })}>
+                      <option value="">{t("tools.selectSnowflakeConnector")}</option>
+                      {connectors.filter((connector) => connector.connector_type === "snowflake").map((connector) => <option key={connector.id} value={connector.slug}>{connector.name}</option>)}
+                    </Select>
+                    <Input value={snowflakeTables} onChange={(e) => setSnowflakeTables(e.target.value)} placeholder={t("tools.allowedTablesPlaceholder")} />
+                  </div>
+                )}
+                {S3_HANDLERS.has(form.handler_key ?? "") && (
+                  <div className="space-y-3 rounded-lg border border-line bg-hover p-3">
+                    <Select value={form.connector_slug ?? ""} onChange={(e) => setForm({ ...form, connector_slug: e.target.value })}>
+                      <option value="">{t("tools.selectS3Connector")}</option>
+                      {connectors.filter((connector) => connector.connector_type === "s3").map((connector) => <option key={connector.id} value={connector.slug}>{connector.name}</option>)}
+                    </Select>
+                    <Input value={s3Scope.bucket} onChange={(e) => setS3Scope({ ...s3Scope, bucket: e.target.value })} placeholder={t("tools.s3BucketPlaceholder")} />
+                    <Input value={s3Scope.allowedPrefixes} onChange={(e) => setS3Scope({ ...s3Scope, allowedPrefixes: e.target.value })} placeholder={t("tools.s3PrefixesPlaceholder")} />
+                    <p className="text-xs text-tertiary">{t("tools.s3ConnectorHint")}</p>
+                  </div>
+                )}
+                {form.handler_key === "send_email" && (
+                  <div className="space-y-2 rounded-lg border border-line bg-hover p-3">
+                    <Select value={form.connector_slug ?? ""} onChange={(e) => setForm({ ...form, connector_slug: e.target.value })}>
+                      <option value="">{t("tools.sendEmailPlatformMailer")}</option>
+                      {connectors.filter((connector) => connector.connector_type === "smtp").map((connector) => <option key={connector.id} value={connector.slug}>{connector.name}</option>)}
+                    </Select>
+                    <p className="text-xs text-tertiary">{t("tools.sendEmailConnectorHint")}</p>
+                  </div>
+                )}
+                {form.handler_key === "mcp_tool" && (
+                  <div className="space-y-2 rounded-lg border border-line bg-hover p-3 text-sm">
+                    <p className="text-secondary">
+                      {t("tools.mcpBoundTo")}: {form.connector_slug} · {t("tools.mcpRemoteTool")}: {String(form.resource_scope?.tool_name || "")}
+                    </p>
+                    <p className="text-xs text-tertiary">{t("tools.mcpEditHint")}</p>
+                  </div>
+                )}
+                <label className="flex items-center gap-2 text-sm text-secondary">
+                  <input type="checkbox" checked={form.read_only} onChange={(e) => setForm({ ...form, read_only: e.target.checked })} />
+                  {t("tools.readOnly")}
+                </label>
+                <label className="flex items-center gap-2 text-sm text-secondary">
+                  <input type="checkbox" checked={form.is_enabled !== false} onChange={(e) => setForm({ ...form, is_enabled: e.target.checked })} />
+                  {t("tools.enabledLabel")}
+                </label>
+              </>
+            )}
           </div>
-          <Input disabled={!!editingSlug} value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} placeholder={t("tools.slugPlaceholder")} />
-          <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={t("tools.namePlaceholder")} />
-          <Textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder={t("tools.descriptionPlaceholder")} rows={4} />
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Select disabled={!!editingSlug} value={form.handler_key} onChange={(e) => setForm({ ...form, handler_key: e.target.value })}>
-              {handlers
-                .filter((handler) => handler.handler_key !== "mcp_tool" || !!editingSlug)
-                .map((handler) => <option key={handler.handler_key} value={handler.handler_key}>{handler.name}</option>)}
-            </Select>
-            <Input value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} placeholder={t("tools.categoryPlaceholder")} />
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line p-4">
+            {editorStep === "configure" && !editingSlug && (
+              <Button type="button" variant="secondary" onClick={() => setEditorStep("pick")} disabled={saving}>
+                <ArrowLeft className="h-3.5 w-3.5" />
+                {t("tools.back")}
+              </Button>
+            )}
+            <Button type="button" variant="ghost" onClick={closeEditor} disabled={saving}>
+              {t("tools.cancel")}
+            </Button>
+            {editorStep === "configure" && (
+              <Button variant="primary" onClick={save} disabled={saveDisabled}>
+                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                {t(editingSlug ? "tools.updateTool" : "tools.saveTool")}
+              </Button>
+            )}
           </div>
-          {form.handler_key === "snowflake_query" && (
-            <div className="space-y-3 rounded-lg border border-line bg-hover p-3">
-              <Select value={form.connector_slug ?? ""} onChange={(e) => setForm({ ...form, connector_slug: e.target.value })}>
-                <option value="">{t("tools.selectSnowflakeConnector")}</option>
-                {connectors.filter((connector) => connector.connector_type === "snowflake").map((connector) => <option key={connector.id} value={connector.slug}>{connector.name}</option>)}
-              </Select>
-              <Input value={snowflakeTables} onChange={(e) => setSnowflakeTables(e.target.value)} placeholder={t("tools.allowedTablesPlaceholder")} />
-            </div>
-          )}
-          {S3_HANDLERS.has(form.handler_key ?? "") && (
-            <div className="space-y-3 rounded-lg border border-line bg-hover p-3">
-              <Select value={form.connector_slug ?? ""} onChange={(e) => setForm({ ...form, connector_slug: e.target.value })}>
-                <option value="">{t("tools.selectS3Connector")}</option>
-                {connectors.filter((connector) => connector.connector_type === "s3").map((connector) => <option key={connector.id} value={connector.slug}>{connector.name}</option>)}
-              </Select>
-              <Input value={s3Scope.bucket} onChange={(e) => setS3Scope({ ...s3Scope, bucket: e.target.value })} placeholder={t("tools.s3BucketPlaceholder")} />
-              <Input value={s3Scope.allowedPrefixes} onChange={(e) => setS3Scope({ ...s3Scope, allowedPrefixes: e.target.value })} placeholder={t("tools.s3PrefixesPlaceholder")} />
-              <p className="text-xs text-tertiary">{t("tools.s3ConnectorHint")}</p>
-            </div>
-          )}
-          {form.handler_key === "send_email" && (
-            <div className="space-y-2 rounded-lg border border-line bg-hover p-3">
-              <Select value={form.connector_slug ?? ""} onChange={(e) => setForm({ ...form, connector_slug: e.target.value })}>
-                <option value="">{t("tools.sendEmailPlatformMailer")}</option>
-                {connectors.filter((connector) => connector.connector_type === "smtp").map((connector) => <option key={connector.id} value={connector.slug}>{connector.name}</option>)}
-              </Select>
-              <p className="text-xs text-tertiary">{t("tools.sendEmailConnectorHint")}</p>
-            </div>
-          )}
-          {form.handler_key === "mcp_tool" && (
-            <div className="space-y-2 rounded-lg border border-line bg-hover p-3 text-sm">
-              <p className="text-secondary">
-                {t("tools.mcpBoundTo")}: {form.connector_slug} · {t("tools.mcpRemoteTool")}: {String(form.resource_scope?.tool_name || "")}
-              </p>
-              <p className="text-xs text-tertiary">{t("tools.mcpEditHint")}</p>
-            </div>
-          )}
-          {!editingSlug && (
-            <p className="text-xs text-tertiary">
-              {t("tools.mcpImportHint")}{" "}
-              <a href="/admin/connectors" className="text-brand hover:underline">{t("tools.mcpImportLink")}</a>
-            </p>
-          )}
-          <label className="flex items-center gap-2 text-sm text-secondary">
-            <input type="checkbox" checked={form.read_only} onChange={(e) => setForm({ ...form, read_only: e.target.checked })} />
-            {t("tools.readOnly")}
-          </label>
-          <label className="flex items-center gap-2 text-sm text-secondary">
-            <input type="checkbox" checked={form.is_enabled !== false} onChange={(e) => setForm({ ...form, is_enabled: e.target.checked })} />
-            {t("tools.enabledLabel")}
-          </label>
-          <Button variant="primary" onClick={save} disabled={saving || !form.slug.trim() || !form.name.trim() || !form.description.trim() || (form.handler_key === "snowflake_query" && !form.connector_slug) || (S3_HANDLERS.has(form.handler_key ?? "") && !form.connector_slug)}>
-            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-            {t(editingSlug ? "tools.updateTool" : "tools.saveTool")}
-          </Button>
-        </Card>
-      )}
+        </div>
+      </Modal>
 
       {loading ? (
         <div className="flex items-center justify-center py-12 text-tertiary"><Loader2 className="h-5 w-5 animate-spin" /></div>
@@ -262,7 +406,7 @@ export default function AdminToolsPage() {
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <Wrench className="h-4 w-4 shrink-0 text-brand" />
+                    {(() => { const Icon = handlerIcon(tool.handler_key); return <Icon className="h-4 w-4 shrink-0 text-brand" />; })()}
                     <h2 className="truncate font-medium text-primary">{tool.name}</h2>
                     <span className="shrink-0 rounded-md border border-line bg-hover px-1.5 py-0.5 text-[10px] text-tertiary">{tool.category}</span>
                   </div>
