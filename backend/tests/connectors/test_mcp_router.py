@@ -10,8 +10,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.domains.connectors import mcp as mcp_service
-from app.domains.connectors.service import encrypt_credentials
+from app.domains.connectors.services import mcp as mcp_service
+from app.domains.connectors.services.credentials import encrypt_credentials
 from app.domains.connectors.routers.mcp import suggest_mcp_tool_slug
 from app.models import Connector, Secret, ToolDefinition
 from tests.conftest import DEFAULT_TEST_TENANT

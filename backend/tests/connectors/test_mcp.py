@@ -1,4 +1,4 @@
-"""Tests for the guarded outbound MCP client (app.domains.connectors.mcp).
+"""Tests for the guarded outbound MCP client (app.domains.connectors.services.mcp).
 
 A fake MCP server runs inside httpx.MockTransport; the real SDK client and
 the real pinning transport stay in the loop, with only DNS and the socket
@@ -15,8 +15,8 @@ import httpx
 import pytest
 from mcp.types import LATEST_PROTOCOL_VERSION
 
-from app.domains.connectors import mcp as mcp_service
-from app.domains.connectors.mcp import McpCallError
+from app.domains.connectors.services import mcp as mcp_service
+from app.domains.connectors.services.mcp import McpCallError
 from app.domains.connectors.schemas import normalize_mcp_connector_config
 from app.models import Connector
 

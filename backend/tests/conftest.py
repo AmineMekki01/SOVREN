@@ -20,7 +20,7 @@ from app.db.session import get_db, get_platform_db
 from app.main import app as fastapi_app
 import app.models  # noqa: F401  # register every model on Base.metadata
 from app.models.user import User, UserRole
-from app.integrations import email as _email_module
+from app.clients import email as _email_module
 
 DEFAULT_TEST_TENANT = __import__("uuid").UUID("00000000-0000-0000-0000-000000000001")
 
@@ -93,7 +93,7 @@ def _no_real_email(monkeypatch):
     async def _fake_send(**kwargs):
         return True
 
-    monkeypatch.setattr("app.integrations.email._send", _fake_send)
+    monkeypatch.setattr("app.clients.email._send", _fake_send)
 
 
 @pytest.fixture
@@ -115,7 +115,7 @@ def _no_real_qdrant(monkeypatch):
     overrides this stub for their own scope."""
     from unittest.mock import AsyncMock, MagicMock
 
-    from app.domains.knowledge.embeddings import EMBED_DIM
+    from app.domains.knowledge.services.embeddings import EMBED_DIM
 
     raw_client = MagicMock()
     raw_client.get_collections = AsyncMock(return_value=MagicMock(collections=[]))

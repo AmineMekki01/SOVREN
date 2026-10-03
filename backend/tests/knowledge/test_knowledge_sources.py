@@ -91,7 +91,7 @@ async def test_delete_knowledge_source(client, admin_headers, monkeypatch):
     class FakeRAGService:
         async def delete_by_knowledge_source(self, *args, **kwargs):
             pass
-    monkeypatch.setattr("app.domains.knowledge.router.get_rag_service", lambda: FakeRAGService())
+    monkeypatch.setattr("app.domains.knowledge.routers.sources.get_rag_service", lambda: FakeRAGService())
     await client.post(
         "/api/admin/knowledge-sources",
         headers=admin_headers,
@@ -212,7 +212,7 @@ async def test_sync_notion_database(client, admin_headers, session_factory, monk
     mock_task = MagicMock()
     mock_task.id = "task-123"
     mock_delay = MagicMock(return_value=mock_task)
-    monkeypatch.setattr("app.domains.knowledge.router.sync_notion_database.delay", mock_delay)
+    monkeypatch.setattr("app.domains.knowledge.routers.sources.sync_notion_database.delay", mock_delay)
 
     res = await client.post("/api/admin/knowledge-sources/notion-src/sync", headers=admin_headers)
     assert res.status_code == 202
@@ -238,7 +238,7 @@ async def test_sync_notion_page(client, admin_headers, session_factory, monkeypa
     mock_task = MagicMock()
     mock_task.id = "task-456"
     mock_delay = MagicMock(return_value=mock_task)
-    monkeypatch.setattr("app.domains.knowledge.router.sync_notion_page.delay", mock_delay)
+    monkeypatch.setattr("app.domains.knowledge.routers.sources.sync_notion_page.delay", mock_delay)
 
     res = await client.post("/api/admin/knowledge-sources/notion-page-src/sync", headers=admin_headers)
     assert res.status_code == 202
@@ -263,7 +263,7 @@ async def test_sync_s3_source(client, admin_headers, session_factory, monkeypatc
     mock_task = MagicMock()
     mock_task.id = "task-s3"
     mock_delay = MagicMock(return_value=mock_task)
-    monkeypatch.setattr("app.domains.knowledge.router.sync_s3_prefix.delay", mock_delay)
+    monkeypatch.setattr("app.domains.knowledge.routers.sources.sync_s3_prefix.delay", mock_delay)
 
     res = await client.post("/api/admin/knowledge-sources/s3-src/sync", headers=admin_headers)
     assert res.status_code == 202
@@ -288,7 +288,7 @@ async def test_sync_gdrive_source(client, admin_headers, session_factory, monkey
     mock_task = MagicMock()
     mock_task.id = "task-gdrive"
     mock_delay = MagicMock(return_value=mock_task)
-    monkeypatch.setattr("app.domains.knowledge.router.sync_gdrive_folder.delay", mock_delay)
+    monkeypatch.setattr("app.domains.knowledge.routers.sources.sync_gdrive_folder.delay", mock_delay)
 
     res = await client.post("/api/admin/knowledge-sources/gdrive-src/sync", headers=admin_headers)
     assert res.status_code == 202
@@ -505,7 +505,7 @@ async def test_get_sync_status(client, admin_headers, session_factory, monkeypat
                 "doc-a": {"title": "A Doc", "chunk_count": 5, "source_modified_at": None},
             }
 
-    monkeypatch.setattr("app.domains.knowledge.router.get_rag_service", lambda: FakeRAGService())
+    monkeypatch.setattr("app.domains.knowledge.routers.sources.get_rag_service", lambda: FakeRAGService())
 
     res = await client.get("/api/admin/knowledge-sources/status-src/sync-status", headers=admin_headers)
     assert res.status_code == 200
@@ -532,7 +532,7 @@ async def test_delete_knowledge_source_cleans_up_connected_agents(client, admin_
         async def delete_by_knowledge_source(self, *args, **kwargs):
             pass
 
-    monkeypatch.setattr("app.domains.knowledge.router.get_rag_service", lambda: FakeRAGService())
+    monkeypatch.setattr("app.domains.knowledge.routers.sources.get_rag_service", lambda: FakeRAGService())
 
     async with session_factory() as session:
         ks = KnowledgeSource(slug="cleanup-src", name="Cleanup", source_type="s3", config={})

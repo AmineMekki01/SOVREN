@@ -15,7 +15,7 @@ from app.core.errors import ErrorCode, AppError, classify_exception, public_erro
 from app.core.logging import configure_logging, get_logger
 from app.core.rate_limit import limiter
 from app.core.tenant_middleware import TenantMiddleware
-from app.domains.knowledge.rag import _reset_rag_service, get_rag_service
+from app.domains.knowledge.services.rag import _reset_rag_service, get_rag_service
 
 configure_logging()
 logger = get_logger(__name__)

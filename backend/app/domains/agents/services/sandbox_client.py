@@ -8,7 +8,7 @@ import httpx
 from sqlalchemy import select
 
 from app.core.config import settings
-from app.integrations.s3 import derive_parquet_cache_key, get_s3_client
+from app.clients.s3 import derive_parquet_cache_key, get_s3_client
 
 
 def build_dataframe_refs(
@@ -79,7 +79,7 @@ async def resolve_s3_upload_client() -> Any:
     unhandled exception mid-turn.
     """
     from app.db.session import tenant_scoped_session
-    from app.domains.connectors.service import get_connector_credentials
+    from app.domains.connectors.services.credentials import get_connector_credentials
     from app.models import Connector, UploadSettings
 
     async with tenant_scoped_session() as session:

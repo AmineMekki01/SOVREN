@@ -41,7 +41,7 @@ from app.domains.chat.schemas import (
     RegenerateRequest,
     ReportExportRequest,
 )
-from app.integrations.jira import get_first_jira_connector, get_jira_service_from_connector
+from app.clients.jira import get_first_jira_connector, get_jira_service_from_connector
 from app.core.config import settings as app_settings
 from app.core.errors import ErrorCode, classify_exception
 from app.core.execution_context import (

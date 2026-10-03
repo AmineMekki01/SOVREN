@@ -2,7 +2,7 @@
 needs no mocking; presigned URL generation mocks boto3."""
 from unittest.mock import MagicMock
 
-from app.integrations.s3 import derive_parquet_cache_key, get_s3_client, presigned_get_url
+from app.clients.s3 import derive_parquet_cache_key, get_s3_client, presigned_get_url
 
 
 def test_derive_parquet_cache_key_appends_suffix():

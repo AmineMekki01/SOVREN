@@ -25,8 +25,8 @@ import tiktoken
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from qdrant_client import AsyncQdrantClient, models
 
-from app.domains.knowledge.embeddings import EMBED_DIM, EMBED_MODEL, ScalewayEmbeddings
-from app.domains.knowledge.qdrant_tenant import TENANT_KEY, TenantScopedQdrant
+from app.domains.knowledge.services.embeddings import EMBED_DIM, EMBED_MODEL, ScalewayEmbeddings
+from app.domains.knowledge.services.qdrant_tenant import TENANT_KEY, TenantScopedQdrant
 
 from app.core.config import settings
 

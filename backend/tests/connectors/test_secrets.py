@@ -204,7 +204,7 @@ async def test_patch_secret_partial_credential_merge(client, admin_headers, sess
 
     from sqlalchemy import select
     from app.models import Secret
-    from app.domains.connectors.service import decrypt_credentials
+    from app.domains.connectors.services.credentials import decrypt_credentials
 
     async with session_factory() as session:
         secret = await session.scalar(select(Secret).where(Secret.slug == "rotate-secret"))

@@ -37,8 +37,8 @@ from app.domains.agents.graph.builder import CHAT_AGENT_SLUG, build_graph, clean
 from app.domains.agents.runtime.loader import build_graph_config
 from app.domains.agents.services.visibility import agent_allowed, agent_visible
 from app.domains.chat.services.titles import generate_title
-from app.domains.connectors.service import decrypt_credentials
-from app.integrations.slack import SlackService
+from app.domains.connectors.services.credentials import decrypt_credentials
+from app.clients.slack import SlackService
 from app.models import AgentSettings, Connector, Conversation, Message, SlackConversation, User
 
 logger = logging.getLogger(__name__)

@@ -15,7 +15,7 @@ from app.core.public_https import (
     resolve_public_addresses,
 )
 from app.core.tenant_context import get_current_tenant
-from app.domains.connectors.service import decrypt_credentials, encrypt_credentials
+from app.domains.connectors.services.credentials import decrypt_credentials, encrypt_credentials
 from app.domains.usage.services.audit import record_audit
 from app.models import LLMConnection, LLMConnectionModel
 

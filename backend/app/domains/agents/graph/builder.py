@@ -53,7 +53,7 @@ from app.domains.agents.services.sandbox_client import (
 )
 from app.domains.agents.citations import apply_citation_registry
 from app.domains.agents.tools.builtins import _retrieve_and_format, detect_prompt_injection, search_history
-from app.domains.knowledge.rag import MAX_CHUNK_TOKENS
+from app.domains.knowledge.services.rag import MAX_CHUNK_TOKENS
 from app.domains.agents.tools.snowflake import make_snowflake_definition_tools, make_snowflake_tools
 from app.domains.agents.tools.connector import CONNECTOR_TOOL_FACTORIES, build_connector_bound_tools
 from app.domains.agents.tools.analysis import run_execute_code
@@ -69,7 +69,7 @@ from app.core.tracing import (
 )
 from app.domains.chat.services.history_summary import maintain_history_summary
 from app.domains.usage.services.token_tracker import record_tool_usage as _record_tool_usage
-from app.integrations.s3 import presigned_get_url, presigned_put_url
+from app.clients.s3 import presigned_get_url, presigned_put_url
 
 logger = logging.getLogger(__name__)
 

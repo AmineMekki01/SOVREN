@@ -266,7 +266,7 @@ async def _resolve_http_secret(secret_slug: str) -> dict:
 
     from app.core.tenant_context import get_current_tenant
     from app.db.session import tenant_scoped_session
-    from app.domains.connectors.service import decrypt_credentials
+    from app.domains.connectors.services.credentials import decrypt_credentials
     from app.models import Secret
 
     tenant_id = get_current_tenant()

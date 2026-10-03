@@ -137,7 +137,7 @@ async def test_customer_model_runtime_uses_public_ip_pinning(monkeypatch):
     monkeypatch.setattr("app.core.tenant_context.get_current_tenant", lambda: tenant_id)
     monkeypatch.setattr("app.db.session.tenant_scoped_session", SessionContext)
     monkeypatch.setattr(
-        "app.domains.connectors.service.decrypt_credentials",
+        "app.domains.connectors.services.credentials.decrypt_credentials",
         lambda encrypted: {"api_key": "secret"},
     )
     monkeypatch.setattr(

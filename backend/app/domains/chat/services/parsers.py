@@ -12,7 +12,7 @@ import pymupdf4llm
 from fastapi import HTTPException, UploadFile, status
 
 from app.domains.chat.services.vlm_client import VLMError, describe_image
-from app.domains.knowledge.rag import MAX_CHUNK_TOKENS, _get_tokenizer
+from app.domains.knowledge.services.rag import MAX_CHUNK_TOKENS, _get_tokenizer
 
 logger = logging.getLogger(__name__)
 

@@ -16,8 +16,8 @@ from sqlalchemy import select
 
 from app.api.deps import PlatformDb
 from app.domains.agents.services.visibility import agent_visible
-from app.domains.connectors.service import decrypt_credentials
-from app.integrations.slack import SlackService, verify_slack_signature
+from app.domains.connectors.services.credentials import decrypt_credentials
+from app.clients.slack import SlackService, verify_slack_signature
 from app.models import AgentSettings, Connector, User
 
 logger = logging.getLogger(__name__)

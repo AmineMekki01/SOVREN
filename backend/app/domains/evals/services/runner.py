@@ -106,7 +106,7 @@ def _get_ragas_llm(model_id: str):
 
 
 def _get_ragas_embeddings():
-    from app.domains.knowledge.embeddings import ScalewayEmbeddings
+    from app.domains.knowledge.services.embeddings import ScalewayEmbeddings
     from ragas.embeddings import LangchainEmbeddingsWrapper
 
     return LangchainEmbeddingsWrapper(

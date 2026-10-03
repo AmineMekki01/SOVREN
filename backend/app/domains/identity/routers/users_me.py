@@ -36,7 +36,7 @@ from app.domains.chat.schemas import (
 from app.domains.usage.services.audit import record_audit
 from app.domains.agents.services.memory import delete_memory, delete_user_memory_vectors
 from app.domains.connectors.secret_schemas import DEFAULT_S3_REGION
-from app.domains.connectors.service import get_connector_credentials
+from app.domains.connectors.services.credentials import get_connector_credentials
 
 router = APIRouter(prefix="/users", tags=["users"])
 logger = logging.getLogger(__name__)

@@ -206,7 +206,7 @@ def mcp_connector_credentials(connector: Connector) -> dict[str, Any]:
     secret = connector.secret
     if secret is None or secret.tenant_id != tenant_id or secret.secret_type != "mcp":
         raise McpCallError("invalid_credentials", "The MCP connector has no matching secret.")
-    from app.domains.connectors.service import get_connector_credentials
+    from app.domains.connectors.services.credentials import get_connector_credentials
 
     try:
         return get_connector_credentials(connector)

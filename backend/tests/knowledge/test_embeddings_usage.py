@@ -7,7 +7,7 @@ from app.core.execution_context import (
     reset_execution_context,
     set_execution_context,
 )
-from app.domains.knowledge.embeddings import EMBED_DIM, ScalewayEmbeddings
+from app.domains.knowledge.services.embeddings import EMBED_DIM, ScalewayEmbeddings
 
 
 @pytest.mark.asyncio
@@ -17,7 +17,7 @@ async def test_async_query_embedding_records_tokens_and_execution_identity(monke
         "data": [{"embedding": [0.0] * EMBED_DIM}],
         "usage": {"prompt_tokens": 17},
     }
-    monkeypatch.setattr("app.domains.knowledge.embeddings.requests.post", lambda *_args, **_kwargs: response)
+    monkeypatch.setattr("app.domains.knowledge.services.embeddings.requests.post", lambda *_args, **_kwargs: response)
     record_usage = AsyncMock()
     monkeypatch.setattr("app.domains.usage.services.token_tracker.record_usage", record_usage)
     context_token = set_execution_context(ExecutionContext(
@@ -52,7 +52,7 @@ async def test_async_query_embedding_records_tokens_and_execution_identity(monke
 async def test_async_document_embedding_records_item_count_when_usage_is_missing(monkeypatch):
     response = MagicMock()
     response.json.return_value = {"data": [{"embedding": [0.0] * EMBED_DIM}]}
-    monkeypatch.setattr("app.domains.knowledge.embeddings.requests.post", lambda *_args, **_kwargs: response)
+    monkeypatch.setattr("app.domains.knowledge.services.embeddings.requests.post", lambda *_args, **_kwargs: response)
     record_usage = AsyncMock()
     monkeypatch.setattr("app.domains.usage.services.token_tracker.record_usage", record_usage)
     context_token = set_execution_context(ExecutionContext(

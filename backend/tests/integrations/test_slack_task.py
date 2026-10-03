@@ -15,7 +15,7 @@ from sqlalchemy import select
 
 from app.core.config import settings
 from app.domains.agents.runtime.registry import AgentSpec
-from app.domains.connectors.service import encrypt_credentials
+from app.domains.connectors.services.credentials import encrypt_credentials
 from app.domains.integrations.tasks import slack as slack_task
 from app.models import Connector, Conversation, Message, Secret, SlackConversation, User
 

@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import httpx
 import pytest
 
-from app.integrations.slack import SlackService, verify_slack_signature
+from app.clients.slack import SlackService, verify_slack_signature
 
 
 def _sign(secret: str, timestamp: str, body: bytes) -> str:

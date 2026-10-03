@@ -1,6 +1,6 @@
-"""Tests for the transactional email service (app.integrations.email)."""
+"""Tests for the transactional email service (app.clients.email)."""
 
-from app.integrations import email
+from app.clients import email
 
 
 async def test_send_user_invite_calls_send_with_the_invite_link(monkeypatch):

@@ -20,8 +20,8 @@ from app.domains.chat.schemas import (
     ChatUploadLimits,
 )
 from app.domains.chat.services.parsers import parse_upload, read_capped
-from app.domains.connectors.service import get_connector_credentials
-from app.integrations.s3 import get_s3_client as _get_s3_client
+from app.domains.connectors.services.credentials import get_connector_credentials
+from app.clients.s3 import get_s3_client as _get_s3_client
 
 logger = logging.getLogger(__name__)
 

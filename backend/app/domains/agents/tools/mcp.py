@@ -21,7 +21,7 @@ from sqlalchemy import select
 
 from app.core.tenant_context import get_current_tenant
 from app.db.session import tenant_scoped_session
-from app.domains.connectors import mcp as mcp_service
+from app.domains.connectors.services import mcp as mcp_service
 from app.models import Connector, ToolDefinition
 
 logger = logging.getLogger(__name__)

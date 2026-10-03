@@ -414,7 +414,7 @@ async def test_test_connector_s3_success(client, admin_headers, monkeypatch):
 
 
 async def test_test_connector_jira_success(client, admin_headers, monkeypatch):
-    from app.integrations.jira import JiraService
+    from app.clients.jira import JiraService
 
     monkeypatch.setattr(settings, "fernet_key", Fernet.generate_key().decode())
     secret_id = await _create_jira_secret(client, admin_headers)
@@ -435,7 +435,7 @@ async def test_test_connector_jira_success(client, admin_headers, monkeypatch):
 
 
 async def test_test_connector_slack_success(client, admin_headers, monkeypatch):
-    from app.integrations.slack import SlackService
+    from app.clients.slack import SlackService
 
     monkeypatch.setattr(settings, "fernet_key", Fernet.generate_key().decode())
     secret_id = await _create_slack_secret(client, admin_headers, slug="test-slack-secret")

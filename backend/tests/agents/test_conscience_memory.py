@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from app.domains.knowledge.embeddings import EMBED_DIM
+from app.domains.knowledge.services.embeddings import EMBED_DIM
 from app.models.agent_memory import AgentMemory
 from app.domains.agents.services.memory import _effective_importance, format_memory_context
 

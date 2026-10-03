@@ -24,8 +24,8 @@ from langchain_core.tools import StructuredTool
 from app.core.execution_context import current_context
 from app.core.tenant_context import get_current_tenant
 from app.db.session import tenant_scoped_session
-from app.domains.connectors.service import get_connector_credentials
-from app.integrations.s3 import get_s3_client
+from app.domains.connectors.services.credentials import get_connector_credentials
+from app.clients.s3 import get_s3_client
 from app.models import Connector
 
 from sqlalchemy import select

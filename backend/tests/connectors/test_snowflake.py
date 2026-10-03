@@ -1,6 +1,6 @@
 import pytest
 
-from app.domains.connectors.snowflake import _validate_query
+from app.domains.connectors.services.snowflake import _validate_query
 
 
 CONFIG = {

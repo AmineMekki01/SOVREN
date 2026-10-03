@@ -26,7 +26,7 @@ from app.domains.agents.routers.tools import router as admin_tools_router
 from app.domains.agents.routers.templates import router as admin_agent_templates_router
 from app.domains.usage.routers.usage import router as admin_usage_router
 from app.domains.notifications.routers.notifications import router as notifications_router
-from app.domains.evals.router import router as agent_eval_router
+from app.domains.evals.routers.evals import router as agent_eval_router
 from app.domains.agents.routers.workflows import catalog_router as workflow_catalog_router, router as agent_workflows_router
 from app.domains.identity.routers.admin_users import router as admin_users_router
 from app.domains.usage.routers.audit_log import router as admin_audit_log_router
@@ -36,8 +36,8 @@ from app.domains.settings.routers.llm import router as admin_llm_settings_router
 from app.domains.settings.routers.llm_connections import router as admin_llm_connections_router
 from app.domains.identity.routers.admin_sso import router as admin_sso_router
 from app.domains.usage.routers.traces import router as admin_traces_router
-from app.domains.knowledge.router import router as knowledge_sources_router
-from app.domains.knowledge.documents import router as knowledge_documents_router
+from app.domains.knowledge.routers.sources import router as knowledge_sources_router
+from app.domains.knowledge.routers.documents import router as knowledge_documents_router
 from app.domains.chat.routers.feedback import router as feedback_router
 from app.domains.connectors.routers.credentials import router as connector_credentials_router
 from app.domains.connectors.routers.secrets import router as secrets_router

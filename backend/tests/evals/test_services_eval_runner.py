@@ -9,7 +9,7 @@ pytestmark = pytest.mark.asyncio
 
 
 async def test_run_single_test_basic():
-    from app.domains.evals import runner as eval_runner
+    from app.domains.evals.services import runner as eval_runner
 
     fake_graph = MagicMock()
     fake_final_state = {
@@ -21,8 +21,8 @@ async def test_run_single_test_basic():
     }
     fake_graph.ainvoke = AsyncMock(return_value=fake_final_state)
 
-    with patch("app.domains.evals.runner._get_ragas_llm"), \
-         patch("app.domains.evals.runner._get_ragas_embeddings"), \
+    with patch("app.domains.evals.services.runner._get_ragas_llm"), \
+         patch("app.domains.evals.services.runner._get_ragas_embeddings"), \
          patch("ragas.dataset_schema.SingleTurnSample"), \
          patch("ragas.metrics.AnswerCorrectness") as mock_ac_cls, \
          patch("ragas.metrics.AnswerRelevancy") as mock_ar_cls, \
@@ -55,7 +55,7 @@ async def test_run_single_test_includes_trace_url_when_tracing_enabled():
     """When Langfuse is enabled, run_single_test should surface a trace link
     built from the fresh per-call handler's last_trace_id, so an eval result
     can link straight to the exact trace for that test."""
-    from app.domains.evals import runner as eval_runner
+    from app.domains.evals.services import runner as eval_runner
 
     fake_graph = MagicMock()
     fake_final_state = {
@@ -70,10 +70,10 @@ async def test_run_single_test_includes_trace_url_when_tracing_enabled():
     fake_handler = MagicMock()
     fake_handler.last_trace_id = "abc123"
 
-    with patch("app.domains.evals.runner._get_ragas_llm"), \
-         patch("app.domains.evals.runner._get_ragas_embeddings"), \
-         patch("app.domains.evals.runner.new_langfuse_handler", return_value=fake_handler), \
-         patch("app.domains.evals.runner.trace_url_for", return_value="http://localhost:3000/trace/abc123"), \
+    with patch("app.domains.evals.services.runner._get_ragas_llm"), \
+         patch("app.domains.evals.services.runner._get_ragas_embeddings"), \
+         patch("app.domains.evals.services.runner.new_langfuse_handler", return_value=fake_handler), \
+         patch("app.domains.evals.services.runner.trace_url_for", return_value="http://localhost:3000/trace/abc123"), \
          patch("ragas.dataset_schema.SingleTurnSample"), \
          patch("ragas.metrics.AnswerCorrectness") as mock_ac_cls, \
          patch("ragas.metrics.AnswerRelevancy") as mock_ar_cls, \
@@ -99,7 +99,7 @@ async def test_run_single_test_tags_trace_with_tenant_id():
     import uuid as uuid_module
 
     from app.core.tenant_context import reset_current_tenant, set_current_tenant
-    from app.domains.evals import runner as eval_runner
+    from app.domains.evals.services import runner as eval_runner
 
     tenant_id = uuid_module.uuid4()
     token = set_current_tenant(tenant_id)
@@ -118,9 +118,9 @@ async def test_run_single_test_tags_trace_with_tenant_id():
     fake_handler.last_trace_id = "abc123"
 
     try:
-        with patch("app.domains.evals.runner._get_ragas_llm"), \
-             patch("app.domains.evals.runner._get_ragas_embeddings"), \
-             patch("app.domains.evals.runner.new_langfuse_handler", return_value=fake_handler), \
+        with patch("app.domains.evals.services.runner._get_ragas_llm"), \
+             patch("app.domains.evals.services.runner._get_ragas_embeddings"), \
+             patch("app.domains.evals.services.runner.new_langfuse_handler", return_value=fake_handler), \
              patch("ragas.dataset_schema.SingleTurnSample"), \
              patch("ragas.metrics.AnswerCorrectness") as mock_ac_cls, \
              patch("ragas.metrics.AnswerRelevancy") as mock_ar_cls, \
@@ -147,7 +147,7 @@ async def test_run_single_test_tags_trace_with_tenant_id():
 
 
 async def test_run_single_test_with_retrieved_contexts_from_tool():
-    from app.domains.evals import runner as eval_runner
+    from app.domains.evals.services import runner as eval_runner
 
     tool_msg = MagicMock()
     tool_msg.name = "retrieve"
@@ -164,8 +164,8 @@ async def test_run_single_test_with_retrieved_contexts_from_tool():
     }
     fake_graph.ainvoke = AsyncMock(return_value=fake_final_state)
 
-    with patch("app.domains.evals.runner._get_ragas_llm"), \
-         patch("app.domains.evals.runner._get_ragas_embeddings"), \
+    with patch("app.domains.evals.services.runner._get_ragas_llm"), \
+         patch("app.domains.evals.services.runner._get_ragas_embeddings"), \
          patch("ragas.dataset_schema.SingleTurnSample"), \
          patch("ragas.metrics.AnswerCorrectness") as mock_ac_cls, \
          patch("ragas.metrics.AnswerRelevancy") as mock_ar_cls, \
@@ -188,7 +188,7 @@ async def test_run_single_test_with_retrieved_contexts_from_tool():
 
 
 async def test_run_single_test_with_sources_list():
-    from app.domains.evals import runner as eval_runner
+    from app.domains.evals.services import runner as eval_runner
 
     fake_graph = MagicMock()
     fake_final_state = {
@@ -203,8 +203,8 @@ async def test_run_single_test_with_sources_list():
     }
     fake_graph.ainvoke = AsyncMock(return_value=fake_final_state)
 
-    with patch("app.domains.evals.runner._get_ragas_llm"), \
-         patch("app.domains.evals.runner._get_ragas_embeddings"), \
+    with patch("app.domains.evals.services.runner._get_ragas_llm"), \
+         patch("app.domains.evals.services.runner._get_ragas_embeddings"), \
          patch("ragas.dataset_schema.SingleTurnSample"), \
          patch("ragas.metrics.AnswerCorrectness") as mock_ac_cls, \
          patch("ragas.metrics.AnswerRelevancy") as mock_ar_cls, \
@@ -229,8 +229,8 @@ async def test_run_single_test_with_sources_list():
 async def test_run_single_test_metric_exception_raises_judge_error():
     """A scorer/judge failure must surface as EvalJudgeError so the task
     records status=judge_failed - never silently scored as 0."""
-    from app.domains.evals import runner as eval_runner
-    from app.domains.evals.runner import EvalJudgeError
+    from app.domains.evals.services import runner as eval_runner
+    from app.domains.evals.services.runner import EvalJudgeError
 
     fake_graph = MagicMock()
     fake_final_state = {
@@ -239,8 +239,8 @@ async def test_run_single_test_metric_exception_raises_judge_error():
     }
     fake_graph.ainvoke = AsyncMock(return_value=fake_final_state)
 
-    with patch("app.domains.evals.runner._get_ragas_llm"), \
-         patch("app.domains.evals.runner._get_ragas_embeddings"), \
+    with patch("app.domains.evals.services.runner._get_ragas_llm"), \
+         patch("app.domains.evals.services.runner._get_ragas_embeddings"), \
          patch("ragas.dataset_schema.SingleTurnSample"), \
          patch("ragas.metrics.AnswerCorrectness") as mock_ac_cls, \
          patch("ragas.metrics.AnswerRelevancy") as mock_ar_cls, \
@@ -263,7 +263,7 @@ async def test_run_single_test_metric_exception_raises_judge_error():
 
 
 async def test_run_single_test_content_as_list():
-    from app.domains.evals import runner as eval_runner
+    from app.domains.evals.services import runner as eval_runner
 
     fake_graph = MagicMock()
     ai_msg = MagicMock()
@@ -277,8 +277,8 @@ async def test_run_single_test_content_as_list():
     }
     fake_graph.ainvoke = AsyncMock(return_value=fake_final_state)
 
-    with patch("app.domains.evals.runner._get_ragas_llm"), \
-         patch("app.domains.evals.runner._get_ragas_embeddings"), \
+    with patch("app.domains.evals.services.runner._get_ragas_llm"), \
+         patch("app.domains.evals.services.runner._get_ragas_embeddings"), \
          patch("ragas.dataset_schema.SingleTurnSample"), \
          patch("ragas.metrics.AnswerCorrectness") as mock_ac_cls, \
          patch("ragas.metrics.AnswerRelevancy") as mock_ar_cls, \
@@ -341,7 +341,7 @@ async def _seed_run(session_factory, agent_id, *, config_source, status, results
 
 
 async def test_get_latest_eval_status_no_run_at_all(session_factory):
-    from app.domains.evals.runner import get_latest_eval_status
+    from app.domains.evals.services.runner import get_latest_eval_status
 
     agent = await _seed_agent(session_factory)
     async with session_factory() as session:
@@ -354,7 +354,7 @@ async def test_get_latest_eval_status_no_run_at_all(session_factory):
 async def test_get_latest_eval_status_empty_test_set_counts_as_no_run(session_factory):
     """A completed run with zero results (an empty test set) has nothing to
     judge a publish against -- same as no run existing at all."""
-    from app.domains.evals.runner import get_latest_eval_status
+    from app.domains.evals.services.runner import get_latest_eval_status
 
     agent = await _seed_agent(session_factory)
     await _seed_run(session_factory, agent.id, config_source="published", status="completed", results_passed=[])
@@ -366,7 +366,7 @@ async def test_get_latest_eval_status_empty_test_set_counts_as_no_run(session_fa
 
 
 async def test_get_latest_eval_status_all_passed(session_factory):
-    from app.domains.evals.runner import get_latest_eval_status
+    from app.domains.evals.services.runner import get_latest_eval_status
 
     agent = await _seed_agent(session_factory)
     await _seed_run(
@@ -383,7 +383,7 @@ async def test_get_latest_eval_status_all_passed(session_factory):
 
 
 async def test_get_latest_eval_status_one_failure_fails_the_run(session_factory):
-    from app.domains.evals.runner import get_latest_eval_status
+    from app.domains.evals.services.runner import get_latest_eval_status
 
     agent = await _seed_agent(session_factory)
     await _seed_run(
@@ -402,7 +402,7 @@ async def test_get_latest_eval_status_one_failure_fails_the_run(session_factory)
 async def test_get_latest_eval_status_ignores_non_completed_runs(session_factory):
     """A still-running or failed-to-execute eval run isn't a verdict on the
     agent's quality -- it must not gate a publish either way."""
-    from app.domains.evals.runner import get_latest_eval_status
+    from app.domains.evals.services.runner import get_latest_eval_status
 
     agent = await _seed_agent(session_factory)
     await _seed_run(session_factory, agent.id, config_source="published", status="running", results_passed=[])
@@ -416,7 +416,7 @@ async def test_get_latest_eval_status_ignores_non_completed_runs(session_factory
 async def test_get_latest_eval_status_is_scoped_to_config_source(session_factory):
     """A failing run recorded against the published config must not surface
     when checking the draft config_source, and vice versa."""
-    from app.domains.evals.runner import get_latest_eval_status
+    from app.domains.evals.services.runner import get_latest_eval_status
 
     agent = await _seed_agent(session_factory)
     await _seed_run(
@@ -438,7 +438,7 @@ async def test_get_latest_eval_status_ignores_a_passing_run_whose_config_hash_no
     shared by every run against that slot, not a fingerprint of what was
     actually being tested -- a passing run must not be trusted once the
     config it graded has since changed."""
-    from app.domains.evals.runner import get_latest_eval_status, hash_agent_config
+    from app.domains.evals.services.runner import get_latest_eval_status, hash_agent_config
 
     agent = await _seed_agent(session_factory)
     tested_config = {"system_prompt": "old prompt"}
@@ -455,7 +455,7 @@ async def test_get_latest_eval_status_ignores_a_passing_run_whose_config_hash_no
 
 
 async def test_get_latest_eval_status_trusts_a_passing_run_whose_config_hash_still_matches(session_factory):
-    from app.domains.evals.runner import get_latest_eval_status, hash_agent_config
+    from app.domains.evals.services.runner import get_latest_eval_status, hash_agent_config
 
     agent = await _seed_agent(session_factory)
     tested_config = {"system_prompt": "unchanged prompt"}
@@ -474,7 +474,7 @@ async def test_get_latest_eval_status_trusts_a_passing_run_whose_config_hash_sti
 async def test_get_latest_eval_status_trusts_a_run_with_no_stored_hash(session_factory):
     """Runs created before config_hash existed have nothing to compare
     against -- treated as trusted (the pre-existing behavior), not stale."""
-    from app.domains.evals.runner import get_latest_eval_status
+    from app.domains.evals.services.runner import get_latest_eval_status
 
     agent = await _seed_agent(session_factory)
     await _seed_run(

@@ -3,7 +3,7 @@
 Two transports share the same argument contract and JSON result shape:
 
 - `send_email` (registered handler): sends through the platform mailer
-  (app.integrations.email, Scaleway TEM).
+  (app.clients.email, Scaleway TEM).
 - `make_email_connector_tool(...)`: binds the same call to a tenant's own
   SMTP connector, so a workflow sends under the tenant's sender identity.
   The connector slug comes from the tool definition server-side, so a
@@ -26,9 +26,9 @@ from sqlalchemy import select
 from app.core.execution_context import current_context
 from app.core.tenant_context import get_current_tenant
 from app.db.session import tenant_scoped_session
-from app.domains.connectors.service import get_connector_credentials
-from app.integrations.email import is_configured, send_plain_email
-from app.integrations.smtp import send_smtp_email
+from app.domains.connectors.services.credentials import get_connector_credentials
+from app.clients.email import is_configured, send_plain_email
+from app.clients.smtp import send_smtp_email
 from app.models import Connector
 
 logger = logging.getLogger(__name__)

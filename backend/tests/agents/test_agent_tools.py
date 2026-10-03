@@ -167,7 +167,7 @@ async def test_retrieve_and_format_wraps_chunks_as_untrusted_content(monkeypatch
     from unittest.mock import AsyncMock, MagicMock
 
     from app.domains.agents.tools import builtins as tools
-    from app.domains.knowledge.rag import RetrievedChunk, RetrievalResult, RetrievalStatus
+    from app.domains.knowledge.services.rag import RetrievedChunk, RetrievalResult, RetrievalStatus
 
     chunk = RetrievedChunk(
         id="chunk1", text="Vacation policy is 25 days.", score=0.9,
@@ -198,7 +198,7 @@ async def test_retrieve_and_format_deduplicates_source_citations(monkeypatch):
     from unittest.mock import AsyncMock, MagicMock
 
     from app.domains.agents.tools import builtins as tools
-    from app.domains.knowledge.rag import RetrievedChunk, RetrievalResult, RetrievalStatus
+    from app.domains.knowledge.services.rag import RetrievedChunk, RetrievalResult, RetrievalStatus
 
     chunks = [
         RetrievedChunk(id="chunk1", text="First passage", score=0.9, source_id="src1", source_title="Doc 1", page=None, rank=1),

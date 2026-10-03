@@ -137,7 +137,7 @@ async def test_create_eval_run(client, admin_headers, session_factory, monkeypat
 async def test_eval_run_keeps_queued_test_cases_after_edit_and_delete(
     client, admin_headers, session_factory, monkeypatch,
 ):
-    from app.domains.evals.runner import hash_eval_test_snapshot
+    from app.domains.evals.services.runner import hash_eval_test_snapshot
     from app.models import AgentEvalResult, AgentEvalTest
 
     agent = await _seed_agent(session_factory)
@@ -327,7 +327,7 @@ async def test_get_eval_result_trace_happy_path(client, admin_headers, session_f
         id="abc123", name="eval run", timestamp=datetime(2026, 1, 1, tzinfo=UTC),
         latency=1.0, total_cost=0.01, input=None, output=None, observations=[],
     )
-    with patch("app.domains.evals.router.get_trace_detail", return_value=fake_detail) as mock_get:
+    with patch("app.domains.evals.routers.evals.get_trace_detail", return_value=fake_detail) as mock_get:
         res = await client.get(
             f"/api/admin/agents/hr/eval-runs/{run.id}/results/{result.id}/trace",
             headers=admin_headers,

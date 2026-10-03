@@ -1,6 +1,6 @@
 """Tenant-owned SMTP sending for connector-bound send_email workflow steps.
 
-Unlike app.integrations.email (the platform's Scaleway TEM sender), this
+Unlike app.clients.email (the platform's Scaleway TEM sender), this
 delivers through a tenant-configured SMTP account so mail goes out under
 the tenant's own sender identity. smtplib is synchronous, so the blocking
 send is offloaded via asyncio.to_thread, matching the codebase convention

@@ -25,8 +25,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.core.config import settings
 from app.core.tenant_context import reset_current_tenant, set_current_tenant
-from app.domains.knowledge.qdrant_tenant import TENANT_KEY
-from app.domains.knowledge.rag import (
+from app.domains.knowledge.services.qdrant_tenant import TENANT_KEY
+from app.domains.knowledge.services.rag import (
     COLLECTION_NAME,
     EXPECTED_COLLECTION_SCHEMA,
     KnowledgeCollectionSchemaMismatch,

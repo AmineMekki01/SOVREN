@@ -18,7 +18,7 @@ from app.core.execution_context import (
 from app.domains.agents.specialties import deep_research
 from app.domains.agents.tools import builtins as tools
 from app.domains.agents.specialties.deep_research import DeepResearchConfig
-from app.domains.knowledge.rag import (
+from app.domains.knowledge.services.rag import (
     RAGService,
     RetrievalResult,
     RetrievalStatus,

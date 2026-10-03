@@ -15,7 +15,7 @@ from app.core.security import create_invite_token, hash_password
 from app.models import User
 from app.domains.identity.schemas import UserInviteCreate, UserOut, UserRoleUpdate
 from app.domains.usage.services.audit import record_audit
-from app.integrations.email import send_user_invite
+from app.clients.email import send_user_invite
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 

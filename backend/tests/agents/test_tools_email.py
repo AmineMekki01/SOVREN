@@ -77,7 +77,7 @@ async def test_send_email_surfaces_provider_rejection_as_structured_error():
 
 @pytest.mark.asyncio
 async def test_send_plain_email_escapes_html_in_the_body():
-    from app.integrations import email as email_module
+    from app.clients import email as email_module
 
     mock_send = AsyncMock(return_value=True)
     with patch.object(email_module, "_send", mock_send):
@@ -152,7 +152,7 @@ async def test_send_via_connector_validates_recipient_before_any_lookup():
 
 @pytest.mark.asyncio
 async def test_smtp_send_uses_starttls_and_login_on_submission_port():
-    from app.integrations import smtp as smtp_module
+    from app.clients import smtp as smtp_module
 
     server = MagicMock()
     server_cm = MagicMock()
@@ -175,7 +175,7 @@ async def test_smtp_send_uses_starttls_and_login_on_submission_port():
 
 @pytest.mark.asyncio
 async def test_smtp_send_uses_implicit_ssl_on_port_465():
-    from app.integrations import smtp as smtp_module
+    from app.clients import smtp as smtp_module
 
     server = MagicMock()
     server_cm = MagicMock()
@@ -200,7 +200,7 @@ async def test_smtp_send_uses_implicit_ssl_on_port_465():
 
 @pytest.mark.asyncio
 async def test_smtp_send_returns_provider_rejected_on_failure():
-    from app.integrations import smtp as smtp_module
+    from app.clients import smtp as smtp_module
 
     with patch.object(smtp_module.smtplib, "SMTP", side_effect=OSError("connection refused")):
         err = await smtp_module.send_smtp_email(
@@ -215,7 +215,7 @@ async def test_smtp_send_returns_provider_rejected_on_failure():
 
 @pytest.mark.asyncio
 async def test_smtp_send_returns_auth_error_when_sender_refused():
-    from app.integrations import smtp as smtp_module
+    from app.clients import smtp as smtp_module
 
     server = MagicMock()
     server.send_message.side_effect = smtp_module.smtplib.SMTPSenderRefused(530, b"Authentication Required", "a@acme.com")

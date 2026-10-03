@@ -20,8 +20,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import DbSession, UserOrApiKey
-from app.domains.connectors.service import get_connector_credentials
-from app.domains.knowledge.rag import get_rag_service
+from app.domains.connectors.services.credentials import get_connector_credentials
+from app.domains.knowledge.services.rag import get_rag_service
 from app.domains.knowledge.sync.s3 import _get_s3_client
 from app.models import AgentSettings, AgentApiKey, KnowledgeSource
 

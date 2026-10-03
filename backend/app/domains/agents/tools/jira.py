@@ -6,7 +6,7 @@ from typing import Annotated
 
 from langchain_core.tools import InjectedToolArg, tool
 
-from app.integrations.jira import adf_to_text, get_first_jira_connector, get_jira_service_from_connector
+from app.clients.jira import adf_to_text, get_first_jira_connector, get_jira_service_from_connector
 
 logger = logging.getLogger(__name__)
 

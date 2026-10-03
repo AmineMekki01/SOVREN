@@ -139,7 +139,7 @@ async def _mark_extraction_failed(attachment_id: uuid.UUID) -> None:
 
 async def _run_extraction(db, att) -> None:
     from app.domains.chat.services.parsers import parse_upload
-    from app.domains.connectors.s3_client import build_s3_client
+    from app.domains.connectors.services.s3_client import build_s3_client
 
     client = await build_s3_client(db)
     if client is None:

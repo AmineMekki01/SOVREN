@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import httpx
 import pytest
 
-from app.integrations.jira import JiraService, adf_to_text, get_jira_service_from_connector
+from app.clients.jira import JiraService, adf_to_text, get_jira_service_from_connector
 
 
 async def test_jira_request_uses_an_explicit_timeout_not_httpxs_5s_default():
@@ -138,7 +138,7 @@ async def test_jira_create_issue_success_logs_nothing_at_warning(caplog):
         mock_client.__aexit__ = AsyncMock(return_value=None)
         mock_client.request = AsyncMock(side_effect=[createmeta_resp, create_resp])
 
-        with caplog.at_level("WARNING", logger="app.integrations.jira"):
+        with caplog.at_level("WARNING", logger="app.clients.jira"):
             await svc.create_issue("Test summary", "Sensitive description with user PII")
 
     warning_records = [r for r in caplog.records if r.levelname == "WARNING"]
@@ -417,7 +417,7 @@ async def test_get_jira_service_from_connector():
     from cryptography.fernet import Fernet
     from app.core.config import settings
     from app.models import Connector, Secret
-    from app.domains.connectors.service import encrypt_credentials
+    from app.domains.connectors.services.credentials import encrypt_credentials
 
     old_key = settings.fernet_key
     settings.fernet_key = Fernet.generate_key().decode()
@@ -448,7 +448,7 @@ async def test_get_jira_service_from_connector():
 
 async def test_get_first_jira_connector_none(session_factory, monkeypatch):
     from app.db import session as db_session
-    from app.integrations.jira import get_first_jira_connector
+    from app.clients.jira import get_first_jira_connector
 
     monkeypatch.setattr(db_session, "async_session_factory", session_factory)
 
@@ -463,7 +463,7 @@ async def test_get_first_jira_connector_returns_none_without_tenant_context(sess
     import uuid
     from app.core.tenant_context import reset_current_tenant, set_current_tenant
     from app.db import session as db_session
-    from app.integrations.jira import get_first_jira_connector
+    from app.clients.jira import get_first_jira_connector
     from app.models import Connector, Secret, Tenant
 
     monkeypatch.setattr(db_session, "async_session_factory", session_factory)
@@ -497,7 +497,7 @@ async def test_get_first_jira_connector_is_scoped_to_current_tenant(session_fact
     import uuid
     from app.core.tenant_context import reset_current_tenant, set_current_tenant
     from app.db import session as db_session
-    from app.integrations.jira import get_first_jira_connector
+    from app.clients.jira import get_first_jira_connector
     from app.models import Connector, Secret, Tenant
 
     monkeypatch.setattr(db_session, "async_session_factory", session_factory)

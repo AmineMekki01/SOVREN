@@ -10,7 +10,7 @@ from app.api.deps import AIAdminUser, DbSession
 from app.core.errors import ErrorCode, classify_exception, public_error
 from app.core.tenant_context import get_current_tenant
 from app.models import Connector, KnowledgeSource, Secret, UploadSettings
-from app.domains.connectors import mcp as mcp_service
+from app.domains.connectors.services import mcp as mcp_service
 from app.domains.connectors.schemas import (
     ConnectorCreate,
     ConnectorOut,
@@ -255,19 +255,19 @@ async def _run_connector_test(conn: Connector) -> ConnectorTestResult:
             client = _get_notion_client(conn)
             client.users.me()
         elif conn.connector_type == "s3":
-            from app.domains.connectors.service import get_connector_credentials
+            from app.domains.connectors.services.credentials import get_connector_credentials
             from app.domains.knowledge.sync.s3 import _get_s3_client
 
             client = _get_s3_client(get_connector_credentials(conn))
             client.list_buckets()
         elif conn.connector_type == "jira":
-            from app.integrations.jira import get_jira_service_from_connector
+            from app.clients.jira import get_jira_service_from_connector
 
             service = await get_jira_service_from_connector(conn)
             await service.get_current_user()
         elif conn.connector_type == "slack":
-            from app.domains.connectors.service import get_connector_credentials
-            from app.integrations.slack import SlackService
+            from app.domains.connectors.services.credentials import get_connector_credentials
+            from app.clients.slack import SlackService
 
             creds = get_connector_credentials(conn)
             service = SlackService(bot_token=creds.get("bot_token", ""))
@@ -278,7 +278,7 @@ async def _run_connector_test(conn: Connector) -> ConnectorTestResult:
             service = _get_gdrive_service(conn)
             service.about().get(fields="user").execute()
         elif conn.connector_type == "snowflake":
-            from app.domains.connectors.snowflake import test_connection
+            from app.domains.connectors.services.snowflake import test_connection
 
             await test_connection(conn.slug)
         elif conn.connector_type == "mcp":

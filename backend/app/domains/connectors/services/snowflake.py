@@ -12,7 +12,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from sqlalchemy import select
 
 from app.db.session import tenant_scoped_session
-from app.domains.connectors.service import get_connector_credentials
+from app.domains.connectors.services.credentials import get_connector_credentials
 from app.models import Connector
 
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_$]*$")

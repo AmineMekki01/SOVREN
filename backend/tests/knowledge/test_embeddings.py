@@ -1,6 +1,6 @@
 import pytest
 
-from app.domains.knowledge.embeddings import EMBED_DIM, EMBED_MODEL, ScalewayEmbeddings
+from app.domains.knowledge.services.embeddings import EMBED_DIM, EMBED_MODEL, ScalewayEmbeddings
 
 
 def test_embedding_config_is_pinned():
@@ -28,7 +28,7 @@ def test_requests_carry_the_dimensions_parameter(monkeypatch):
         captured.update(json)
         return _Resp()
 
-    monkeypatch.setattr("app.domains.knowledge.embeddings.requests.post", fake_post)
+    monkeypatch.setattr("app.domains.knowledge.services.embeddings.requests.post", fake_post)
     ScalewayEmbeddings().embed_query("bonjour")
 
     assert captured["model"] == EMBED_MODEL
@@ -48,7 +48,7 @@ def test_wrong_dimension_response_raises(monkeypatch):
         def raise_for_status(self):
             pass
 
-    monkeypatch.setattr("app.domains.knowledge.embeddings.requests.post", lambda *a, **k: _Resp())
+    monkeypatch.setattr("app.domains.knowledge.services.embeddings.requests.post", lambda *a, **k: _Resp())
 
     with pytest.raises(ValueError, match="2048"):
         ScalewayEmbeddings().embed_query("bonjour")
@@ -75,7 +75,7 @@ def test_documents_are_batched(monkeypatch):
         calls.append(len(json["input"]))
         return _Resp(len(json["input"]))
 
-    monkeypatch.setattr("app.domains.knowledge.embeddings.requests.post", fake_post)
+    monkeypatch.setattr("app.domains.knowledge.services.embeddings.requests.post", fake_post)
     out = ScalewayEmbeddings().embed_documents(["x"] * 70)
 
     assert len(out) == 70

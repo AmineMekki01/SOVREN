@@ -6,7 +6,7 @@ import uuid
 from app.celery_app import celery_app
 from app.core.tenant_task import TenantTask
 from app.db.celery_session import run_async
-from app.domains.connectors.s3_client import build_s3_client
+from app.domains.connectors.services.s3_client import build_s3_client
 
 logger = logging.getLogger(__name__)
 
@@ -34,8 +34,8 @@ async def _purge_tenant(tenant_id: uuid.UUID) -> None:
     from app.models import ChatAttachment, FeedbackAttachment, Tenant
     from app.domains.usage.services.langfuse_admin import purge_tenant_traces
     from app.domains.agents.services.memory import MEMORIES_COLLECTION, _get_raw_qdrant
-    from app.domains.knowledge.qdrant_tenant import TENANT_KEY
-    from app.domains.knowledge.rag import COLLECTION_NAME as RAG_COLLECTION
+    from app.domains.knowledge.services.qdrant_tenant import TENANT_KEY
+    from app.domains.knowledge.services.rag import COLLECTION_NAME as RAG_COLLECTION
 
     # 1. Langfuse traces first, and let it raise: traces hold customer
     # prompts/completions, and a failure here means erasure is incomplete --

@@ -36,7 +36,7 @@ async def build_s3_client(db):
         return None
 
     from app.domains.connectors.secret_schemas import DEFAULT_S3_REGION
-    from app.domains.connectors.service import get_connector_credentials
+    from app.domains.connectors.services.credentials import get_connector_credentials
 
     credentials = get_connector_credentials(connector)
 

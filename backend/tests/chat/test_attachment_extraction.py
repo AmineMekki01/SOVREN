@@ -245,7 +245,7 @@ async def test_extract_attachment_task_completes_idempotently(
     fake_s3 = MagicMock()
     fake_s3.get_object.return_value = {"Body": io.BytesIO(b"full file body")}
     monkeypatch.setattr(
-        "app.domains.connectors.s3_client.build_s3_client",
+        "app.domains.connectors.services.s3_client.build_s3_client",
         AsyncMock(return_value=fake_s3),
     )
 
@@ -270,7 +270,7 @@ async def test_failed_extraction_is_marked_failed_never_ready(
         lambda: session_factory,
     )
     monkeypatch.setattr(
-        "app.domains.connectors.s3_client.build_s3_client",
+        "app.domains.connectors.services.s3_client.build_s3_client",
         AsyncMock(side_effect=RuntimeError("s3 down")),
     )
 

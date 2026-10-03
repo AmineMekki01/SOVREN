@@ -21,7 +21,7 @@ from app.domains.agents.citations import (
     unmatched_citation_ranks,
 )
 from app.domains.agents.specialties.deep_research import DeepResearchConfig
-from app.domains.knowledge.rag import RetrievalResult, RetrievalStatus
+from app.domains.knowledge.services.rag import RetrievalResult, RetrievalStatus
 
 pytestmark = pytest.mark.asyncio
 

@@ -14,7 +14,7 @@ from app.domains.connectors.secret_schemas import (
     validate_mcp_credentials,
     validate_s3_region,
 )
-from app.domains.connectors.service import decrypt_credentials, encrypt_credentials
+from app.domains.connectors.services.credentials import decrypt_credentials, encrypt_credentials
 
 router = APIRouter(prefix="/admin/secrets", tags=["admin"])
 

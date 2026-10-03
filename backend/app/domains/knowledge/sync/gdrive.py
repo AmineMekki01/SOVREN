@@ -11,7 +11,7 @@ from app.core.encryption import EncryptionService
 from app.db.celery_session import run_async
 from app.core.tenant_task import TenantTask
 from app.domains.chat.services.parsers import _detect_file_type, parse_upload, parse_upload_chunks
-from app.domains.knowledge.rag import get_rag_service
+from app.domains.knowledge.services.rag import get_rag_service
 from app.domains.knowledge.sync.status import update_source_status
 
 logger = logging.getLogger(__name__)

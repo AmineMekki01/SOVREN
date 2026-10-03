@@ -469,7 +469,7 @@ def _mock_agent_obj():
 
 async def test_run_evaluation_uses_snapshot_without_live_load():
     """Queued test data is used even if the source test changes or disappears."""
-    from app.domains.evals.runner import hash_eval_test_snapshot
+    from app.domains.evals.services.runner import hash_eval_test_snapshot
 
     mock_run = _mock_run_obj()
     mock_agent = _mock_agent_obj()
@@ -547,7 +547,7 @@ async def test_run_evaluation_rejects_changed_test_snapshot():
 async def test_run_evaluation_judge_failure_records_judge_failed():
     """A scorer failure lands as status=judge_failed with no score and no
     passed flag - an infra outage must not read as quality-0 results."""
-    from app.domains.evals.runner import EvalJudgeError
+    from app.domains.evals.services.runner import EvalJudgeError
 
     mock_run = _mock_run_obj()
     mock_agent = _mock_agent_obj()
@@ -576,7 +576,7 @@ async def test_run_evaluation_judge_failure_records_judge_failed():
 
 
 async def test_run_evaluation_checks_assertions_when_judge_fails():
-    from app.domains.evals.runner import EvalJudgeError, hash_eval_test_snapshot
+    from app.domains.evals.services.runner import EvalJudgeError, hash_eval_test_snapshot
 
     mock_run = _mock_run_obj()
     mock_test_id = uuid.uuid4()
@@ -713,7 +713,7 @@ def test_advance_schedule_simple_frequencies():
 
 
 async def test_deterministic_output_assertions_check_text_and_regex():
-    from app.domains.evals.assertions import evaluate_deterministic_assertions
+    from app.domains.evals.services.assertions import evaluate_deterministic_assertions
 
     metrics, details = evaluate_deterministic_assertions(
         {
@@ -738,7 +738,7 @@ async def test_deterministic_output_assertions_check_text_and_regex():
 
 
 async def test_deterministic_tool_source_and_citation_assertions():
-    from app.domains.evals.assertions import evaluate_deterministic_assertions
+    from app.domains.evals.services.assertions import evaluate_deterministic_assertions
 
     source_ok = str(uuid.uuid4())
     source_forbidden = str(uuid.uuid4())
@@ -776,7 +776,7 @@ async def test_deterministic_tool_source_and_citation_assertions():
 
 
 async def test_deterministic_failure_blocks_a_test_without_changing_ragas_score():
-    from app.domains.evals.runner import hash_eval_test_snapshot
+    from app.domains.evals.services.runner import hash_eval_test_snapshot
 
     mock_run = _mock_run_obj()
     mock_test_id = uuid.uuid4()

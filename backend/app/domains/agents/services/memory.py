@@ -15,11 +15,11 @@ from langchain_core.messages import SystemMessage
 from qdrant_client import AsyncQdrantClient, models
 
 from app.domains.agents.graph.content import as_text, strip_json_fence
-from app.domains.knowledge.qdrant_tenant import TENANT_KEY, TenantScopedQdrant
+from app.domains.knowledge.services.qdrant_tenant import TENANT_KEY, TenantScopedQdrant
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domains.knowledge.embeddings import EMBED_DIM, EMBED_MODEL, ScalewayEmbeddings
+from app.domains.knowledge.services.embeddings import EMBED_DIM, EMBED_MODEL, ScalewayEmbeddings
 from app.domains.agents.runtime.llm import get_chat_model, resolve_internal_model
 from app.core.config import settings
 from app.core.execution_context import record_usage_from_context

@@ -68,7 +68,7 @@ class _TenantLocalChatModel:
 
         from app.core.tenant_context import get_current_tenant
         from app.db.session import tenant_scoped_session
-        from app.domains.connectors.service import decrypt_credentials
+        from app.domains.connectors.services.credentials import decrypt_credentials
         from app.domains.settings.routers.llm_connections import parse_local_model_key, validate_endpoint
         from app.models import LLMConnection, LLMConnectionModel
 

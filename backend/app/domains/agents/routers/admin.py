@@ -30,7 +30,7 @@ from app.core.config import settings
 from app.domains.agents.runtime.singleton_agents import SINGLETON_AGENT_SLUGS
 from app.models import AgentSettings, AgentSkill, AgentVersion, AgentWorkflow, Connector, LLMSettings, LLMConnection, LLMConnectionModel, Skill, UploadSettings
 from app.domains.usage.services.audit import record_audit
-from app.domains.evals.runner import get_latest_eval_status, snapshot_agent_config
+from app.domains.evals.services.runner import get_latest_eval_status, snapshot_agent_config
 from app.domains.agents.schemas.settings import (
     AgentDraftSave,
     AgentPublishRequest,

@@ -8,7 +8,7 @@ from app.core.config import settings as app_settings
 from app.core.rate_limit import limiter
 from app.models import AccessRequest
 from app.domains.platform.schemas import AccessRequestAck, AccessRequestCreate
-from app.integrations.email import (
+from app.clients.email import (
     send_access_request_acknowledgement,
     send_access_request_notification,
 )

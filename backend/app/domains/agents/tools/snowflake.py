@@ -5,7 +5,7 @@ from typing import Annotated
 
 from langchain_core.tools import StructuredTool
 
-from app.domains.connectors.snowflake import describe_table, list_tables, query_snowflake, serialise_rows
+from app.domains.connectors.services.snowflake import describe_table, list_tables, query_snowflake, serialise_rows
 
 logger = logging.getLogger(__name__)
 

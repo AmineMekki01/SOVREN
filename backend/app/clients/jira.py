@@ -8,7 +8,7 @@ import httpx
 from app.core.tenant_context import get_current_tenant
 from app.db.session import tenant_scoped_session
 from app.models import Connector
-from app.domains.connectors.service import get_connector_credentials
+from app.domains.connectors.services.credentials import get_connector_credentials
 from sqlalchemy import select
 
 logger = logging.getLogger(__name__)

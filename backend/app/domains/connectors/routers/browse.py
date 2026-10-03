@@ -12,7 +12,7 @@ from app.api.deps import AIAdminUser, DbSession
 from app.models import Connector
 from app.domains.connectors.schemas import GDriveResource, NotionResource, S3Bucket
 from app.domains.knowledge.sync.s3 import _get_s3_client
-from app.domains.connectors.service import get_connector_credentials, get_connector_credentials_encrypted
+from app.domains.connectors.services.credentials import get_connector_credentials, get_connector_credentials_encrypted
 
 router = APIRouter(prefix="/admin/connectors/{slug}/browse", tags=["admin"])
 

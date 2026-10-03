@@ -20,9 +20,9 @@ from app.domains.knowledge.schemas import (
 )
 from app.domains.knowledge.sync.gdrive import sync_gdrive_folder
 from app.domains.knowledge.sync.notion import sync_notion_database, sync_notion_page
-from app.domains.knowledge.rag import get_rag_service
+from app.domains.knowledge.services.rag import get_rag_service
 from app.domains.knowledge.sync.s3 import sync_s3_prefix
-from app.domains.connectors.service import get_connector_credentials_encrypted
+from app.domains.connectors.services.credentials import get_connector_credentials_encrypted
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin/knowledge-sources", tags=["admin"])

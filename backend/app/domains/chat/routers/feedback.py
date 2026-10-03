@@ -16,7 +16,7 @@ from fastapi import UploadFile
 from app.domains.chat.routers.conversations import get_owned_conversation
 from app.api.deps import AIAdminUser, AnalystUser, CurrentUser, DbSession
 from app.domains.connectors.secret_schemas import DEFAULT_S3_REGION
-from app.domains.connectors.service import get_connector_credentials
+from app.domains.connectors.services.credentials import get_connector_credentials
 from app.domains.chat.services.parsers import read_capped
 from app.models import (
     FeedbackAttachment,

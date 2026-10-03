@@ -18,12 +18,12 @@ from qdrant_client import QdrantClient, models
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.core.config import settings
-from app.domains.knowledge.rag import (
+from app.domains.knowledge.services.rag import (
     COLLECTION_NAME,
     KnowledgeCollectionSchemaMismatch,
     _collection_schema_mismatches,
 )
-from app.domains.knowledge.qdrant_tenant import TENANT_KEY
+from app.domains.knowledge.services.qdrant_tenant import TENANT_KEY
 
 _BATCH_SIZE = 256
 

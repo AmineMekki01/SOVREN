@@ -8,7 +8,7 @@ pytestmark = pytest.mark.asyncio
 
 async def testbuild_s3_client_uses_explicit_connector(session_factory, monkeypatch):
     from app.models import Connector, Secret, UploadSettings
-    from app.domains.connectors.s3_client import build_s3_client
+    from app.domains.connectors.services.s3_client import build_s3_client
 
     async with session_factory() as session:
         secret = Secret(
@@ -26,7 +26,7 @@ async def testbuild_s3_client_uses_explicit_connector(session_factory, monkeypat
         await session.commit()
 
         mock_s3 = MagicMock()
-        monkeypatch.setattr("app.domains.connectors.service.get_connector_credentials", lambda c: {
+        monkeypatch.setattr("app.domains.connectors.services.credentials.get_connector_credentials", lambda c: {
             "access_key": "x", "secret_key": "y", "region": "eu-west-3", "endpoint_url": None,
         })
         monkeypatch.setattr("boto3.client", lambda *a, **kw: mock_s3)
@@ -42,7 +42,7 @@ async def testbuild_s3_client_falls_back_to_any_s3_connector(session_factory, mo
     skips deleting objects that were genuinely written to that tenant's
     bucket via this exact fallback."""
     from app.models import Connector, Secret, UploadSettings
-    from app.domains.connectors.s3_client import build_s3_client
+    from app.domains.connectors.services.s3_client import build_s3_client
 
     async with session_factory() as session:
         secret = Secret(
@@ -61,7 +61,7 @@ async def testbuild_s3_client_falls_back_to_any_s3_connector(session_factory, mo
         await session.commit()
 
         mock_s3 = MagicMock()
-        monkeypatch.setattr("app.domains.connectors.service.get_connector_credentials", lambda c: {
+        monkeypatch.setattr("app.domains.connectors.services.credentials.get_connector_credentials", lambda c: {
             "access_key": "x", "secret_key": "y", "region": "eu-west-3", "endpoint_url": None,
         })
         monkeypatch.setattr("boto3.client", lambda *a, **kw: mock_s3)
@@ -72,7 +72,7 @@ async def testbuild_s3_client_falls_back_to_any_s3_connector(session_factory, mo
 
 async def testbuild_s3_client_returns_none_with_no_connector(session_factory):
     from app.models import UploadSettings
-    from app.domains.connectors.s3_client import build_s3_client
+    from app.domains.connectors.services.s3_client import build_s3_client
 
     async with session_factory() as session:
         session.add(UploadSettings(s3_bucket=""))

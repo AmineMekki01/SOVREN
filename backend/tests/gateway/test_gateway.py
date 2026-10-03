@@ -533,7 +533,7 @@ async def test_document_download_unknown_source_404(client, create_test_user, se
     token = await _login(client)
     fake_rag = MagicMock()
     fake_rag.get_document_payload = AsyncMock(return_value=None)
-    monkeypatch.setattr("app.domains.knowledge.documents.get_rag_service", lambda: fake_rag)
+    monkeypatch.setattr("app.domains.knowledge.routers.documents.get_rag_service", lambda: fake_rag)
 
     res = await client.get(
         "/api/knowledge/documents/00000000-0000-0000-0000-000000000000/download",
@@ -590,8 +590,8 @@ async def test_document_download_s3(client, create_test_user, session_factory, m
     )
     mock_s3 = MagicMock()
     mock_s3.generate_presigned_url.return_value = "https://s3.test/presigned?sig=abc"
-    monkeypatch.setattr("app.domains.knowledge.documents.get_rag_service", lambda: fake_rag)
-    monkeypatch.setattr("app.domains.knowledge.documents._get_s3_client", lambda creds: mock_s3)
+    monkeypatch.setattr("app.domains.knowledge.routers.documents.get_rag_service", lambda: fake_rag)
+    monkeypatch.setattr("app.domains.knowledge.routers.documents._get_s3_client", lambda creds: mock_s3)
 
     res = await client.get(
         "/api/knowledge/documents/df15ddd7-11c8-5c9d-bf19-5833f6e933f8/download",
@@ -658,7 +658,7 @@ async def test_document_download_wrong_agent_key_404(
             "knowledge_source_id": ks_id,
         }
     )
-    monkeypatch.setattr("app.domains.knowledge.documents.get_rag_service", lambda: fake_rag)
+    monkeypatch.setattr("app.domains.knowledge.routers.documents.get_rag_service", lambda: fake_rag)
 
     res = await client.get(
         "/api/knowledge/documents/df15ddd7-11c8-5c9d-bf19-5833f6e933f8/download",

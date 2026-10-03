@@ -5,9 +5,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-import app.domains.knowledge.rag as rag_module
+import app.domains.knowledge.services.rag as rag_module
 import app.main as main_module
-from app.domains.knowledge.rag import (
+from app.domains.knowledge.services.rag import (
     COLLECTION_NAME,
     DENSE_DIM,
     INITIAL_COLLECTION_NAME,
@@ -80,9 +80,9 @@ def test_retrieved_chunk_defaults():
 
 
 def test_rag_service_init_with_mocks():
-    with patch("app.domains.knowledge.rag.AsyncQdrantClient"), \
-         patch("app.domains.knowledge.rag.ScalewayEmbeddings"), \
-         patch("app.domains.knowledge.rag.tiktoken.get_encoding", return_value=MagicMock()):
+    with patch("app.domains.knowledge.services.rag.AsyncQdrantClient"), \
+         patch("app.domains.knowledge.services.rag.ScalewayEmbeddings"), \
+         patch("app.domains.knowledge.services.rag.tiktoken.get_encoding", return_value=MagicMock()):
         svc = RAGService()
         assert svc.emb_model == "qwen3-embedding-8b"
         assert svc._sparse_model is None
@@ -90,18 +90,18 @@ def test_rag_service_init_with_mocks():
 
 
 async def test_rag_token_length():
-    with patch("app.domains.knowledge.rag.AsyncQdrantClient"), \
-         patch("app.domains.knowledge.rag.ScalewayEmbeddings"), \
-         patch("app.domains.knowledge.rag.tiktoken.get_encoding") as mock_enc:
+    with patch("app.domains.knowledge.services.rag.AsyncQdrantClient"), \
+         patch("app.domains.knowledge.services.rag.ScalewayEmbeddings"), \
+         patch("app.domains.knowledge.services.rag.tiktoken.get_encoding") as mock_enc:
         mock_enc.return_value.encode.return_value = [1, 2, 3]
         svc = RAGService()
         assert svc._token_length("hello") == 3
 
 
 async def test_rag_get_sparse_model_unavailable():
-    with patch("app.domains.knowledge.rag.AsyncQdrantClient"), \
-         patch("app.domains.knowledge.rag.ScalewayEmbeddings"), \
-         patch("app.domains.knowledge.rag.tiktoken.get_encoding"):
+    with patch("app.domains.knowledge.services.rag.AsyncQdrantClient"), \
+         patch("app.domains.knowledge.services.rag.ScalewayEmbeddings"), \
+         patch("app.domains.knowledge.services.rag.tiktoken.get_encoding"):
         svc = RAGService()
         with patch("builtins.__import__", side_effect=ImportError("no fastembed")):
             result = svc._get_sparse_model()
@@ -110,16 +110,16 @@ async def test_rag_get_sparse_model_unavailable():
 
 
 async def test_rag_embed_sparse_no_model():
-    with patch("app.domains.knowledge.rag.AsyncQdrantClient"), \
-         patch("app.domains.knowledge.rag.ScalewayEmbeddings"), \
-         patch("app.domains.knowledge.rag.tiktoken.get_encoding"):
+    with patch("app.domains.knowledge.services.rag.AsyncQdrantClient"), \
+         patch("app.domains.knowledge.services.rag.ScalewayEmbeddings"), \
+         patch("app.domains.knowledge.services.rag.tiktoken.get_encoding"):
         svc = RAGService()
         svc._sparse_available = False
         assert svc._embed_sparse(["hello"]) is None
 
 
 async def test_rag_ensure_collection_creates_new():
-    with patch("app.domains.knowledge.rag.AsyncQdrantClient") as mock_qdrant_cls:
+    with patch("app.domains.knowledge.services.rag.AsyncQdrantClient") as mock_qdrant_cls:
         client = mock_qdrant_cls.return_value
         client.get_aliases = AsyncMock(return_value=SimpleNamespace(aliases=[]))
         client.collection_exists = AsyncMock(return_value=False)
@@ -128,8 +128,8 @@ async def test_rag_ensure_collection_creates_new():
         client.update_collection_aliases = AsyncMock()
         client.get_collection = AsyncMock(return_value=_collection_info())
 
-        with patch("app.domains.knowledge.rag.ScalewayEmbeddings"), \
-             patch("app.domains.knowledge.rag.tiktoken.get_encoding"):
+        with patch("app.domains.knowledge.services.rag.ScalewayEmbeddings"), \
+             patch("app.domains.knowledge.services.rag.tiktoken.get_encoding"):
             svc = RAGService()
             await svc.ensure_collection()
             client.create_collection.assert_called_once()
@@ -143,17 +143,17 @@ async def test_rag_retrieve_only_checks_collection_once_across_calls():
     adding a collection_exists + get_collection round trip to every chat
     turn for a check that can't change after the first successful call in
     this process (nothing else ever deletes/recreates the collection)."""
-    with patch("app.domains.knowledge.rag.AsyncQdrantClient") as mock_qdrant_cls:
+    with patch("app.domains.knowledge.services.rag.AsyncQdrantClient") as mock_qdrant_cls:
         client = mock_qdrant_cls.return_value
         client.get_aliases = AsyncMock(return_value=_aliases())
         client.get_collection = AsyncMock(return_value=_collection_info())
         client.query_points = AsyncMock(return_value=MagicMock(points=[]))
 
-        with patch("app.domains.knowledge.rag.ScalewayEmbeddings") as mock_emb_cls:
+        with patch("app.domains.knowledge.services.rag.ScalewayEmbeddings") as mock_emb_cls:
             emb = mock_emb_cls.return_value
             emb.aembed_query = AsyncMock(return_value=[0.1] * DENSE_DIM)
 
-            with patch("app.domains.knowledge.rag.tiktoken.get_encoding"):
+            with patch("app.domains.knowledge.services.rag.tiktoken.get_encoding"):
                 svc = RAGService()
                 svc._sparse_available = False
 
@@ -166,14 +166,14 @@ async def test_rag_retrieve_only_checks_collection_once_across_calls():
 
 
 async def test_rag_ensure_collection_reports_dimension_mismatch_without_delete():
-    with patch("app.domains.knowledge.rag.AsyncQdrantClient") as mock_qdrant_cls:
+    with patch("app.domains.knowledge.services.rag.AsyncQdrantClient") as mock_qdrant_cls:
         client = mock_qdrant_cls.return_value
         client.get_aliases = AsyncMock(return_value=_aliases())
         client.get_collection = AsyncMock(return_value=_collection_info(dense_dim=DENSE_DIM // 2))
         client.delete_collection = AsyncMock()
 
-        with patch("app.domains.knowledge.rag.ScalewayEmbeddings"), \
-             patch("app.domains.knowledge.rag.tiktoken.get_encoding"):
+        with patch("app.domains.knowledge.services.rag.ScalewayEmbeddings"), \
+             patch("app.domains.knowledge.services.rag.tiktoken.get_encoding"):
             svc = RAGService()
             with pytest.raises(KnowledgeCollectionSchemaMismatch, match="dimension"):
                 await svc.ensure_collection()
@@ -182,14 +182,14 @@ async def test_rag_ensure_collection_reports_dimension_mismatch_without_delete()
 
 
 async def test_rag_ensure_collection_reports_missing_sparse_schema_without_delete():
-    with patch("app.domains.knowledge.rag.AsyncQdrantClient") as mock_qdrant_cls:
+    with patch("app.domains.knowledge.services.rag.AsyncQdrantClient") as mock_qdrant_cls:
         client = mock_qdrant_cls.return_value
         client.get_aliases = AsyncMock(return_value=_aliases())
         client.get_collection = AsyncMock(return_value=_collection_info(sparse=False))
         client.delete_collection = AsyncMock()
 
-        with patch("app.domains.knowledge.rag.ScalewayEmbeddings"), \
-             patch("app.domains.knowledge.rag.tiktoken.get_encoding"):
+        with patch("app.domains.knowledge.services.rag.ScalewayEmbeddings"), \
+             patch("app.domains.knowledge.services.rag.tiktoken.get_encoding"):
             svc = RAGService()
             with pytest.raises(KnowledgeCollectionSchemaMismatch, match="sparse"):
                 await svc.ensure_collection()
@@ -197,14 +197,14 @@ async def test_rag_ensure_collection_reports_missing_sparse_schema_without_delet
 
 
 async def test_rag_ensure_collection_reports_missing_tenant_index_without_delete():
-    with patch("app.domains.knowledge.rag.AsyncQdrantClient") as mock_qdrant_cls:
+    with patch("app.domains.knowledge.services.rag.AsyncQdrantClient") as mock_qdrant_cls:
         client = mock_qdrant_cls.return_value
         client.get_aliases = AsyncMock(return_value=_aliases())
         client.get_collection = AsyncMock(return_value=_collection_info(tenant_index=False))
         client.delete_collection = AsyncMock()
 
-        with patch("app.domains.knowledge.rag.ScalewayEmbeddings"), \
-             patch("app.domains.knowledge.rag.tiktoken.get_encoding"):
+        with patch("app.domains.knowledge.services.rag.ScalewayEmbeddings"), \
+             patch("app.domains.knowledge.services.rag.tiktoken.get_encoding"):
             svc = RAGService()
             with pytest.raises(KnowledgeCollectionSchemaMismatch, match="tenant"):
                 await svc.ensure_collection()
@@ -212,9 +212,9 @@ async def test_rag_ensure_collection_reports_missing_tenant_index_without_delete
 
 
 async def test_rag_ingest_document_empty_content():
-    with patch("app.domains.knowledge.rag.AsyncQdrantClient"), \
-         patch("app.domains.knowledge.rag.ScalewayEmbeddings"), \
-         patch("app.domains.knowledge.rag.tiktoken.get_encoding"):
+    with patch("app.domains.knowledge.services.rag.AsyncQdrantClient"), \
+         patch("app.domains.knowledge.services.rag.ScalewayEmbeddings"), \
+         patch("app.domains.knowledge.services.rag.tiktoken.get_encoding"):
         svc = RAGService()
         import uuid as _uuid
         result = await svc.ingest_document(
@@ -227,15 +227,15 @@ async def test_rag_ingest_document_empty_content():
 
 
 async def test_rag_ingest_document_with_content():
-    with patch("app.domains.knowledge.rag.AsyncQdrantClient") as mock_qdrant_cls:
+    with patch("app.domains.knowledge.services.rag.AsyncQdrantClient") as mock_qdrant_cls:
         client = mock_qdrant_cls.return_value
         client.upsert = AsyncMock()
 
-        with patch("app.domains.knowledge.rag.ScalewayEmbeddings") as mock_emb_cls:
+        with patch("app.domains.knowledge.services.rag.ScalewayEmbeddings") as mock_emb_cls:
             emb = mock_emb_cls.return_value
             emb.aembed_documents = AsyncMock(return_value=[[0.1] * DENSE_DIM])
 
-            with patch("app.domains.knowledge.rag.tiktoken.get_encoding"):
+            with patch("app.domains.knowledge.services.rag.tiktoken.get_encoding"):
                 svc = RAGService()
                 svc._sparse_available = False
 
@@ -252,15 +252,15 @@ async def test_rag_ingest_document_with_content():
 
 
 async def test_rag_ingest_document_pre_chunked_texts_bypasses_splitter():
-    with patch("app.domains.knowledge.rag.AsyncQdrantClient") as mock_qdrant_cls:
+    with patch("app.domains.knowledge.services.rag.AsyncQdrantClient") as mock_qdrant_cls:
         client = mock_qdrant_cls.return_value
         client.upsert = AsyncMock()
 
-        with patch("app.domains.knowledge.rag.ScalewayEmbeddings") as mock_emb_cls:
+        with patch("app.domains.knowledge.services.rag.ScalewayEmbeddings") as mock_emb_cls:
             emb = mock_emb_cls.return_value
             emb.aembed_documents = AsyncMock(return_value=[[0.1] * DENSE_DIM, [0.1] * DENSE_DIM])
 
-            with patch("app.domains.knowledge.rag.tiktoken.get_encoding"):
+            with patch("app.domains.knowledge.services.rag.tiktoken.get_encoding"):
                 svc = RAGService()
                 svc._sparse_available = False
 
@@ -286,9 +286,9 @@ async def test_rag_ingest_document_pre_chunked_texts_bypasses_splitter():
 
 
 async def test_rag_ingest_document_empty_pre_chunked_texts_returns_zero():
-    with patch("app.domains.knowledge.rag.AsyncQdrantClient"), \
-         patch("app.domains.knowledge.rag.ScalewayEmbeddings"), \
-         patch("app.domains.knowledge.rag.tiktoken.get_encoding"):
+    with patch("app.domains.knowledge.services.rag.AsyncQdrantClient"), \
+         patch("app.domains.knowledge.services.rag.ScalewayEmbeddings"), \
+         patch("app.domains.knowledge.services.rag.tiktoken.get_encoding"):
         svc = RAGService()
         import uuid as _uuid
         result = await svc.ingest_document(
@@ -334,17 +334,17 @@ def test_merge_small_chunks_single_chunk():
 
 
 async def test_rag_ingest_document_merges_undersized_trailing_chunk_end_to_end():
-    with patch("app.domains.knowledge.rag.AsyncQdrantClient") as mock_qdrant_cls:
+    with patch("app.domains.knowledge.services.rag.AsyncQdrantClient") as mock_qdrant_cls:
         client = mock_qdrant_cls.return_value
         client.upsert = AsyncMock()
 
-        with patch("app.domains.knowledge.rag.ScalewayEmbeddings") as mock_emb_cls:
+        with patch("app.domains.knowledge.services.rag.ScalewayEmbeddings") as mock_emb_cls:
             emb = mock_emb_cls.return_value
             emb.aembed_documents = AsyncMock(side_effect=lambda texts: [[0.1] * DENSE_DIM for _ in texts])
 
             mock_tokenizer = MagicMock()
             mock_tokenizer.encode = lambda text, **kwargs: text.split()
-            with patch("app.domains.knowledge.rag.tiktoken.get_encoding", return_value=mock_tokenizer):
+            with patch("app.domains.knowledge.services.rag.tiktoken.get_encoding", return_value=mock_tokenizer):
                 svc = RAGService()
                 svc._sparse_available = False
 
@@ -367,17 +367,17 @@ async def test_rag_ingest_document_merges_undersized_trailing_chunk_end_to_end()
 
 
 def test_rag_finalize_empty_candidates():
-    with patch("app.domains.knowledge.rag.AsyncQdrantClient"), \
-         patch("app.domains.knowledge.rag.ScalewayEmbeddings"), \
-         patch("app.domains.knowledge.rag.tiktoken.get_encoding"):
+    with patch("app.domains.knowledge.services.rag.AsyncQdrantClient"), \
+         patch("app.domains.knowledge.services.rag.ScalewayEmbeddings"), \
+         patch("app.domains.knowledge.services.rag.tiktoken.get_encoding"):
         svc = RAGService()
         assert svc._finalize_chunks([], top_n=5, min_score=0.1) == []
 
 
 def test_rag_finalize_orders_by_rrf_score_and_applies_floor():
-    with patch("app.domains.knowledge.rag.AsyncQdrantClient"), \
-         patch("app.domains.knowledge.rag.ScalewayEmbeddings"), \
-         patch("app.domains.knowledge.rag.tiktoken.get_encoding"):
+    with patch("app.domains.knowledge.services.rag.AsyncQdrantClient"), \
+         patch("app.domains.knowledge.services.rag.ScalewayEmbeddings"), \
+         patch("app.domains.knowledge.services.rag.tiktoken.get_encoding"):
         svc = RAGService()
 
         candidate = MagicMock()
@@ -396,33 +396,33 @@ def test_rag_finalize_orders_by_rrf_score_and_applies_floor():
 
 
 async def test_rag_delete_by_knowledge_source():
-    with patch("app.domains.knowledge.rag.AsyncQdrantClient") as mock_qdrant_cls:
+    with patch("app.domains.knowledge.services.rag.AsyncQdrantClient") as mock_qdrant_cls:
         client = mock_qdrant_cls.return_value
         client.scroll = AsyncMock(return_value=([], None))
         client.delete = AsyncMock()
 
-        with patch("app.domains.knowledge.rag.ScalewayEmbeddings"), \
-             patch("app.domains.knowledge.rag.tiktoken.get_encoding"):
+        with patch("app.domains.knowledge.services.rag.ScalewayEmbeddings"), \
+             patch("app.domains.knowledge.services.rag.tiktoken.get_encoding"):
             svc = RAGService()
             count = await svc.delete_by_knowledge_source("ks-1")
             assert count == 0
 
 
 async def test_rag_delete_by_source_id():
-    with patch("app.domains.knowledge.rag.AsyncQdrantClient") as mock_qdrant_cls:
+    with patch("app.domains.knowledge.services.rag.AsyncQdrantClient") as mock_qdrant_cls:
         client = mock_qdrant_cls.return_value
         client.scroll = AsyncMock(return_value=([], None))
         client.delete = AsyncMock()
 
-        with patch("app.domains.knowledge.rag.ScalewayEmbeddings"), \
-             patch("app.domains.knowledge.rag.tiktoken.get_encoding"):
+        with patch("app.domains.knowledge.services.rag.ScalewayEmbeddings"), \
+             patch("app.domains.knowledge.services.rag.tiktoken.get_encoding"):
             svc = RAGService()
             count = await svc.delete_by_source_id("ks-1", "src-1")
             assert count == 0
 
 
 async def test_rag_get_source_metadata():
-    with patch("app.domains.knowledge.rag.AsyncQdrantClient") as mock_qdrant_cls:
+    with patch("app.domains.knowledge.services.rag.AsyncQdrantClient") as mock_qdrant_cls:
         client = mock_qdrant_cls.return_value
 
         point = MagicMock()
@@ -433,8 +433,8 @@ async def test_rag_get_source_metadata():
         }
         client.scroll = AsyncMock(return_value=([point], None))
 
-        with patch("app.domains.knowledge.rag.ScalewayEmbeddings"), \
-             patch("app.domains.knowledge.rag.tiktoken.get_encoding"):
+        with patch("app.domains.knowledge.services.rag.ScalewayEmbeddings"), \
+             patch("app.domains.knowledge.services.rag.tiktoken.get_encoding"):
             svc = RAGService()
             meta = await svc.get_source_metadata("ks-1")
             assert "src-1" in meta
@@ -444,7 +444,7 @@ async def test_rag_get_source_metadata_paginates_using_qdrant_point_id_offset():
     """Regression test: offset must be the point-ID cursor Qdrant returns, not a
     running item count -- passing an int there is silently ignored by Qdrant,
     which just re-returns page 1 forever."""
-    with patch("app.domains.knowledge.rag.AsyncQdrantClient") as mock_qdrant_cls:
+    with patch("app.domains.knowledge.services.rag.AsyncQdrantClient") as mock_qdrant_cls:
         client = mock_qdrant_cls.return_value
 
         page1_point = MagicMock()
@@ -459,8 +459,8 @@ async def test_rag_get_source_metadata_paginates_using_qdrant_point_id_offset():
             ]
         )
 
-        with patch("app.domains.knowledge.rag.ScalewayEmbeddings"), \
-             patch("app.domains.knowledge.rag.tiktoken.get_encoding"):
+        with patch("app.domains.knowledge.services.rag.ScalewayEmbeddings"), \
+             patch("app.domains.knowledge.services.rag.tiktoken.get_encoding"):
             svc = RAGService()
             meta = await svc.get_source_metadata("ks-1")
 
@@ -491,9 +491,9 @@ async def test_lifespan_recreates_rag_service_after_shutdown(monkeypatch):
     )
 
     app = SimpleNamespace(state=SimpleNamespace())
-    with patch("app.domains.knowledge.rag.AsyncQdrantClient"), \
-         patch("app.domains.knowledge.rag.ScalewayEmbeddings"), \
-         patch("app.domains.knowledge.rag.tiktoken.get_encoding", return_value=MagicMock()):
+    with patch("app.domains.knowledge.services.rag.AsyncQdrantClient"), \
+         patch("app.domains.knowledge.services.rag.ScalewayEmbeddings"), \
+         patch("app.domains.knowledge.services.rag.tiktoken.get_encoding", return_value=MagicMock()):
         rag_module._reset_rag_service()
         try:
             async with main_module.lifespan(app):

@@ -6,7 +6,7 @@ import pytest
 
 async def test_query_injects_current_tenant_filter():
     from app.core.tenant_context import set_current_tenant, reset_current_tenant
-    from app.domains.knowledge.qdrant_tenant import TenantScopedQdrant
+    from app.domains.knowledge.services.qdrant_tenant import TenantScopedQdrant
     from qdrant_client import models
 
     raw = AsyncMock()
@@ -25,7 +25,7 @@ async def test_query_injects_current_tenant_filter():
 
 async def test_upsert_stamps_tenant_on_points():
     from app.core.tenant_context import set_current_tenant, reset_current_tenant
-    from app.domains.knowledge.qdrant_tenant import TenantScopedQdrant
+    from app.domains.knowledge.services.qdrant_tenant import TenantScopedQdrant
     from qdrant_client import models
 
     raw = AsyncMock()
@@ -44,7 +44,7 @@ async def test_upsert_stamps_tenant_on_points():
 
 async def test_operation_without_tenant_fails_closed():
     from app.core.tenant_context import get_current_tenant
-    from app.domains.knowledge.qdrant_tenant import TenantScopedQdrant
+    from app.domains.knowledge.services.qdrant_tenant import TenantScopedQdrant
 
     raw = AsyncMock()
     scoped = TenantScopedQdrant(raw)
@@ -67,7 +67,7 @@ def test_services_use_the_wrapper():
     import re
 
     offenders = []
-    for module_name in ["app.domains.knowledge.rag", "app.domains.agents.services.memory"]:
+    for module_name in ["app.domains.knowledge.services.rag", "app.domains.agents.services.memory"]:
         mod = importlib.import_module(module_name)
         txt = pathlib.Path(mod.__file__).read_text()
         if re.search(r"AsyncQdrantClient\(", txt) and "TenantScopedQdrant" not in txt:

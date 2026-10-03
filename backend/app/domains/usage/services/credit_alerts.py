@@ -2,7 +2,7 @@ import logging
 import uuid
 
 from app.domains.notifications.services.dispatch import notify_tenant_admins
-from app.integrations.email import send_credit_alert_email
+from app.clients.email import send_credit_alert_email
 
 logger = logging.getLogger(__name__)
 

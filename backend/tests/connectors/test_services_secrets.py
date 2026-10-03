@@ -1,4 +1,4 @@
-"""Tests for app.domains.connectors.service: credential encryption and connector resolution."""
+"""Tests for app.domains.connectors.services.credentials: credential encryption and connector resolution."""
 
 import pytest
 from cryptography.fernet import Fernet
@@ -6,7 +6,7 @@ from cryptography.fernet import Fernet
 from app.core.config import settings
 from app.models.connector import Connector
 from app.models.secret import Secret
-from app.domains.connectors.service import (
+from app.domains.connectors.services.credentials import (
     decrypt_credentials,
     encrypt_credentials,
     get_connector_credentials,

@@ -274,7 +274,7 @@ async def test_search_history_not_bound_without_folding(captured):
 
 
 async def test_retrieval_budget_scales_with_top_k(monkeypatch):
-    from app.domains.knowledge.rag import MAX_CHUNK_TOKENS
+    from app.domains.knowledge.services.rag import MAX_CHUNK_TOKENS
 
     seen = {}
 
