@@ -69,10 +69,14 @@ function makeNotification(overrides: Partial<Notification> = {}): Notification {
     id: "notif-1",
     category: "user",
     type: "announcement",
+    priority: "normal",
+    action: "agent",
     title: "Legal Agent is live",
     body: "It reviews contracts now.",
     agent_slug: "hr",
     read_at: null,
+    resolved_at: null,
+    expires_at: null,
     created_at: "2026-08-18T10:00:00Z",
     ...overrides,
   };
@@ -140,6 +144,11 @@ describe("DeployTab", () => {
   it("does not show the announcements section when the agent isn't published", () => {
     render(<DeployTab selected={makeAgent({ is_published: false })} users={[]} {...announceProps()} />);
 
+    expect(screen.queryByText("deployTab.sendAnnouncement")).not.toBeInTheDocument();
+  });
+
+  it("does not offer a tenant-wide agent announcement for a restricted agent", () => {
+    render(<DeployTab selected={makeAgent({ is_published: true, visibility: "restricted" })} users={[]} {...announceProps()} />);
     expect(screen.queryByText("deployTab.sendAnnouncement")).not.toBeInTheDocument();
   });
 

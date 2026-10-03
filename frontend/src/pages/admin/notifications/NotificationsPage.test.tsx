@@ -7,7 +7,8 @@ import { api } from "@/lib/api";
 
 vi.mock("@/lib/api", () => ({
   api: {
-    listNotifications: vi.fn().mockResolvedValue([]),
+    getNotificationInbox: vi.fn().mockResolvedValue({ items: [], unread_count: 0, next_cursor: null }),
+    previewBroadcast: vi.fn().mockResolvedValue({ recipients: 1 }),
     markNotificationRead: vi.fn(),
     markAllNotificationsRead: vi.fn(),
     broadcastNotification: vi.fn(),
@@ -25,14 +26,14 @@ function renderPage() {
 describe("NotificationsPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(api.listNotifications).mockResolvedValue([]);
+    vi.mocked(api.getNotificationInbox).mockResolvedValue({ items: [], unread_count: 0, next_cursor: null });
   });
 
   it("renders the page header and the admin-category list", async () => {
     renderPage();
 
     expect(await screen.findByText("notificationsPage.title")).toBeInTheDocument();
-    expect(api.listNotifications).toHaveBeenCalledWith({ limit: 20, offset: 0, category: "admin" });
+    expect(api.getNotificationInbox).toHaveBeenCalledWith({ limit: 20, unread_only: false, category: "admin" });
   });
 
   it("sending an announcement confirms, calls the API, and clears the form", async () => {
@@ -47,7 +48,7 @@ describe("NotificationsPage", () => {
 
     expect(window.confirm).toHaveBeenCalledWith("notificationsPage.announceConfirm");
     await waitFor(() =>
-      expect(api.broadcastNotification).toHaveBeenCalledWith({ title: "New agent live", body: "<p>Check out the new Legal Agent.</p>" })
+      expect(api.broadcastNotification).toHaveBeenCalledWith({ title: "New agent live", body: "<p>Check out the new Legal Agent.</p>" }, expect.any(String))
     );
     expect(await screen.findByText("notificationsPage.announceSuccess")).toBeInTheDocument();
     expect(screen.getByLabelText("notificationsPage.announceTitleLabel")).toHaveValue("");

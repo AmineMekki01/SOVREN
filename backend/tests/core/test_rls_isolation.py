@@ -100,7 +100,35 @@ async def test_tenant_sso_config_is_rls_protected(pg_engine):
         await conn.execute(text("SET ROLE app_rls"))
         await conn.execute(text("SELECT set_config('app.tenant_id', :t, false)"), {"t": str(tid_a)})
         count = (await conn.execute(text("SELECT count(*) FROM tenant_sso_config"))).scalar()
-        assert count == 1
+    assert count == 1
+
+
+async def test_notification_delivery_tables_are_rls_protected(pg_engine):
+    tid_a, tid_b, uid_a, _ = await _seed_two_tenants(pg_engine)
+    async with pg_engine.begin() as conn:
+        await conn.execute(text(
+            "INSERT INTO notification_batches(id, tenant_id, audience, type, recipient_count) "
+            "VALUES (gen_random_uuid(), :tid, 'user', 'announcement', 1)"
+        ), {"tid": tid_a})
+        await conn.execute(text(
+            "INSERT INTO notification_preferences(id, tenant_id, user_id) "
+            "VALUES (gen_random_uuid(), :tid, :uid)"
+        ), {"tid": tid_a, "uid": uid_a})
+        await conn.execute(text(
+            "INSERT INTO notifications(id, tenant_id, user_id, type, title, body) "
+            "VALUES (gen_random_uuid(), :tid, :uid, 'announcement', 'title', 'body')"
+        ), {"tid": tid_a, "uid": uid_a})
+        await conn.execute(text(
+            "INSERT INTO notification_email_deliveries(id, tenant_id, user_id, notification_id) "
+            "SELECT gen_random_uuid(), :tid, :uid, id FROM notifications WHERE tenant_id = :tid"
+        ), {"tid": tid_a, "uid": uid_a})
+
+    for tenant_id, expected in ((tid_b, 0), (tid_a, 1)):
+        async with pg_engine.connect() as conn:
+            await conn.execute(text("SET ROLE app_rls"))
+            await conn.execute(text("SELECT set_config('app.tenant_id', :tid, false)"), {"tid": str(tenant_id)})
+            for table in ("notification_batches", "notification_preferences", "notification_email_deliveries"):
+                assert (await conn.execute(text(f"SELECT count(*) FROM {table}"))).scalar() == expected
 
 
 async def test_customer_llm_connections_are_rls_protected(pg_engine):

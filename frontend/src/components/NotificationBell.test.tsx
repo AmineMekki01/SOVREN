@@ -22,7 +22,7 @@ vi.mock("react-router-dom", async (importOriginal) => {
 
 vi.mock("@/lib/api", () => ({
   api: {
-    listNotifications: vi.fn(),
+    getNotificationInbox: vi.fn(),
     markNotificationRead: vi.fn(),
   },
 }));
@@ -32,10 +32,14 @@ function makeNotification(overrides: Partial<Notification> = {}): Notification {
     id: "notif-1",
     category: "admin",
     type: "credit_threshold",
+    priority: "important",
+    action: "usage",
     title: "80% of credits used",
     body: "Your organization has used 80% of its monthly Sovren credits.",
     agent_slug: null,
     read_at: null,
+    resolved_at: null,
+    expires_at: null,
     created_at: "2026-08-12T10:00:00Z",
     ...overrides,
   };
@@ -47,7 +51,7 @@ describe("NotificationBell", () => {
   });
 
   it("shows no badge when there are no unread notifications", async () => {
-    vi.mocked(api.listNotifications).mockResolvedValue([makeNotification({ read_at: "2026-08-12T10:05:00Z" })]);
+    vi.mocked(api.getNotificationInbox).mockResolvedValue({ items: [makeNotification({ read_at: "2026-08-12T10:05:00Z" })], unread_count: 0, next_cursor: null });
     renderBell();
 
     await screen.findByRole("button", { name: /notifications/i });
@@ -55,7 +59,7 @@ describe("NotificationBell", () => {
   });
 
   it("shows the unread count badge", async () => {
-    vi.mocked(api.listNotifications).mockResolvedValue([makeNotification(), makeNotification({ id: "notif-2" })]);
+    vi.mocked(api.getNotificationInbox).mockResolvedValue({ items: [makeNotification(), makeNotification({ id: "notif-2" })], unread_count: 2, next_cursor: null });
     renderBell();
 
     expect(await screen.findByTestId("notification-unread-badge")).toHaveTextContent("2");
@@ -63,7 +67,7 @@ describe("NotificationBell", () => {
 
   it("opens the dropdown and marks a notification read on click", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.listNotifications).mockResolvedValue([makeNotification()]);
+    vi.mocked(api.getNotificationInbox).mockResolvedValue({ items: [makeNotification()], unread_count: 1, next_cursor: null });
     vi.mocked(api.markNotificationRead).mockResolvedValue({ status: "ok" });
     renderBell();
 
@@ -75,16 +79,16 @@ describe("NotificationBell", () => {
   });
 
   it("requests notifications scoped to the given category", async () => {
-    vi.mocked(api.listNotifications).mockResolvedValue([]);
+    vi.mocked(api.getNotificationInbox).mockResolvedValue({ items: [], unread_count: 0, next_cursor: null });
     renderBell({ category: "user" });
 
     await screen.findByRole("button", { name: /notifications/i });
-    expect(api.listNotifications).toHaveBeenCalledWith({ category: "user" });
+    expect(api.getNotificationInbox).toHaveBeenCalledWith({ category: "user", unread_only: true, limit: 5 });
   });
 
   it("links \"view all\" to the given path", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.listNotifications).mockResolvedValue([]);
+    vi.mocked(api.getNotificationInbox).mockResolvedValue({ items: [], unread_count: 0, next_cursor: null });
     renderBell({ viewAllPath: "/notifications" });
 
     await user.click(screen.getByRole("button", { name: /notifications/i }));
@@ -93,9 +97,9 @@ describe("NotificationBell", () => {
 
   it("clicking a user-lane notification with an agent_slug navigates to chat with that agent preset", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.listNotifications).mockResolvedValue([
-      makeNotification({ category: "user", type: "announcement", agent_slug: "legal_contract" }),
-    ]);
+    vi.mocked(api.getNotificationInbox).mockResolvedValue({ items: [
+      makeNotification({ category: "user", type: "announcement", action: "agent", agent_slug: "legal_contract" }),
+    ], unread_count: 1, next_cursor: null });
     vi.mocked(api.markNotificationRead).mockResolvedValue({ status: "ok" });
     renderBell({ category: "user" });
 
@@ -107,7 +111,7 @@ describe("NotificationBell", () => {
 
   it("clicking an admin notification navigates to its target page and closes the dropdown", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.listNotifications).mockResolvedValue([makeNotification({ type: "sovereignty_drift" })]);
+    vi.mocked(api.getNotificationInbox).mockResolvedValue({ items: [makeNotification({ type: "sovereignty_drift", action: "agents" })], unread_count: 1, next_cursor: null });
     vi.mocked(api.markNotificationRead).mockResolvedValue({ status: "ok" });
     renderBell();
 

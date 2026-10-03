@@ -8,18 +8,19 @@ export interface NotificationTarget {
 }
 
 export function getNotificationTarget(n: Notification): NotificationTarget | null {
-  if (n.category === "user") {
-    if (n.type === "conversation_shared" && n.conversation_id) {
-      return { pathname: `/${n.conversation_id}` };
-    }
-    return n.agent_slug ? { pathname: "/", state: { presetAgentSlug: n.agent_slug } } : null;
-  }
-  switch (n.type) {
-    case "credit_threshold":
-    case "credit_exhausted":
+  switch (n.action) {
+    case "conversation":
+      return n.conversation_id ? { pathname: `/${n.conversation_id}` } : null;
+    case "agent":
+      return n.agent_slug ? { pathname: "/", state: { presetAgentSlug: n.agent_slug } } : null;
+    case "usage":
       return { pathname: "/admin/usage" };
-    case "sovereignty_drift":
+    case "agents":
       return { pathname: "/admin/agents" };
+    case "platform_access_requests":
+      return { pathname: "/platform/access-requests" };
+    case "platform_issue_reports":
+      return { pathname: "/platform/issue-reports" };
     default:
       return null;
   }

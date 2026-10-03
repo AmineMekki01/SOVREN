@@ -111,10 +111,10 @@
   },
   "announceModal": {
     "title": "Envoyer une annonce",
-    "hint": "Atteint tous les utilisateurs actifs de ce tenant dans leurs notifications.",
+    "hint": "Atteint les utilisateurs actifs qui ont accepté les annonces.",
     "titleLabel": "Titre",
     "bodyLabel": "Message",
-    "confirm": "Envoyer cette annonce à tous les utilisateurs du tenant ?",
+    "confirm": "Envoyer cette annonce aux utilisateurs éligibles du tenant ?",
     "send": "Envoyer l'annonce",
     "cancel": "Annuler",
     "failed": "Échec de l'envoi de l'annonce",

@@ -23,7 +23,7 @@ from app.models.llm_settings import LLMSettings
 from app.models.llm_connection import LLMConnection, LLMConnectionModel
 from app.models.message import Message
 from app.models.message_feedback import MessageFeedback
-from app.models.notification import Notification
+from app.models.notification import Notification, NotificationBatch, NotificationEmailDelivery, NotificationPreference
 from app.models.platform_llm_settings import PlatformLLMSettings
 from app.models.secret import Secret
 from app.models.session import Session
@@ -66,6 +66,9 @@ __all__ = [
     "Message",
     "MessageFeedback",
     "Notification",
+    "NotificationBatch",
+    "NotificationEmailDelivery",
+    "NotificationPreference",
     "PlatformLLMSettings",
     "Secret",
     "Session",

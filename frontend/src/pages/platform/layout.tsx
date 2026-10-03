@@ -7,6 +7,7 @@ import {
   Cpu,
   Flag,
   Inbox,
+  Bell,
   MessageSquare,
   Receipt,
   Settings,
@@ -26,6 +27,7 @@ import { useAuth } from "@/stores/auth";
 const navItems = [
   { to: "/platform/tenants", labelKey: "platformNav.tenants", icon: Building2, ready: true },
   { to: "/platform/access-requests", labelKey: "platformNav.accessRequests", icon: Inbox, ready: true },
+  { to: "/platform/notifications", labelKey: "platformNav.notifications", icon: Bell, ready: true },
   { to: "/platform/health", labelKey: "platformNav.health", icon: Activity, ready: true },
   { to: "/platform/usage", labelKey: "platformNav.usage", icon: BarChart3, ready: true },
   { to: "/platform/issue-reports", labelKey: "platformNav.issueReports", icon: Flag, ready: true },
@@ -105,7 +107,7 @@ export default function PlatformLayout() {
           </Link>
         </div>
         <div className="relative">
-          <NotificationBell category="admin" viewAllPath="/admin/notifications" compact />
+          <NotificationBell category="platform" viewAllPath="/platform/notifications" compact />
           <AccountMenu />
         </div>
       </aside>

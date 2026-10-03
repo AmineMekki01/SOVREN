@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
 import Button from "@/components/ui/Button";
@@ -16,6 +16,12 @@ export default function NotificationsPage() {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successCount, setSuccessCount] = useState<number | null>(null);
+  const [previewCount, setPreviewCount] = useState<number | null>(null);
+  const sendKey = useRef<string | null>(null);
+
+  useEffect(() => {
+    void api.previewBroadcast().then((result) => setPreviewCount(result.recipients)).catch(() => setPreviewCount(null));
+  }, []);
 
   async function sendAnnouncement() {
     if (!confirm(t("notificationsPage.announceConfirm"))) return;
@@ -23,10 +29,13 @@ export default function NotificationsPage() {
     setError(null);
     setSuccessCount(null);
     try {
-      const res = await api.broadcastNotification({ title, body });
+      sendKey.current ??= crypto.randomUUID();
+      const res = await api.broadcastNotification({ title, body }, sendKey.current);
       setSuccessCount(res.recipients);
       setTitle("");
       setBody("");
+      sendKey.current = null;
+      window.dispatchEvent(new Event("notifications:changed"));
     } catch (e: any) {
       setError(e.message || t("notificationsPage.announceFailed"));
     } finally {
@@ -42,14 +51,14 @@ export default function NotificationsPage() {
         <h3 className="text-sm font-semibold text-primary">{t("notificationsPage.announceHeading")}</h3>
         <p className="text-xs text-tertiary">{t("notificationsPage.announceHint")}</p>
         <Field label={t("notificationsPage.announceTitleLabel")} htmlFor="announce-title">
-          <Input id="announce-title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} />
+          <Input id="announce-title" value={title} onChange={(e) => { setTitle(e.target.value); sendKey.current = null; }} maxLength={200} />
         </Field>
         <Field label={t("notificationsPage.announceBodyLabel")} htmlFor="announce-body">
           <RichTextEditor
             id="announce-body"
             ariaLabel={t("notificationsPage.announceBodyLabel")}
             value={body}
-            onChange={setBody}
+            onChange={(value) => { setBody(value); sendKey.current = null; }}
             maxLength={10000}
             rows={3}
           />
@@ -58,6 +67,7 @@ export default function NotificationsPage() {
         {successCount !== null && (
           <p className="text-xs text-success">{t("notificationsPage.announceSuccess", { count: successCount })}</p>
         )}
+        {previewCount !== null && <p className="text-xs text-tertiary">{t("notificationsPage.announcePreview", { count: previewCount })}</p>}
         <div className="flex justify-end">
           <Button onClick={sendAnnouncement} disabled={sending || !title.trim() || isRichTextEmpty(body)}>
             {t("notificationsPage.announceSend")}

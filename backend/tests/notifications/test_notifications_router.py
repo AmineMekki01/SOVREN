@@ -1,7 +1,7 @@
 import pytest
 
 from app.core.security import create_access_token
-from app.models import Notification, TenantCreditPlan, UserRole
+from app.models import AgentSettings, Notification, TenantCreditPlan, UserRole
 
 pytestmark = pytest.mark.asyncio
 
@@ -105,7 +105,15 @@ async def test_credit_exhausted_alert_auto_resolves_once_usage_has_dropped_back_
         await session.commit()
 
     res = await client.get("/api/notifications", headers=headers)
-    assert res.json()[0]["read_at"] is not None
+    assert res.json()[0]["read_at"] is None
+    assert res.json()[0]["resolved_at"] is None
+    from app.domains.notifications.services import lifecycle
+    monkeypatch.setattr(lifecycle, "tenant_scoped_session", session_factory)
+    await lifecycle.resolve_stale_credit_alerts(user.tenant_id)
+    res = await client.get("/api/notifications", headers=headers)
+    assert res.json()[0]["read_at"] is None
+    assert res.json()[0]["resolved_at"] is not None
+    assert (await client.get("/api/notifications/count?category=admin", headers=headers)).json()["unread_count"] == 0
 
 
 async def test_credit_exhausted_alert_stays_unread_while_still_actually_exhausted(
@@ -142,8 +150,12 @@ async def test_credit_threshold_alert_auto_resolves_below_the_configured_thresho
         ))
         await session.commit()
 
+    from app.domains.notifications.services import lifecycle
+    monkeypatch.setattr(lifecycle, "tenant_scoped_session", session_factory)
+    await lifecycle.resolve_stale_credit_alerts(user.tenant_id)
     res = await client.get("/api/notifications", headers=headers)
-    assert res.json()[0]["read_at"] is not None
+    assert res.json()[0]["read_at"] is None
+    assert res.json()[0]["resolved_at"] is not None
 
 
 async def test_credit_alert_with_no_plan_configured_is_left_alone(
@@ -306,6 +318,9 @@ async def test_broadcast_with_agent_slug_stamps_it_on_the_created_rows(
     )
     admin = await create_test_user("notif-bcast4@example.com", "password123", role=UserRole.ADMIN)
     headers = {"Authorization": f"Bearer {create_access_token(admin.id, admin.role, admin.tenant_id)}"}
+    async with session_factory() as session:
+        session.add(AgentSettings(tenant_id=admin.tenant_id, slug="legal_contract", is_published=True, visibility="all"))
+        await session.commit()
 
     res = await client.post(
         "/api/notifications/broadcast", headers=headers,

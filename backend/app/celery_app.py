@@ -8,7 +8,7 @@ celery_app = Celery(
     "app",
     broker=settings.redis_url,
     backend=settings.redis_url,
-    include=["app.domains.knowledge.sync.notion", "app.domains.knowledge.sync.s3", "app.domains.knowledge.sync.gdrive", "app.domains.chat.tasks", "app.domains.platform.tasks", "app.domains.usage.tasks", "app.domains.evals.tasks", "app.domains.agents.tasks", "app.domains.integrations.tasks.slack"],
+    include=["app.domains.knowledge.sync.notion", "app.domains.knowledge.sync.s3", "app.domains.knowledge.sync.gdrive", "app.domains.chat.tasks", "app.domains.platform.tasks", "app.domains.usage.tasks", "app.domains.evals.tasks", "app.domains.agents.tasks", "app.domains.integrations.tasks.slack", "app.domains.notifications.tasks"],
 )
 
 celery_app.conf.update(
@@ -27,6 +27,7 @@ celery_app.conf.update(
         "app.domains.platform.tasks.*": {"queue": "batch"},
         "app.domains.agents.tasks.*": {"queue": "batch"},
         "app.domains.chat.tasks.*": {"queue": "batch"},
+        "app.domains.notifications.tasks.*": {"queue": "batch"},
         "app.domains.knowledge.sync.notion.*": {"queue": "batch"},
         "app.domains.knowledge.sync.s3.*": {"queue": "batch"},
         "app.domains.knowledge.sync.gdrive.*": {"queue": "batch"},
@@ -38,6 +39,10 @@ celery_app.conf.update(
         },
     },
     beat_schedule={
+        "process-notification-queues": {
+            "task": "app.domains.notifications.tasks.process_notification_queues",
+            "schedule": 60.0,
+        },
         "process-eval-schedules": {
             "task": "app.domains.evals.tasks.process_eval_schedules",
             "schedule": 300.0,

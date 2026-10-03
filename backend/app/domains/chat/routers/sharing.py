@@ -158,9 +158,11 @@ async def share_conversation(
                 ))
 
         db.add(Notification(
+            tenant_id=recipient.tenant_id,
             user_id=recipient.id,
             category="user",
             type="conversation_shared",
+            action="conversation",
             title=f"{sharer_name} shared a conversation with you",
             body=title or "Untitled conversation",
             conversation_id=fork.id,

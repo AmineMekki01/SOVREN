@@ -101,7 +101,7 @@ export default function DeployTab({ selected, users, showAnnounceModal, onOpenAn
         )}
       </div>
 
-      {selected.is_published && (
+      {selected.is_published && selected.visibility === "all" && (
         <div className="border border-line bg-card px-4 py-3">
           <div className="flex items-center justify-between">
             <p className="eyebrow">{t("deployTab.announcements")}</p>
@@ -120,7 +120,7 @@ export default function DeployTab({ selected, users, showAnnounceModal, onOpenAn
         </div>
       )}
 
-      {showAnnounceModal && (
+      {showAnnounceModal && selected.is_published && selected.visibility === "all" && (
         <AnnounceModal
           agentSlug={selected.slug}
           agentName={selected.name || selected.slug}

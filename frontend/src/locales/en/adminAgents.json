@@ -111,10 +111,10 @@
   },
   "announceModal": {
     "title": "Send announcement",
-    "hint": "Reaches every active user in this tenant's chat notifications.",
+    "hint": "Reaches active users who opted into announcements.",
     "titleLabel": "Title",
     "bodyLabel": "Message",
-    "confirm": "Send this announcement to every user in the tenant?",
+    "confirm": "Send this announcement to eligible tenant users?",
     "send": "Send announcement",
     "cancel": "Cancel",
     "failed": "Failed to send announcement",

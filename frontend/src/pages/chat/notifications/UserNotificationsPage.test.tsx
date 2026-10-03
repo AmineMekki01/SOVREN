@@ -6,7 +6,7 @@ import { api } from "@/lib/api";
 
 vi.mock("@/lib/api", () => ({
   api: {
-    listNotifications: vi.fn().mockResolvedValue([]),
+    getNotificationInbox: vi.fn().mockResolvedValue({ items: [], unread_count: 0, next_cursor: null }),
     markNotificationRead: vi.fn(),
     markAllNotificationsRead: vi.fn(),
   },
@@ -22,6 +22,6 @@ describe("UserNotificationsPage", () => {
 
     expect(screen.getByRole("link", { name: "notifications.backToChat" })).toHaveAttribute("href", "/");
     await screen.findByText("notificationsPage.empty");
-    expect(api.listNotifications).toHaveBeenCalledWith({ limit: 20, offset: 0, category: "user" });
+    expect(api.getNotificationInbox).toHaveBeenCalledWith({ limit: 20, unread_only: false, category: "user" });
   });
 });

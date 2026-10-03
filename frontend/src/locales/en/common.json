@@ -10,6 +10,7 @@
   "notifications": {
     "bellLabel": "Notifications",
     "empty": "No notifications yet",
+    "loadFailed": "Could not load notifications. Try refreshing.",
     "viewAll": "View all",
     "backToChat": "Back to chat",
     "pageDescription": "Updates and announcements relevant to you."
@@ -94,6 +95,7 @@
     "rootLabel": "Console",
     "groupOperations": "Operations",
     "accessRequests": "Access Requests",
+    "notifications": "Notifications",
     "tenants": "Tenants",
     "usage": "Usage",
     "billing": "Usage & Billing",

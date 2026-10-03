@@ -15,7 +15,7 @@ vi.mock("@/lib/i18n", () => ({
 
 vi.mock("@/lib/api", () => ({
   api: {
-    listNotifications: vi.fn().mockResolvedValue([]),
+    getNotificationInbox: vi.fn().mockResolvedValue({ items: [], unread_count: 0, next_cursor: null }),
   },
 }));
 
@@ -293,6 +293,6 @@ describe("Sidebar", () => {
     renderSidebar();
 
     await screen.findByRole("button", { name: /notifications/i });
-    expect(api.listNotifications).toHaveBeenCalledWith({ category: "user" });
+    expect(api.getNotificationInbox).toHaveBeenCalledWith({ category: "user", unread_only: true, limit: 5 });
   });
 });

@@ -15,6 +15,7 @@ import PlatformIssueReports from "@/pages/platform/issue-reports/PlatformIssueRe
 import PlatformUsage from "@/pages/platform/usage/PlatformUsagePage";
 import PlatformLlmSettings from "@/pages/platform/llm-settings/PlatformLlmSettingsPage";
 import PlatformAttachmentRetention from "@/pages/platform/attachment-retention/PlatformAttachmentRetentionPage";
+import PlatformNotificationsPage from "@/pages/platform/PlatformNotificationsPage";
 import AdminAgents from "@/pages/admin/agents/AdminAgentsPage";
 import AdminSkills from "@/pages/admin/skills/AdminSkillsPage";
 import AdminConnectors from "@/pages/admin/connectors/AdminConnectorsPage";
@@ -124,6 +125,7 @@ export default function App() {
       <Route path="/platform" element={<PlatformLayout />}>
         <Route index element={<Navigate to="/platform/access-requests" replace />} />
         <Route path="access-requests" element={<PlatformAccessRequests />} />
+        <Route path="notifications" element={<PlatformNotificationsPage />} />
         <Route path="tenants" element={<PlatformTenants />} />
         <Route path="tenants/:tenantId" element={<PlatformTenantWorkspace />} />
         <Route path="usage" element={<PlatformUsage />} />

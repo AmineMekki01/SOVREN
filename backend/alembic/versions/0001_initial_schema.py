@@ -2,7 +2,7 @@
 
 Consolidated single migration for the pre-deployment dev database. Creates every
 table, seeds the default tenant, applies composite per-tenant uniqueness and
-foreign keys, and enables Row-Level Security. Later real migrations build on top.
+foreign keys, and enables Row-Level Security.
 
 Revision ID: 0001
 Revises:
@@ -29,7 +29,7 @@ OWNED = [
     "agent_eval_tests", "agent_eval_test_sets", "agent_eval_runs", "agent_eval_results",
     "agent_eval_schedules", "conversations", "conversation_folders", "messages",
     "chat_attachments", "message_feedback", "feedback_attachments", "connectors",
-    "secrets", "knowledge_sources", "token_usage", "upload_settings", "tool_definitions",
+    "secrets", "knowledge_sources", "token_usage", "upload_settings",
 ]
 
 NOT_NULL = [
@@ -38,7 +38,7 @@ NOT_NULL = [
     "agent_eval_tests", "agent_eval_test_sets", "agent_eval_runs", "agent_eval_results",
     "agent_eval_schedules", "conversations", "conversation_folders", "messages",
     "chat_attachments", "message_feedback", "feedback_attachments", "connectors",
-    "secrets", "knowledge_sources", "token_usage", "upload_settings", "tool_definitions",
+    "secrets", "knowledge_sources", "token_usage", "upload_settings",
     "llm_settings",
 ]
 
@@ -566,12 +566,28 @@ def upgrade() -> None:
 
     # notifications
     op.create_table(
+        "notification_batches",
+        sa.Column("id", sa.Uuid(), primary_key=True),
+        sa.Column("tenant_id", sa.Uuid(), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("actor_user_id", sa.Uuid(), sa.ForeignKey("users.id", ondelete="SET NULL")),
+        sa.Column("audience", sa.String(20), nullable=False),
+        sa.Column("type", sa.String(50), nullable=False),
+        sa.Column("idempotency_key", sa.String(100)),
+        sa.Column("payload_hash", sa.String(64)),
+        sa.Column("recipient_count", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
+        sa.UniqueConstraint("tenant_id", "idempotency_key", name="uq_notification_batch_idempotency"),
+    )
+    op.create_table(
         "notifications",
         sa.Column("id", sa.Uuid(), primary_key=True, nullable=False),
         sa.Column("tenant_id", sa.Uuid(), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
         sa.Column("user_id", sa.Uuid(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
         sa.Column("category", sa.String(length=20), nullable=False, server_default="admin"),
         sa.Column("type", sa.String(length=50), nullable=False),
+        sa.Column("priority", sa.String(20), nullable=False, server_default="normal"),
+        sa.Column("action", sa.String(40), nullable=False, server_default="none"),
+        sa.Column("batch_id", sa.Uuid(), sa.ForeignKey("notification_batches.id", ondelete="SET NULL")),
         sa.Column("agent_slug", sa.String(length=50), nullable=True),
         sa.Column("title", sa.String(length=200), nullable=False),
         sa.Column("body", sa.Text(), nullable=False),
@@ -582,10 +598,13 @@ def upgrade() -> None:
             nullable=True,
         ),
         sa.Column("read_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("resolved_at", sa.DateTime(timezone=True)),
+        sa.Column("expires_at", sa.DateTime(timezone=True)),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
     )
     op.create_index("ix_notifications_tenant_id", "notifications", ["tenant_id"])
     op.create_index("ix_notifications_conversation_id", "notifications", ["conversation_id"])
+    op.create_index("ix_notifications_batch_id", "notifications", ["batch_id"])
     op.create_index("ix_notifications_user_id", "notifications", ["user_id"])
     op.create_index(
         "ix_notifications_user_category_created_at",
@@ -597,6 +616,35 @@ def upgrade() -> None:
         "notifications",
         ["user_id", "agent_slug", "created_at"],
     )
+    op.create_index("ix_notifications_user_category_read_created", "notifications", ["user_id", "category", "read_at", "created_at", "id"])
+
+    op.create_table(
+        "notification_preferences",
+        sa.Column("id", sa.Uuid(), primary_key=True),
+        sa.Column("tenant_id", sa.Uuid(), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("user_id", sa.Uuid(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("in_app_announcements", sa.Boolean(), nullable=False, server_default=sa.true()),
+        sa.Column("email_announcements", sa.Boolean(), nullable=False, server_default=sa.false()),
+        sa.Column("email_credit_alerts", sa.Boolean(), nullable=False, server_default=sa.true()),
+        sa.UniqueConstraint("tenant_id", "user_id", name="uq_notification_preference_user"),
+    )
+    op.create_table(
+        "notification_email_deliveries",
+        sa.Column("id", sa.Uuid(), primary_key=True),
+        sa.Column("tenant_id", sa.Uuid(), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("user_id", sa.Uuid(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("notification_id", sa.Uuid(), sa.ForeignKey("notifications.id", ondelete="CASCADE")),
+        sa.Column("kind", sa.String(50)),
+        sa.Column("subject", sa.String(200)),
+        sa.Column("body_text", sa.Text()),
+        sa.Column("status", sa.String(20), nullable=False, server_default="pending"),
+        sa.Column("attempts", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("next_attempt_at", sa.DateTime(timezone=True)),
+        sa.Column("sent_at", sa.DateTime(timezone=True)),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
+        sa.UniqueConstraint("notification_id", name="uq_notification_email_delivery"),
+    )
+    op.create_index("ix_notification_email_due", "notification_email_deliveries", ["tenant_id", "status", "next_attempt_at"])
 
     op.create_table(
         "conversation_folders",
@@ -1404,12 +1452,18 @@ def downgrade() -> None:
     op.drop_index("uq_workflow_paused_runs_conversation", table_name="workflow_paused_runs")
     op.drop_index("ix_workflow_paused_runs_tenant_id", table_name="workflow_paused_runs")
     op.drop_table("workflow_paused_runs")
+    op.drop_index("ix_notification_email_due", table_name="notification_email_deliveries")
+    op.drop_table("notification_email_deliveries")
+    op.drop_table("notification_preferences")
+    op.drop_index("ix_notifications_user_category_read_created", table_name="notifications")
     op.drop_index("ix_notifications_user_agent_created_at", table_name="notifications")
     op.drop_index("ix_notifications_user_category_created_at", table_name="notifications")
     op.drop_index("ix_notifications_user_id", table_name="notifications")
     op.drop_index("ix_notifications_conversation_id", table_name="notifications")
+    op.drop_index("ix_notifications_batch_id", table_name="notifications")
     op.drop_index("ix_notifications_tenant_id", table_name="notifications")
     op.drop_table("notifications")
+    op.drop_table("notification_batches")
     op.drop_index("ix_tenant_credit_plans_tenant_id", table_name="tenant_credit_plans")
     op.drop_table("tenant_credit_plans")
     op.drop_constraint("fk_agent_workflows_published_version", "agent_workflows", type_="foreignkey")

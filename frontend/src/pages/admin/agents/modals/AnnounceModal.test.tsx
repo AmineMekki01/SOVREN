@@ -35,7 +35,7 @@ describe("AnnounceModal", () => {
     await waitFor(() =>
       expect(api.broadcastNotification).toHaveBeenCalledWith({
         title: "Legal Agent", body: "<p>It reviews contracts now.</p>", agent_slug: "legal_contract",
-      })
+      }, expect.any(String))
     );
     expect(onSent).toHaveBeenCalled();
   });

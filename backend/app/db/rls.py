@@ -9,7 +9,8 @@ RLS_TABLES = [
     "chat_attachments", "message_feedback", "feedback_attachments", "connectors",
     "secrets", "knowledge_sources", "token_usage", "upload_settings", "tool_definitions",
     "llm_settings", "issue_reports", "audit_logs", "slack_conversations", "workflow_paused_runs",
-    "tenant_credit_plans", "notifications", "tenant_sso_config",
+    "tenant_credit_plans", "notifications", "notification_batches", "notification_preferences",
+    "notification_email_deliveries", "tenant_sso_config",
     "llm_connections", "llm_connection_models",
 ]
 

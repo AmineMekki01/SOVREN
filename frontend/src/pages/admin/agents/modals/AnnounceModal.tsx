@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Megaphone } from "lucide-react";
 import Modal from "@/components/ui/Modal";
@@ -21,13 +21,16 @@ export default function AnnounceModal({ agentSlug, agentName, onCancel, onSent }
   const [body, setBody] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const sendKey = useRef<string | null>(null);
 
   async function send() {
     if (!confirm(t("announceModal.confirm"))) return;
     setSending(true);
     setError(null);
     try {
-      await api.broadcastNotification({ title, body, agent_slug: agentSlug });
+      sendKey.current ??= crypto.randomUUID();
+      await api.broadcastNotification({ title, body, agent_slug: agentSlug }, sendKey.current);
+      window.dispatchEvent(new Event("notifications:changed"));
       onSent();
     } catch (e: any) {
       setError(e.message || t("announceModal.failed"));
@@ -61,14 +64,14 @@ export default function AnnounceModal({ agentSlug, agentName, onCancel, onSent }
         </div>
 
         <Field label={t("announceModal.titleLabel")} htmlFor="announce-modal-title">
-          <Input id="announce-modal-title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} />
+          <Input id="announce-modal-title" value={title} onChange={(e) => { setTitle(e.target.value); sendKey.current = null; }} maxLength={200} />
         </Field>
         <Field label={t("announceModal.bodyLabel")} htmlFor="announce-modal-body">
           <RichTextEditor
             id="announce-modal-body"
             ariaLabel={t("announceModal.bodyLabel")}
             value={body}
-            onChange={setBody}
+            onChange={(value) => { setBody(value); sendKey.current = null; }}
             maxLength={10000}
             rows={5}
           />
