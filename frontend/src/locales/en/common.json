@@ -259,6 +259,7 @@
       "credit_exhausted": "Your organization has no remaining credits. Contact an administrator.",
       "run_cancelled": "The run was cancelled.",
       "run_timed_out": "The run took too long. Please try again.",
+      "run_limit_reached": "The run reached its execution limit. Available partial results are preserved.",
       "tool_approval_required": "This tool requires approval before it can run.",
       "tool_failed": "A tool could not complete the request. Please try again.",
       "invalid_request": "The request could not be processed. Check it and try again.",

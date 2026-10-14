@@ -13,6 +13,8 @@ class SourceInfo(TypedDict):
 class AgentState(TypedDict):
     messages: Annotated[list[AnyMessage], add_messages]
     current_agent: str
+    routing_agent: str | None
+    routing_entry_agent: str | None
     orchestrator_agent: str | None
     forced_agent: str | None
     sources: list[SourceInfo] | None
@@ -27,6 +29,7 @@ class AgentState(TypedDict):
     user_allowed_slugs: list[str] | None
     response_text: str | None
     orchestrator_history: list[dict] | None
+    _orchestrator_result_pending: bool | None
     user_id: str | None
     user_email: str | None
     conversation_id: str | None
@@ -45,6 +48,8 @@ class AgentState(TypedDict):
     pending_workflow_runs: list[dict] | None
     pending_new_question: dict | None
     _execute_code_calls: int | None
+    _analysis_completion_attempts: int | None
+    _analysis_needs_completion: bool | None
     _mode_resolution_logged: bool | None
     pending_contract_review: dict | None
     contract_review: dict | None

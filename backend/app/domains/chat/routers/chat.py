@@ -5,7 +5,8 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage
+from langgraph.graph.message import REMOVE_ALL_MESSAGES
 from sqlalchemy import func, select, update
 from sse_starlette.sse import EventSourceResponse
 
@@ -14,6 +15,7 @@ from app.domains.agents.citations import unmatched_citation_ranks
 from app.domains.agents.graph.content import as_text
 from app.domains.agents.runtime.catalogue import DEFAULT_MODEL, get_entry
 from app.domains.agents.graph.context import resolve_effective_mode
+from app.domains.agents.graph.budgets import graph_recursion_limit
 from app.domains.agents.graph.builder import build_graph, clean_citations
 from app.domains.agents.runtime.loader import RuntimeDep
 from app.domains.agents.services.visibility import agent_allowed, agent_visible
@@ -298,11 +300,18 @@ def _make_stream_response(
         ctx_token = None
         turn_ctx = None
         routed_agent = agent
+        completed_analysis_text = ""
+        charts: dict = {}
+        sources: list[dict] = []
+        tool_calls_log: list[dict] = []
         try:
             message_id = str(uuid.uuid4())
             trace_id = message_id.replace("-", "")
             langfuse_handler = new_langfuse_handler(trace_id=trace_id)
-            config = {"configurable": {"thread_id": str(conversation_id)}}
+            config = {
+                "configurable": {"thread_id": str(conversation_id)},
+                "recursion_limit": graph_recursion_limit(resolve_effective_mode(mode, llm_content)),
+            }
             config = trace_config(
                 config, conversation_id=str(conversation_id), user_id=str(user_id), agent_slug=agent,
                 handler=langfuse_handler,
@@ -310,7 +319,7 @@ def _make_stream_response(
 
             if input_messages is not None:
                 try:
-                    await graph.aupdate_state(config, {"messages": []})
+                    await graph.aupdate_state(config, {"messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES)]})
                 except Exception:
                     logger.warning("Failed to reset checkpoint for conv=%s", conversation_id)
 
@@ -318,12 +327,16 @@ def _make_stream_response(
                 "messages": input_messages if input_messages is not None else [HumanMessage(content=llm_content)],
                 "current_agent": agent,
                 "orchestrator_agent": entry_agent,
+                "orchestrator_history": [],
+                "_orchestrator_result_pending": False,
                 "forced_agent": None,
                 "mode": mode,
-                # A previous turn's resolved mode must not override this choice.
                 "effective_mode": None,
                 "_mode_resolution_logged": False,
                 "step_count": 0,
+                "_execute_code_calls": 0,
+                "_analysis_completion_attempts": 0,
+                "_analysis_needs_completion": False,
                 "reflection_done": False,
                 "_needs_rethink": False,
                 "_needs_revision": False,
@@ -335,8 +348,6 @@ def _make_stream_response(
                 "memory_disabled": False,
                 "user_profile_context": user_profile_context,
                 "sources": all_sources,
-                # Attachment sources own ranks 1..N; retrieved/web sources
-                # register behind them so numbers stay stable all turn.
                 "_citation_registry": {
                     str(s["id"]): s["rank"] for s in all_sources if s.get("id")
                 },
@@ -352,11 +363,16 @@ def _make_stream_response(
                 "pending_charts": None,
                 "pending_workflow_runs": None,
             }
+            if input_messages is not None:
+                input_state["routing_agent"] = None
+                input_state["routing_entry_agent"] = None
             if force_agent:
                 forced = forced_agent_slug or default_agent
                 input_state["forced_agent"] = forced
                 input_state["current_agent"] = forced
                 input_state["orchestrator_agent"] = forced
+                input_state["routing_agent"] = forced
+                input_state["routing_entry_agent"] = entry_agent
 
             logger.warning("Chat stream start conv=%s agent=%s mode=%s", conversation_id, agent, mode)
 
@@ -447,6 +463,8 @@ def _make_stream_response(
                 elif kind == "on_chain_end":
                     output = event.get("data", {}).get("output", {})
                     if isinstance(output, dict):
+                        if output.get("_orchestrator_result_pending") and output.get("agent_type") == "data_analysis":
+                            completed_analysis_text = clean_citations(as_text(output.get("response_text") or ""))
                         if output.get("current_agent"):
                             new_agent = output["current_agent"]
                             if new_agent != routed_agent:
@@ -625,6 +643,13 @@ def _make_stream_response(
         except Exception as exc:
             logger.exception("Chat stream failed for conversation %s", conversation_id)
             error = classify_exception(exc)
+            partial_text = ""
+            if completed_analysis_text or charts:
+                partial_text = "**Partial results: final synthesis did not complete.**"
+                if completed_analysis_text:
+                    partial_text += "\n\n" + completed_analysis_text
+                if charts:
+                    partial_text = _append_unreferenced_charts(partial_text, charts)
 
             try:
                 trace_url = trace_url_from_id(trace_id) if langfuse_handler is not None else None
@@ -634,16 +659,28 @@ def _make_stream_response(
                             id=uuid.UUID(message_id),
                             conversation_id=conversation_id,
                             role="assistant",
-                            content=error.detail,
+                            content=partial_text or error.detail,
                             agent_id=routed_agent,
                             status="error",
                             error_category=error.code.value,
                             trace_url=trace_url,
+                            citations=sources if partial_text else None,
+                            chart_data=charts if charts else None,
+                            tool_calls_log=tool_calls_log if tool_calls_log else None,
                         )
                     )
                     await session.commit()
             except Exception:
                 logger.exception("Failed to persist error message for conv=%s", conversation_id)
+
+            if partial_text:
+                yield {"event": "agent", "data": json.dumps({"agent": routed_agent})}
+                yield {"event": "token", "data": json.dumps({"delta": partial_text})}
+                if sources:
+                    yield {"event": "sources", "data": json.dumps({"sources": sources})}
+                if charts:
+                    yield {"event": "chart", "data": json.dumps({"charts": charts})}
+                yield {"event": "done", "data": json.dumps({"message_id": message_id, "title": None})}
 
             yield {
                 "event": "error",
@@ -816,15 +853,13 @@ async def chat_stream(
         })
 
     llm_content = body.content
-    pending_attachments: list[dict] = []
+    pending_attachments = _spreadsheet_refs(all_attachments)
     pending_contract_review: dict | None = None
     is_data_analysis_agent = agent_row is not None and agent_row.agent_type == "data_analysis"
     is_legal_agent = agent_row is not None and agent_row.agent_type == "legal"
     if body.attachment_ids:
         new_attachments = [att for att in all_attachments if att.id in body.attachment_ids]
-        if is_data_analysis_agent:
-            pending_attachments = _spreadsheet_refs(new_attachments)
-        elif is_legal_agent and new_attachments:
+        if is_legal_agent and new_attachments:
             first = new_attachments[0]
             pending_contract_review = {"filename": first.filename, "extracted_text": first.extracted_text or ""}
         file_blocks = []
@@ -854,9 +889,6 @@ async def chat_stream(
         body.mode,
         len(llm_content),
     )
-
-    if is_data_analysis_agent and not pending_attachments:
-        pending_attachments = _spreadsheet_refs(all_attachments)
 
     # Release the request's read transaction before the long-lived SSE stream.
     await db.commit()
@@ -1141,13 +1173,11 @@ async def regenerate_response(
         elif m.role == "assistant" and m.status == "success":
             history_messages.append(AIMessage(content=m.content))
 
-    pending_attachments = []
-    if agent_row is not None and agent_row.agent_type == "data_analysis":
-        pending_attachments = _spreadsheet_refs((await db.execute(
-            select(ChatAttachment)
-            .where(ChatAttachment.conversation_id == conversation.id)
-            .order_by(ChatAttachment.created_at.asc())
-        )).scalars().all())
+    pending_attachments = _spreadsheet_refs((await db.execute(
+        select(ChatAttachment)
+        .where(ChatAttachment.conversation_id == conversation.id)
+        .order_by(ChatAttachment.created_at.asc())
+    )).scalars().all())
 
     await db.commit()
     return _make_stream_response(
@@ -1286,13 +1316,11 @@ async def edit_message(
         elif m.role == "assistant" and m.status == "success":
             history_messages.append(AIMessage(content=m.content))
 
-    pending_attachments = []
-    if agent_row is not None and agent_row.agent_type == "data_analysis":
-        pending_attachments = _spreadsheet_refs((await db.execute(
-            select(ChatAttachment)
-            .where(ChatAttachment.conversation_id == conversation.id)
-            .order_by(ChatAttachment.created_at.asc())
-        )).scalars().all())
+    pending_attachments = _spreadsheet_refs((await db.execute(
+        select(ChatAttachment)
+        .where(ChatAttachment.conversation_id == conversation.id)
+        .order_by(ChatAttachment.created_at.asc())
+    )).scalars().all())
 
     await db.commit()
     return _make_stream_response(

@@ -20,6 +20,7 @@ class ErrorCode(StrEnum):
     CREDIT_EXHAUSTED = "credit_exhausted"
     RUN_CANCELLED = "run_cancelled"
     RUN_TIMED_OUT = "run_timed_out"
+    RUN_LIMIT_REACHED = "run_limit_reached"
     TOOL_APPROVAL_REQUIRED = "tool_approval_required"
     TOOL_FAILED = "tool_failed"
     INVALID_REQUEST = "invalid_request"
@@ -66,6 +67,11 @@ ERROR_DEFINITIONS: dict[ErrorCode, ErrorDefinition] = {
     ErrorCode.RUN_TIMED_OUT: ErrorDefinition(
         "The AI service took too long to respond. Please try again.",
         status.HTTP_504_GATEWAY_TIMEOUT,
+        True,
+    ),
+    ErrorCode.RUN_LIMIT_REACHED: ErrorDefinition(
+        "The run reached its execution limit before completion. Available partial results have been preserved.",
+        status.HTTP_500_INTERNAL_SERVER_ERROR,
         True,
     ),
     ErrorCode.TOOL_APPROVAL_REQUIRED: ErrorDefinition(
@@ -147,6 +153,8 @@ def classify_exception(exc: BaseException) -> PublicError:
         return public_error(ErrorCode.RUN_TIMED_OUT)
 
     exception_name = type(exc).__name__
+    if exception_name == "GraphRecursionError":
+        return public_error(ErrorCode.RUN_LIMIT_REACHED)
     if exception_name == "AuthenticationError":
         return public_error(
             ErrorCode.PROVIDER_UNAVAILABLE,

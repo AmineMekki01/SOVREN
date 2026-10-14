@@ -557,6 +557,25 @@ describe("ChatPage", () => {
     expect(screen.getByTestId("assistant-error-state")).toHaveAttribute("data-retryable", "true");
   });
 
+  it("preserves partial analysis when a later synthesis error arrives", async () => {
+    const user = userEvent.setup();
+    const send = vi.fn().mockImplementation(async (_id, _content, _agent, _forced, _mode, callbacks) => {
+      callbacks.onToken("Partial analysis: verified net sales are 1200.");
+      callbacks.onError({ detail: "Execution limit reached", code: "run_limit_reached", retryable: true });
+    });
+    vi.mocked(useChatStream).mockReturnValue({
+      send, stop: vi.fn(), streaming: false, regenerate: vi.fn(), editMessage: vi.fn(), answerPendingQuestion: vi.fn(),
+    });
+    vi.mocked(api.createConversation).mockResolvedValue(makeConversation({ id: "new-conv" }));
+    renderAt("/");
+    await screen.findByText("chat.page.eyebrowAgent");
+    await user.type(screen.getByPlaceholderText("chat.composer.messagePlaceholder"), "Analyse my data");
+    await user.click(screen.getByRole("button", { name: "chat.composer.sendMessage" }));
+    const message = await screen.findByTestId("assistant-error-message");
+    expect(message).toHaveTextContent("verified net sales are 1200");
+    expect(message).toHaveTextContent("chat.errors.run_limit_reached");
+  });
+
   it("wires every shared stream handler onto the placeholder message", async () => {
     const user = userEvent.setup();
     const send = vi.fn().mockImplementation(async (_conversationId, _content, _agent, _isNew, _mode, callbacks) => {

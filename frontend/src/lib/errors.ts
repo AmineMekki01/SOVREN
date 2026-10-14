@@ -9,6 +9,7 @@ export type ErrorCode =
   | "credit_exhausted"
   | "run_cancelled"
   | "run_timed_out"
+  | "run_limit_reached"
   | "tool_approval_required"
   | "tool_failed"
   | "invalid_request"

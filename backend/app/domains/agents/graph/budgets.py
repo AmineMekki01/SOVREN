@@ -45,3 +45,15 @@ def loop_budget(agent_type: str | None, effective_mode: str | None) -> LoopBudge
             return DATA_ANALYSIS_DEEP_BUDGET
         return DEEP_BUDGET
     return MID_BUDGET
+
+
+def graph_recursion_limit(effective_mode: str | None) -> int:
+    """Allow budgeted agent/tool rounds plus routing, memory and finalization.
+
+    LangGraph counts graph supersteps, not model calls. Use the largest
+    routable agent budget, since a general entry can select a data analyst.
+    The additional 20 steps cover three supervisor returns, memory wrappers,
+    reflection, a memory revision and a controlled terminal node.
+    """
+    steps = max(loop_budget(kind, effective_mode).steps for kind in ("standard", "data_analysis"))
+    return 2 * (steps + 1) + 20

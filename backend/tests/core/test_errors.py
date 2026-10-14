@@ -17,6 +17,7 @@ REQUIRED_CODES = {
     "credit_exhausted",
     "run_cancelled",
     "run_timed_out",
+    "run_limit_reached",
     "tool_approval_required",
     "tool_failed",
     "invalid_request",
@@ -40,6 +41,15 @@ def test_unknown_exception_is_safe_and_retryable_without_leaking_text():
         "retryable": True,
     }
     assert "secret" not in error.detail
+
+
+def test_graph_limit_has_a_specific_safe_error():
+    from langgraph.errors import GraphRecursionError
+
+    error = classify_exception(GraphRecursionError("private graph state"))
+    assert error.code is ErrorCode.RUN_LIMIT_REACHED
+    assert error.retryable is True
+    assert "private" not in error.detail
 
 
 def test_explicit_app_error_preserves_only_authored_public_detail():

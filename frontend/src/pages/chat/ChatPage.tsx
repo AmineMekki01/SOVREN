@@ -50,7 +50,7 @@ function placeholderStreamHandlers(
     onError: (error: PublicErrorPayload) =>
       patch((m) => ({
         ...m,
-        content: `⚠️ ${localizedError(error)}`,
+        content: `${m.content ? `${m.content}\n\n` : ""}⚠️ ${localizedError(error)}`,
         status: "error" as const,
         error_category: error.code,
         error_retryable: error.retryable,

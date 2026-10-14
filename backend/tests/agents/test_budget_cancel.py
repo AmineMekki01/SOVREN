@@ -72,6 +72,25 @@ def test_route_under_limit_still_dispatches_tools():
     assert graph_module._route_from_agent(state) == "tools"
 
 
+def test_analysis_completion_retries_respect_the_step_limit():
+    state = {**_agent_state(9, with_tool_calls=False), "agent_type": "data_analysis",
+             "effective_mode": "mid", "_analysis_needs_completion": True}
+    assert graph_module._route_from_agent(state) == "turn_end"
+
+
+def test_analysis_completes_deliverables_before_reflection_or_delegation():
+    state = {**_agent_state(3, with_tool_calls=False), "agent_type": "data_analysis",
+             "effective_mode": "deep", "_analysis_needs_completion": True,
+             "current_agent": "analyst", "orchestrator_agent": "chat"}
+    assert graph_module._route_from_agent(state) == "complete"
+
+
+async def test_analysis_limit_is_explicit_about_incomplete_delivery():
+    result = await graph_module.make_turn_end_node()({"agent_type": "data_analysis"})
+    assert "analysis is incomplete" in result["response_text"]
+    assert "partial results" in result["response_text"]
+
+
 def test_route_goes_to_turn_end_when_cancelled():
     ctx = ExecutionContext()
     token = set_execution_context(ctx)

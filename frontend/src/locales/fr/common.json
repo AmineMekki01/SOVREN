@@ -259,6 +259,7 @@
       "credit_exhausted": "Votre organisation n’a plus de crédits. Contactez un administrateur.",
       "run_cancelled": "L’exécution a été annulée.",
       "run_timed_out": "L’exécution a pris trop de temps. Réessayez.",
+      "run_limit_reached": "L’exécution a atteint sa limite. Les résultats partiels disponibles sont conservés.",
       "tool_approval_required": "Cet outil nécessite une approbation avant son exécution.",
       "tool_failed": "Un outil n’a pas pu terminer la demande. Réessayez.",
       "invalid_request": "La demande n’a pas pu être traitée. Vérifiez-la et réessayez.",
