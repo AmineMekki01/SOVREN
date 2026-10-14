@@ -225,6 +225,7 @@ async def test_invoke_without_api_key_fails(client):
         json={"message": "hello"},
     )
     assert res.status_code == 401
+    assert res.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
 
 
 async def test_gateway_list_agents(client, create_test_user, session_factory):
@@ -519,9 +520,10 @@ async def test_gateway_conversation_is_hidden_across_tenants_under_rls(pg_sessio
     assert exc.value.status_code == 404
 
 
-async def test_document_download_requires_auth(client):
+@pytest.mark.parametrize("query", ["", "?redirect=1"])
+async def test_document_download_requires_auth(client, query):
     res = await client.get(
-        "/api/knowledge/documents/df15ddd7-11c8-5c9d-bf19-5833f6e933f8/download"
+        "/api/knowledge/documents/df15ddd7-11c8-5c9d-bf19-5833f6e933f8/download" + query
     )
     assert res.status_code == 401
 
@@ -545,7 +547,8 @@ async def test_document_download_unknown_source_404(client, create_test_user, se
     )
 
 
-async def test_document_download_s3(client, create_test_user, session_factory, monkeypatch):
+@pytest.mark.parametrize("redirect", [False, True])
+async def test_document_download_s3(client, create_test_user, session_factory, monkeypatch, redirect):
     """A source_id resolves to a presigned S3 URL via the download endpoint."""
     from app.core.encryption import EncryptionService
     from app.models import AgentSettings, Connector, KnowledgeSource, Secret
@@ -594,22 +597,30 @@ async def test_document_download_s3(client, create_test_user, session_factory, m
     monkeypatch.setattr("app.domains.knowledge.routers.documents._get_s3_client", lambda creds: mock_s3)
 
     res = await client.get(
-        "/api/knowledge/documents/df15ddd7-11c8-5c9d-bf19-5833f6e933f8/download",
+        "/api/knowledge/documents/df15ddd7-11c8-5c9d-bf19-5833f6e933f8/download" + ("?redirect=1" if redirect else ""),
         headers={"Authorization": f"Bearer {token}"},
+        follow_redirects=False,
     )
-    assert res.status_code == 200
-    body = res.json()
-    assert body["url"] == "https://s3.test/presigned?sig=abc"
-    assert body["filename"] == "policy.pdf"
-    assert body["content_type"] == "application/pdf"
+    assert res.headers["Cache-Control"] == "no-store"
+    assert res.headers["Referrer-Policy"] == "no-referrer"
+    if redirect:
+        assert res.status_code == 307
+        assert res.headers["location"] == "https://s3.test/presigned?sig=abc"
+    else:
+        assert res.status_code == 200
+        body = res.json()
+        assert body["url"] == "https://s3.test/presigned?sig=abc"
+        assert body["filename"] == "policy.pdf"
+        assert body["content_type"] == "application/pdf"
 
     # presigned call should set inline disposition for pdf
     call_params = mock_s3.generate_presigned_url.call_args
     assert "inline" in call_params.kwargs["Params"]["ResponseContentDisposition"]
 
 
+@pytest.mark.parametrize("query", ["", "?redirect=1"])
 async def test_document_download_wrong_agent_key_404(
-    client, create_test_user, session_factory, monkeypatch
+    client, create_test_user, session_factory, monkeypatch, query
 ):
     """An API key scoped to agent A can't download a doc from agent B's source."""
     from app.core.encryption import EncryptionService
@@ -661,7 +672,29 @@ async def test_document_download_wrong_agent_key_404(
     monkeypatch.setattr("app.domains.knowledge.routers.documents.get_rag_service", lambda: fake_rag)
 
     res = await client.get(
-        "/api/knowledge/documents/df15ddd7-11c8-5c9d-bf19-5833f6e933f8/download",
+        "/api/knowledge/documents/df15ddd7-11c8-5c9d-bf19-5833f6e933f8/download" + query,
         headers={"Authorization": f"Bearer {plaintext}"},
+        follow_redirects=False,
     )
     assert res.status_code == 404
+
+
+@pytest.mark.parametrize("query", ["", "?redirect=1"])
+@pytest.mark.parametrize("url", [
+    "javascript:alert(1)", "data:text/html,hello", "ftp://example.com/file",
+    "https://user:password@example.com/file", "https://example.com/file\r\nInjected: header",
+])
+async def test_document_download_rejects_unsafe_destinations(client, create_test_user, monkeypatch, query, url):
+    await create_test_user(CREDS["email"], CREDS["password"], role="admin")
+    token = await _login(client)
+    fake_rag = SimpleNamespace(get_document_payload=AsyncMock(return_value={
+        "source_type": "notion", "source_url": url, "title": "Policy",
+    }))
+    monkeypatch.setattr("app.domains.knowledge.routers.documents.get_rag_service", lambda: fake_rag)
+    monkeypatch.setattr("app.domains.knowledge.routers.documents._resolve_knowledge_source", AsyncMock(return_value=SimpleNamespace()))
+    response = await client.get(
+        "/api/knowledge/documents/df15ddd7-11c8-5c9d-bf19-5833f6e933f8/download" + query,
+        headers={"Authorization": f"Bearer {token}"}, follow_redirects=False,
+    )
+    assert response.status_code == 404
+    assert "location" not in response.headers

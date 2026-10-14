@@ -1,7 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { dedupeSources, linkifyCitations } from "./citations";
+import { dedupeSources, linkifyCitations, openSourceDocument } from "./citations";
 import { remarkCitations } from "./remarkCitations";
+import { request } from "@/lib/api-client";
+
+vi.mock("@/lib/api-client", () => ({ request: vi.fn() }));
 
 describe("dedupeSources", () => {
   it("keeps same-title documents as distinct sources", () => {
@@ -37,6 +40,15 @@ describe("linkifyCitations", () => {
 
   it("leaves unknown ranks literal", () => {
     expect(linkifyCitations("maybe [9]", rankMap)).toBe("maybe [9]");
+  });
+
+  it("preserves existing links, image labels, indented code and GFM tables", () => {
+    const input = "[Read [1]](https://example.com/existing)\n\n![Image [1]](chart:one)\n\n    data[1]\n\n| Evidence |\n| --- |\n| Source [1] |";
+    const out = linkifyCitations(input, rankMap);
+    expect(out).toContain("https://example.com/existing");
+    expect(out.match(/#cite-1/g)).toHaveLength(1);
+    expect(out).toContain("data[1]");
+    expect(out).toContain("chart:one");
   });
 });
 
@@ -90,5 +102,83 @@ describe("remarkCitations", () => {
     expect(out.children[0].value).toBe("array[1] = x");
     expect(out.children[1].children?.[0].value).toBe("arr[1]");
     expect(out.children[2].children?.[1].type).toBe("link");
+  });
+
+  it("maps duplicate ranks to a canonical citation", () => {
+    const tree = { type: "root", children: [{ type: "text", value: "See [3] and [9]" }] };
+    remarkCitations(new Map([[1, 1], [3, 1]]))()(tree);
+    expect(tree.children).toEqual([
+      { type: "text", value: "See " },
+      { type: "link", url: "#cite-1", children: [{ type: "text", value: "[1]" }] },
+      { type: "text", value: " and [9]" },
+    ]);
+  });
+});
+
+describe("openSourceDocument", () => {
+  const endpoint = "/api/knowledge/documents/doc-1/download";
+  let target: Window;
+  let open: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    vi.mocked(request).mockReset();
+    target = {
+      opener: window,
+      closed: false,
+      close: vi.fn(),
+      location: { replace: vi.fn() },
+      document: document.implementation.createHTMLDocument(),
+    } as unknown as Window;
+    open = vi.spyOn(window, "open").mockReturnValue(target);
+  });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it("opens and isolates the blank tab synchronously before URL resolution", async () => {
+    let resolve!: (data: { url: string }) => void;
+    vi.mocked(request).mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+    const pending = openSourceDocument(endpoint, "Opening source");
+    expect(open).toHaveBeenCalledWith("", "_blank");
+    expect(target.opener).toBeNull();
+    expect(target.document.querySelector('meta[name="referrer"]')?.getAttribute("content")).toBe("no-referrer");
+    expect(target.document.body.textContent).toBe("Opening source");
+    expect(target.location.replace).not.toHaveBeenCalled();
+    resolve({ url: "https://s3.example.com/file?signature=test" });
+    await pending;
+    expect(request).toHaveBeenCalledWith("/knowledge/documents/doc-1/download");
+    expect(target.location.replace).toHaveBeenCalledWith("https://s3.example.com/file?signature=test");
+  });
+
+  it("closes the blank tab and propagates network errors", async () => {
+    vi.mocked(request).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await expect(openSourceDocument(endpoint)).rejects.toThrow("Failed to fetch");
+    expect(target.close).toHaveBeenCalledOnce();
+    expect(target.location.replace).not.toHaveBeenCalled();
+  });
+
+  it("reports blocked popups without issuing a request", async () => {
+    open.mockReturnValue(null);
+    await expect(openSourceDocument(endpoint)).rejects.toMatchObject({ code: "popup-blocked" });
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it.each(["javascript:alert(1)", "data:text/html,hello", "https://user:password@example.com/file"])("rejects an unsafe resolved URL: %s", async (url) => {
+    vi.mocked(request).mockResolvedValueOnce({ url });
+    await expect(openSourceDocument(endpoint)).rejects.toMatchObject({ code: "invalid-url" });
+    expect(target.close).toHaveBeenCalledOnce();
+    expect(target.location.replace).not.toHaveBeenCalled();
+  });
+
+  it.each(["https://other.example.com/api/knowledge/documents/id/download", "/api/auth/logout"])("rejects an unexpected resolution endpoint: %s", async (url) => {
+    await expect(openSourceDocument(url)).rejects.toMatchObject({ code: "invalid-url" });
+    expect(open).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("does not navigate a tab the user closed while waiting", async () => {
+    Object.assign(target, { closed: true });
+    vi.mocked(request).mockResolvedValueOnce({ url: "https://s3.example.com/file" });
+    await openSourceDocument(endpoint);
+    expect(target.location.replace).not.toHaveBeenCalled();
   });
 });

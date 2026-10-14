@@ -1,9 +1,10 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
+import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { getToken, tryRefresh } from "@/lib/api";
 import { dedupeSources, linkifyCitations, stripTrailingSourcesBlock, type SourceInfo } from "@/pages/chat/citations";
+import { chatUrlTransform, openContentWindow, safeDocumentUrl } from "./externalContent";
 
 type ChartImages = Record<string, string>;
 
@@ -24,13 +25,17 @@ export function buildExportMarkdown(
   const withRealLinks = linkifyCitations(
     trimmed,
     rankMap,
-    (rank) => dedupedSources.find((s) => s.rank === rank)?.url ?? null
+    (rank) => safeDocumentUrl(dedupedSources.find((s) => s.rank === rank)?.url) ?? null
   );
 
   let markdown = withRealLinks;
   if (dedupedSources.length > 0) {
     const refs = dedupedSources
-      .map((s) => (s.url ? `${s.rank}. [${s.title}](${s.url})` : `${s.rank}. ${s.title}`))
+      .map((s) => {
+        const url = safeDocumentUrl(s.url);
+        const label = s.title.replace(/[\\[\]<>*_`]/g, "\\$&").replace(/[\r\n]+/g, " ");
+        return url ? `${s.rank}. [${label}](<${url}>)` : `${s.rank}. ${label}`;
+      })
       .join("\n");
     markdown += `\n\n## References\n\n${refs}\n`;
   }
@@ -116,11 +121,14 @@ function renderReportBody(markdown: string, images: ChartImages): string {
   return renderToStaticMarkup(
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
-      urlTransform={(url) => (url.startsWith("chart:") ? url : defaultUrlTransform(url))}
+      urlTransform={chatUrlTransform}
       components={{
+        a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{children}</a>,
         img: ({ src, alt }) => {
-          const embedded = typeof src === "string" ? images[src] : undefined;
-          return <img src={embedded ?? src} alt={alt ?? ""} />;
+          const embedded = typeof src === "string" && src.startsWith("chart:") ? images[src] : undefined;
+          return embedded?.startsWith("data:image/png;base64,")
+            ? <img src={embedded} alt={alt ?? ""} />
+            : alt ? <span>{alt}</span> : null;
         },
       }}
     >
@@ -131,17 +139,19 @@ function renderReportBody(markdown: string, images: ChartImages): string {
 
 export function downloadReportAsHtml(title: string, markdown: string, images: ChartImages = {}): void {
   const body = renderReportBody(markdown, images);
-  const html = `<!DOCTYPE html>\n<html>\n<head>\n<meta charset="utf-8">\n<title>${title}</title>\n<style>${HTML_REPORT_STYLES}</style>\n</head>\n<body>\n${body}\n</body>\n</html>`;
+  const escapedTitle = title.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
+  const html = `<!DOCTYPE html>\n<html>\n<head>\n<meta charset="utf-8">\n<meta name="referrer" content="no-referrer">\n<title>${escapedTitle}</title>\n<style>${HTML_REPORT_STYLES}</style>\n</head>\n<body>\n${body}\n</body>\n</html>`;
   triggerDownload(new Blob([html], { type: "text/html" }), `${title}.html`);
 }
 
 /** Open a print-ready window so the user can save the report as PDF via the
  * browser's own print dialog -- chart PNGs are embedded, so they print too. */
-export function openReportForPrint(title: string, markdown: string, images: ChartImages = {}): void {
+export function openReportForPrint(title: string, markdown: string, images: ChartImages = {}, target?: Window): void {
   const body = renderReportBody(markdown, images);
-  const win = window.open("", "_blank");
-  if (!win) throw new Error("popup-blocked");
-  win.document.write(`<!DOCTYPE html>\n<html>\n<head>\n<meta charset="utf-8">\n<style>${HTML_REPORT_STYLES}</style>\n</head>\n<body>\n${body}\n</body>\n</html>`);
+  const win = target ?? openContentWindow(title);
+  if (win.closed) return;
+  win.document.open();
+  win.document.write(`<!DOCTYPE html>\n<html>\n<head>\n<meta charset="utf-8">\n<meta name="referrer" content="no-referrer">\n<style>${HTML_REPORT_STYLES}</style>\n</head>\n<body>\n${body}\n</body>\n</html>`);
   win.document.title = title;
   win.document.close();
   win.focus();

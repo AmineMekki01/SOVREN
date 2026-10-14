@@ -4,8 +4,23 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import MessageList, { type DisplayMessage } from "./MessageList";
 import type { Agent } from "@/lib/api";
+import { ApiError } from "@/lib/api-client";
+import { ContentOpenError } from "@/pages/chat/externalContent";
 
 const mockNavigate = vi.hoisted(() => vi.fn());
+const mockOpenSourceDocument = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+const mockPrintWindow = vi.hoisted(() => ({ close: vi.fn() }));
+const mockOpenContentWindow = vi.hoisted(() => vi.fn(() => mockPrintWindow));
+
+vi.mock("@/pages/chat/citations", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/pages/chat/citations")>(),
+  openSourceDocument: mockOpenSourceDocument,
+}));
+
+vi.mock("@/pages/chat/externalContent", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/pages/chat/externalContent")>(),
+  openContentWindow: mockOpenContentWindow,
+}));
 
 vi.mock("react-router-dom", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react-router-dom")>();
@@ -68,6 +83,8 @@ function renderList(props: Partial<React.ComponentProps<typeof MessageList>> = {
 describe("MessageList", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockOpenSourceDocument.mockReset().mockResolvedValue(undefined);
+    mockOpenContentWindow.mockReset().mockReturnValue(mockPrintWindow);
     // jsdom doesn't implement scrollIntoView; MessageList calls it on every render.
     window.HTMLElement.prototype.scrollIntoView = vi.fn();
   });
@@ -389,6 +406,79 @@ describe("MessageList", () => {
     await user.click(screen.getByRole("button", { name: "[1]" }));
 
     expect(screen.getByText("HR Handbook")).toBeInTheDocument();
+  });
+
+  it("renders duplicate citation ranks as buttons for the same source", async () => {
+    const user = userEvent.setup();
+    renderList({ messages: [{
+      id: "duplicate", role: "assistant", agent_id: "hr", content: "First [1], again [3], unknown [9].",
+      sources: [
+        { rank: 1, title: "Policy", id: "policy", url: null },
+        { rank: 3, title: "Policy", id: "policy", url: null },
+      ],
+    }] });
+    const citations = screen.getAllByRole("button", { name: "[1]" });
+    expect(citations).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: "[9]" })).not.toBeInTheDocument();
+    await user.click(citations[1]);
+    expect(screen.getByText("Policy")).toBeInTheDocument();
+  });
+
+  it.each([
+    [new TypeError("Failed to fetch"), "chat.messages.sourceOpenFailed"],
+    [new ContentOpenError("popup-blocked"), "chat.messages.popupBlocked"],
+    [new ApiError(401, "expired"), "chat.errors.authentication_required"],
+    [new ApiError(403, "denied"), "chat.errors.permission_denied"],
+    [new ApiError(404, "missing"), "chat.messages.sourceUnavailable"],
+  ])("shows a source-opening error and permits retry: %s", async (error, message) => {
+    const user = userEvent.setup();
+    mockOpenSourceDocument.mockRejectedValueOnce(error);
+    renderList({ messages: [{
+      id: "offline", role: "assistant", agent_id: "hr", content: "Policy [1].",
+      sources: [{ rank: 1, title: "Policy", id: "policy", url: null, download_url: "/api/knowledge/documents/policy/download" }],
+    }] });
+    await user.click(screen.getByRole("button", { name: "[1]" }));
+    await user.click(screen.getByRole("link", { name: /Policy/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    await user.click(screen.getByRole("link", { name: /Policy/ }));
+    expect(mockOpenSourceDocument).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows progress and prevents repeated source opens while resolving", async () => {
+    const user = userEvent.setup();
+    let finish!: () => void;
+    mockOpenSourceDocument.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve; }));
+    renderList({ messages: [{
+      id: "pending", role: "assistant", agent_id: "hr", content: "Policy [1].",
+      sources: [{ rank: 1, title: "Policy", id: "policy", url: null, download_url: "/api/knowledge/documents/policy/download" }],
+    }] });
+    await user.click(screen.getByRole("button", { name: "[1]" }));
+    const source = screen.getByRole("link", { name: /Policy/ });
+    await user.click(source);
+    expect(source).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("status")).toHaveTextContent("chat.messages.openingSource");
+    await user.click(source);
+    expect(mockOpenSourceDocument).toHaveBeenCalledTimes(1);
+    finish();
+    await screen.findByRole("link", { name: /Policy/, busy: false });
+  });
+
+  it("blocks remote Markdown images and preserves their alternative text", () => {
+    const { container } = renderList({ messages: [{
+      id: "image", role: "assistant", agent_id: "hr",
+      content: "![Tracking image](https://remote.example/pixel.png)\n\n![Local image](/api/image.png)\n\n![Embedded](data:image/svg+xml,bad)",
+    }] });
+    expect(container.querySelector("img")).toBeNull();
+    expect(screen.getByText("Tracking image")).toBeInTheDocument();
+  });
+
+  it("opens Markdown links with no opener or referrer", () => {
+    renderList({ messages: [{ id: "external", role: "assistant", agent_id: "hr", content: "[Website](https://example.com/info)" }] });
+    const link = screen.getByRole("link", { name: "Website" });
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(link).toHaveAttribute("referrerpolicy", "no-referrer");
   });
 
   it("strips a trailing prose 'Sources' list from the answer when structured sources are also present", () => {
@@ -746,7 +836,21 @@ describe("MessageList", () => {
     await user.click(screen.getByTitle("chat.messages.downloadReport"));
     await user.click(screen.getByText("chat.messages.downloadAsPdf"));
 
-    expect(mockOpenReportForPrint).toHaveBeenCalledWith("Mock Title", "# Report\n\nBody.", {});
+    expect(mockOpenContentWindow).toHaveBeenCalledWith("chat.messages.openingReport");
+    expect(mockOpenReportForPrint).toHaveBeenCalledWith("Mock Title", "# Report\n\nBody.", {}, mockPrintWindow);
     expect(mockDownloadReportAsDocx).not.toHaveBeenCalled();
+  });
+
+  it("opens the print target before waiting for chart rasterization", async () => {
+    const user = userEvent.setup();
+    let finish!: (images: Record<string, string>) => void;
+    mockRenderChartImages.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    renderList({ conversationId: "conv-1", messages: [{ id: "print", serverId: "server-print", role: "assistant", agent_id: "hr", agent_type: "data_analysis", content: "Report" }] });
+    await user.click(screen.getByTitle("chat.messages.downloadReport"));
+    await user.click(screen.getByText("chat.messages.downloadAsPdf"));
+    expect(mockOpenContentWindow).toHaveBeenCalledOnce();
+    expect(mockOpenReportForPrint).not.toHaveBeenCalled();
+    finish({});
+    await vi.waitFor(() => expect(mockOpenReportForPrint).toHaveBeenCalledOnce());
   });
 });

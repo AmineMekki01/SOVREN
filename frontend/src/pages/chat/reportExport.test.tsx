@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { buildExportMarkdown, downloadReportAsDocx, downloadReportAsHtml, extractChartSrcs } from "./reportExport";
+import { buildExportMarkdown, downloadReportAsDocx, downloadReportAsHtml, extractChartSrcs, openReportForPrint } from "./reportExport";
 import type { SourceInfo } from "./citations";
 
 vi.mock("@/lib/api", () => ({
@@ -28,7 +28,7 @@ describe("buildExportMarkdown", () => {
     ];
     const { markdown } = buildExportMarkdown("Findings [1] and [2].", sources);
     expect(markdown).toContain("## References");
-    expect(markdown).toContain("1. [Doc A](https://example.com/a)");
+    expect(markdown).toContain("1. [Doc A](<https://example.com/a>)");
     expect(markdown).toContain("2. Doc B");
   });
 
@@ -57,6 +57,18 @@ describe("buildExportMarkdown", () => {
   it("produces no References section when there are no sources", () => {
     const { markdown } = buildExportMarkdown("No citations here.", []);
     expect(markdown).not.toContain("## References");
+  });
+
+  it("leaves citations inside existing links alone", () => {
+    const sources: SourceInfo[] = [{ rank: 1, title: "Policy", id: "policy", url: "https://example.com/policy" }];
+    const { markdown } = buildExportMarkdown("[Existing [1]](https://example.com/original) and actual [1]", sources);
+    expect(markdown).toContain("https://example.com/original");
+    expect(markdown.match(/\[1\]\(https:\/\/example.com\/policy\)/g)).toHaveLength(1);
+  });
+
+  it("does not emit executable source URLs", () => {
+    const { markdown } = buildExportMarkdown("Policy [1]", [{ rank: 1, title: "Policy", id: "policy", url: "javascript:alert(1)" }]);
+    expect(markdown).not.toContain("javascript:");
   });
 });
 
@@ -116,6 +128,44 @@ describe("downloadReportAsHtml", () => {
     const text = await capturedBlob!.text();
     expect(text).toContain('src="data:image/png;base64,AAAA"');
     expect(text).toContain('alt="Category Sales"');
+  });
+
+  it("does not include remote or Markdown-supplied data images", async () => {
+    downloadReportAsHtml("Report", "![Remote](https://remote.example/pixel)\n\n![Inline](data:image/png;base64,AAAA)");
+    const text = await capturedBlob!.text();
+    expect(text).not.toContain("<img");
+    expect(text).not.toContain("remote.example");
+  });
+
+  it("escapes report titles and suppresses referrers for links", async () => {
+    downloadReportAsHtml("</title><script>alert(1)</script>", "[Website](https://example.com)");
+    const text = await capturedBlob!.text();
+    expect(text).not.toContain("<script>");
+    expect(text).toContain("&lt;/title&gt;");
+    expect(text).toContain('rel="noopener noreferrer"');
+    expect(text).toContain('name="referrer" content="no-referrer"');
+  });
+});
+
+describe("openReportForPrint", () => {
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  it("reuses the preopened tab and isolates the rendered report", () => {
+    vi.useFakeTimers();
+    const target = {
+      closed: false,
+      document: document.implementation.createHTMLDocument(),
+      focus: vi.fn(), print: vi.fn(),
+    } as unknown as Window;
+    const open = vi.spyOn(window, "open");
+    openReportForPrint("Report", "[Website](https://example.com)\n\n![Remote](https://remote.example/pixel)", {}, target);
+    expect(open).not.toHaveBeenCalled();
+    expect(target.document.title).toBe("Report");
+    expect(target.document.querySelector("img")).toBeNull();
+    expect(target.document.querySelector('meta[name="referrer"]')?.getAttribute("content")).toBe("no-referrer");
+    expect(target.document.querySelector("a")?.rel).toBe("noopener noreferrer");
+    vi.runAllTimers();
+    expect(target.print).toHaveBeenCalledOnce();
   });
 });
 

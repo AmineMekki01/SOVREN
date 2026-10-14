@@ -13,9 +13,10 @@ clients that just want to follow a link (e.g. curl -L).
 import logging
 import mimetypes
 import uuid
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Query
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
@@ -70,9 +71,21 @@ async def download_document(
         if not url:
             raise HTTPException(status_code=404, detail="No downloadable link for this document")
 
+    # Both browser redirects and client-resolved links must be web navigations.
+    try:
+        destination = urlsplit(url)
+        safe = (destination.scheme in {"http", "https"} and destination.hostname
+                and not destination.username and not destination.password
+                and not any(char in url for char in "\r\n\t"))
+    except (TypeError, ValueError):
+        safe = False
+    if not safe:
+        raise HTTPException(status_code=404, detail="No downloadable link for this document")
+
+    headers = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
     if redirect:
-        return RedirectResponse(url)
-    return {"url": url, "filename": filename, "content_type": content_type}
+        return RedirectResponse(url, headers=headers)
+    return JSONResponse({"url": url, "filename": filename, "content_type": content_type}, headers=headers)
 
 
 async def _resolve_knowledge_source(payload: dict, db: DbSession) -> KnowledgeSource | None:

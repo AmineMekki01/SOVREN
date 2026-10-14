@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
+import ReactMarkdown from "react-markdown";
 import Plot from "react-plotly.js";
 import remarkGfm from "remark-gfm";
 import { Check, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Paperclip, Pencil, RotateCcw, ThumbsUp, ThumbsDown, ArrowRight, Share2, Workflow, X, SendHorizonal, Sparkles, Square } from "lucide-react";
 
 import type { Agent } from "@/lib/api";
+import { ApiError } from "@/lib/api-client";
 import type { ContractReview, PendingQuestion, WorkflowRunTrace } from "@/pages/chat/api";
 import type { StepPayload as StepEntry } from "@/pages/chat/hooks/useChatStream";
 import i18n from "@/lib/i18n";
@@ -14,6 +15,7 @@ import WorkflowStepTraceCard from "@/pages/admin/agents/WorkflowStepTraceCard";
 import Tag from "@/components/ui/Tag";
 import { dedupeSources, openSourceDocument, stripTrailingSourcesBlock, type SourceInfo } from "@/pages/chat/citations";
 import { remarkCitations } from "@/pages/chat/remarkCitations";
+import { ContentOpenError, chatUrlTransform, openContentWindow, safeDocumentUrl } from "@/pages/chat/externalContent";
 import { downloadReportAsDocx, downloadReportAsHtml, openReportForPrint, buildExportMarkdown, extractChartSrcs, renderChartImages } from "@/pages/chat/reportExport";
 import AskUserCard from "./AskUserCard";
 import ContractReviewReport from "./ContractReviewReport";
@@ -277,6 +279,8 @@ function AssistantMessage({
   const [workflowRunsExpanded, setWorkflowRunsExpanded] = useState<Record<string, boolean>>({});
   const [downloadMenuOpen, setDownloadMenuOpen] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [sourceError, setSourceError] = useState<string | null>(null);
+  const [openingSourceId, setOpeningSourceId] = useState<string | null>(null);
   const sourceListRef = useRef<HTMLDivElement>(null);
   const sourceItemRefs = useRef<Map<number, HTMLAnchorElement | HTMLDivElement>>(new Map());
 
@@ -290,19 +294,41 @@ function AssistantMessage({
   const handleDownload = async (format: "html" | "docx" | "pdf") => {
     setDownloadMenuOpen(false);
     setDownloadError(null);
+    let printWindow: Window | undefined;
     try {
+      if (format === "pdf") printWindow = openContentWindow(t("chat.messages.openingReport"));
       const { title, markdown } = buildExportMarkdown(m.content, m.sources);
       const images = await renderChartImages(m.chart_data, extractChartSrcs(markdown));
       if (format === "html") {
         downloadReportAsHtml(title, markdown, images);
       } else if (format === "pdf") {
-        openReportForPrint(title, markdown, images);
+        openReportForPrint(title, markdown, images, printWindow);
+        printWindow = undefined;
       } else {
         await downloadReportAsDocx(title, markdown, images);
       }
     } catch (err) {
-      console.error("report export failed", err);
-      setDownloadError(t("chat.messages.downloadFailed"));
+      printWindow?.close();
+      setDownloadError(t(err instanceof ContentOpenError && err.code === "popup-blocked"
+        ? "chat.messages.popupBlocked" : "chat.messages.downloadFailed"));
+    }
+  };
+
+  const handleSourceOpen = async (source: SourceInfo) => {
+    if (openingSourceId !== null) return;
+    setSourceError(null);
+    setOpeningSourceId(source.id);
+    try {
+      await openSourceDocument(source.download_url!, t("chat.messages.openingSource"));
+    } catch (error) {
+      let message = "chat.messages.sourceOpenFailed";
+      if (error instanceof ContentOpenError && error.code === "popup-blocked") message = "chat.messages.popupBlocked";
+      else if (error instanceof ApiError && error.status === 401) message = "chat.errors.authentication_required";
+      else if (error instanceof ApiError && error.status === 403) message = "chat.errors.permission_denied";
+      else if (error instanceof ApiError && error.status === 404) message = "chat.messages.sourceUnavailable";
+      setSourceError(t(message));
+    } finally {
+      setOpeningSourceId(null);
     }
   };
 
@@ -319,7 +345,6 @@ function AssistantMessage({
   const { dedupedSources, rankMap } = dedupeSources(m.sources);
 
   const trimmedContent = stripTrailingSourcesBlock(m.content, dedupedSources.length > 0);
-  const validRanks = new Set(dedupedSources.map((s) => s.rank));
   const contentDuplicatesPendingQuestion = !!m.pending_question;
   const contentDuplicatesContractReview = !!m.contract_review;
 
@@ -396,12 +421,12 @@ function AssistantMessage({
       )}
       {!contentDuplicatesPendingQuestion && !contentDuplicatesContractReview && (
       <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkCitations(validRanks)]}
-        urlTransform={(url) => (url.startsWith("chart:") ? url : defaultUrlTransform(url))}
+        remarkPlugins={[remarkGfm, remarkCitations(rankMap)]}
+        urlTransform={chatUrlTransform}
         components={{
           a: ({ href, children }) => {
             const match = typeof href === "string" ? href.match(/^#cite-(\d+)$/) : null;
-            if (match) {
+            if (match && rankMap.has(Number(match[1]))) {
               const rank = parseInt(match[1], 10);
               const canonical = rankMap.get(rank) ?? rank;
               return (
@@ -414,7 +439,7 @@ function AssistantMessage({
                 </button>
               );
             }
-            return <a href={href}>{children}</a>;
+            return <a href={href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{children}</a>;
           },
           img: ({ src, alt }) => {
             const chartId = typeof src === "string" && src.startsWith("chart:") ? src.slice("chart:".length) : null;
@@ -453,7 +478,7 @@ function AssistantMessage({
                 </div>
               );
             }
-            return <img src={src} alt={alt} />;
+            return alt ? <span>{alt}</span> : null;
           },
         }}
       >
@@ -487,11 +512,11 @@ function AssistantMessage({
                 const className = `flex flex-col gap-1 border px-3 py-2 transition ${
                   isHighlighted ? "border-brand bg-brand-soft" : "border-line bg-soft hover:border-brand/50"
                 }`;
-                const href = s.download_url ?? s.url;
+                const href = safeDocumentUrl(s.download_url ?? s.url);
                 const onClick = s.download_url
                   ? (e: React.MouseEvent) => {
                       e.preventDefault();
-                      void openSourceDocument(s.download_url!);
+                      void handleSourceOpen(s);
                     }
                   : undefined;
                 return href ? (
@@ -505,6 +530,9 @@ function AssistantMessage({
                     onClick={onClick}
                     target="_blank"
                     rel="noopener noreferrer"
+                    referrerPolicy="no-referrer"
+                    aria-disabled={s.download_url ? openingSourceId !== null : undefined}
+                    aria-busy={openingSourceId === s.id || undefined}
                     title={s.url ?? href}
                     className={className}
                   >
@@ -525,6 +553,8 @@ function AssistantMessage({
               })}
             </div>
           )}
+          {openingSourceId && <p role="status" className="mt-2 text-xs text-secondary">{t("chat.messages.openingSource")}</p>}
+          {sourceError && <p role="alert" className="mt-2 text-xs text-danger">{sourceError}</p>}
         </div>
       )}
       {isAdmin && m.workflow_runs?.map((run) => {

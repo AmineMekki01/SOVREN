@@ -12,6 +12,10 @@ interface MdastNode {
   children?: MdastNode[];
 }
 
+type CitationRanks = ReadonlyMap<number, number> | ReadonlySet<number>;
+type CitationHref = (rank: number) => string | null;
+type CitationLabel = (rank: number) => string;
+
 const CITE_RE = /\[(\d+)\]/g;
 const SKIP_TYPES = new Set([
   "link",
@@ -22,41 +26,54 @@ const SKIP_TYPES = new Set([
   "definition",
 ]);
 
-function splitCitations(value: string, validRanks: ReadonlySet<number>): MdastNode[] {
+function splitCitations(value: string, ranks: CitationRanks, hrefFor: CitationHref, labelFor: CitationLabel): MdastNode[] {
   const out: MdastNode[] = [];
   let last = 0;
   for (const m of value.matchAll(CITE_RE)) {
     const rank = Number(m[1]);
-    if (!validRanks.has(rank)) continue;
+    const canonical = "get" in ranks ? ranks.get(rank) : ranks.has(rank) ? rank : undefined;
+    if (canonical === undefined) continue;
     if (m.index > last) out.push({ type: "text", value: value.slice(last, m.index) });
-    out.push({
+    const href = hrefFor(canonical);
+    out.push(href ? {
       type: "link",
-      url: `#cite-${rank}`,
-      children: [{ type: "text", value: m[0] }],
-    });
+      url: href,
+      children: [{ type: "text", value: labelFor(canonical) }],
+    } : { type: "text", value: `[${canonical}]` });
     last = m.index + m[0].length;
   }
   if (last < value.length) out.push({ type: "text", value: value.slice(last) });
   return out.length ? out : [{ type: "text", value }];
 }
 
-export function remarkCitations(validRanks: ReadonlySet<number>) {
-  return () => {
-    const transform = (node: MdastNode): void => {
-      if (!node.children) return;
-      const next: MdastNode[] = [];
-      for (const child of node.children) {
-        if (SKIP_TYPES.has(child.type)) {
-          next.push(child);
-        } else if (child.type === "text" && child.value?.includes("[")) {
-          next.push(...splitCitations(child.value, validRanks));
-        } else {
-          transform(child);
-          next.push(child);
-        }
+export function transformCitations(
+  tree: MdastNode,
+  ranks: CitationRanks,
+  hrefFor: CitationHref = (rank) => `#cite-${rank}`,
+  labelFor: CitationLabel = (rank) => `[${rank}]`,
+): boolean {
+  let changed = false;
+  const transform = (node: MdastNode): void => {
+    if (!node.children) return;
+    const next: MdastNode[] = [];
+    for (const child of node.children) {
+      if (SKIP_TYPES.has(child.type)) {
+        next.push(child);
+      } else if (child.type === "text" && child.value?.includes("[")) {
+        const replacements = splitCitations(child.value, ranks, hrefFor, labelFor);
+        changed ||= replacements.some((part) => part.type === "link" || part.value !== child.value);
+        next.push(...replacements);
+      } else {
+        transform(child);
+        next.push(child);
       }
-      node.children = next;
-    };
-    return (tree: MdastNode) => transform(tree);
+    }
+    node.children = next;
   };
+  transform(tree);
+  return changed;
+}
+
+export function remarkCitations(ranks: CitationRanks) {
+  return () => (tree: MdastNode) => { transformCitations(tree, ranks); };
 }

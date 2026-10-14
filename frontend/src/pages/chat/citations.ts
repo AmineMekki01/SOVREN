@@ -1,4 +1,10 @@
 import { request } from "@/lib/api-client";
+import { unified } from "unified";
+import remarkParse from "remark-parse";
+import remarkStringify from "remark-stringify";
+import remarkGfm from "remark-gfm";
+import { transformCitations } from "./remarkCitations";
+import { ContentOpenError, openContentWindow, safeDocumentUrl } from "./externalContent";
 
 export interface SourceInfo {
   rank: number;
@@ -8,33 +14,33 @@ export interface SourceInfo {
   download_url?: string | null;
 }
 
-export async function openSourceDocument(downloadUrl: string): Promise<void> {
-  const data = await request<{ url: string }>(downloadUrl.replace(/^\/api/, ""));
-  window.open(data.url, "_blank", "noopener,noreferrer");
+export async function openSourceDocument(downloadUrl: string, pendingTitle = "Opening source…"): Promise<void> {
+  const endpoint = new URL(downloadUrl, window.location.origin);
+  if (endpoint.origin !== window.location.origin || !/^\/api\/knowledge\/documents\/[^/]+\/download$/.test(endpoint.pathname)) {
+    throw new ContentOpenError("invalid-url");
+  }
+  const target = openContentWindow(pendingTitle);
+  try {
+    // Keep the bearer-authenticated JSON request; navigation cannot add its header.
+    const data = await request<{ url: string }>(endpoint.pathname.replace(/^\/api/, ""));
+    const destination = safeDocumentUrl(data.url);
+    if (!destination) throw new ContentOpenError("invalid-url");
+    if (!target.closed) target.location.replace(destination);
+  } catch (error) {
+    target.close();
+    throw error;
+  }
 }
-
-const CODE_SEGMENTS_RE = /(```[\s\S]*?```|`[^`\n]+`)/g;
 
 export function linkifyCitations(
   content: string,
   rankMap: Map<number, number>,
   hrefFor: (rank: number) => string | null = (r) => `#cite-${r}`
 ): string {
-  // Skip code segments -- a [1] inside code is literal, not a citation.
-  return content
-    .split(CODE_SEGMENTS_RE)
-    .map((seg, i) =>
-      i % 2 === 1
-        ? seg
-        : seg.replace(/\[(\d+)\]/g, (_, n) => {
-            const rank = parseInt(n, 10);
-            const canonical = rankMap.get(rank);
-            if (canonical === undefined) return `[${n}]`;
-            const href = hrefFor(canonical);
-            return href ? `[${canonical}](${href})` : `[${canonical}]`;
-          })
-    )
-    .join("");
+  const processor = unified().use(remarkParse).use(remarkGfm).use(remarkStringify, { bullet: "-" });
+  const tree = processor.parse(content);
+  const changed = transformCitations(tree, rankMap, hrefFor, (rank) => String(rank));
+  return changed ? processor.stringify(tree).trimEnd() : content;
 }
 
 export function dedupeSources(sources: SourceInfo[] | undefined): {
