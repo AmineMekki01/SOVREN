@@ -1075,11 +1075,14 @@ def make_tools_node(
             if not allowed_source_ids:
                 outcome["result"] = "No knowledge sources are configured for this agent."
             else:
-                expanded_query = await _expand_query(query)
-                logger.info(
-                    "Expanded query (orig_len=%d expanded_len=%d changed=%s)",
-                    len(query), len(expanded_query), expanded_query != query,
-                )
+                retrieval_query = query
+                effective_mode = state.get("effective_mode") or state.get("mode")
+                if effective_mode != "quick":
+                    retrieval_query = await _expand_query(query)
+                    logger.info(
+                        "Expanded query (orig_len=%d expanded_len=%d changed=%s)",
+                        len(query), len(retrieval_query), retrieval_query != query,
+                    )
                 record_retrieval_source_policy(trace_id, allowed_source_ids)
 
                 top_k = cfg.get("retrieval_top_k", 5)
@@ -1088,7 +1091,7 @@ def make_tools_node(
                 if mode_budget:
                     budget = min(budget, mode_budget)
                 text, sources = await _retrieve_and_format(
-                    expanded_query,
+                    retrieval_query,
                     source_ids=allowed_source_ids,
                     top_k=top_k,
                     citation_registry=citation_registry,

@@ -7,6 +7,7 @@ import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from langchain_core.messages import AIMessage
 
 import app.domains.agents.graph.builder as graph_module
 from app.core.execution_context import (
@@ -105,3 +106,40 @@ async def test_expand_query_does_not_record_usage_outside_a_turn(monkeypatch):
     await asyncio.sleep(0)
 
     record_usage.assert_not_called()
+
+
+@pytest.mark.parametrize(("mode_state", "expands"), [
+    ({"mode": "quick"}, False),
+    ({"mode": "auto", "effective_mode": "quick"}, False),
+    ({"mode": "mid", "effective_mode": "quick"}, False),
+    ({"mode": "mid"}, True),
+    ({"mode": "deep"}, True),
+    ({"mode": "quick", "effective_mode": "mid"}, True),
+    ({}, True),
+])
+async def test_retrieval_skips_query_expansion_in_quick_mode(monkeypatch, mode_state, expands):
+    query = "what is the vacation policy"
+    expansion = AsyncMock(return_value="vacation policy PTO days")
+    source = {"id": "pto-doc", "rank": 1, "title": "Vacation policy"}
+    retrieve = AsyncMock(return_value=("Policy content", [source]))
+    monkeypatch.setattr(graph_module, "_expand_query", expansion)
+    monkeypatch.setattr(graph_module, "_retrieve_and_format", retrieve)
+    node = graph_module.make_tools_node({"hr": {"connected_sources": ["hr-source"]}})
+
+    result = await node({
+        "messages": [AIMessage(content="", tool_calls=[{
+            "name": "retrieve", "args": {"query": query}, "id": "retrieve-1",
+        }])],
+        "current_agent": "hr",
+        **mode_state,
+    })
+
+    if expands:
+        expansion.assert_awaited_once_with(query)
+    else:
+        expansion.assert_not_called()
+    retrieve.assert_awaited_once()
+    assert retrieve.call_args.args[0] == ("vacation policy PTO days" if expands else query)
+    assert retrieve.call_args.kwargs["source_ids"] == ["hr-source"]
+    assert result["messages"][0].content == "Policy content"
+    assert result["sources"] == [source]
