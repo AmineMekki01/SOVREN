@@ -49,6 +49,26 @@ function makeAgent(overrides: Partial<AgentSetting> = {}): AgentSetting {
   };
 }
 
+it("defaults verification to always and allows skipping quick mode", async () => {
+  const user = userEvent.setup();
+  const setSelected = vi.fn();
+  render(<OverviewTab selected={makeAgent({ memory_enabled: true })} setSelected={setSelected} users={[]} models={[]} />);
+  const select = screen.getByLabelText("overviewTab.memoryVerification");
+  expect(select).toHaveValue("always");
+  await user.selectOptions(select, "skip_quick");
+  expect(setSelected).toHaveBeenCalledWith(expect.objectContaining({ memory_enabled: true, memory_verification_policy: "skip_quick" }));
+});
+
+it("shows a saved deep-only verification policy", () => {
+  render(<OverviewTab selected={makeAgent({ memory_enabled: true, memory_verification_policy: "deep_only" })} setSelected={vi.fn()} users={[]} models={[]} />);
+  expect(screen.getByLabelText("overviewTab.memoryVerification")).toHaveValue("deep_only");
+});
+
+it("hides verification when memory is disabled", () => {
+  render(<OverviewTab selected={makeAgent()} setSelected={vi.fn()} users={[]} models={[]} />);
+  expect(screen.queryByLabelText("overviewTab.memoryVerification")).not.toBeInTheDocument();
+});
+
 function makeUser(overrides: Partial<DbUser> = {}): DbUser {
   return {
     id: "user-1",

@@ -3,6 +3,7 @@ from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, Field, ConfigDict, field_validator
+from app.domains.agents.verification import MemoryVerificationPolicy
 
 
 _RESEARCH_CONFIG_BOUNDS: dict[str, tuple[int, int]] = {
@@ -87,6 +88,7 @@ class AgentSettingOut(BaseModel):
     research_config: dict[str, Any] | None = None
     legal_config: dict[str, Any] | None = None
     memory_enabled: bool = False
+    memory_verification_policy: MemoryVerificationPolicy = "always"
     created_at: datetime
     updated_at: datetime
     updated_by: str | None = None
@@ -134,6 +136,7 @@ class AgentSettingUpdate(BaseModel):
     research_config: dict[str, Any] | None = None
     legal_config: dict[str, Any] | None = None
     memory_enabled: bool = False
+    memory_verification_policy: MemoryVerificationPolicy = "always"
 
     _check_research_config = field_validator("research_config")(classmethod(lambda cls, v: _validate_research_config(v)))
 
@@ -173,6 +176,7 @@ class AgentSettingCreate(BaseModel):
     research_config: dict[str, Any] | None = None
     legal_config: dict[str, Any] | None = None
     memory_enabled: bool = False
+    memory_verification_policy: MemoryVerificationPolicy = "always"
 
     _check_research_config = field_validator("research_config")(classmethod(lambda cls, v: _validate_research_config(v)))
 
@@ -230,6 +234,7 @@ class AgentDraftSave(BaseModel):
     research_config: dict[str, Any] | None = None
     legal_config: dict[str, Any] | None = None
     memory_enabled: bool = False
+    memory_verification_policy: MemoryVerificationPolicy = "always"
 
     _check_research_config = field_validator("research_config")(classmethod(lambda cls, v: _validate_research_config(v)))
 

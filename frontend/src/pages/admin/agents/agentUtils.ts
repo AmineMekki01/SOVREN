@@ -98,6 +98,7 @@ export const DEFAULT_NEW_AGENT: AgentSettingCreate = {
   allow_uploads: true,
   allowed_users: [],
   memory_enabled: false,
+  memory_verification_policy: "always",
 };
 
 export const formatUserLabel = (u: DbUser) => [u.first_name, u.last_name].filter(Boolean).join(" ") || u.email;
@@ -189,6 +190,9 @@ export function mergeAgentDraft(agent: AgentSetting): AgentSetting {
   if ("agent_type" in draft) merged.agent_type = draft.agent_type as string;
   if ("research_config" in draft) merged.research_config = draft.research_config as AgentSetting["research_config"];
   if ("memory_enabled" in draft) merged.memory_enabled = draft.memory_enabled as boolean;
+  if ("memory_verification_policy" in draft) {
+    merged.memory_verification_policy = draft.memory_verification_policy as AgentSetting["memory_verification_policy"];
+  }
   return merged;
 }
 

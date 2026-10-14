@@ -1,6 +1,8 @@
 import { request } from "@/lib/api-client";
 import type { Skill, SkillCreate, SkillUpdate } from "@/pages/admin/skills/api";
 
+export type MemoryVerificationPolicy = "always" | "skip_quick" | "deep_only";
+
 export interface ResearchConfig {
   max_researcher_iterations: number;
   max_concurrent_research_units: number;
@@ -60,6 +62,7 @@ export interface AgentSetting {
   research_config: ResearchConfig | null;
   legal_config: LegalConfig | null;
   memory_enabled: boolean;
+  memory_verification_policy?: MemoryVerificationPolicy;
   created_at: string;
   updated_at: string;
   updated_by?: string | null;
@@ -126,6 +129,7 @@ export interface AgentSettingUpdate {
   research_config?: ResearchConfig | null;
   legal_config?: LegalConfig | null;
   memory_enabled?: boolean;
+  memory_verification_policy?: MemoryVerificationPolicy;
 }
 
 export interface AgentSettingCreate {
@@ -155,6 +159,7 @@ export interface AgentSettingCreate {
   research_config?: ResearchConfig | null;
   legal_config?: LegalConfig | null;
   memory_enabled?: boolean;
+  memory_verification_policy?: MemoryVerificationPolicy;
 }
 
 export interface WorkflowPosition {

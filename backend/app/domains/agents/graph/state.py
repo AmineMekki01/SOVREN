@@ -33,6 +33,7 @@ class AgentState(TypedDict):
     agent_message_id: str | None
     trace_id: str | None
     memory_context: str | None
+    user_profile_context: str | None
     commitment_context: str | None
     recall_context: str | None
     memory_pipeline_enabled: bool | None

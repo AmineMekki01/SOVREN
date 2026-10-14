@@ -7,7 +7,6 @@ LangGraph wiring, not memory domain logic -- and because every other node
 builder lives at this layer. The services.memory imports stay function-local:
 that is what keeps this module loadable without dragging Qdrant in at import
 time."""
-import asyncio
 import json
 import logging
 import time
@@ -71,8 +70,11 @@ def make_memory_pre_node(agent_slug: str, memory_enabled: bool = True):
     """
     async def node(state: AgentState) -> dict:
         user_id = state.get("user_id")
-        if not user_id or state.get("memory_disabled"):
-            return {"memory_pipeline_enabled": True}
+        if not user_id or not memory_enabled or state.get("memory_disabled"):
+            return {
+                "memory_context": "", "commitment_context": "", "recall_context": "",
+                "user_profile_context": "", "memory_pipeline_enabled": True,
+            }
 
         _started_at = time.perf_counter()
 
@@ -93,7 +95,6 @@ def make_memory_pre_node(agent_slug: str, memory_enabled: bool = True):
         commitment_context = ""
         recall_context = ""
         retrieved_memories: list = []
-        recall_flag = False
 
         async def _fetch_db_context() -> None:
             nonlocal memory_context, commitment_context, retrieved_memories
@@ -117,24 +118,20 @@ def make_memory_pre_node(agent_slug: str, memory_enabled: bool = True):
                     _reinforce_memory_access(agent_slug, [str(m.id) for m in memories])
                 )
 
-        async def _fetch_recall_flag() -> None:
-            nonlocal recall_flag
-            if memory_enabled:
-                recall_flag = await is_recall_query(last_user_msg)
-
         try:
-            await asyncio.gather(_fetch_db_context(), _fetch_recall_flag())
+            await _fetch_db_context()
+            hydratable = [m for m in retrieved_memories if m.source_message_id][:2]
+            from app.domains.agents.graph.context import resolve_effective_mode
 
-            if memory_enabled and recall_flag:
-                hydratable = [m for m in retrieved_memories if m.source_message_id][:2]
-                if hydratable:
-                    async with tenant_scoped_session() as session:
-                        exchanges = []
-                        for memory in hydratable:
-                            exchange = await hydrate_source_exchange(session, memory)
-                            if exchange:
-                                exchanges.append(exchange)
-                        recall_context = format_recall_context(exchanges)
+            mode = state.get("effective_mode") or resolve_effective_mode(state.get("mode") or "auto", last_user_msg)
+            if hydratable and await is_recall_query(last_user_msg, allow_model=mode != "quick"):
+                async with tenant_scoped_session() as session:
+                    exchanges = []
+                    for memory in hydratable:
+                        exchange = await hydrate_source_exchange(session, memory)
+                        if exchange:
+                            exchanges.append(exchange)
+                    recall_context = format_recall_context(exchanges)
         except Exception:
             logger.warning("Memory pre-node failed", exc_info=True)
         finally:
@@ -323,6 +320,9 @@ async def _check_response_consistency(
         "ignoring a stated preference, contradicting something the user was told before), or "
         "break a prior commitment? Only flag concrete, unambiguous contradictions - never "
         "flag stylistic choices, missing details, or plausible interpretations.\n\n"
+        "The latest user request takes precedence over remembered preferences or "
+        "facts it explicitly corrects. Do not revise an answer to reinstate an old "
+        "preference that the user has overridden for this request.\n\n"
         'Return ONLY JSON: {"conflict": true|false, "reason": "..."}'
     )
     try:
@@ -340,7 +340,9 @@ async def _check_response_consistency(
         return False, ""
 
 
-def make_memory_check_node(agent_slug: str, memory_enabled: bool = True):
+def make_memory_check_node(
+    agent_slug: str, memory_enabled: bool = True, verification_policy: str = "always",
+):
     """Build a pre-send self-check node: does the draft response conflict with what the
     agent knows about this user or has already promised them? It runs inline (blocking)
     because it can revise the response before it's sent.
@@ -348,6 +350,7 @@ def make_memory_check_node(agent_slug: str, memory_enabled: bool = True):
     Args:
         agent_slug: The agent slug for logging
         memory_enabled: Whether memory is enabled for this agent
+        verification_policy: Which response modes require a separate check
     
     Returns:
         A node function that can be added to the graph
@@ -355,7 +358,17 @@ def make_memory_check_node(agent_slug: str, memory_enabled: bool = True):
     async def node(state: AgentState) -> dict:
         _started_at = time.perf_counter()
         try:
-            if not memory_enabled:
+            if not memory_enabled or state.get("memory_disabled"):
+                return {"_needs_revision": False}
+
+            from app.domains.agents.verification import should_verify_memory
+
+            mode = state.get("effective_mode") or state.get("mode")
+            if not should_verify_memory(verification_policy, mode):
+                logger.info(
+                    "Memory verification skipped agent=%s mode=%s policy=%s",
+                    agent_slug, mode, verification_policy,
+                )
                 return {"_needs_revision": False}
 
             if state.get("_memory_revised"):

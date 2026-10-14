@@ -8,6 +8,7 @@ import Field from "@/components/ui/Field";
 import Input from "@/components/ui/Input";
 import Textarea from "@/components/ui/Textarea";
 import Select from "@/components/ui/Select";
+import type { MemoryVerificationPolicy } from "../api";
 
 interface Props {
   selected: AgentSetting;
@@ -116,6 +117,29 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
           </span>
         </span>
       </label>
+
+      {selected.memory_enabled && selected.agent_type !== "deep_research" && (
+        <div className="rounded-[14px] border border-line bg-card p-4">
+          <Field
+            label={t("overviewTab.memoryVerification")}
+            htmlFor="memory-verification-policy"
+            hint={t("overviewTab.memoryVerificationDescription")}
+          >
+            <Select
+              id="memory-verification-policy"
+              value={selected.memory_verification_policy || "always"}
+              onChange={(e) => setSelected({
+                ...selected,
+                memory_verification_policy: e.target.value as MemoryVerificationPolicy,
+              })}
+            >
+              <option value="always">{t("overviewTab.memoryVerificationAlways")}</option>
+              <option value="skip_quick">{t("overviewTab.memoryVerificationSkipQuick")}</option>
+              <option value="deep_only">{t("overviewTab.memoryVerificationDeepOnly")}</option>
+            </Select>
+          </Field>
+        </div>
+      )}
 
       {selected.agent_type === "deep_research" && selected.research_config && (
         <div className="space-y-4 rounded-[14px] border border-brand-border bg-brand-soft p-4">

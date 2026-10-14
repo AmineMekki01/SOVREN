@@ -490,6 +490,7 @@ def compile_graph_config(
             "legal_config": legal_config,
             "skills": skills_map.get(row["slug"], []),
             "memory_enabled": bool(memory_enabled),
+            "memory_verification_policy": _val("memory_verification_policy", row.get("memory_verification_policy", "always")) or "always",
         }
 
         if draft:
@@ -512,6 +513,7 @@ def compile_graph_config(
             "legal_config": None,
             "skills": [],
             "memory_enabled": True,
+            "memory_verification_policy": "always",
         }
         logger.info("compile_graph_config: injected built-in chat agent fallback")
 

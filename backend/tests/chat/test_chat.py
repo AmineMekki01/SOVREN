@@ -21,6 +21,46 @@ pytestmark = pytest.mark.asyncio
 FAKE_REPLY = "Hello from the fake agent"
 
 
+async def test_switching_from_deep_to_quick_resets_checkpointed_mode(
+    client, auth_headers, chat_env, monkeypatch,
+):
+    from itertools import cycle
+
+    def fake_chat_model(model, temperature=0.3, reasoning_effort=None):
+        return GenericFakeChatModel(messages=cycle([AIMessage(content=FAKE_REPLY)]))
+
+    monkeypatch.setattr(graph_module, "get_chat_model", fake_chat_model)
+    registry, _ = await chat_env.for_tenant()
+    graph = graph_module.build_graph(MemorySaver(), agent_registry=registry, agent_settings={})
+    seed_runtime(chat_env, registry, graph)
+    resolved_modes = []
+    turn_inputs = []
+    real_events = graph.astream_events
+
+    async def capture_modes(*args, **kwargs):
+        turn_inputs.append(args[0])
+        async for event in real_events(*args, **kwargs):
+            if event.get("event") == "on_chain_end" and event.get("name") == "hr":
+                resolved_modes.append(event["data"]["output"]["effective_mode"])
+            yield event
+
+    monkeypatch.setattr(graph, "astream_events", capture_modes)
+    convo = (await client.post("/api/conversations", headers=auth_headers)).json()
+    for mode in ["deep", "quick"]:
+        result = await client.post(f"/api/chat/{convo['id']}/stream", headers=auth_headers,
+                                   json={"content": "Hello", "mode": mode})
+        assert "event: done" in result.text
+        assert "event: error" not in result.text
+        await graph.aupdate_state({"configurable": {"thread_id": convo["id"]}}, {
+            "memory_context": "stale private facts", "commitment_context": "stale promise",
+            "recall_context": "stale exchange", "memory_pipeline_enabled": True,
+            "user_profile_context": "stale account profile",
+        })
+    assert resolved_modes == ["deep", "quick"]
+    assert turn_inputs[1]["memory_pipeline_enabled"] is False
+    assert all(turn_inputs[1][key] == "" for key in ("memory_context", "commitment_context", "recall_context", "user_profile_context"))
+
+
 async def test_stream_finishes_while_title_generation_is_pending(
     client, auth_headers, chat_env, monkeypatch, session_factory,
 ):

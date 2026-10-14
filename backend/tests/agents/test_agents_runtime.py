@@ -13,6 +13,24 @@ import pytest
 
 from app.domains.agents.runtime.loader import AgentRuntime
 
+
+@pytest.mark.asyncio
+async def test_verification_policy_follows_draft_and_supports_old_snapshots(session_factory):
+    from app.domains.agents.runtime.loader import compile_graph_config, load_graph_config_data
+    from app.models import AgentSettings
+
+    async with session_factory() as session:
+        session.add(AgentSettings(slug="policy-test", memory_enabled=True,
+                                  draft_config={"memory_verification_policy": "skip_quick"}))
+        await session.commit()
+        live = await load_graph_config_data(session)
+        draft = await load_graph_config_data(session, slug="policy-test")
+    assert compile_graph_config(live)[1]["policy-test"]["memory_verification_policy"] == "always"
+    assert compile_graph_config(draft)[1]["policy-test"]["memory_verification_policy"] == "skip_quick"
+    for row in live["agents"]:
+        row.pop("memory_verification_policy", None)
+    assert compile_graph_config(live)[1]["policy-test"]["memory_verification_policy"] == "always"
+
 _TID = uuid.UUID("00000000-0000-0000-0000-0000000000aa")
 
 pytestmark = pytest.mark.asyncio

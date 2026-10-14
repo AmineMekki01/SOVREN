@@ -9,6 +9,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 from sqlalchemy import func, select, update
 from sse_starlette.sse import EventSourceResponse
 
+from app.domains.agents.memory_context import format_user_profile
 from app.domains.agents.citations import unmatched_citation_ranks
 from app.domains.agents.graph.content import as_text
 from app.domains.agents.runtime.catalogue import DEFAULT_MODEL, get_entry
@@ -282,6 +283,7 @@ def _make_stream_response(
     input_messages: list | None = None,
     pending_attachments: list[dict] | None = None,
     pending_contract_review: dict | None = None,
+    user_profile_context: str = "",
 ) -> EventSourceResponse:
     """Build an SSE EventSourceResponse for agent streaming.
 
@@ -318,11 +320,20 @@ def _make_stream_response(
                 "orchestrator_agent": entry_agent,
                 "forced_agent": None,
                 "mode": mode,
+                # A previous turn's resolved mode must not override this choice.
+                "effective_mode": None,
+                "_mode_resolution_logged": False,
                 "step_count": 0,
                 "reflection_done": False,
                 "_needs_rethink": False,
                 "_needs_revision": False,
                 "_memory_revised": False,
+                "memory_context": "",
+                "commitment_context": "",
+                "recall_context": "",
+                "memory_pipeline_enabled": False,
+                "memory_disabled": False,
+                "user_profile_context": user_profile_context,
                 "sources": all_sources,
                 # Attachment sources own ranks 1..N; retrieved/web sources
                 # register behind them so numbers stay stable all turn.
@@ -862,6 +873,7 @@ async def chat_stream(
         user_allowed_slugs=user_allowed_slugs,
         user_id=user.id,
         user_email=user.email,
+        user_profile_context=format_user_profile(user),
         graph=graph,
         draft_registry=draft_registry,
         needs_title=needs_title,
@@ -1017,6 +1029,7 @@ async def answer_pending_question(
         user_allowed_slugs=user_allowed_slugs,
         user_id=user.id,
         user_email=user.email,
+        user_profile_context=format_user_profile(user),
         graph=tenant_graph,
         draft_registry=agent_registry,
         needs_title=False,
@@ -1150,6 +1163,7 @@ async def regenerate_response(
         user_allowed_slugs=user_allowed_slugs,
         user_id=user.id,
         user_email=user.email,
+        user_profile_context=format_user_profile(user),
         graph=tenant_graph,
         draft_registry=agent_registry,
         needs_title=needs_title,
@@ -1294,6 +1308,7 @@ async def edit_message(
         user_allowed_slugs=user_allowed_slugs,
         user_id=user.id,
         user_email=user.email,
+        user_profile_context=format_user_profile(user),
         graph=tenant_graph,
         draft_registry=agent_registry,
         needs_title=needs_title,

@@ -24,6 +24,7 @@ export default function VersionDiffModal({ versionDetail, selected, sources, onC
     { key: "is_orchestrator", label: t("versionDiffModal.fieldOrchestrator") },
     { key: "routes_to", label: t("versionDiffModal.fieldRoutesTo") },
     { key: "visibility", label: t("versionDiffModal.fieldVisibility") },
+    { key: "memory_verification_policy", label: t("overviewTab.memoryVerification") },
   ];
 
   return (
@@ -51,6 +52,16 @@ export default function VersionDiffModal({ versionDetail, selected, sources, onC
             const rawL = (live as unknown as Record<string, unknown>)[key];
             let vVal: unknown = rawV ?? "—";
             let lVal: unknown = rawL ?? "—";
+
+            if (key === "memory_verification_policy") {
+              const policyLabel = (value: unknown) => {
+                if (value === "skip_quick") return t("overviewTab.memoryVerificationSkipQuick");
+                if (value === "deep_only") return t("overviewTab.memoryVerificationDeepOnly");
+                return t("overviewTab.memoryVerificationAlways");
+              };
+              vVal = policyLabel(rawV);
+              lVal = policyLabel(rawL);
+            }
 
             if (sourceNames && key === "connected_sources") {
               vVal = resolveSourceNames(rawV as string[] | null | undefined, sources);

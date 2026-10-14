@@ -863,6 +863,7 @@ async def restore_agent_version(
     config = vdata["config"]
     if isinstance(config, str):
         config = json.loads(config)
+    config = {"memory_verification_policy": "always", **config}
     await _enforce_sovereignty(db, config.get("llm_model"), config.get("research_config"))
 
     if "skill_ids" in config:

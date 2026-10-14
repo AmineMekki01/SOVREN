@@ -196,6 +196,7 @@ def upgrade() -> None:
         sa.Column("published_version_id", sa.Uuid(), nullable=True),
         sa.Column("beta_users", sa.JSON(), nullable=True, server_default="[]"),
         sa.Column("memory_enabled", sa.Boolean(), nullable=False, server_default="0"),
+        sa.Column("memory_verification_policy", sa.String(length=20), nullable=False, server_default="always"),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
     )
@@ -1418,6 +1419,7 @@ def downgrade() -> None:
     # ===== drop base tables =====
     op.drop_column("agent_settings", "suggested_prompts")
     op.drop_column("agent_settings", "memory_enabled")
+    op.drop_column("agent_settings", "memory_verification_policy")
     op.drop_index("ix_agent_memories_user_category", table_name="agent_memories")
     op.drop_index("ix_agent_memories_user_agent", table_name="agent_memories")
     op.drop_table("agent_memories")

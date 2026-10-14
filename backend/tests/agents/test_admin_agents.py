@@ -10,6 +10,44 @@ from app.models import AgentSettings, AgentVersion, Connector, Secret, UploadSet
 pytestmark = pytest.mark.asyncio
 
 
+async def test_verification_policy_is_staged_published_and_restored(
+    client, admin_headers, session_factory, mock_runtime,
+):
+    import uuid
+    from app.domains.evals.services.runner import snapshot_agent_config
+
+    await _seed_agent(session_factory, slug="policy-agent", memory_enabled=True, allow_uploads=False, is_published=True)
+    saved = await client.post("/api/admin/agents/policy-agent/draft", headers=admin_headers,
+                              json={"memory_verification_policy": "skip_quick"})
+    assert saved.status_code == 200
+    assert saved.json()["memory_verification_policy"] == "always"
+    assert saved.json()["draft_config"]["memory_verification_policy"] == "skip_quick"
+    published = await client.post("/api/admin/agents/policy-agent/publish", headers=admin_headers, json={})
+    assert published.status_code == 200
+    assert published.json()["memory_verification_policy"] == "skip_quick"
+    assert published.json()["draft_config"] is None
+    async with session_factory() as session:
+        agent = await session.get(AgentSettings, uuid.UUID(published.json()["id"]))
+        assert (await snapshot_agent_config(session, agent))["memory_verification_policy"] == "skip_quick"
+    restored = await client.post(
+        f"/api/admin/agents/policy-agent/restore/{published.json()['published_version_id']}",
+        headers=admin_headers)
+    assert restored.status_code == 200
+    assert restored.json()["memory_verification_policy"] == "always"
+
+
+async def test_restore_old_version_restores_default_memory_verification(client, admin_headers, session_factory):
+    agent = await _seed_agent(session_factory, slug="old-policy", memory_verification_policy="skip_quick", allow_uploads=False)
+    async with session_factory() as session:
+        version = AgentVersion(agent_settings_id=agent.id, version_number=1, config={"allow_uploads": False})
+        session.add(version)
+        await session.commit()
+        version_id = version.id
+    restored = await client.post(f"/api/admin/agents/old-policy/restore/{version_id}", headers=admin_headers)
+    assert restored.status_code == 200
+    assert restored.json()["memory_verification_policy"] == "always"
+
+
 @pytest.fixture
 def mock_runtime():
     """Attach a mock runtime to app.state so refresh_graph calls are observable,
