@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState, type ComponentProps } from "react";
 import AgentDetailPanel from "./AgentDetailPanel";
@@ -176,6 +176,24 @@ function baseProps(overrides: Partial<ComponentProps<typeof AgentDetailPanel>> =
 }
 
 describe("AgentDetailPanel", () => {
+  it("keeps the selected tab and in-progress tab state when switching to the mobile section picker", async () => {
+    window.innerWidth = 1280;
+    try {
+      const user = userEvent.setup();
+      const setActiveTab = vi.fn();
+      render(<AgentDetailPanel {...baseProps({ activeTab: "tools", setActiveTab })} />);
+      await user.click(screen.getByTestId("tools-tab"));
+      expect(screen.getByTestId("tools-tab")).toHaveTextContent("pending");
+      act(() => { window.innerWidth = 320; fireEvent(window, new Event("resize")); });
+      const picker = screen.getByRole("combobox", { name: "detailPanel.section" });
+      expect(picker).toHaveValue("tools");
+      expect(screen.getByTestId("tools-tab")).toHaveTextContent("pending");
+      await user.selectOptions(picker, "knowledge");
+      expect(setActiveTab).toHaveBeenCalledWith("knowledge");
+      act(() => { window.innerWidth = 1280; fireEvent(window, new Event("resize")); });
+      expect(screen.getByTestId("tools-tab")).toHaveTextContent("pending");
+    } finally { window.innerWidth = 1024; }
+  });
   it("clicking the back button calls onClose", async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();

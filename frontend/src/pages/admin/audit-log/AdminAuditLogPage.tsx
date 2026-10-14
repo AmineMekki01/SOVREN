@@ -4,6 +4,7 @@ import { History, RefreshCw, ChevronLeft, ChevronRight } from "lucide-react";
 import { api, type AuditLogEntry, type DbUser } from "@/lib/api";
 import { formatUserLabel, formatDateTime } from "@/pages/admin/agents/agentUtils";
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
+import { Table } from "@/components/ui/Table";
 
 const KNOWN_ACTIONS = [
   "secret.create",
@@ -139,7 +140,7 @@ export default function AdminAuditLog() {
         </div>
       ) : entries.length > 0 ? (
         <div className="overflow-hidden overflow-x-auto rounded-xl border border-line bg-card shadow-sm">
-          <table className="w-full text-sm">
+          <Table>
             <thead>
               <tr className="border-b border-line/60 text-left text-[10px] font-semibold uppercase tracking-wide text-tertiary">
                 <th className="px-4 py-2.5">{t("auditLog.columnWhen")}</th>
@@ -163,7 +164,7 @@ export default function AdminAuditLog() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </Table>
         </div>
       ) : null}
 

@@ -51,6 +51,19 @@ function defaultProps() {
 }
 
 describe("Composer", () => {
+  it("keeps Enter as a newline for touch keyboards and sends with the visible button", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(pointer: coarse)" }));
+    try {
+      const user = userEvent.setup();
+      const onSend = vi.fn();
+      render(<Composer {...defaultProps()} onSend={onSend} />);
+      await user.type(screen.getByRole("textbox"), "First line{Enter}Second line");
+      expect(onSend).not.toHaveBeenCalled();
+      expect(screen.getByRole("textbox")).toHaveValue("First line\nSecond line");
+      await user.click(screen.getByRole("button", { name: "chat.composer.sendMessage" }));
+      expect(onSend).toHaveBeenCalledWith("First line\nSecond line", null, []);
+    } finally { vi.unstubAllGlobals(); }
+  });
   it("typing and clicking send calls onSend with the trimmed content", async () => {
     const user = userEvent.setup();
     const onSend = vi.fn();

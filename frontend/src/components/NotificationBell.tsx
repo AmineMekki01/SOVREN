@@ -1,3 +1,4 @@
+import ViewportPopover from "./ui/ViewportPopover";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
@@ -29,6 +30,7 @@ export default function NotificationBell({ category, viewAllPath, compact = fals
   const [open, setOpen] = useState(false);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   const load = useCallback(async () => {
     try {
@@ -91,6 +93,7 @@ export default function NotificationBell({ category, viewAllPath, compact = fals
   return (
     <div ref={ref} className={compact ? "absolute bottom-2 right-3 z-10" : "relative border-t border-line px-3 py-2"}>
       <button
+        ref={triggerRef}
         onClick={() => { setOpen((value) => !value); if (!open) void load(); }}
         aria-label={t("notifications.bellLabel")}
         aria-expanded={open}
@@ -115,7 +118,7 @@ export default function NotificationBell({ category, viewAllPath, compact = fals
       </button>
 
       {open && (
-        <div role="dialog" aria-label={t("notifications.bellLabel")} className="absolute bottom-full left-0 z-20 mb-1 w-80 overflow-hidden rounded-xl border border-line bg-popover shadow-lg">
+        <ViewportPopover anchorRef={triggerRef} width={320} preferAbove role="dialog" aria-label={t("notifications.bellLabel")} className="rounded-xl border border-line bg-popover shadow-lg">
           <div className="flex items-center justify-between border-b border-line px-3 py-2">
             <p className="text-xs font-semibold text-primary">{t("notifications.bellLabel")}</p>
             <button onClick={() => void load()} aria-label={t("actions.refresh")} className="rounded p-1 text-tertiary hover:bg-hover hover:text-primary">
@@ -144,7 +147,7 @@ export default function NotificationBell({ category, viewAllPath, compact = fals
           <Link to={viewAllPath} onClick={() => setOpen(false)} className="block px-3 py-2.5 text-center text-xs font-medium text-brand transition hover:bg-hover">
             {t("notifications.viewAll")}
           </Link>
-        </div>
+        </ViewportPopover>
       )}
     </div>
   );

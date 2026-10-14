@@ -3,6 +3,7 @@ import { ArrowRight } from "lucide-react";
 
 import MarketingLayout from "@/pages/public/MarketingChrome";
 import { useLang } from "@/lib/i18n";
+import { Table } from "@/components/ui/Table";
 
 function Section({
   children,
@@ -12,7 +13,7 @@ function Section({
   className?: string;
 }) {
   return (
-    <section className={`sov-section mx-auto max-w-6xl px-6 ${className}`}>{children}</section>
+    <section className={`sov-section mx-auto min-w-0 max-w-6xl px-4 sm:px-6 ${className}`}>{children}</section>
   );
 }
 
@@ -129,8 +130,8 @@ function DataRegister() {
   ];
 
   return (
-    <div className="mt-10 overflow-x-auto">
-      <table className="w-full min-w-[32rem] border-collapse text-left">
+    <div className="mt-10 min-w-0">
+      <Table minWidth="32rem" className="text-left">
         <thead>
           <tr>
             <th className="sov-mark sov-rule py-3 pr-4 font-normal">
@@ -155,7 +156,7 @@ function DataRegister() {
             </tr>
           ))}
         </tbody>
-      </table>
+      </Table>
     </div>
   );
 }
@@ -198,7 +199,7 @@ export default function HomePage() {
           <div className="sov-reveal">
             <p className="sov-mark">{t({ fr: "Souveraineté · L3", en: "Sovereignty · L3" })}</p>
 
-            <h1 className="font-display mt-5 text-[2.75rem] leading-[1.05] tracking-tight text-primary sm:text-6xl">
+            <h1 className="font-display mt-5 break-words text-[clamp(2rem,9vw,2.75rem)] leading-[1.05] tracking-tight text-primary sm:text-6xl">
               {t({
                 fr: "L'IA de votre entreprise. Sous droit européen.",
                 en: "Your company's AI. Under European law.",

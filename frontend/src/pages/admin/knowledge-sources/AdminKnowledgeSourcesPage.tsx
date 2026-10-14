@@ -698,9 +698,9 @@ export default function AdminKnowledgeSources() {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={t("knowledgeSources.searchPlaceholder")}
-            className="max-w-xs"
+            className="w-full sm:max-w-xs"
           />
-          <div className="w-40">
+          <div className="w-full sm:w-40">
             <Select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
               <option value="all">{t("knowledgeSources.allTypes")}</option>
               <option value="notion">Notion</option>
@@ -708,7 +708,7 @@ export default function AdminKnowledgeSources() {
               <option value="gdrive">Google Drive</option>
             </Select>
           </div>
-          <div className="w-40">
+          <div className="w-full sm:w-40">
             <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
               <option value="all">{t("knowledgeSources.allStatuses")}</option>
               <option value="ready">{t("knowledgeSources.statusReady")}</option>
@@ -727,15 +727,15 @@ export default function AdminKnowledgeSources() {
           return (
             <div
               key={s.id}
-              className="group flex items-center justify-between rounded-[14px] border border-line bg-card p-4 shadow-sm transition hover:border-secondary/40"
+              className="group flex min-w-0 flex-col items-stretch gap-3 rounded-[14px] border border-line bg-card p-4 shadow-sm transition hover:border-secondary/40 xl:flex-row xl:items-center xl:justify-between"
             >
               <div className="flex min-w-0 items-center gap-3">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-line bg-soft">
                   <ServiceIcon type={s.source_type} size={22} />
                 </div>
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                   {editingSlug === s.slug ? (
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <Input
                         value={editName}
                         onChange={(e) => setEditName(e.target.value)}
@@ -744,7 +744,7 @@ export default function AdminKnowledgeSources() {
                           if (e.key === "Escape") setEditingSlug(null);
                         }}
                         autoFocus
-                        className="h-7 w-48"
+                        className="h-7 min-w-0 w-full sm:w-48"
                       />
                       <Button variant="primary" size="sm" onClick={() => saveEdit(s.slug)}>
                         <Save className="h-3.5 w-3.5" />
@@ -756,7 +756,7 @@ export default function AdminKnowledgeSources() {
                     </div>
                   ) : (
                     <div className="flex flex-wrap items-center gap-2 font-medium text-primary">
-                      {s.name}
+                      <span className="min-w-0">{s.name}</span>
                       <SourceBadge type={s.source_type} />
                       <StatusBadge status={s.status} t={t} />
                     </div>
@@ -781,7 +781,7 @@ export default function AdminKnowledgeSources() {
                   </div>
                 </div>
               </div>
-              <div className="flex items-center gap-1 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
+              <div className="flex shrink-0 flex-wrap items-center gap-1 border-t border-line pt-3 opacity-100 transition focus-within:opacity-100 xl:border-0 xl:pt-0">
                 {editingSlug !== s.slug && (
                   <button
                     onClick={() => startEdit(s)}

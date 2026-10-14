@@ -397,15 +397,15 @@ export default function AdminConnectors() {
         {connectors.map((c) => (
           <div
             key={c.id}
-            className="flex items-center justify-between rounded-[14px] border border-line bg-card p-4 shadow-sm transition hover:border-secondary/40"
+            className="flex min-w-0 flex-col items-stretch gap-3 rounded-[14px] border border-line bg-card p-4 shadow-sm transition hover:border-secondary/40"
           >
-            <div className="flex items-center gap-3">
+            <div className="flex min-w-0 items-center gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-line bg-soft">
                 <ServiceIcon type={c.connector_type} size={30} />
               </div>
-              <div>
-                <div className="flex items-center gap-2 font-medium text-primary">
-                  {c.name}
+              <div className="min-w-0 flex-1 break-words">
+                <div className="flex flex-wrap items-center gap-2 font-medium text-primary">
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{c.name}</span>
                   <ConnectorBadge type={c.connector_type} />
                 </div>
                 <div className="text-xs text-tertiary">
@@ -414,7 +414,7 @@ export default function AdminConnectors() {
                 </div>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex max-w-full flex-wrap items-center gap-2 border-t border-line pt-3">
               {c.connector_type === "mcp" && (
                 <Button variant="secondary" size="sm" onClick={() => setMcpDiscoverTarget(c)}>
                   {t("connectors.mcp.discover")}

@@ -1,3 +1,4 @@
+import ViewportPopover from "@/components/ui/ViewportPopover";
 import { useState, useRef, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, ChevronRight, Folder, FolderPlus, HelpCircle, MessageSquare, MoreHorizontal, Pencil, Plus, Search, Settings, Share2, Trash2, X } from "lucide-react";
@@ -76,6 +77,7 @@ export default function Sidebar({
   const [renameValue, setRenameValue] = useState("");
   const [sharing, setSharing] = useState<{ id: string; title: string | null } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const menuAnchorRef = useRef<HTMLButtonElement>(null);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -207,7 +209,7 @@ export default function Sidebar({
       return (
         <div
           key={c.id}
-          className="group flex items-center gap-2 rounded-lg px-3 py-2 text-sm"
+          className="group flex items-center gap-1.5 rounded-lg px-2 py-2 text-sm"
         >
           <MessageSquare className="h-3.5 w-3.5 shrink-0 text-tertiary" />
           <input
@@ -229,34 +231,37 @@ export default function Sidebar({
     return (
     <div
       key={c.id}
-      className={`group flex cursor-pointer items-center gap-2 py-2 pl-2.5 pr-2 text-[12.5px] transition ${
+      className={`chat-sidebar-row group flex min-h-9 cursor-pointer items-center gap-1.5 pl-2 pr-1 text-[12.5px] transition ${
         c.id === activeId
           ? "border-brand border-l-0 bg-brand-soft text-primary"
           : "border-transparent text-secondary hover:bg-hover hover:text-primary"
       }`}
-      onClick={() => onSelect(c.id)}
     >
+      <button type="button" onClick={() => onSelect(c.id)} aria-current={c.id === activeId ? "page" : undefined} className="flex min-h-9 min-w-0 flex-1 items-center gap-1.5 text-left">
       <MessageSquare className="h-3.5 w-3.5 shrink-0 text-tertiary" />
       <span className="flex-1 truncate">{c.title ?? t("chat.sidebar.newConversationTitle")}</span>
       {c.shared_by_user_id && (
         <Share2 className="h-3 w-3 shrink-0 text-brand" aria-label={t("chat.sidebar.sharedBadge")} />
       )}
+      </button>
       <div className="relative">
         <button
           onClick={(e) => {
             e.stopPropagation();
+            menuAnchorRef.current = e.currentTarget;
             setMenuOpen(menuOpen === c.id ? null : c.id);
             setMoveMenuOpen(null);
           }}
-          className="hidden shrink-0 rounded p-1 text-tertiary hover:text-primary group-hover:block"
+          className="chat-sidebar-action flex h-9 w-9 shrink-0 items-center justify-center rounded text-secondary hover:bg-hover hover:text-primary"
           aria-label={t("chat.sidebar.conversationOptions")}
+          aria-expanded={menuOpen === c.id || moveMenuOpen === c.id}
         >
           <MoreHorizontal className="h-3.5 w-3.5" />
         </button>
         {menuOpen === c.id && (
-          <div
-            ref={menuRef}
-            className="animate-scale-in absolute right-0 top-7 z-50 w-44 overflow-hidden rounded-xl border border-line bg-popover py-1 shadow-2xl backdrop-blur-sm"
+          <ViewportPopover
+            ref={menuRef} anchorRef={menuAnchorRef} width={192}
+            className="rounded-xl border border-line bg-popover py-1 shadow-2xl"
           >
             <button
               onClick={(e) => {
@@ -304,12 +309,12 @@ export default function Sidebar({
               <Trash2 className="h-3.5 w-3.5" />
               {t("chat.sidebar.delete")}
             </button>
-          </div>
+          </ViewportPopover>
         )}
         {moveMenuOpen === c.id && (
-          <div
-            ref={menuRef}
-            className="animate-scale-in absolute right-0 top-7 z-50 w-48 overflow-hidden rounded-xl border border-line bg-popover py-1 shadow-2xl backdrop-blur-sm"
+          <ViewportPopover
+            ref={menuRef} anchorRef={menuAnchorRef} width={208}
+            className="rounded-xl border border-line bg-popover py-1 shadow-2xl"
           >
             {folders.length === 0 && (
               <p className="px-3 py-2 text-xs text-tertiary">{t("chat.sidebar.noFoldersYet")}</p>
@@ -344,7 +349,7 @@ export default function Sidebar({
                 {f.name}
               </button>
             ))}
-          </div>
+          </ViewportPopover>
         )}
       </div>
     </div>
@@ -352,9 +357,9 @@ export default function Sidebar({
   };
 
   return (
-    <aside className="flex h-full w-[260px] shrink-0 flex-col border-r border-line bg-card">
+    <aside className="flex min-h-0 w-full flex-1 flex-col bg-card">
       <div className="border-b border-line p-2">
-        <div className="flex items-center gap-2.5 rounded-lg border border-line px-3 py-3">
+        <div className="flex items-center gap-2.5 rounded-lg border border-line px-2 py-1.5">
           <SovrenMark className="h-6 w-6 shrink-0" />
           <div className="min-w-0 flex-1">
             <span className="block truncate text-sm font-semibold tracking-tight text-primary">
@@ -365,17 +370,17 @@ export default function Sidebar({
         </div>
       </div>
 
-      <div className="px-3 pt-3">
+      <div className="px-2 pt-2">
         <button
           onClick={onNew}
-          className="flex w-full items-center justify-center gap-2 rounded-lg border border-ink bg-ink px-3 py-2.5 text-[13px] font-medium text-white transition hover:bg-ink/90"
+          className="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-ink bg-ink px-3 py-2 text-[13px] font-medium text-white transition hover:bg-ink/90"
         >
           <Plus className="h-4 w-4" />
           {t("chat.sidebar.newChat")}
         </button>
       </div>
 
-      <div className="px-3 pt-3">
+      <div className="px-2 pt-2">
         <div className="relative">
           <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-tertiary" />
           <input
@@ -413,7 +418,7 @@ export default function Sidebar({
         </div>
       </div>
 
-      <nav className="mt-3 flex-1 space-y-1 overflow-y-auto px-3 pb-4">
+      <nav className="mt-2 min-h-0 flex-1 space-y-1 overflow-y-auto px-2 pb-2">
         {/* New folder button / form */}
         {!creatingFolder ? (
           <button
@@ -498,10 +503,10 @@ export default function Sidebar({
               const isExpanded = expandedFolders.has(folder.id);
               return (
                 <div key={folder.id} className="pt-1">
-                  <div className="group flex items-center gap-1.5 px-2 py-1">
+                  <div className="chat-sidebar-row group flex min-h-9 items-center gap-1.5 pl-2 pr-1">
                     <button
                       onClick={() => toggleFolder(folder.id)}
-                      className="flex items-center gap-1.5 text-xs font-medium text-tertiary transition hover:text-secondary"
+                      className="flex min-h-9 min-w-0 flex-1 items-center gap-1.5 text-xs font-medium text-tertiary transition hover:text-secondary"
                     >
                       {isExpanded ? (
                         <ChevronDown className="h-3.5 w-3.5" />
@@ -519,7 +524,7 @@ export default function Sidebar({
                     </button>
                     <button
                       onClick={() => onDeleteFolder(folder.id)}
-                      className="ml-auto hidden rounded p-0.5 text-tertiary hover:text-danger group-hover:block"
+                      className="chat-sidebar-action ml-auto flex h-9 w-9 shrink-0 items-center justify-center rounded text-secondary hover:bg-hover hover:text-danger"
                       aria-label={t("chat.sidebar.deleteFolder")}
                     >
                       <Trash2 className="h-3 w-3" />
@@ -541,7 +546,7 @@ export default function Sidebar({
 
             {/* Unfiled conversations, grouped by recency */}
             {unfiled.length > 0 && (
-              <div className="space-y-3 pt-1">
+              <div className="space-y-1.5 pt-1">
                 {folders.length > 0 && (
                   <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-tertiary">
                     {t("chat.sidebar.unfiled")}
@@ -573,12 +578,12 @@ export default function Sidebar({
         )}
       </nav>
 
-      <div className="flex items-center gap-2 px-3 py-2 border-t border-line">
+      <div className="chat-sidebar-shortcuts flex shrink-0 flex-wrap items-center justify-between gap-1 border-t border-line px-2 py-1">
         {(isAdmin() || isAIAdmin() || isAnalyst()) && (
           isElectron() ? (
             <button
               onClick={() => openExternal(`${window.location.origin}/admin`)}
-              className="flex flex-1 items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-secondary transition hover:bg-hover hover:text-primary"
+              className="flex items-center gap-2 whitespace-nowrap rounded-lg px-2 py-2 text-xs text-secondary transition hover:bg-hover hover:text-primary"
             >
               <Settings className="h-4 w-4 text-tertiary" />
               {t("chat.sidebar.adminPanel")}
@@ -586,7 +591,7 @@ export default function Sidebar({
           ) : (
             <Link
               to="/admin"
-              className="flex flex-1 items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-secondary transition hover:bg-hover hover:text-primary"
+              className="flex items-center gap-2 whitespace-nowrap rounded-lg px-2 py-2 text-xs text-secondary transition hover:bg-hover hover:text-primary"
             >
               <Settings className="h-4 w-4 text-tertiary" />
               {t("chat.sidebar.adminPanel")}
@@ -595,7 +600,7 @@ export default function Sidebar({
         )}
         <Link
           to="/docs/user/getting-started"
-          className="flex flex-1 items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-secondary transition hover:bg-hover hover:text-primary"
+          className="flex items-center gap-2 whitespace-nowrap rounded-lg px-2 py-2 text-xs text-secondary transition hover:bg-hover hover:text-primary"
         >
           <HelpCircle className="h-4 w-4 text-tertiary" />
           {t("chat.sidebar.help")}

@@ -10,7 +10,7 @@ interface StatCardProps {
 
 export default function StatCard({ label, value, hint, accent = false, className }: StatCardProps) {
   return (
-    <div className={cn("px-4 py-3", className)}>
+    <div className={cn("min-w-0 break-words px-4 py-3", className)}>
       <p className="eyebrow">{label}</p>
       <p className={cn("mt-1 text-2xl font-extrabold tracking-tight tabular-nums", accent ? "text-brand" : "text-primary")}>
         {value}

@@ -126,7 +126,7 @@ export default function AdminSkills() {
                 )}
               </div>
               <p className="text-sm text-tertiary line-clamp-2">{skill.description}</p>
-              <div className="flex items-center gap-1 mt-3 opacity-0 group-hover:opacity-100 transition">
+              <div className="flex items-center gap-1 mt-3 opacity-100 transition">
                 <span className="text-[10px] text-tertiary flex items-center gap-1">
                   <Eye className="h-3 w-3" /> {t("skills.clickToView")}
                 </span>

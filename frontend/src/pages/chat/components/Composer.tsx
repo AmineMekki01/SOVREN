@@ -96,7 +96,7 @@ export default function Composer({
   }, [mentionQuery]);
 
   useEffect(() => {
-    textareaRef.current?.focus();
+    if (!window.matchMedia?.("(pointer: coarse)").matches) textareaRef.current?.focus();
   }, [focusKey]);
 
   // Keyboard shortcut: '/' focuses composer
@@ -381,17 +381,17 @@ export default function Composer({
       }
     }
 
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !window.matchMedia?.("(pointer: coarse)").matches) {
       e.preventDefault();
       void submit();
     }
   }
 
   return (
-    <div className="border-t border-line bg-app-surface px-5 py-4 sm:px-8">
+    <div data-testid="chat-composer" className="chat-composer shrink-0 border-t border-line bg-app-surface px-2 py-2 sm:px-8 sm:py-4">
       <div className="relative mx-auto max-w-[940px]">
         {mentionQuery !== null && suggestions.length > 0 && (
-          <div className="absolute bottom-full left-0 mb-2 w-72 overflow-hidden rounded-xl border border-line bg-popover shadow-2xl">
+          <div className="absolute bottom-full left-0 mb-2 max-h-[40dvh] w-72 max-w-full overflow-y-auto rounded-xl border border-line bg-popover shadow-2xl">
             {suggestions.map((a, i) => (
               <button
                 key={a.slug}
@@ -455,7 +455,7 @@ export default function Composer({
                   ) : (
                     <Loader2 className="h-3 w-3 animate-spin text-tertiary" />
                   )}
-                  {item.file.name}
+                  <span className="max-w-[120px] truncate sm:max-w-[240px]">{item.file.name}</span>
                   {item.status === "processing" && (
                     <span className="text-tertiary">{t("chat.composer.processing")}</span>
                   )}
@@ -485,7 +485,7 @@ export default function Composer({
             </div>
           )}
 
-          <div className="flex items-end gap-2 px-3 py-2.5">
+          <div className="flex flex-wrap items-end gap-2 px-3 py-2.5 sm:flex-nowrap">
             {canUpload && (
               <>
                 <input
@@ -511,6 +511,7 @@ export default function Composer({
             <textarea
               ref={textareaRef}
               rows={1}
+              enterKeyHint="enter"
               value={value}
               onChange={handleChange}
               onKeyDown={handleKeyDown}
@@ -522,7 +523,7 @@ export default function Composer({
                     ? t("chat.composer.clarificationPlaceholder")
                     : t("chat.composer.messagePlaceholder")
               }
-              className="max-h-40 min-h-[24px] flex-1 resize-none bg-transparent text-sm leading-6 outline-none placeholder:text-tertiary disabled:opacity-50"
+              className="order-first max-h-[min(10rem,30dvh)] min-h-[24px] min-w-0 w-full basis-full resize-none bg-transparent text-base leading-6 sm:order-none sm:w-auto sm:basis-auto sm:flex-1 sm:text-sm outline-none placeholder:text-tertiary disabled:opacity-50"
               style={{ height: "auto" }}
               onInput={(e) => {
                 const el = e.currentTarget;
@@ -537,7 +538,7 @@ export default function Composer({
                 requestAnimationFrame(() => textareaRef.current?.focus());
               }}
               disabled={disabled || awaitingPendingQuestion}
-              className="flex h-8 w-8 shrink-0 items-center justify-center text-secondary transition hover:bg-hover hover:text-primary disabled:opacity-40"
+              className="ml-auto flex h-8 w-8 shrink-0 items-center justify-center text-secondary transition hover:bg-hover hover:text-primary disabled:opacity-40 sm:ml-0"
               aria-label={t("chat.composer.callAgent")}
               title={t("chat.composer.callAgent")}
             >
@@ -581,8 +582,8 @@ export default function Composer({
             {t("chat.composer.attachmentsNeedMessage")}
           </p>
         ) : null}
-        <div className="mt-2 flex items-center justify-between px-1">
-          <p className="text-[11px] text-tertiary">
+        <div className="mt-2 flex items-center justify-end px-1 sm:justify-between">
+          <p className="hidden text-[11px] text-tertiary sm:block">
             {t("chat.composer.pressToFocus")} <kbd className="rounded-md border border-line bg-card px-1.5 py-0.5 font-mono text-[10px] text-tertiary">/</kbd> {t("chat.composer.toFocus")} · <kbd className="rounded-md border border-line bg-card px-1.5 py-0.5 font-mono text-[10px] text-tertiary">Enter</kbd> {t("chat.composer.toSend")}
           </p>
           <span className={`text-[11px] font-mono tabular-nums transition ${
@@ -591,7 +592,7 @@ export default function Composer({
             {value.length.toLocaleString()}
           </span>
         </div>
-        <p className="mt-1 text-center text-[11px] text-tertiary">
+        <p className="hidden mt-1 text-center text-[11px] text-tertiary sm:block">
           {t("chat.composer.disclaimer")}
         </p>
       </div>

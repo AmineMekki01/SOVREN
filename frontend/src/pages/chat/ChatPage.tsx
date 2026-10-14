@@ -1,3 +1,5 @@
+import ResponsiveNavigation, { NavigationTrigger, useNavigationDrawer } from "@/components/ui/ResponsiveNavigation";
+import { useWorkspaceViewport } from "@/hooks/useWorkspaceViewport";
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -63,6 +65,8 @@ export default function ChatPage() {
   const { conversationId: urlConversationId } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
+  const navigation = useNavigationDrawer(location.pathname);
+  const viewportRef = useWorkspaceViewport();
   const presetRef = useRef(
     (location.state as { presetAgentSlug?: string; presetTestDraft?: boolean } | null) ?? null
   );
@@ -755,20 +759,22 @@ export default function ChatPage() {
   const noAgents = agents.length === 0;
 
   return (
-    <div className="flex h-screen overflow-hidden">
+    <div ref={viewportRef} className="workspace-viewport flex overflow-hidden">
+      <ResponsiveNavigation id="chat-navigation" label={t("navigation.chat")} open={navigation.open} desktop={navigation.desktop} onClose={() => navigation.setOpen(false)} className="lg:w-[260px]">
       <Sidebar
         conversations={conversations}
         folders={folders}
         agents={agents}
         activeId={activeId}
         onSelect={(id) => {
+          navigation.setOpen(false);
           // A sidebar click is a fresh user intent: retry even if this id
           setResolution(null);
           suppressParamRef.current = urlConversationId ?? null;
           void openConversation(id);
           navigate(`/${id}`);
         }}
-        onNew={newChat}
+        onNew={() => { navigation.setOpen(false); newChat(); }}
         onDelete={handleDelete}
         onCreateFolder={handleCreateFolder}
         onDeleteFolder={handleDeleteFolder}
@@ -777,7 +783,9 @@ export default function ChatPage() {
         onSearch={(q, agentSlug) => api.searchConversations(q, agentSlug)}
       />
 
-      <main className="flex min-w-0 flex-1 flex-col bg-app-surface">
+      </ResponsiveNavigation>
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-app-surface">
+        {noAgents && <div className="shrink-0 border-b border-line px-2 lg:hidden"><NavigationTrigger id="chat-navigation" open={navigation.open} onClick={() => navigation.setOpen(true)} /></div>}
         {noAgents ? (
           <div className="flex flex-1 items-center justify-center px-4 text-center">
             <div>
@@ -790,14 +798,15 @@ export default function ChatPage() {
         ) : (
           <>
             <header
-              className={`flex items-center justify-between px-5 py-3 z-10 transition-colors ${
+              className={`chat-header relative z-10 flex shrink-0 flex-wrap items-center gap-2 px-2 py-2 transition-colors sm:px-5 sm:py-3 ${
                 testDraft
                   ? "border-b-2 border-accent-gold/30 bg-accent-gold-soft"
                   : "border-b border-line bg-card"
               }`}
             >
               {/* Left: Agent + Mode */}
-              <div className="flex shrink-0 items-center gap-2.5">
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 lg:flex-none">
+                <NavigationTrigger id="chat-navigation" open={navigation.open} onClick={() => navigation.setOpen(true)} />
                 <AgentSwitcher
                   agents={agents}
                   selected={selectedAgent}
@@ -809,12 +818,13 @@ export default function ChatPage() {
                     }
                   }}
                 />
-                <div className="h-4 w-px bg-line" />
+                <div className="hidden h-4 w-px bg-line lg:block" />
                 <ModeSelector selected={mode} onSelect={setMode} />
                 {agents.find((a) => a.slug === selectedAgent)?.memory_enabled && (
                   <button
                     onClick={() => setShowMemoryPanel(true)}
                     title={t("chat.page.memoryTooltip")}
+                    aria-label={t("chat.page.memoryTooltip")}
                     className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-secondary transition hover:border-brand/40 hover:bg-hover hover:text-primary shrink-0"
                   >
                     <Brain className="h-3.5 w-3.5 text-brand" />
@@ -824,7 +834,7 @@ export default function ChatPage() {
               </div>
 
               {/* Center: Conversation title */}
-              <div className="flex min-w-0 flex-1 justify-center px-4">
+              <div className="order-last flex w-full min-w-0 justify-start px-2 lg:order-none lg:w-auto lg:flex-1 lg:justify-center lg:px-4">
                 <div className="flex min-w-0 items-center gap-2">
                   <div className={`h-1.5 w-1.5 shrink-0 rounded-full ${activeId ? "bg-success" : "bg-tertiary"}`} />
                   <h1 className="min-w-0 truncate text-sm font-medium text-secondary">
@@ -836,13 +846,14 @@ export default function ChatPage() {
               </div>
 
               {/* Right: Admin controls + Streaming */}
-              <div className="flex shrink-0 items-center gap-3">
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
                 {(isAdmin() || isAIAdmin()) && (
                   <div className="group relative shrink-0">
                     <button
                       onClick={() => setTestDraft((v) => !v)}
                       disabled={selectedIsDeepResearch}
                       aria-pressed={testDraft}
+                      aria-label={t("chat.page.testDraft")}
                       className={`flex h-7 w-7 items-center justify-center rounded-lg transition ${
                         testDraft
                           ? "bg-accent-gold-soft text-accent-gold"
@@ -851,7 +862,7 @@ export default function ChatPage() {
                     >
                       <FlaskConical className="h-3.5 w-3.5" />
                     </button>
-                    <div className="pointer-events-none absolute right-0 top-full z-20 mt-1.5 whitespace-nowrap rounded-lg border border-line bg-popover px-2 py-1 text-xs text-secondary opacity-0 shadow-lg transition-opacity duration-100 group-hover:opacity-100">
+                    <div className="pointer-events-none absolute right-0 top-full z-20 mt-1.5 max-w-[calc(100vw-2rem)] rounded-lg border border-line bg-popover px-2 py-1 text-xs text-secondary opacity-0 shadow-lg transition-opacity duration-100 group-hover:opacity-100 group-focus-within:opacity-100">
                       {selectedIsDeepResearch ? t("chat.page.testDraftUnavailableDeepResearch") : t("chat.page.testDraft")}
                     </div>
                   </div>
@@ -862,7 +873,7 @@ export default function ChatPage() {
                       <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand opacity-75" />
                       <span className="relative inline-flex h-2 w-2 rounded-full bg-brand" />
                     </span>
-                    <span className="text-xs font-medium text-brand">{t("chat.page.agentResponding")}</span>
+                    <span className="hidden text-xs font-medium text-brand sm:inline">{t("chat.page.agentResponding")}</span>
                   </div>
                 )}
               </div>
@@ -953,13 +964,13 @@ export default function ChatPage() {
                     </p>
 
                     {activeAgent && (
-                      <div className="mt-6 grid grid-cols-2 divide-x divide-line border-y border-line">
-                        <div className="py-4 pr-4">
+                      <div className="mt-6 grid grid-cols-1 divide-y divide-line border-y border-line sm:grid-cols-2 sm:divide-x sm:divide-y-0">
+                        <div className="py-4 sm:pr-4">
                           <p className="eyebrow">{t("chat.page.whatItCanDo")}</p>
                           <p className="mt-1 text-lg font-extrabold tracking-tight text-primary">{capability.label}</p>
                           <p className="mt-0.5 text-xs text-tertiary">{capability.hint}</p>
                         </div>
-                        <div className="py-4 pl-4">
+                        <div className="py-4 sm:pl-4">
                           <p className="eyebrow">{t("chat.page.memory")}</p>
                           <p className="mt-1 text-lg font-extrabold tracking-tight text-primary">
                             {memoryOn ? t("chat.page.memoryOnHint") : t("chat.page.memoryOffHint")}
@@ -1016,11 +1027,13 @@ export default function ChatPage() {
       </main>
 
       {showMemoryPanel && (
+        <ResponsiveNavigation id="memory-navigation" label={t("chat.page.memory")} open desktop={navigation.desktop} side="right" onClose={() => setShowMemoryPanel(false)} className="lg:w-[300px]">
         <MemoryPanel
           agentSlug={selectedAgent}
           agentName={agents.find((a) => a.slug === selectedAgent)?.name ?? selectedAgent}
           onClose={() => setShowMemoryPanel(false)}
         />
+        </ResponsiveNavigation>
       )}
     </div>
   );

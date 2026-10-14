@@ -23,7 +23,7 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
 
   return (
     <div className="max-w-[720px] space-y-4">
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="rounded-[14px] border border-line bg-card p-4">
           <Field label={t("overviewTab.name")}>
             <Input
@@ -76,7 +76,7 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
         </Field>
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="rounded-[14px] border border-line bg-card p-4">
           <p className="eyebrow">{t("overviewTab.owner")}</p>
           <p className="mt-1 text-sm text-primary">
@@ -186,7 +186,7 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
             <Field label={t("overviewTab.maxResearchIterations")}>
               <Input
                 type="number"
@@ -231,7 +231,7 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
             </Field>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label={t("overviewTab.clarificationModel")}>
               <Select
                 value={selected.research_config.clarification_model}
@@ -389,7 +389,7 @@ function LegalConfigSection({ selected, setSelected }: LegalConfigSectionProps) 
     return (
       <Field label={label}>
         <p className="mb-2 text-[11px] text-tertiary">{hint}</p>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <label className={`flex items-center gap-1.5 border border-line bg-canvas px-3 py-1.5 text-xs font-medium text-primary transition hover:bg-hover ${isUploading ? "opacity-50" : "cursor-pointer"}`}>
             <FileText className="h-3.5 w-3.5" />
             {isUploading

@@ -6,6 +6,8 @@ import remarkGfm from "remark-gfm";
 import { ArrowLeft, BookOpen, Search } from "lucide-react";
 import AccountMenu from "@/components/AccountMenu";
 import Input from "@/components/ui/Input";
+import ResponsiveNavigation, { NavigationTrigger, useNavigationDrawer } from "@/components/ui/ResponsiveNavigation";
+import { useWorkspaceViewport } from "@/hooks/useWorkspaceViewport";
 import { useAuth } from "@/stores/auth";
 import { type DocArticle, type DocLocale, type DocSection, docsForSection } from "./docsContent";
 
@@ -128,6 +130,8 @@ export default function DocsPage() {
   const { user, isAdmin, isAIAdmin, isAnalyst } = useAuth();
   const { section, slug } = useParams<{ section: string; slug: string }>();
   const [query, setQuery] = useState("");
+  const navigation = useNavigationDrawer(`${section}/${slug}`);
+  const viewportRef = useWorkspaceViewport();
 
   const locale: DocLocale = i18n.language?.startsWith("fr") ? "fr" : "en";
   const canSeeAdminConsole = isAdmin() || isAIAdmin() || isAnalyst();
@@ -148,10 +152,12 @@ export default function DocsPage() {
   if (!doc) return <Navigate to="/" replace />;
 
   return (
-    <div className="mx-auto flex max-w-6xl gap-8 px-6 py-8">
-      <aside className="w-56 shrink-0">
-        <div className="mb-4 flex items-center justify-between gap-3 text-sm">
-          <div className="flex items-center gap-3 min-w-0">
+    <div ref={viewportRef} className="workspace-viewport flex min-w-0 overflow-hidden bg-canvas">
+      <ResponsiveNavigation id="docs-navigation" label={t("docs.title")} desktop={navigation.desktop}
+        open={navigation.open} onClose={() => navigation.setOpen(false)} className="lg:w-72">
+      <div className="min-h-0 overflow-y-auto p-4">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 text-sm">
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
             {canSeeAdminConsole && (
               <>
                 <Link to="/admin" className="flex items-center gap-1.5 text-secondary hover:text-primary">
@@ -186,15 +192,24 @@ export default function DocsPage() {
           <SectionGroup title={t("docs.userGuide")} articles={userDocs} activeSection={doc.section} activeSlug={doc.slug} query={query} divider={adminDocs.length > 0} />
           {noMatches && <p className="px-2 text-xs text-tertiary">{t("docs.noResults")}</p>}
         </nav>
-      </aside>
+      </div>
+      </ResponsiveNavigation>
 
-      <article className="min-w-0 flex-1">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="flex shrink-0 items-center gap-2 border-b border-line bg-card px-2 pt-[env(safe-area-inset-top)] lg:hidden">
+          <NavigationTrigger id="docs-navigation" open={navigation.open} onClick={() => navigation.setOpen(true)} />
+          <span className="min-w-0 truncate text-sm font-semibold">{t("docs.title")}</span>
+        </header>
+      <main className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
+      <article className="mx-auto min-w-0 max-w-3xl px-4 py-6 sm:px-8 sm:py-8">
         <div className="prose-chat text-sm leading-relaxed text-primary">
           <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: DocLink, img: DocImage, p: DocParagraph }}>
             {doc.content}
           </ReactMarkdown>
         </div>
       </article>
+      </main>
+      </div>
     </div>
   );
 }

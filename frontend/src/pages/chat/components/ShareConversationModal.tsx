@@ -75,11 +75,11 @@ export default function ShareConversationModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      className="viewport-overlay fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
       onClick={onClose}
     >
-      <div
-        className="w-full max-w-md overflow-hidden rounded-2xl border border-line bg-card shadow-2xl"
+      <div role="dialog" aria-modal="true" aria-label={t("chat.share.title")}
+        className="viewport-dialog min-w-0 w-full max-w-md overflow-y-auto rounded-2xl border border-line bg-card shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-line px-4 py-3">

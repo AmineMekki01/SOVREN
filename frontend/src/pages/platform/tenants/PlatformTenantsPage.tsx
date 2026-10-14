@@ -70,13 +70,13 @@ export default function PlatformTenants() {
 
   return (
     <div>
-      <div className="mb-4 flex items-end gap-4">
+      <div className="mb-4 flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end">
         <div>
           <p className="eyebrow">{t("tenants.eyebrow")}</p>
           <h1 className="mt-0.5 text-3xl font-extrabold tracking-tight text-primary">{t("tenants.title")}</h1>
         </div>
-        <div className="ml-auto flex items-center gap-2">
-          <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={t("tenants.filterPlaceholder")} className="w-56" />
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 sm:ml-auto">
+          <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={t("tenants.filterPlaceholder")} className="min-w-0 w-full sm:w-56" />
           <Button variant="secondary" onClick={load} disabled={loading}>
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
             {t("tenants.refresh")}
@@ -85,7 +85,7 @@ export default function PlatformTenants() {
       </div>
 
       {rows.length > 0 && (
-        <div className="mb-6 grid grid-cols-3 divide-x divide-line border border-line">
+        <div className="mb-6 grid grid-cols-1 divide-y divide-line border border-line md:grid-cols-3 md:divide-x md:divide-y-0">
           <StatCard label={t("tenants.mrr")} value={eur(totals.mrr)} hint={t("tenants.mrrHint")} />
           <StatCard label={t("tenants.providerCost")} value={eur(totals.cogs)} hint={t("tenants.providerCostHint")} />
           <StatCard label={t("tenants.grossMargin")} value={eur(totals.margin)} hint={t("tenants.grossMarginHint")} accent />
@@ -103,7 +103,7 @@ export default function PlatformTenants() {
           <p className="mt-1 text-xs text-tertiary">{t("tenants.noTenantsHint")}</p>
         </div>
       ) : (
-        <Table>
+        <Table minWidth="56rem">
           <THead>
             <TH>{t("tenants.colTenant")}</TH><TH>{t("tenants.colPlan")}</TH><TH align="right">{t("tenants.colUsers")}</TH>
             <TH align="right">{t("tenants.colConversations")}</TH><TH align="right">{t("tenants.colMrr")}</TH><TH>{t("tenants.colStatus")}</TH><TH />

@@ -25,7 +25,7 @@ export default function Card({
   padding = "md",
 }: CardProps) {
   return (
-    <div className={cn("rounded-xl border border-line bg-card shadow-sm transition hover:border-secondary/40", padClasses[padding], className)}>
+    <div className={cn("min-w-0 rounded-xl border border-line bg-card shadow-sm transition hover:border-secondary/40", padClasses[padding], className)}>
       {(title || icon) && (
         <div className="mb-4 flex items-center justify-between">
           <div className="flex items-center gap-2.5">

@@ -156,6 +156,7 @@
     }
   },
   "detailPanel": {
+    "section": "Section de l’agent",
     "backToList": "Retour à la liste",
     "announcePromptTitle": "{{name}} déployé.",
     "announcePromptBody": "Le faire savoir à vos utilisateurs ?",

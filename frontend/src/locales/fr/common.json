@@ -1,5 +1,16 @@
 {
+  "table": {
+    "scrollLabel": "Tableau défilant — balayez ou utilisez les flèches pour voir toutes les colonnes"
+  },
+  "navigation": {
+    "openMenu": "Ouvrir le menu de navigation",
+    "closeMenu": "Fermer le menu de navigation",
+    "chat": "Conversations",
+    "admin": "Administration de l’espace de travail",
+    "platform": "Navigation de la plateforme"
+  },
   "actions": {
+    "close": "Fermer",
     "logout": "Déconnexion",
     "refresh": "Actualiser",
     "save": "Enregistrer",

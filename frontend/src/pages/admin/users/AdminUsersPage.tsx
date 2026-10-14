@@ -142,7 +142,7 @@ export default function AdminUsers() {
           </div>
         )}
         <form onSubmit={handleInvite} className="flex flex-wrap items-end gap-3">
-          <div className="min-w-[220px] flex-1">
+          <div className="min-w-0 basis-full sm:basis-56 sm:flex-1">
             <Field label={t("users.emailLabel")}>
               <Input
                 type="email"
@@ -212,18 +212,20 @@ export default function AdminUsers() {
                   : "success";
                 return (
                   <TRow key={u.id}>
-                    <TCell className="flex items-center gap-2.5 text-secondary">
+                    <TCell className="whitespace-nowrap text-secondary">
+                      <div className="flex items-center gap-2.5">
                         <span className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full bg-avatar-soft text-[9px] font-semibold text-brand">
                           {u.email.slice(0, 2).toUpperCase()}
                         </span>
                         <span>{u.email}</span>
-                      </TCell>
+                      </div>
+                    </TCell>
                     <TCell>
                       <Select
                         value={u.role}
                         disabled={isSelf || isSaving}
                         onChange={(e) => handleRoleChange(u, e.target.value as "user" | "admin" | "ai_admin" | "analyst")}
-                        className="h-8 w-auto text-xs"
+                        className="h-8 min-w-36 w-auto text-xs"
                       >
                         <option value="user">{t("users.roleUser")}</option>
                         <option value="admin">{t("users.roleAdmin")}</option>

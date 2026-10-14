@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import ChatPage from "./ChatPage";
@@ -115,6 +115,24 @@ function renderAt(path: string, state?: unknown) {
 }
 
 describe("ChatPage", () => {
+  it("preserves the composer and navigation search when a mobile drawer returns to desktop", async () => {
+    window.innerWidth = 320;
+    try {
+      const user = userEvent.setup();
+      renderAt("/");
+      const composer = await screen.findByPlaceholderText("chat.composer.messagePlaceholder");
+      await user.type(composer, "Keep my draft");
+      await user.click(screen.getByRole("button", { name: "navigation.openMenu" }));
+      expect(screen.getByRole("dialog", { name: "navigation.chat" })).toBeInTheDocument();
+      const search = screen.getByPlaceholderText("chat.sidebar.searchPlaceholder");
+      await user.type(search, "refund");
+      act(() => { window.innerWidth = 1280; fireEvent(window, new Event("resize")); });
+      expect(screen.queryByRole("dialog", { name: "navigation.chat" })).not.toBeInTheDocument();
+      expect(screen.getByPlaceholderText("chat.composer.messagePlaceholder")).toBe(composer);
+      expect(composer).toHaveValue("Keep my draft");
+      expect(search).toHaveValue("refund");
+    } finally { window.innerWidth = 1024; }
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     window.HTMLElement.prototype.scrollIntoView = vi.fn();
@@ -182,7 +200,7 @@ describe("ChatPage", () => {
     renderAt("/", { presetAgentSlug: "hr", presetTestDraft: true });
 
     expect(await screen.findByRole("button", { name: "HR" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "chat.page.testDraft" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("selecting a different agent via the switcher starts a new chat", async () => {

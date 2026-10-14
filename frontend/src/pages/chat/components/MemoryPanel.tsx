@@ -85,7 +85,7 @@ export default function MemoryPanel({ agentSlug, agentName, onClose }: MemoryPan
   };
 
   return (
-    <aside className="flex h-full w-[300px] shrink-0 flex-col border-l border-line bg-card">
+    <aside className="flex min-h-0 w-full flex-1 flex-col bg-card">
       <div className="flex items-start justify-between gap-2 border-b border-line px-4 py-3">
         <div>
           <p className="eyebrow text-brand">{t("chat.memoryPanel.eyebrow")}</p>

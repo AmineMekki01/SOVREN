@@ -53,13 +53,13 @@ export default function LoginPage() {
   }
 
   const field =
-    "w-full rounded-lg border border-line bg-hover py-2.5 pl-10 pr-3 text-sm text-primary outline-none transition focus:border-brand/50 focus:bg-card focus:ring-2 focus:ring-brand/10";
+    "min-w-0 w-full rounded-lg border border-line bg-hover py-2.5 pl-10 pr-3 text-base sm:text-sm text-primary outline-none transition focus:border-brand/50 focus:bg-card focus:ring-2 focus:ring-brand/10";
 
   return (
-    <div className="sov-page flex min-h-screen flex-col">
+    <div className="sov-page flex min-h-dvh min-w-0 flex-col">
       <MarketingNav />
 
-      <main className="flex flex-1 items-center justify-center px-5 py-10 sm:px-8 sm:py-16">
+      <main className="flex min-w-0 flex-1 items-center justify-center px-4 py-6 sm:px-8 sm:py-16">
         <div className="sov-reveal grid w-full max-w-4xl overflow-hidden rounded-2xl border border-line bg-card shadow-sm lg:grid-cols-[1fr_420px]">
           <section className="hidden flex-col justify-between bg-ink p-10 text-white lg:flex">
             <div>
@@ -89,7 +89,7 @@ export default function LoginPage() {
             </div>
           </section>
 
-          <section className="p-6 sm:p-10">
+          <section className="min-w-0 break-words p-5 sm:p-10">
             <div className="mb-8">
               <SovrenMark className="mb-5 h-9 w-9 lg:hidden" />
               <p className="eyebrow">{t({ fr: "Espace client", en: "Client workspace" })}</p>

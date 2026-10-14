@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Eye, History, RotateCcw, X } from "lucide-react";
 import type { AgentWorkflowVersion, AgentWorkflowVersionDetail } from "@/lib/api";
 import { formatDateTime } from "./agentUtils";
+import { Table } from "@/components/ui/Table";
 
 interface Props {
   versions: AgentWorkflowVersion[];
@@ -46,7 +47,7 @@ export default function WorkflowVersionsPanel({ versions, restoring, onClose, on
           </div>
         ) : (
           <div className="overflow-hidden rounded-lg border border-line">
-            <table className="min-w-full text-left text-sm">
+            <Table className="text-left">
               <thead className="bg-canvas text-xs uppercase tracking-wide text-tertiary">
                 <tr>
                   <th className="px-4 py-2 font-medium">{t("workflowVersionsPanel.colVersion")}</th>
@@ -94,7 +95,7 @@ export default function WorkflowVersionsPanel({ versions, restoring, onClose, on
                   </Fragment>
                 ))}
               </tbody>
-            </table>
+            </Table>
           </div>
         )}
       </div>

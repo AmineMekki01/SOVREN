@@ -1,5 +1,16 @@
 {
+  "table": {
+    "scrollLabel": "Scrollable table — swipe or use arrow keys to see all columns"
+  },
+  "navigation": {
+    "openMenu": "Open navigation menu",
+    "closeMenu": "Close navigation menu",
+    "chat": "Conversations",
+    "admin": "Workspace administration",
+    "platform": "Platform navigation"
+  },
   "actions": {
+    "close": "Close",
     "logout": "Log out",
     "refresh": "Refresh",
     "save": "Save",

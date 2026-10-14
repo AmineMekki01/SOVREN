@@ -137,6 +137,41 @@ html {
   font-family: var(--font-sans);
 }
 
+/* Authenticated workspaces follow browser chrome and the on-screen keyboard. */
+.workspace-viewport {
+  height: var(--workspace-height, 100dvh);
+  min-width: 0;
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+.chat-header { padding-top: max(0.5rem, env(safe-area-inset-top)); }
+.chat-composer { padding-bottom: max(0.5rem, env(safe-area-inset-bottom)); }
+.viewport-overlay { padding-top: max(0.75rem, env(safe-area-inset-top)); padding-bottom: max(0.75rem, env(safe-area-inset-bottom)); }
+.viewport-dialog { max-height: calc(var(--workspace-height, 100dvh) - max(0.75rem, env(safe-area-inset-top)) - max(0.75rem, env(safe-area-inset-bottom))); overflow-wrap: anywhere; }
+.workspace-viewport .viewport-overlay,
+.workspace-viewport > aside[aria-modal="true"] {
+  top: var(--workspace-top, 0px);
+  bottom: auto;
+  height: var(--workspace-height, 100dvh);
+}
+.workspace-viewport > aside[aria-modal="true"] { padding-bottom: env(safe-area-inset-bottom); }
+.prose-chat { min-width: 0; overflow-wrap: anywhere; }
+.prose-chat table { display: block; max-width: 100%; overflow-x: auto; }
+.table-scroll { -webkit-overflow-scrolling: touch; }
+@media (max-width: 1023px) {
+  .workspace-viewport { position: fixed; inset-inline: 0; top: var(--workspace-top, 0px); }
+}
+@media (max-width: 639px) {
+  .workspace-viewport :is(input, textarea, select),
+  .sov-page :is(input, textarea, select) { font-size: 16px; }
+}
+@media (pointer: coarse) {
+  .chat-composer button { min-width: 2.5rem; min-height: 2.5rem; }
+  .chat-sidebar-row > button,
+  .chat-sidebar-shortcuts > :is(a, button) { min-height: 44px; }
+  .chat-sidebar-action { min-width: 44px; min-height: 44px; }
+}
+
 /* ===== Marketing (public pages) =====
    Same warm-neutral source palette as the product surface (var() references,
    not a second hand-maintained hex set) — the marketing pages stay visually

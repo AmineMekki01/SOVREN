@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import MarketingLayout, { MarketingFooter, MarketingNav, Wordmark } from "./MarketingChrome";
 import { useLang } from "@/lib/i18n";
@@ -32,6 +33,7 @@ function makeUser(overrides: Partial<User> = {}): User {
 
 describe("MarketingChrome", () => {
   beforeEach(() => {
+    window.innerWidth = 1280;
     mockUseLang("en");
     useTheme.setState({ theme: "dark" });
     useAuth.setState({ user: null });
@@ -39,7 +41,34 @@ describe("MarketingChrome", () => {
 
   afterEach(() => {
     cleanup();
+    window.innerWidth = 1024;
     useAuth.setState({ user: null });
+  });
+
+  it.each([320, 375])("keeps sign-in visible and exposes public navigation in a drawer at %i pixels", async (width) => {
+    window.innerWidth = width;
+    const user = userEvent.setup();
+    render(<MemoryRouter><MarketingNav /></MemoryRouter>);
+    expect(screen.getByRole("link", { name: "Sign in" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Our position" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "navigation.openMenu" }));
+    const drawer = screen.getByRole("dialog", { name: "Navigation" });
+    expect(within(drawer).getByRole("button", { name: "en" })).toBeVisible();
+    await user.click(within(drawer).getByRole("link", { name: "Our position" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    act(() => { window.innerWidth = 1280; fireEvent(window, new Event("resize")); });
+    expect(screen.getByRole("link", { name: "Pricing" })).toBeVisible();
+  });
+
+  it("exposes French navigation and sign-in on a narrow viewport", async () => {
+    window.innerWidth = 320;
+    mockUseLang("fr");
+    const user = userEvent.setup();
+    render(<MemoryRouter><MarketingNav /></MemoryRouter>);
+    expect(screen.getByRole("link", { name: "Se connecter" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "navigation.openMenu" }));
+    expect(screen.getByRole("link", { name: "Notre position" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "fr" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("Wordmark links home and shows the tagline unless compact", () => {

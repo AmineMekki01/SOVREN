@@ -750,7 +750,7 @@ export default function MessageList({
 
   if (messages.length === 0) {
     return (
-      <div className="flex-1 overflow-y-auto">
+      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
         <div className="mx-auto max-w-[940px] px-5 py-8 sm:px-8">{emptyState}</div>
       </div>
     );
@@ -793,7 +793,7 @@ export default function MessageList({
   }
 
   return (
-    <div className="flex-1 overflow-y-auto">
+    <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
       <div className="mx-auto max-w-[940px] space-y-7 px-5 py-8 sm:px-8">
         {sharedByMe && (
           <div className="flex items-center gap-2 rounded-xl border border-brand/20 bg-brand-soft px-3 py-2 text-xs text-secondary">
@@ -839,7 +839,7 @@ export default function MessageList({
                     {!m.streaming && canEdit && onEditMessage && editingId !== m.id && (
                       <button
                         onClick={() => startEdit(m)}
-                        className="p-0.5 text-tertiary opacity-0 transition group-hover:opacity-100 hover:bg-hover hover:text-secondary"
+                        className="flex h-9 w-9 shrink-0 items-center justify-center text-secondary transition hover:bg-hover hover:text-primary"
                         title={t("chat.messages.editMessage")}
                       >
                         <Pencil className="h-3.5 w-3.5" />

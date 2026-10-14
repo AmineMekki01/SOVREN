@@ -58,8 +58,8 @@ export default function AccountSettingsModal({ onClose, onDataCleared }: Account
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
-      <div className="w-full max-w-md rounded-2xl border border-line/60 bg-card p-5 shadow-xl">
+    <div className="viewport-overlay fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
+      <div role="dialog" aria-modal="true" aria-label={t("accountSettings.title")} className="w-full max-w-md rounded-2xl border border-line/60 bg-card p-5 shadow-xl viewport-dialog min-w-0 overflow-y-auto">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-sm font-semibold text-primary">{t("accountSettings.title")}</h2>
           <button onClick={onClose} className="rounded-lg p-1 text-tertiary hover:bg-hover hover:text-primary">

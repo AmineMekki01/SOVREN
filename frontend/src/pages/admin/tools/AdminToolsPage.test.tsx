@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import AdminToolsPage from "./AdminToolsPage";
@@ -54,11 +54,26 @@ function makeTool(overrides: Partial<ToolDefinition> = {}): ToolDefinition {
 }
 
 describe("AdminToolsPage", () => {
+  afterEach(() => { window.innerWidth = 1024; });
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(api.listToolDefinitions).mockResolvedValue([]);
     vi.mocked(api.listRegisteredToolHandlers).mockResolvedValue(handlers);
     vi.mocked(api.listConnectors).mockResolvedValue([]);
+  });
+
+  it("keeps long imported tool metadata and its editor reachable on mobile", async () => {
+    window.innerWidth = 320;
+    const name = "get_resource_info_with_an_exceptionally_long_remote_name";
+    const tool = makeTool({ name, slug: `mcp-datagouv-public-${name}-aff63570`, category: "MCP" });
+    vi.mocked(api.listToolDefinitions).mockResolvedValue([tool]);
+    const user = userEvent.setup();
+    render(<AdminToolsPage />);
+    expect(await screen.findByRole("heading", { name })).toBeVisible();
+    expect(screen.getByText(new RegExp(tool.slug))).toBeVisible();
+    await user.click(screen.getByTitle("tools.edit"));
+    expect(screen.getByDisplayValue(name)).toBeVisible();
+    expect(screen.getByRole("button", { name: "tools.updateTool" })).toBeVisible();
   });
 
   it("loads tools and filters them by search text", async () => {

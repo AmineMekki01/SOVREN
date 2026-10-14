@@ -4,6 +4,7 @@ import { BarChart3, Coins, Cpu, Building2, RefreshCw, AlertTriangle, X } from "l
 import { api, type PlatformUsageSummary, type PlatformUsageTimeseriesPoint } from "@/lib/api";
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
 import UsageBarChart from "./UsageBarChart";
+import { Table } from "@/components/ui/Table";
 
 function formatTokens(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
@@ -136,7 +137,7 @@ export default function PlatformUsage() {
       )}
 
       {summary && (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <SummaryCard
             icon={BarChart3}
             label={t("usage.totalTokens")}
@@ -194,7 +195,7 @@ export default function PlatformUsage() {
         </div>
         {summary && summary.by_tenant.length > 0 ? (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <Table>
               <thead>
                 <tr className="text-left text-xs text-tertiary border-b border-line/60">
                   <th className="pb-2 pr-4 font-medium">{t("usage.colTenant")}</th>
@@ -226,7 +227,7 @@ export default function PlatformUsage() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </Table>
           </div>
         ) : (
           <p className="text-sm text-tertiary py-8 text-center">{t("usage.noDataForPeriod")}</p>
@@ -240,7 +241,7 @@ export default function PlatformUsage() {
         </div>
         {summary && summary.by_provider.length > 0 ? (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <Table>
               <thead>
                 <tr className="text-left text-xs text-tertiary border-b border-line/60">
                   <th className="pb-2 pr-4 font-medium">{t("usage.colProviderOperation")}</th>
@@ -265,7 +266,7 @@ export default function PlatformUsage() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </Table>
           </div>
         ) : (
           <p className="text-sm text-tertiary py-8 text-center">{t("usage.noDataForPeriod")}</p>

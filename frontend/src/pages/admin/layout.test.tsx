@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import AdminLayout from "./layout";
 import { useAuth } from "@/stores/auth";
@@ -36,7 +37,22 @@ function renderLayout(initialPath: string) {
 
 describe("AdminLayout", () => {
   beforeEach(() => {
+    window.innerWidth = 1024;
     useAuth.setState({ user: makeUser(), token: "t", loading: false });
+  });
+  afterEach(() => { window.innerWidth = 1024; });
+
+  it("navigates from the mobile drawer at 320 pixels and dismisses it after selecting a page", async () => {
+    window.innerWidth = 320;
+    const user = userEvent.setup();
+    renderLayout("/admin/agents/hr/overview");
+    expect(screen.getByText("Agent Detail Content")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "adminNav.users" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "navigation.openMenu" }));
+    expect(screen.getByRole("dialog", { name: "navigation.admin" })).toBeInTheDocument();
+    await user.click(screen.getByRole("link", { name: "adminNav.users" }));
+    expect(screen.getByText("Users Content")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "navigation.admin" })).not.toBeInTheDocument();
   });
 
   it("redirects to / when the user is neither admin nor ai_admin", () => {

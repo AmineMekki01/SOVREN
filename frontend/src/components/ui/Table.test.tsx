@@ -1,8 +1,22 @@
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { Table, THead, TH, TRow, TCell } from "./Table";
 
 describe("Table", () => {
+  it("provides a keyboard-focusable local scroll region without losing table semantics", async () => {
+    render(<Table><THead><TH>Email</TH><TH>Role</TH></THead><tbody><TRow>
+      <TCell>averylongemail@example.com</TCell><TCell><button>Edit role</button></TCell>
+    </TRow></tbody></Table>);
+    const scroll = screen.getByRole("region", { name: "table.scrollLabel" });
+    expect(screen.getByRole("table").parentElement).toBe(scroll);
+    expect(scroll).toHaveClass("overflow-x-auto", "max-w-full");
+    const user = userEvent.setup();
+    await user.tab();
+    expect(scroll).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Edit role" })).toHaveFocus();
+  });
   it("renders headers and row cells", () => {
     render(
       <Table>

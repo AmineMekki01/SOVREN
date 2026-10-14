@@ -567,7 +567,7 @@ export default function AdminAgents() {
   const draftCount = agents.filter((a) => hasDraftChanges(a)).length;
 
   return (
-    <div className="flex flex-col h-[calc(100vh-4rem)]">
+    <div className="flex min-h-[calc(100dvh-9rem)] min-w-0 flex-col lg:h-[calc(100dvh-4rem)]">
       {!selected && (
         <AdminPageHeader
           eyebrow={t("page.eyebrow")}

@@ -1,3 +1,4 @@
+import ViewportPopover from "./ui/ViewportPopover";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
@@ -35,6 +36,7 @@ export default function AccountMenu({ variant = "brand", compact = false }: Acco
   const [menuOpen, setMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const colors = VARIANTS[variant];
 
   useEffect(() => {
@@ -50,6 +52,9 @@ export default function AccountMenu({ variant = "brand", compact = false }: Acco
   return (
     <div ref={menuRef} className={compact ? "relative" : "relative border-t border-line"}>
       <button
+        ref={triggerRef}
+        aria-expanded={menuOpen}
+        aria-label={t("accountSettings.title")}
         onClick={() => setMenuOpen((v) => !v)}
         className={
           compact
@@ -68,12 +73,7 @@ export default function AccountMenu({ variant = "brand", compact = false }: Acco
         )}
       </button>
       {menuOpen && (
-        <div
-          className={
-            "animate-scale-in absolute z-50 overflow-hidden rounded-xl border border-line bg-popover py-1 shadow-lg " +
-            (compact ? "right-0 top-full mt-1 w-48" : "bottom-full left-2 right-2 mb-1")
-          }
-        >
+        <ViewportPopover anchorRef={triggerRef} width={240} preferAbove={!compact} className="rounded-xl border border-line bg-popover py-1 shadow-lg">
           <button
             onClick={() => {
               toggleTheme();
@@ -118,7 +118,7 @@ export default function AccountMenu({ variant = "brand", compact = false }: Acco
             <LogOut className="h-3.5 w-3.5" />
             {t("actions.logout")}
           </button>
-        </div>
+        </ViewportPopover>
       )}
       {settingsOpen && (
         <AccountSettingsModal

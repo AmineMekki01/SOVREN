@@ -165,7 +165,7 @@ export default function AgentListTable({
                         e.stopPropagation();
                         onDelete(a.slug);
                       }}
-                      className="p-1.5 text-tertiary opacity-0 transition hover:bg-danger-soft hover:text-danger group-hover:opacity-100"
+                      className="p-1.5 text-secondary transition hover:bg-danger-soft hover:text-danger"
                       title={t("listTable.deleteAgent")}
                     >
                       <Trash2 className="h-3.5 w-3.5" />

@@ -402,18 +402,18 @@ export default function AdminToolsPage() {
       ) : (
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
           {visibleTools.map((tool) => (
-            <div key={tool.id} className="group rounded-[14px] border border-line bg-card p-4 shadow-sm">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
+            <div key={tool.id} className="group min-w-0 rounded-[14px] border border-line bg-card p-4 shadow-sm">
+              <div className="flex min-w-0 flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
+                <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                  <div className="flex flex-wrap items-center gap-2">
                     {(() => { const Icon = handlerIcon(tool.handler_key); return <Icon className="h-4 w-4 shrink-0 text-brand" />; })()}
-                    <h2 className="truncate font-medium text-primary">{tool.name}</h2>
+                    <h2 className="min-w-0 max-w-full font-medium text-primary">{tool.name}</h2>
                     <span className="shrink-0 rounded-md border border-line bg-hover px-1.5 py-0.5 text-[10px] text-tertiary">{tool.category}</span>
                   </div>
                   <p className="mt-2 text-sm leading-relaxed text-secondary">{tool.description}</p>
                   <p className="mt-2 font-mono text-[11px] text-tertiary">{tool.slug} · {tool.read_only ? t("tools.readOnly") : t("tools.writesData")}</p>
                 </div>
-                <div className="flex shrink-0 gap-1 opacity-0 transition group-hover:opacity-100">
+                <div className="flex shrink-0 flex-wrap gap-1 self-end opacity-100 transition xl:self-start">
                   <button type="button" onClick={() => openEdit(tool)} className="rounded p-2 text-tertiary hover:bg-hover hover:text-primary" title={t("tools.edit")}><Pencil className="h-4 w-4" /></button>
                   <button type="button" onClick={() => remove(tool)} className="rounded p-2 text-tertiary hover:bg-danger-soft hover:text-danger" title={t("tools.delete")}><Trash2 className="h-4 w-4" /></button>
                 </div>

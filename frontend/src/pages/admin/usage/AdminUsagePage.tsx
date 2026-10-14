@@ -482,7 +482,7 @@ export default function AdminUsage() {
           </p>
         ) : (
           <div className="overflow-x-auto">
-            <Table>
+            <Table minWidth="48rem">
               <THead>
                 <TH>{t("usage.colTime")}</TH>
                 <TH>{t("usage.colUser")}</TH>
@@ -494,8 +494,8 @@ export default function AdminUsage() {
               <tbody>
                 {recent.map((r) => (
                   <TRow key={r.id} className="hover:bg-hover">
-                    <TCell className="text-xs text-secondary">{formatDate(r.created_at)}</TCell>
-                    <TCell className="text-xs text-secondary">{r.user_email || `${r.actor_type}${r.actor_id ? ` (${r.actor_id.slice(0, 8)})` : ""}`}</TCell>
+                    <TCell className="whitespace-nowrap text-xs text-secondary">{formatDate(r.created_at)}</TCell>
+                    <TCell className="whitespace-nowrap text-xs text-secondary">{r.user_email || `${r.actor_type}${r.actor_id ? ` (${r.actor_id.slice(0, 8)})` : ""}`}</TCell>
                     <TCell className="text-secondary">{r.agent_slug}</TCell>
                     <TCell className="text-xs text-secondary">
                       {r.models.length > 1 ? (

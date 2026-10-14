@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import DocsPage from "./DocsPage";
@@ -30,7 +30,26 @@ function renderAt(path: string, role: User["role"] = "admin") {
 
 describe("DocsPage", () => {
   afterEach(() => {
+    window.innerWidth = 1024;
     useAuth.setState({ user: null, token: null, loading: false });
+  });
+
+  it("keeps the article separate from mobile navigation and preserves search through resizing", async () => {
+    window.innerWidth = 320;
+    const user = userEvent.setup();
+    renderAt("/docs/admin/secrets");
+    expect(screen.getByRole("heading", { name: "Secrets", level: 1 })).toBeVisible();
+    expect(screen.queryByPlaceholderText("docs.searchPlaceholder")).not.toBeVisible();
+    await user.click(screen.getByRole("button", { name: "navigation.openMenu" }));
+    const drawer = screen.getByRole("dialog", { name: "docs.title" });
+    await user.type(within(drawer).getByPlaceholderText("docs.searchPlaceholder"), "connector");
+    act(() => { window.innerWidth = 1280; fireEvent(window, new Event("resize")); });
+    expect(screen.getByPlaceholderText("docs.searchPlaceholder")).toHaveValue("connector");
+    act(() => { window.innerWidth = 320; fireEvent(window, new Event("resize")); });
+    await user.click(screen.getByRole("button", { name: "navigation.openMenu" }));
+    await user.click(screen.getByRole("link", { name: "Connectors" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Connectors", level: 1 })).toBeVisible();
   });
 
   it("renders the requested admin article's content", async () => {

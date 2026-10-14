@@ -93,6 +93,17 @@ function renderSidebar(props: Partial<ReturnType<typeof baseProps>> = {}) {
 }
 
 describe("Sidebar", () => {
+  it("offers keyboard-selectable conversations and a visible options action without hover", async () => {
+    const user = userEvent.setup();
+    const props = baseProps();
+    renderSidebar({ ...props, conversations: [makeConversation()] });
+    const conversation = screen.getByRole("button", { name: "Refund policy question" });
+    conversation.focus();
+    await user.keyboard("{Enter}");
+    expect(props.onSelect).toHaveBeenCalledWith("conv-1");
+    await user.click(screen.getByRole("button", { name: "chat.sidebar.conversationOptions" }));
+    expect(screen.getByRole("button", { name: "chat.sidebar.rename" })).toBeInTheDocument();
+  });
   beforeEach(() => {
     vi.mocked(useLang).mockReturnValue({
       lang: "en",

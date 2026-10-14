@@ -1,3 +1,5 @@
+import ResponsiveNavigation, { NavigationTrigger, useNavigationDrawer } from "@/components/ui/ResponsiveNavigation";
+import { useWorkspaceViewport } from "@/hooks/useWorkspaceViewport";
 import { Link, Navigate, Outlet, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
@@ -39,14 +41,16 @@ export default function PlatformLayout() {
   const auth = useAuth();
   const location = useLocation();
   const { t } = useTranslation();
+  const navigation = useNavigationDrawer(location.pathname);
+  const viewportRef = useWorkspaceViewport();
 
   if (!auth.user?.is_platform_staff) {
     return <Navigate to="/" replace />;
   }
 
   return (
-    <div className="flex h-screen overflow-hidden bg-canvas text-primary">
-      <aside className="flex w-60 shrink-0 flex-col border-r border-line bg-card">
+    <div ref={viewportRef} className="workspace-viewport flex overflow-hidden bg-canvas text-primary">
+      <ResponsiveNavigation id="platform-navigation" label={t("navigation.platform")} open={navigation.open} desktop={navigation.desktop} onClose={() => navigation.setOpen(false)} className="lg:w-60">
         <div className="border-b border-line p-2">
           <div className="flex items-center gap-2.5 rounded-lg border border-line px-3 py-3">
             <SovrenMark className="h-6 w-6 shrink-0" />
@@ -110,15 +114,21 @@ export default function PlatformLayout() {
           <NotificationBell category="platform" viewAllPath="/platform/notifications" compact />
           <AccountMenu />
         </div>
-      </aside>
+      </ResponsiveNavigation>
 
-      <main className="min-w-0 flex-1 overflow-auto bg-canvas p-3 sm:p-4">
-        <div className="min-h-full w-full bg-app-surface p-5 sm:p-7">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="flex shrink-0 items-center gap-2 border-b border-line bg-card px-2 pt-[env(safe-area-inset-top)] lg:hidden">
+          <NavigationTrigger id="platform-navigation" open={navigation.open} onClick={() => navigation.setOpen(true)} />
+          <span className="min-w-0 truncate text-sm font-semibold">{t("navigation.platform")}</span>
+        </header>
+      <main className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto bg-canvas p-2 sm:p-4">
+        <div className="min-h-full min-w-0 w-full bg-app-surface p-3 sm:p-7">
           <ErrorBoundary resetKey={location.pathname}>
             <Outlet />
           </ErrorBoundary>
         </div>
       </main>
+      </div>
     </div>
   );
 }

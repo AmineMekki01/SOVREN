@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import PlatformLayout from "./layout";
 import { useAuth } from "@/stores/auth";
 import { useLang } from "@/lib/i18n";
 import type { User } from "@/lib/api";
+import userEvent from "@testing-library/user-event";
 
 vi.mock("@/lib/i18n", () => ({
   useLang: vi.fn(),
@@ -28,6 +29,7 @@ function renderAt(path: string) {
         <Route path="/" element={<div>home page</div>} />
         <Route path="/platform" element={<PlatformLayout />}>
           <Route index element={<div>platform index content</div>} />
+          <Route path="tenants" element={<div>tenant list content</div>} />
         </Route>
       </Routes>
     </MemoryRouter>
@@ -36,12 +38,25 @@ function renderAt(path: string) {
 
 describe("PlatformLayout", () => {
   beforeEach(() => {
+    window.innerWidth = 1024;
     vi.mocked(useLang).mockReturnValue({
       lang: "en",
       setLang: vi.fn(),
       t: ((pair: Record<"fr" | "en", unknown>) => pair.en) as ReturnType<typeof useLang>["t"],
     });
     useAuth.setState({ user: makeUser(), token: "tok", loading: false });
+  });
+  afterEach(() => { window.innerWidth = 1024; });
+
+  it("opens platform navigation at 320 pixels and closes after following a link", async () => {
+    window.innerWidth = 320;
+    const user = userEvent.setup();
+    renderAt("/platform");
+    await user.click(screen.getByRole("button", { name: "navigation.openMenu" }));
+    expect(screen.getByRole("dialog", { name: "navigation.platform" })).toBeInTheDocument();
+    await user.click(screen.getByRole("link", { name: "platformNav.tenants" }));
+    expect(screen.getByText("tenant list content")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "navigation.platform" })).not.toBeInTheDocument();
   });
 
   it("redirects home when the user is not platform staff", () => {

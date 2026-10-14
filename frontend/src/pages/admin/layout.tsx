@@ -1,3 +1,5 @@
+import ResponsiveNavigation, { NavigationTrigger, useNavigationDrawer } from "@/components/ui/ResponsiveNavigation";
+import { useWorkspaceViewport } from "@/hooks/useWorkspaceViewport";
 import { Link, Navigate, Outlet, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Bell, Bot, BookOpen, ChevronRight, Cpu, Flag, HardDrive, HelpCircle, History, KeyRound, Lock, MessageSquare, Plug, ShieldCheck, Store, Wrench, GitBranch, BarChart3, Activity, Sparkles, TrendingUp, Users, Webhook } from "lucide-react";
@@ -75,7 +77,7 @@ function Breadcrumbs() {
   });
 
   return (
-    <nav className="flex items-center gap-0.5 text-xs mb-6">
+    <nav className="mb-4 flex min-w-0 flex-wrap items-center gap-0.5 break-all text-xs sm:mb-6">
       <Link to="/admin" className="text-tertiary hover:text-secondary transition">{t("adminNav.rootLabel")}</Link>
       {crumbs.slice(1)}
     </nav>
@@ -86,6 +88,8 @@ export default function AdminLayout() {
   const auth = useAuth();
   const location = useLocation();
   const { t } = useTranslation();
+  const navigation = useNavigationDrawer(location.pathname);
+  const viewportRef = useWorkspaceViewport();
 
   if (!auth.isAdmin() && !auth.isAIAdmin() && !auth.isAnalyst()) {
     return <Navigate to="/" replace />;
@@ -103,9 +107,9 @@ export default function AdminLayout() {
       : navGroups.filter((g) => g.labelKey !== "adminNav.groupTeam");
 
   return (
-    <div className="flex h-screen overflow-hidden bg-canvas text-primary">
+    <div ref={viewportRef} className="workspace-viewport flex overflow-hidden bg-canvas text-primary">
       {/* Sidebar */}
-      <aside className="flex w-60 shrink-0 flex-col border-r border-line bg-card">
+      <ResponsiveNavigation id="admin-navigation" label={t("navigation.admin")} open={navigation.open} desktop={navigation.desktop} onClose={() => navigation.setOpen(false)} className="lg:w-60">
         {/* Brand header */}
         <div className="border-b border-line p-2">
           <div className="flex items-center gap-2.5 rounded-lg border border-line px-3 py-3">
@@ -182,12 +186,17 @@ export default function AdminLayout() {
           <NotificationBell category="admin" viewAllPath="/admin/notifications" compact />
           <AccountMenu />
         </div>
-      </aside>
+      </ResponsiveNavigation>
 
       {/* Main content */}
-      <main className="min-w-0 flex-1 overflow-auto bg-canvas p-3 sm:p-4">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="flex shrink-0 items-center gap-2 border-b border-line bg-card px-2 pt-[env(safe-area-inset-top)] lg:hidden">
+          <NavigationTrigger id="admin-navigation" open={navigation.open} onClick={() => navigation.setOpen(true)} />
+          <span className="min-w-0 truncate text-sm font-semibold">{t("navigation.admin")}</span>
+        </header>
+      <main className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto bg-canvas p-2 sm:p-4">
         <div className="min-h-full w-full bg-app-surface">
-          <div className="p-5 sm:p-7">
+          <div className="min-w-0 p-3 sm:p-7">
             <Breadcrumbs />
             <ErrorBoundary resetKey={location.pathname}>
               <Outlet />
@@ -195,6 +204,7 @@ export default function AdminLayout() {
           </div>
         </div>
       </main>
+      </div>
     </div>
   );
 }

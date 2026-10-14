@@ -1,10 +1,11 @@
-import { Link, NavLink } from "react-router-dom";
+import { Link, NavLink, useLocation } from "react-router-dom";
 
 import LangSwitch from "@/components/LangSwitch";
 import SovrenMark from "@/components/SovrenMark";
 import ThemeToggle from "@/pages/public/ThemeToggle";
 import { useLang } from "@/lib/i18n";
 import { useAuth } from "@/stores/auth";
+import ResponsiveNavigation, { NavigationTrigger, useNavigationDrawer } from "@/components/ui/ResponsiveNavigation";
 
 /** The wordmark. */
 export function Wordmark({ compact = false }: { compact?: boolean }) {
@@ -33,6 +34,8 @@ export function Wordmark({ compact = false }: { compact?: boolean }) {
 export function MarketingNav() {
   const { t } = useLang();
   const user = useAuth((s) => s.user);
+  const { pathname } = useLocation();
+  const { desktop, open, setOpen } = useNavigationDrawer(pathname);
 
   const linkClass = ({ isActive }: { isActive: boolean }) =>
     `text-sm transition-colors rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand ${
@@ -41,13 +44,14 @@ export function MarketingNav() {
 
   return (
     <header
-      className="sticky top-0 z-40 border-b bg-card/90 sov-border"
-      style={{ backdropFilter: "blur(12px)" }}
+      className="sticky top-0 z-40 border-b bg-card sov-border"
     >
-      <nav className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-4">
+      <nav className="mx-auto flex min-w-0 max-w-6xl items-center gap-2 px-4 py-3 sm:gap-4 sm:px-6 sm:py-4">
         <Wordmark compact />
 
-        <div className="flex items-center gap-4 sm:gap-6">
+        <ResponsiveNavigation id="public-navigation" label={t({ fr: "Navigation", en: "Navigation" })}
+          desktop={desktop} open={open} onClose={() => setOpen(false)} className="lg:ml-auto lg:border-0">
+        <div className="flex min-h-0 flex-col gap-5 overflow-y-auto p-5 lg:flex-row lg:items-center lg:gap-6 lg:overflow-visible lg:p-0">
           <NavLink to="/home" end className={linkClass}>
             {t({ fr: "Accueil", en: "Home" })}
           </NavLink>
@@ -58,23 +62,26 @@ export function MarketingNav() {
             {t({ fr: "Tarifs", en: "Pricing" })}
           </NavLink>
 
-          <span className="hidden h-4 w-px sm:block" style={{ background: "var(--sov-line)" }} />
+          <span className="hidden h-4 w-px lg:block" style={{ background: "var(--sov-line)" }} />
 
           <LangSwitch />
           <ThemeToggle />
-
+        </div>
+        </ResponsiveNavigation>
+        <div className="ml-auto flex shrink-0 items-center gap-1 lg:ml-0">
           <NavLink
             to={user ? "/" : "/login"}
             className={({ isActive }) =>
-              `rounded-full px-4 py-1.5 text-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
+              `whitespace-nowrap rounded-full px-3 py-2 text-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
                 isActive
                   ? "bg-ink text-white"
                   : "sov-card text-primary hover:border-brand-border hover:bg-brand-soft"
               }`
             }
           >
-            {user ? t({ fr: "Ouvrir l'application", en: "Open app" }) : t({ fr: "Se connecter", en: "Sign in" })}
+            {user ? t({ fr: "Application", en: "Open app" }) : t({ fr: "Se connecter", en: "Sign in" })}
           </NavLink>
+          <NavigationTrigger id="public-navigation" open={open} onClick={() => setOpen(true)} />
         </div>
       </nav>
     </header>
@@ -97,7 +104,7 @@ export function MarketingFooter() {
           </p>
         </div>
         <div className="flex flex-col gap-3 sm:items-end">
-          <div className="flex items-center gap-5">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
             <Link to="/about" className="sov-muted text-sm transition-colors hover:text-primary">
               {t({ fr: "Notre position", en: "Our position" })}
             </Link>
@@ -118,9 +125,9 @@ export function MarketingFooter() {
 
 export default function MarketingLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="sov-page min-h-screen">
+    <div className="sov-page min-h-dvh min-w-0">
       <MarketingNav />
-      <main>{children}</main>
+      <main className="min-w-0">{children}</main>
       <MarketingFooter />
     </div>
   );

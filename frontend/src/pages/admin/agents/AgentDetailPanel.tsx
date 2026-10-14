@@ -26,6 +26,7 @@ import { LaunchRunModal, RunDetailModal, ContextModal } from "./modals/EvalModal
 import Button from "@/components/ui/Button";
 import Tag from "@/components/ui/Tag";
 import { cn } from "@/components/ui/cn";
+import { useDesktopLayout } from "@/components/ui/ResponsiveNavigation";
 
 interface Props {
   selected: AgentSetting;
@@ -199,6 +200,7 @@ function tabMeta(
 
 export default function AgentDetailPanel(props: Props) {
   const { t } = useTranslation("adminAgents");
+  const desktop = useDesktopLayout();
   const s = props.selected;
   const allTabs = getAllTabs(t);
   const toolInfo = getToolInfo(t);
@@ -223,7 +225,7 @@ export default function AgentDetailPanel(props: Props) {
   return (
     <div className="flex-1 min-w-0 h-full">
       <div className="flex h-full flex-col rounded-2xl border border-line bg-card shadow-sm">
-        <div className="flex items-center justify-between gap-4 border-b border-line px-5 py-4">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-b border-line px-3 py-3 sm:px-5 sm:py-4">
           <div className="flex min-w-0 items-center gap-3">
             <button
               onClick={props.onClose}
@@ -255,7 +257,7 @@ export default function AgentDetailPanel(props: Props) {
               </p>
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex max-w-full flex-wrap items-center gap-2">
             <Button variant="secondary" onClick={props.onOpenDeployModal}>
               <Users className="h-3.5 w-3.5" />
               {t("deployModal.title")}
@@ -274,14 +276,14 @@ export default function AgentDetailPanel(props: Props) {
         </div>
 
         {s.sovereignty_status === "frontier_only" && (
-          <div className="flex items-center gap-2 border-b border-line bg-danger-soft px-5 py-3 text-sm">
+          <div className="flex flex-wrap items-center gap-2 border-b border-line bg-danger-soft px-5 py-3 text-sm">
             <ShieldAlert className="h-4 w-4 shrink-0 text-danger" />
             <span className="font-medium text-danger">{t("sovereignty.frontierOnlyTitle")}</span>
             <span className="text-secondary">{t("sovereignty.frontierOnlyBody")}</span>
           </div>
         )}
         {s.sovereignty_status === "sovereign_only" && (
-          <div className="flex items-center gap-2 border-b border-line bg-brand-soft px-5 py-3 text-sm">
+          <div className="flex flex-wrap items-center gap-2 border-b border-line bg-brand-soft px-5 py-3 text-sm">
             <Sparkles className="h-4 w-4 shrink-0 text-brand" />
             <span className="font-medium text-brand">{t("sovereignty.sovereignOnlyTitle")}</span>
             <span className="text-secondary">{t("sovereignty.sovereignOnlyBody")}</span>
@@ -289,13 +291,13 @@ export default function AgentDetailPanel(props: Props) {
         )}
 
         {props.showAnnouncePrompt && (
-          <div className="flex items-center justify-between gap-4 border-b border-line bg-brand/5 px-5 py-3">
-            <div className="flex items-center gap-2 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-brand/5 px-3 py-3 sm:px-5">
+            <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
               <Megaphone className="h-4 w-4 shrink-0 text-brand" />
               <span className="font-medium text-primary">{t("detailPanel.announcePromptTitle", { name: s.name || s.slug })}</span>
               <span className="text-tertiary">{t("detailPanel.announcePromptBody")}</span>
             </div>
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex max-w-full flex-wrap items-center gap-2">
               <Button variant="secondary" size="sm" onClick={props.onDismissAnnouncePrompt}>
                 {t("detailPanel.announcePromptSkip")}
               </Button>
@@ -306,7 +308,14 @@ export default function AgentDetailPanel(props: Props) {
           </div>
         )}
 
-        <div className="flex flex-1 min-h-0">
+        {!desktop && <div className="shrink-0 border-b border-line p-3">
+          <label className="mb-1 block text-xs font-medium text-secondary" htmlFor="agent-section">{t("detailPanel.section")}</label>
+          <select id="agent-section" value={props.activeTab} onChange={(event) => props.setActiveTab(event.target.value as TabKey)} className="h-11 w-full min-w-0 border border-line bg-card px-2 text-sm text-primary">
+            {visibleTabs.map((tab) => <option key={tab.key} value={tab.key}>{tab.label}</option>)}
+          </select>
+        </div>}
+        <div className="flex flex-1 min-h-0 min-w-0">
+          {desktop && (
           <nav className="w-[230px] shrink-0 overflow-y-auto border-r border-line bg-card py-3">
             {GROUPS.map((group) => {
               const keysInGroup = group.tabs.filter((k) => visibleTabs.some((vt) => vt.key === k));
@@ -344,8 +353,9 @@ export default function AgentDetailPanel(props: Props) {
               );
             })}
           </nav>
+          )}
 
-          <div className="flex-1 overflow-y-auto bg-app-surface p-5 space-y-4">
+          <div className="min-w-0 flex-1 overflow-auto bg-app-surface p-3 space-y-4 sm:p-5">
             {props.activeTab === "overview" && (
               <OverviewTab selected={s} setSelected={props.setSelected} users={props.users} models={props.models} />
             )}
@@ -417,12 +427,12 @@ export default function AgentDetailPanel(props: Props) {
           </div>
         </div>
 
-        <div className="flex items-center gap-3 border-t border-line bg-card px-5 py-3">
+        <div className="flex flex-wrap items-center gap-3 border-t border-line bg-card px-3 py-3 sm:px-5">
           <span className={cn("h-2 w-2 shrink-0", props.isDirty ? "bg-brand" : "bg-line")} />
           <p className="text-sm text-secondary">
             {props.isDirty ? t("detailPanel.unsavedChanges") : t("detailPanel.noUnsavedChanges")}
           </p>
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex max-w-full flex-wrap items-center gap-2">
             {showDiscardAndTest && (
               <Button variant="ghost" onClick={props.onDiscardDraft}>
                 <RotateCcw className="h-3.5 w-3.5" />

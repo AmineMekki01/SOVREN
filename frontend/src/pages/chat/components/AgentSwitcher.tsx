@@ -1,3 +1,4 @@
+import ViewportPopover from "@/components/ui/ViewportPopover";
 import { useEffect, useRef, useState } from "react";
 import { Bot, Check, ChevronDown } from "lucide-react";
 
@@ -69,24 +70,24 @@ export default function AgentSwitcher({ agents, selected, onSelect }: AgentSwitc
   const current = agents.find((a) => a.slug === selected);
 
   return (
-    <div ref={ref} className="relative">
+    <div ref={ref} className="relative min-w-0 max-w-full">
       <button
         ref={triggerRef}
         onClick={() => setOpen((o) => !o)}
         onKeyDown={handleTriggerKeyDown}
         aria-haspopup="listbox"
         aria-expanded={open}
-        className="flex items-center gap-2 rounded-lg border border-transparent bg-soft px-3 py-1.5 text-[12.5px] font-medium transition hover:border-brand/30 hover:bg-hover"
+        className="flex min-h-10 max-w-full items-center gap-2 rounded-lg border border-transparent bg-soft px-2 py-1.5 text-[12.5px] font-medium transition hover:border-brand/30 hover:bg-hover"
       >
         <span className="h-2 w-2 shrink-0 bg-brand" />
-        <span className="truncate max-w-[200px]">{current?.name ?? selected}</span>
+        <span className="max-w-[96px] truncate sm:max-w-[200px]">{current?.name ?? selected}</span>
         <ChevronDown className={`h-3.5 w-3.5 text-tertiary transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
 
       {open && (
-        <div
+        <ViewportPopover anchorRef={triggerRef} width={320} align="start"
           role="listbox"
-          className="animate-scale-in absolute left-0 top-full z-10 mt-2 w-80 overflow-hidden rounded-2xl border border-line/80 bg-popover backdrop-blur-md shadow-2xl shadow-black/40"
+          className="rounded-2xl border border-line/80 bg-popover shadow-2xl"
         >
           <div className="max-h-80 overflow-y-auto py-1">
             {agents.map((a, i) => (
@@ -118,7 +119,7 @@ export default function AgentSwitcher({ agents, selected, onSelect }: AgentSwitc
               </button>
             ))}
           </div>
-        </div>
+        </ViewportPopover>
       )}
     </div>
   );

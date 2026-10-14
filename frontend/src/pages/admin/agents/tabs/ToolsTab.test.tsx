@@ -221,7 +221,7 @@ describe("ToolsTab", () => {
     await user.click(screen.getByRole("checkbox", { name: "Web Search" }));
     if (review) await user.click(screen.getByRole("button", { name: "attachmentPicker.addSelected" }));
     if (action === "cancel") await user.click(screen.getByRole("button", { name: "attachmentPicker.cancel" }));
-    if (action === "close") await user.click(screen.getByRole("button", { name: "Close" }));
+    if (action === "close") await user.click(screen.getByRole("button", { name: "actions.close" }));
     if (action === "escape") await user.keyboard("{Escape}");
     if (action === "overlay") fireEvent.click(screen.getByRole("dialog").parentElement!);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

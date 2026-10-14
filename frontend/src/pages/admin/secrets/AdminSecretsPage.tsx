@@ -380,14 +380,14 @@ export default function AdminSecrets() {
                 </button>
               </div>
             ) : (
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
+              <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex min-w-0 items-center gap-3">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-canvas border border-line">
                     <KeyRound className="h-5 w-5 text-tertiary" />
                   </div>
-                  <div>
-                    <div className="font-medium text-primary flex items-center gap-2">
-                      {s.name}
+                  <div className="min-w-0 [overflow-wrap:anywhere]">
+                    <div className="font-medium text-primary flex flex-wrap items-center gap-2">
+                      <span className="min-w-0">{s.name}</span>
                       <SecretTypeBadge type={s.secret_type} />
                     </div>
                     <div className="text-xs text-tertiary">
@@ -395,7 +395,7 @@ export default function AdminSecrets() {
                     </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-1">
+                <div className="flex shrink-0 flex-wrap items-center gap-1 self-end sm:self-auto">
                   <button
                     onClick={() => startEdit(s)}
                     className="rounded-md p-2 text-tertiary hover:text-brand hover:bg-brand/10 transition"
