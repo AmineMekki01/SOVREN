@@ -27,6 +27,7 @@ import logging
 import uuid
 
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+from sqlalchemy import select, update
 
 from app.domains.agents.graph.content import as_text
 from app.domains.agents.runtime.llm import get_chat_model, resolve_internal_model
@@ -109,22 +110,43 @@ async def maintain_history_summary(
             if cutoff <= convo.history_summary_message_count:
                 return previous_summary
 
-            fold_count = convo.history_summary_fold_count + 1
-            if fold_count % FULL_REBUILD_EVERY == 0:
-                summary = await _summarize(_REBUILD_PROMPT, _format(all_messages[:cutoff]))
-            else:
-                delta = _format(all_messages[convo.history_summary_message_count : cutoff])
-                prior = previous_summary or "(none yet)"
-                summary = await _summarize(
-                    _FOLD_PROMPT, f"Existing summary:\n{prior}\n\nNew messages:\n{delta}"
+            previous_count = convo.history_summary_message_count
+            previous_fold_count = convo.history_summary_fold_count
+
+        # Release the read transaction/connection before the provider call.
+        fold_count = previous_fold_count + 1
+        if fold_count % FULL_REBUILD_EVERY == 0:
+            summary = await _summarize(_REBUILD_PROMPT, _format(all_messages[:cutoff]))
+        else:
+            delta = _format(all_messages[previous_count:cutoff])
+            prior = previous_summary or "(none yet)"
+            summary = await _summarize(
+                _FOLD_PROMPT, f"Existing summary:\n{prior}\n\nNew messages:\n{delta}"
+            )
+
+        if not summary:
+            return previous_summary
+
+        async with tenant_scoped_session() as session:
+            result = await session.execute(
+                update(Conversation)
+                .where(
+                    Conversation.id == conversation_id,
+                    Conversation.history_summary_message_count == previous_count,
+                    Conversation.history_summary_fold_count == previous_fold_count,
                 )
-
-            if not summary:
-                return previous_summary
-
-            convo.history_summary = summary
-            convo.history_summary_message_count = cutoff
-            convo.history_summary_fold_count = fold_count
+                .values(
+                    history_summary=summary,
+                    history_summary_message_count=cutoff,
+                    history_summary_fold_count=fold_count,
+                    updated_at=Conversation.updated_at,
+                )
+            )
+            if not result.rowcount:
+                # A concurrent fold won. Never replace it with our stale draft.
+                return await session.scalar(
+                    select(Conversation.history_summary).where(Conversation.id == conversation_id)
+                )
             await session.commit()
             return summary
     except Exception:

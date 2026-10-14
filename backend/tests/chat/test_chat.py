@@ -1,3 +1,6 @@
+import asyncio
+import json
+
 import pytest
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
@@ -16,6 +19,74 @@ from tests.conftest import DEFAULT_TEST_TENANT, seed_runtime
 pytestmark = pytest.mark.asyncio
 
 FAKE_REPLY = "Hello from the fake agent"
+
+
+async def test_stream_finishes_while_title_generation_is_pending(
+    client, auth_headers, chat_env, monkeypatch, session_factory,
+):
+    from app.db.session import get_db
+    from app.domains.chat.services import titles
+
+    request_sessions = []
+
+    async def tracked_request_db():
+        async with session_factory() as session:
+            request_sessions.append(session)
+            try:
+                yield session
+            finally:
+                request_sessions.remove(session)
+
+    fastapi_app.dependency_overrides[get_db] = tracked_request_db
+    _, graph = await chat_env.for_tenant()
+    real_events = graph.astream_events
+
+    async def assert_request_transaction_released(*args, **kwargs):
+        assert request_sessions
+        assert all(not session.in_transaction() for session in request_sessions)
+        async for event in real_events(*args, **kwargs):
+            yield event
+
+    monkeypatch.setattr(graph, "astream_events", assert_request_transaction_released)
+    started = asyncio.Event()
+    release = asyncio.Event()
+    tasks = []
+    real_spawn = titles.spawn_background
+
+    def capture_task(coro):
+        task = real_spawn(coro)
+        tasks.append(task)
+        return task
+
+    async def slow_title(_content):
+        started.set()
+        await release.wait()
+        return "Vacation Policy"
+
+    monkeypatch.setattr(titles, "spawn_background", capture_task)
+    monkeypatch.setattr(titles, "generate_title", slow_title)
+    convo = (await client.post("/api/conversations", headers=auth_headers)).json()
+    try:
+        # This would deadlock until release if the stream still awaited titles.
+        res = await asyncio.wait_for(client.post(
+            f"/api/chat/{convo['id']}/stream",
+            headers=auth_headers,
+            json={"content": "What is the vacation policy?"},
+        ), timeout=5)
+        assert started.is_set()
+        assert not tasks[0].done()
+        payloads = [json.loads(line[6:]) for line in res.text.splitlines() if line.startswith("data: ")]
+        done = next(p for p in payloads if "message_id" in p)
+        assert done["title"] == "What is the vacation policy?"
+        detail = (await client.get(f"/api/conversations/{convo['id']}", headers=auth_headers)).json()
+        assert detail["messages"][-1]["content"] == FAKE_REPLY
+        assert detail["title"] == done["title"]
+    finally:
+        release.set()
+        await asyncio.gather(*tasks)
+
+    detail = (await client.get(f"/api/conversations/{convo['id']}", headers=auth_headers)).json()
+    assert detail["title"] == "Vacation Policy"
 
 
 @pytest.fixture

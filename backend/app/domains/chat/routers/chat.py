@@ -53,7 +53,7 @@ from app.core.execution_context import (
 )
 from app.core.rate_limit import limiter
 from app.core.tracing import new_langfuse_handler, trace_config, trace_url_from_id
-from app.domains.chat.services.titles import generate_title
+from app.domains.chat.services.titles import ensure_conversation_title, start_title_generation
 from app.core.tenant_context import get_current_tenant
 
 logger = logging.getLogger(__name__)
@@ -388,6 +388,8 @@ def _make_stream_response(
                 return
 
             assistant_text = ""
+            if needs_title:
+                start_title_generation(conversation_id, title_content)
             sources: list[dict] = []
             charts: dict = {}
             workflow_runs: list[dict] = []
@@ -580,14 +582,8 @@ def _make_stream_response(
                             )
                         )
                     if needs_title:
-                        try:
-                            title = await generate_title(title_content)
-                        except Exception:
-                            logger.exception("Title generation failed for conv=%s", conversation_id)
-                            title = None
+                        title = await ensure_conversation_title(session, conversation_id, title_content)
                     conv_values: dict = {"updated_at": func.now()}
-                    if title:
-                        conv_values["title"] = title
                     await session.execute(
                         update(Conversation)
                         .where(Conversation.id == conversation_id)
@@ -851,6 +847,8 @@ async def chat_stream(
     if is_data_analysis_agent and not pending_attachments:
         pending_attachments = _spreadsheet_refs(all_attachments)
 
+    # Release the request's read transaction before the long-lived SSE stream.
+    await db.commit()
     return _make_stream_response(
         conversation_id=conversation_id,
         agent=agent,
@@ -1005,6 +1003,7 @@ async def answer_pending_question(
         f"Final result: {result.output}. Continue helping the user based on this.]"
     )
 
+    await db.commit()
     return _make_stream_response(
         conversation_id=conversation_id,
         agent=agent,
@@ -1137,6 +1136,7 @@ async def regenerate_response(
             .order_by(ChatAttachment.created_at.asc())
         )).scalars().all())
 
+    await db.commit()
     return _make_stream_response(
         conversation_id=conversation_id,
         agent=agent,
@@ -1280,6 +1280,7 @@ async def edit_message(
             .order_by(ChatAttachment.created_at.asc())
         )).scalars().all())
 
+    await db.commit()
     return _make_stream_response(
         conversation_id=conversation_id,
         agent=agent,

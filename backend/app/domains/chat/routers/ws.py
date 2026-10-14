@@ -17,6 +17,7 @@ from sqlalchemy import func, select, update
 from app.domains.agents.specialties.deep_research import DeepResearchConfig, run_deep_research
 from app.domains.agents.runtime.loader import AgentRuntime
 from app.domains.agents.services.visibility import agent_visible
+from app.domains.chat.services.titles import ensure_conversation_title, start_title_generation
 from app.core.config import settings
 from app.core.errors import ErrorCode, PublicError, classify_exception, public_error
 from app.core.execution_context import (
@@ -478,6 +479,8 @@ async def _handle_message(
             collected_sources: list[dict] = []
             clarification_needed = False
 
+            # Runtime settings reads must not hold a connection during research.
+            await db.commit()
             async for event in run_deep_research(
                 user_message=content,
                 config=dr_config,
@@ -580,26 +583,16 @@ async def _handle_message(
                 await db.commit()
                 await db.refresh(ai_msg)
 
-                title = conv.title
+                title = None
                 if conv.title is None:
-                    try:
-                        from app.domains.chat.services.titles import generate_title
-                        title = await generate_title(content)
-                        if title:
-                            await db.execute(
-                                update(Conversation)
-                                .where(Conversation.id == conversation_id)
-                                .values(title=title)
-                            )
-                            await db.commit()
-                    except Exception:
-                        logger.exception("Title generation failed")
-                        title = None
+                    title = await ensure_conversation_title(db, conversation_id, content)
+                    await db.commit()
+                    start_title_generation(conversation_id, content)
 
             await websocket.send_text(json.dumps({
                 "type": "done",
                 "message_id": str(ai_msg.id) if report_text else str(uuid.uuid4()),
-                "title": title if conv.title is None else None,
+                "title": title,
                 "has_trace": ai_msg.has_trace if report_text else False,
             }))
         except asyncio.CancelledError:
@@ -754,6 +747,7 @@ async def _handle_clarification_response(
 
             report_text = ""
             collected_sources: list[dict] = []
+            await db.commit()
             async for event in run_deep_research(
                 user_message=pending.original_message,
                 config=dr_config,
@@ -831,19 +825,9 @@ async def _handle_clarification_response(
                     )
                 )
                 if conv and conv.title is None:
-                    try:
-                        from app.domains.chat.services.titles import generate_title
-                        title = await generate_title(answer)
-                        if title:
-                            await db.execute(
-                                update(Conversation)
-                                .where(Conversation.id == conversation_id)
-                                .values(title=title)
-                            )
-                            await db.commit()
-                    except Exception:
-                        logger.exception("Title generation failed")
-                        title = None
+                    title = await ensure_conversation_title(db, conversation_id, answer)
+                    await db.commit()
+                    start_title_generation(conversation_id, answer)
 
             await websocket.send_text(json.dumps({
                 "type": "done",

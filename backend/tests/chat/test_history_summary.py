@@ -8,6 +8,7 @@ the recent tail the moment it falls out of budget.
 """
 
 import uuid
+from contextlib import asynccontextmanager
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
@@ -237,3 +238,53 @@ async def test_unknown_conversation_returns_none(monkeypatch):
     all_msgs = _messages(10)
     summary = await maintain_history_summary(uuid.uuid4(), all_msgs, all_msgs[-4:])
     assert summary is None
+
+
+async def test_summary_provider_call_holds_no_database_session(
+    a_conversation, session_factory, monkeypatch,
+):
+    active = 0
+
+    @asynccontextmanager
+    async def tracked_session():
+        nonlocal active
+        async with session_factory() as session:
+            active += 1
+            try:
+                yield session
+            finally:
+                active -= 1
+
+    async def summarize(*args):
+        assert active == 0, "summary generation must release the DB session"
+        return "new summary"
+
+    monkeypatch.setattr(history_summary, "tenant_scoped_session", tracked_session)
+    monkeypatch.setattr(history_summary, "_summarize", summarize)
+    messages = _messages(10)
+    assert await maintain_history_summary(a_conversation, messages, messages[-4:]) == "new summary"
+
+
+async def test_stale_fold_cannot_overwrite_a_concurrent_summary(
+    a_conversation, session_factory, monkeypatch,
+):
+    from app.models import Conversation
+
+    async def summarize(*args):
+        # Another request completes a newer fold while our provider is running.
+        async with session_factory() as session:
+            convo = await session.get(Conversation, a_conversation)
+            convo.history_summary = "newer summary"
+            convo.history_summary_message_count = 18
+            convo.history_summary_fold_count = 2
+            await session.commit()
+        return "stale summary"
+
+    monkeypatch.setattr(history_summary, "_summarize", summarize)
+    messages = _messages(10)
+    assert await maintain_history_summary(a_conversation, messages, messages[-4:]) == "newer summary"
+    async with session_factory() as session:
+        convo = await session.get(Conversation, a_conversation)
+        assert convo.history_summary == "newer summary"
+        assert convo.history_summary_message_count == 18
+        assert convo.history_summary_fold_count == 2

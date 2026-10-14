@@ -15,6 +15,7 @@ through a real ASGI websocket connection.
 import asyncio
 import json
 import uuid
+from contextlib import asynccontextmanager
 
 import pytest
 from starlette.websockets import WebSocketDisconnect
@@ -25,6 +26,14 @@ from app.domains.chat.routers import ws as chat_ws
 from app.domains.chat.services import credits as credits_module
 from app.models import AgentSettings, Conversation, Message, Tenant, TenantCreditPlan, TokenUsage, User
 from tests.conftest import DEFAULT_TEST_TENANT
+
+
+@pytest.fixture(autouse=True)
+async def _finish_background_titles(session_factory):
+    from app.domains.agents.background import drain_background
+
+    yield
+    await drain_background(timeout=2)
 
 # _credit_check_uses_test_db (tests/conftest.py) autouse-patches credits.py's
 # async_session_factory to the test DB for every test in the suite.
@@ -483,18 +492,15 @@ async def test_handle_message_full_report_flow(session_factory, monkeypatch):
     types = [m["type"] for m in ws.sent]
     assert types == ["step", "sources", "token", "done"]
     done = ws.sent[-1]
-    # Real (if surprising) production behavior: SQLAlchemy's bulk `update()`
-    # defaults to synchronize_session="auto", which syncs the already-loaded
-    # `conv` object's .title in-memory right after commit. So `conv.title is
-    # None` (the guard on the outgoing "done" frame) is already False by the
-    # time it's checked, even though generate_title() ran and the DB row was
-    # updated -- the frontend never receives the freshly generated title over
-    # the socket for the very first message of a conversation.
-    assert done["title"] is None
+    assert done["title"] == "hi"
+
+    from app.domains.agents.background import drain_background
+    await drain_background(timeout=2)
 
     async with session_factory() as session:
         from sqlalchemy import select
 
+        assert (await session.get(Conversation, conv.id)).title == "Generated Title"
         report_msg = await session.scalar(
             select(Message).where(Message.conversation_id == conv.id, Message.role == "assistant")
         )
@@ -575,7 +581,7 @@ async def test_handle_message_title_generation_failure_is_swallowed(session_fact
 
     done = ws.sent[-1]
     assert done["type"] == "done"
-    assert done["title"] is None
+    assert done["title"] == "hi"
 
 
 async def test_handle_message_error_event_stops_and_sends_error(session_factory, monkeypatch):
@@ -664,7 +670,74 @@ async def test_handle_clarification_response_full_flow(session_factory, monkeypa
 
     types = [m["type"] for m in ws.sent]
     assert types == ["sources", "token", "done"]
-    assert ws.sent[-1]["title"] == "Resumed Title"
+    assert ws.sent[-1]["title"] == "the answer"
+
+    from app.domains.agents.background import drain_background
+    await drain_background(timeout=2)
+    async with session_factory() as session:
+        assert (await session.get(Conversation, conv.id)).title == "Resumed Title"
+
+
+@pytest.mark.parametrize("resume", [False, True])
+async def test_research_done_does_not_wait_for_title(session_factory, monkeypatch, resume):
+    from app.domains.chat.services import titles
+
+    request_sessions = []
+
+    @asynccontextmanager
+    async def tracked_request_db():
+        async with session_factory() as session:
+            request_sessions.append(session)
+            try:
+                yield session
+            finally:
+                request_sessions.remove(session)
+
+    async def run_research(**kwargs):
+        assert request_sessions
+        assert all(not session.in_transaction() for session in request_sessions)
+        yield {"type": "report", "content": "Finished report"}
+
+    monkeypatch.setattr(chat_ws, "tenant_scoped_session", tracked_request_db)
+    monkeypatch.setattr(chat_ws, "check_rate_limit", lambda *a, **k: True)
+    monkeypatch.setattr(chat_ws, "run_deep_research", run_research)
+    started = asyncio.Event()
+    release = asyncio.Event()
+    tasks = []
+    real_spawn = titles.spawn_background
+
+    def capture_task(coro):
+        task = real_spawn(coro)
+        tasks.append(task)
+        return task
+
+    async def slow_title(_content):
+        started.set()
+        await release.wait()
+        return "Research title"
+
+    monkeypatch.setattr(titles, "spawn_background", capture_task)
+    monkeypatch.setattr(titles, "generate_title", slow_title)
+    user = await _seed_user(session_factory)
+    conv = await _seed_conversation(session_factory, user)
+    await _seed_agent(session_factory, slug="researcher")
+    ws = FakeWebSocket()
+    try:
+        if resume:
+            handler = chat_ws._handle_clarification_response(
+                ws, {"content": "more detail"}, user, conv.id, _pending(),
+            )
+        else:
+            handler = chat_ws._handle_message(
+                ws, {"content": "research this", "agent": "researcher"}, user, conv.id,
+            )
+        await asyncio.wait_for(handler, timeout=5)
+        await asyncio.wait_for(started.wait(), timeout=5)
+        assert ws.sent[-1]["type"] == "done"
+        assert not tasks[0].done()
+    finally:
+        release.set()
+        await asyncio.gather(*tasks)
 
 
 async def test_clarification_resume_ignores_client_supplied_agent(session_factory, monkeypatch):
