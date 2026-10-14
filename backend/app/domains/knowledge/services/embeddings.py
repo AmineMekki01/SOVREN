@@ -19,7 +19,7 @@ Deliberately not configurable. Three reasons, in order of force:
 import logging
 from typing import Any
 
-import requests
+import httpx
 from langchain_core.embeddings import Embeddings
 
 from app.core.config import settings
@@ -43,6 +43,19 @@ class ScalewayEmbeddings(Embeddings):
             "Authorization": f"Bearer {settings.scw_secret_key}",
             "Content-Type": "application/json",
         }
+        self._sync_client = httpx.Client(timeout=_TIMEOUT)
+        self._async_client = httpx.AsyncClient(timeout=_TIMEOUT)
+
+    def close(self) -> None:
+        """Close connections used by synchronous embedding calls."""
+        self._sync_client.close()
+
+    async def aclose(self) -> None:
+        """Close both connection pools after embedding work has finished."""
+        try:
+            await self._async_client.aclose()
+        finally:
+            self.close()
 
     def _post_with_usage(self, texts: list[str]) -> tuple[list[list[float]], int | None]:
         payload: dict[str, Any] = {
@@ -50,9 +63,20 @@ class ScalewayEmbeddings(Embeddings):
             "input": texts,
             "dimensions": EMBED_DIM,
         }
-        resp = requests.post(
-            self._url, headers=self._headers, json=payload, timeout=_TIMEOUT
+        resp = self._sync_client.post(
+            self._url, headers=self._headers, json=payload
         )
+        return self._parse_response(resp)
+
+    async def _apost_with_usage(self, texts: list[str]) -> tuple[list[list[float]], int | None]:
+        resp = await self._async_client.post(
+            self._url,
+            headers=self._headers,
+            json={"model": EMBED_MODEL, "input": texts, "dimensions": EMBED_DIM},
+        )
+        return self._parse_response(resp)
+
+    def _parse_response(self, resp: httpx.Response) -> tuple[list[list[float]], int | None]:
         resp.raise_for_status()
         data = resp.json()
         vectors = [item["embedding"] for item in data["data"]]
@@ -109,19 +133,15 @@ class ScalewayEmbeddings(Embeddings):
         return self._post([text])[0]
 
     async def aembed_documents(self, texts: list[str]) -> list[list[float]]:
-        import anyio
-
         vectors = []
         for offset in range(0, len(texts), _BATCH):
             batch = texts[offset : offset + _BATCH]
-            batch_vectors, token_count = await anyio.to_thread.run_sync(self._post_with_usage, batch)
+            batch_vectors, token_count = await self._apost_with_usage(batch)
             vectors.extend(batch_vectors)
             await self._record_embedding_usage("document_embedding", len(batch), token_count)
         return vectors
 
     async def aembed_query(self, text: str) -> list[float]:
-        import anyio
-
-        vectors, token_count = await anyio.to_thread.run_sync(self._post_with_usage, [text])
+        vectors, token_count = await self._apost_with_usage([text])
         await self._record_embedding_usage("query_embedding", 1, token_count)
         return vectors[0]

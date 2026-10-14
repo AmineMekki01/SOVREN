@@ -4,6 +4,7 @@ import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from langchain_core.messages import AIMessage, HumanMessage
+from app.domains.knowledge.services.embeddings import ScalewayEmbeddings
 
 pytestmark = pytest.mark.asyncio
 
@@ -22,7 +23,7 @@ async def test_run_single_test_basic():
     fake_graph.ainvoke = AsyncMock(return_value=fake_final_state)
 
     with patch("app.domains.evals.services.runner._get_ragas_llm"), \
-         patch("app.domains.evals.services.runner._get_ragas_embeddings"), \
+         patch("app.domains.evals.services.runner._get_ragas_embeddings") as mock_embeddings, \
          patch("ragas.dataset_schema.SingleTurnSample"), \
          patch("ragas.metrics.AnswerCorrectness") as mock_ac_cls, \
          patch("ragas.metrics.AnswerRelevancy") as mock_ar_cls, \
@@ -35,6 +36,8 @@ async def test_run_single_test_basic():
         mock_ar_cls.return_value = mock_metric
         mock_f_cls.return_value = mock_metric
         mock_as_cls.return_value = MagicMock()
+        owned_embeddings = ScalewayEmbeddings()
+        mock_embeddings.return_value.embeddings = owned_embeddings
 
         result = await eval_runner.run_single_test(
             fake_graph,
@@ -44,6 +47,8 @@ async def test_run_single_test_basic():
         )
 
         assert result["actual_answer"] == "The policy is 30 days."
+        assert owned_embeddings._async_client.is_closed
+        assert owned_embeddings._sync_client.is_closed
         assert "answer_correctness" in result["metrics"]
         assert "answer_relevancy" in result["metrics"]
         assert result["score"] > 0
@@ -240,7 +245,7 @@ async def test_run_single_test_metric_exception_raises_judge_error():
     fake_graph.ainvoke = AsyncMock(return_value=fake_final_state)
 
     with patch("app.domains.evals.services.runner._get_ragas_llm"), \
-         patch("app.domains.evals.services.runner._get_ragas_embeddings"), \
+         patch("app.domains.evals.services.runner._get_ragas_embeddings") as mock_embeddings, \
          patch("ragas.dataset_schema.SingleTurnSample"), \
          patch("ragas.metrics.AnswerCorrectness") as mock_ac_cls, \
          patch("ragas.metrics.AnswerRelevancy") as mock_ar_cls, \
@@ -252,6 +257,8 @@ async def test_run_single_test_metric_exception_raises_judge_error():
         mock_ac_cls.return_value = mock_metric
         mock_ar_cls.return_value = mock_metric
         mock_as_cls.return_value = MagicMock()
+        owned_embeddings = ScalewayEmbeddings()
+        mock_embeddings.return_value.embeddings = owned_embeddings
 
         with pytest.raises(EvalJudgeError) as exc_info:
             await eval_runner.run_single_test(
@@ -260,6 +267,8 @@ async def test_run_single_test_metric_exception_raises_judge_error():
 
         assert exc_info.value.partial_result["actual_answer"] == "a"
         assert exc_info.value.partial_result["score"] is None
+        assert owned_embeddings._async_client.is_closed
+        assert owned_embeddings._sync_client.is_closed
 
 
 async def test_run_single_test_content_as_list():

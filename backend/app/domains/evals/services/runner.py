@@ -143,6 +143,7 @@ async def run_single_test(
 
     test_ctx = derive_context(agent_slug=agent_slug)
     ctx_token = set_execution_context(test_ctx)
+    owned_embeddings = None
     try:
         initial_state = {"messages": [HumanMessage(content=question)], "forced_agent": agent_slug}
         final_state = await graph.ainvoke(initial_state, config)
@@ -221,6 +222,7 @@ async def run_single_test(
 
             llm = _get_ragas_llm(judge_model or DEFAULT_MODEL)
             embeddings = _get_ragas_embeddings()
+            owned_embeddings = embeddings.embeddings
             sample = SingleTurnSample(
                 user_input=question,
                 response=actual_answer,
@@ -323,10 +325,15 @@ async def run_single_test(
         else:
             logger.info("No retrieved contexts, skipping Faithfulness")
 
+        score_tasks = [asyncio.create_task(scorer) for scorer in scorers]
         try:
-            scored = await asyncio.gather(*scorers)
-        except EvalJudgeError as exc:
-            exc.partial_result = partial_result
+            scored = await asyncio.gather(*score_tasks)
+        except BaseException as exc:
+            for task in score_tasks:
+                task.cancel()
+            await asyncio.gather(*score_tasks, return_exceptions=True)
+            if isinstance(exc, EvalJudgeError):
+                exc.partial_result = partial_result
             raise
         metrics: dict[str, float] = {name: s for name, (s, _d) in zip(metric_names, scored)}
         details: dict[str, Any] = {
@@ -335,7 +342,12 @@ async def run_single_test(
 
         score = round(sum(metrics.values()) / len(metrics), 3) if metrics else 0.0
     finally:
-        reset_execution_context(ctx_token)
+        from app.domains.knowledge.services.embeddings import ScalewayEmbeddings
+        try:
+            if isinstance(owned_embeddings, ScalewayEmbeddings):
+                await owned_embeddings.aclose()
+        finally:
+            reset_execution_context(ctx_token)
 
     return {
         "actual_answer": actual_answer,

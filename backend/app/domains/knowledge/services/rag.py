@@ -293,6 +293,10 @@ class RAGService:
             await self.qdrant.close()
         except Exception:
             logger.warning("Error closing Qdrant client", exc_info=True)
+        try:
+            await self.embeddings.aclose()
+        except Exception:
+            logger.warning("Error closing embedding clients", exc_info=True)
 
     def _get_sparse_model(self) -> Any | None:
         """Lazily load the fastembed Qdrant/bm25 sparse embedding model."""
@@ -568,12 +572,19 @@ class RAGService:
             logger.debug("RAG retrieve top_k=%d (prefetch=%d, rrf=%d, allowed_sources=%d)", top_k, prefetch_limit, rrf_limit, len(source_ids or []))
 
             stage = "embedding"
-            dense_query = await self.embeddings.aembed_query(query)
-            try:
-                sparse_query = await _run_sparse(self._embed_sparse, [query])
-            except Exception:
-                logger.warning("Sparse query embedding failed; dense-only search", exc_info=True)
-                sparse_query = None
+
+            async def embed_sparse_query():
+                try:
+                    return await _run_sparse(self._embed_sparse, [query])
+                except Exception:
+                    logger.warning("Sparse query embedding failed; dense-only search", exc_info=True)
+                    return None
+
+            async with asyncio.TaskGroup() as embeddings:
+                dense_task = embeddings.create_task(self.embeddings.aembed_query(query))
+                sparse_task = embeddings.create_task(embed_sparse_query())
+            dense_query = dense_task.result()
+            sparse_query = sparse_task.result()
             sparse_available = sparse_query is not None
             if not sparse_available:
                 logger.warning("RAG retrieve: sparse model unavailable, using dense-only search")

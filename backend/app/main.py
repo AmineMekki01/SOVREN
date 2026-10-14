@@ -154,8 +154,12 @@ async def lifespan(app: FastAPI):
         try:
             await runtime.shutdown()
         finally:
-            await rag.close()
-            _reset_rag_service(rag)
+            from app.domains.agents.services.memory import close_memory_embeddings
+            try:
+                await close_memory_embeddings()
+            finally:
+                await rag.close()
+                _reset_rag_service(rag)
 
 
 def create_app() -> FastAPI:

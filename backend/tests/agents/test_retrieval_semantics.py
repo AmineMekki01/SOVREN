@@ -1,6 +1,7 @@
 """Typed retrieval outcomes: no_match vs unavailable, the score floor,
 off-loop sparse inference, and configured top_k propagation."""
 
+import asyncio
 import threading
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -10,6 +11,7 @@ from langchain_core.messages import AIMessage
 from qdrant_client import models
 
 import app.domains.agents.graph.builder as graph_module
+import app.domains.knowledge.services.rag as rag_module
 from app.core.execution_context import (
     ExecutionContext,
     reset_execution_context,
@@ -152,6 +154,63 @@ async def test_sparse_embed_runs_off_the_event_loop():
     assert result.mode == "hybrid"
     # sparse prefetch joined the dense one (two prefetch legs)
     assert len(rag.qdrant.query_points.call_args.kwargs["prefetch"]) == 2
+
+
+async def test_dense_and_sparse_query_embeddings_run_concurrently(monkeypatch):
+    rag = _service()
+    dense_started = asyncio.Event()
+    sparse_started = asyncio.Event()
+
+    async def dense(query):
+        dense_started.set()
+        await sparse_started.wait()
+        return [0.1] * 8
+
+    async def sparse(fn, texts):
+        sparse_started.set()
+        await dense_started.wait()
+        return [models.SparseVector(indices=[1], values=[0.5])]
+
+    rag.embeddings.aembed_query = dense
+    monkeypatch.setattr(rag_module, "_run_sparse", sparse)
+
+    result = await asyncio.wait_for(rag.retrieve("policy", source_ids=["src1"]), timeout=2)
+    assert result.mode == "hybrid"
+    assert len(rag.qdrant.query_points.call_args.kwargs["prefetch"]) == 2
+
+
+async def test_sparse_failure_falls_back_to_dense_search():
+    rag = _service()
+    rag._embed_sparse = MagicMock(side_effect=RuntimeError("sparse unavailable"))
+    result = await rag.retrieve("policy", source_ids=["src1"])
+    assert result.status == RetrievalStatus.NO_MATCH
+    assert result.mode == "dense"
+    assert len(rag.qdrant.query_points.call_args.kwargs["prefetch"]) == 1
+
+
+async def test_dense_failure_cancels_and_drains_sparse_embedding(monkeypatch):
+    rag = _service()
+    sparse_started = asyncio.Event()
+    sparse_finished = asyncio.Event()
+
+    async def dense(query):
+        await sparse_started.wait()
+        raise RuntimeError("dense unavailable")
+
+    async def sparse(fn, texts):
+        sparse_started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            sparse_finished.set()
+
+    rag.embeddings.aembed_query = dense
+    monkeypatch.setattr(rag_module, "_run_sparse", sparse)
+    result = await asyncio.wait_for(rag.retrieve("policy", source_ids=["src1"]), timeout=2)
+    assert result.status == RetrievalStatus.UNAVAILABLE
+    assert result.detail == "embedding"
+    assert sparse_finished.is_set()
+    rag.qdrant.query_points.assert_not_awaited()
 
 
 async def test_retrieve_scales_prefetch_with_top_k():

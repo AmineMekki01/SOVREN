@@ -77,18 +77,21 @@ def init_worker_process(**kwargs):
 
 @worker_process_shutdown.connect
 def shutdown_worker_process(**kwargs):
-    """Dispose the Celery-shared async engine and eval runtime on worker shutdown."""
-    import asyncio
-
-    from app.db.celery_session import dispose_celery_engine
+    """Close worker connection pools on their persistent event loop."""
+    from app.db.celery_session import dispose_celery_engine, run_async
 
     async def _shutdown():
+        from app.domains.agents.services.memory import close_memory_embeddings
+        from app.domains.knowledge.services import rag
+
+        await close_memory_embeddings()
+        if rag._rag_instance is not None:
+            service = rag._rag_instance
+            await service.close()
+            rag._reset_rag_service(service)
         await dispose_celery_engine()
-        from app.domains.evals.tasks import _worker_runtime
-        if _worker_runtime is not None:
-            await _worker_runtime.shutdown()
 
     try:
-        asyncio.run(_shutdown())
+        run_async(_shutdown())
     except Exception:
         pass

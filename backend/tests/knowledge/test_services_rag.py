@@ -79,6 +79,20 @@ def test_retrieved_chunk_defaults():
     assert chunk.source_url is None
 
 
+@pytest.mark.parametrize("qdrant_fails", [False, True])
+async def test_close_releases_embedding_pool_even_if_qdrant_close_fails(qdrant_fails):
+    service = RAGService.__new__(RAGService)
+    service.qdrant = MagicMock()
+    service.qdrant.close = AsyncMock(
+        side_effect=RuntimeError("close failed") if qdrant_fails else None,
+    )
+    service.embeddings = MagicMock()
+    service.embeddings.aclose = AsyncMock()
+    await service.close()
+    service.qdrant.close.assert_awaited_once()
+    service.embeddings.aclose.assert_awaited_once()
+
+
 def test_rag_service_init_with_mocks():
     with patch("app.domains.knowledge.services.rag.AsyncQdrantClient"), \
          patch("app.domains.knowledge.services.rag.ScalewayEmbeddings"), \

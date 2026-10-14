@@ -93,6 +93,17 @@ def _get_embeddings() -> ScalewayEmbeddings:
     return _embeddings
 
 
+async def close_memory_embeddings() -> None:
+    """Release the cached embedding pools during process shutdown."""
+    global _embeddings
+    embeddings, _embeddings = _embeddings, None
+    if embeddings is not None:
+        try:
+            await embeddings.aclose()
+        except Exception:
+            logger.warning("Error closing memory embedding clients", exc_info=True)
+
+
 def _collection_mismatches(info: Any) -> list[str]:
     """Return every incompatible detail of the memories collection schema."""
     reasons: list[str] = []
