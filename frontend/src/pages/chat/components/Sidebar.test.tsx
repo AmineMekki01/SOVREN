@@ -1,6 +1,7 @@
+import type { ComponentProps } from "react";
 import { expectAccessible } from "@/test/axe";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import Sidebar from "./Sidebar";
@@ -85,7 +86,7 @@ function baseProps() {
   };
 }
 
-function renderSidebar(props: Partial<ReturnType<typeof baseProps>> = {}) {
+function renderSidebar(props: Partial<ComponentProps<typeof Sidebar>> = {}) {
   return render(
     <MemoryRouter>
       <Sidebar {...baseProps()} {...props} />
@@ -94,6 +95,124 @@ function renderSidebar(props: Partial<ReturnType<typeof baseProps>> = {}) {
 }
 
 describe("Sidebar", () => {
+  const financeProject = { ...makeFolder({ id: "project-1", name: "Finance review" }), instructions: "Use euros", context: "Sales", memory_enabled: true };
+
+  it("collapses project chats with the keyboard and expands the complete list", async () => {
+    const user = userEvent.setup(); const onOpenProject = vi.fn();
+    const secondProject = { ...financeProject, id: "project-2", name: "Operations" };
+    const chats = Array.from({ length: 6 }, (_, index) => makeConversation({ id: `project-chat-${index}`, project_id: "project-1", folder_id: null, title: `Finance chat ${index}` }));
+    renderSidebar({ projects: [financeProject, secondProject], conversations: [...chats, makeConversation({ id: "operations-chat", project_id: "project-2", folder_id: null, title: "Operations chat" })], onOpenProject });
+    expect(screen.getByRole("button", { name: "Finance chat 5" })).toBeVisible();
+    const toggle = screen.getByRole("button", { name: "projects.collapseChats Finance review" });
+    toggle.focus(); await user.keyboard(" ");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: "Finance chat 0" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Operations chat" })).toBeVisible();
+    expect(onOpenProject).not.toHaveBeenCalled();
+    await user.keyboard("{Enter}");
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "Finance chat 5" })).toBeVisible();
+    await expectAccessible(screen.getByRole("group", { name: "projects.chats Finance review" }));
+  });
+
+  it("keeps opening a project separate from expanding its list", async () => {
+    const user = userEvent.setup(); const onOpenProject = vi.fn();
+    renderSidebar({ projects: [financeProject], conversations: [makeConversation({ project_id: "project-1", folder_id: null })], onOpenProject });
+    await user.click(screen.getByRole("button", { name: "projects.collapseChats Finance review" }));
+    await user.click(screen.getByRole("button", { name: "Finance review" }));
+    expect(onOpenProject).toHaveBeenCalledWith("project-1");
+    expect(screen.getByRole("button", { name: "projects.expandChats Finance review" })).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("only offers folders in the same project and exposes Move out of folder", async () => {
+    const user = userEvent.setup(); const onMoveConversation = vi.fn();
+    const audit = makeFolder({ id: "audit", name: "Audit", project_id: "project-1" });
+    const reports = makeFolder({ id: "reports", name: "Reports", project_id: "project-1" });
+    renderSidebar({ projects: [financeProject], folders: [audit, reports, makeFolder({ name: "Outside" }), makeFolder({ id: "foreign", name: "HR folder", project_id: "other-project" })], conversations: [makeConversation({ folder_id: "audit", project_id: "project-1" })], onMoveConversation });
+    await user.click(screen.getByRole("button", { name: "projects.expandChats Audit" }));
+    await user.click(screen.getByRole("button", { name: "chat.sidebar.conversationOptions" }));
+    await user.click(screen.getByRole("menuitem", { name: "projects.organize" }));
+    expect(screen.getByRole("menuitem", { name: "Reports" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Outside" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "HR folder" })).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "chat.sidebar.conversationOptions" }));
+    await user.click(screen.getByRole("menuitem", { name: "projects.moveOutFolder" }));
+    expect(onMoveConversation).toHaveBeenCalledWith("conv-1", null);
+  });
+
+  it("keeps standalone folder choices separate and confirms project transfers", async () => {
+    const user = userEvent.setup(); const onTransferConversation = vi.fn().mockResolvedValue(undefined);
+    renderSidebar({ projects: [financeProject], folders: [makeFolder(), makeFolder({ id: "audit", name: "Audit", project_id: "project-1" })], conversations: [makeConversation()], onTransferConversation });
+    await user.click(screen.getByRole("button", { name: "chat.sidebar.conversationOptions" }));
+    await user.click(screen.getByRole("menuitem", { name: "chat.sidebar.moveToFolder" }));
+    expect(screen.getByRole("menuitem", { name: "Work" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Audit" })).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "chat.sidebar.conversationOptions" }));
+    await user.click(screen.getByRole("menuitem", { name: "projects.addToProject" }));
+    expect(onTransferConversation).not.toHaveBeenCalled();
+    expect(screen.getByText("projects.transferHint")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "projects.moveChat" }));
+    await waitFor(() => expect(onTransferConversation).toHaveBeenCalledWith("conv-1", "project-1"));
+  });
+
+  it("can delete a project folder without offering to remove its chats from the project", async () => {
+    const user = userEvent.setup(); const onDeleteFolder = vi.fn().mockResolvedValue(undefined);
+    renderSidebar({ projects: [financeProject], folders: [makeFolder({ id: "audit", name: "Audit", project_id: "project-1" })], onDeleteFolder });
+    await user.click(screen.getByRole("button", { name: "projects.folderOptions Audit" }));
+    await user.click(screen.getByRole("menuitem", { name: "chat.sidebar.deleteFolder" }));
+    expect(screen.getByText("projects.deleteFolderHint")).toBeInTheDocument();
+    expect(onDeleteFolder).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "chat.sidebar.confirmDeleteFolder" }));
+    await waitFor(() => expect(onDeleteFolder).toHaveBeenCalledWith("audit"));
+  });
+
+  it("opens the project actions menu independently of project navigation", async () => {
+    const user = userEvent.setup();
+    const onOpenProject = vi.fn(); const onProjectSettings = vi.fn(); const onNewProjectChat = vi.fn();
+    renderSidebar({ projects: [financeProject], onOpenProject, onProjectSettings, onNewProjectChat });
+    const trigger = screen.getByRole("button", { name: "projects.options Finance review" });
+    trigger.focus(); await user.keyboard("{Enter}");
+    expect(onOpenProject).not.toHaveBeenCalled();
+    expect(screen.getByRole("menuitem", { name: "projects.openProject" })).toHaveFocus();
+    await expectAccessible(screen.getByRole("menu"));
+    await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+    expect(onProjectSettings).toHaveBeenCalledWith(financeProject);
+    expect(onOpenProject).not.toHaveBeenCalled();
+    await user.click(trigger);
+    await user.click(trigger);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    await user.click(trigger);
+    await user.click(screen.getByRole("menuitem", { name: "projects.newChat" }));
+    expect(onNewProjectChat).toHaveBeenCalledWith("project-1");
+  });
+
+  it("keeps project chat options separate from the project heading", async () => {
+    const user = userEvent.setup(); const onOpenProject = vi.fn(); const onSelect = vi.fn();
+    renderSidebar({ projects: [financeProject], conversations: [makeConversation({ project_id: "project-1", folder_id: null })], onOpenProject, onSelect });
+    await user.click(screen.getByRole("button", { name: "chat.sidebar.conversationOptions" }));
+    expect(screen.getByRole("menuitem", { name: "chat.sidebar.rename" })).toBeInTheDocument();
+    expect(onOpenProject).not.toHaveBeenCalled(); expect(onSelect).not.toHaveBeenCalled();
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Refund policy question" }));
+    expect(onSelect).toHaveBeenCalledWith("conv-1"); expect(onOpenProject).not.toHaveBeenCalled();
+  });
+
+  it("requires confirmation before deleting a project and preserves failures in the dialog", async () => {
+    const user = userEvent.setup(); const onDeleteProject = vi.fn().mockRejectedValue(new Error("Offline"));
+    renderSidebar({ projects: [financeProject], onDeleteProject });
+    await user.click(screen.getByRole("button", { name: "projects.options Finance review" }));
+    await user.click(screen.getByRole("menuitem", { name: "projects.delete" }));
+    expect(onDeleteProject).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "projects.cancel" })).toHaveFocus();
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "projects.delete" }));
+    await waitFor(() => expect(onDeleteProject).toHaveBeenCalledWith("project-1"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Offline");
+    await user.click(screen.getByRole("button", { name: "projects.cancel" }));
+    expect(screen.getByRole("button", { name: "Finance review" })).toBeInTheDocument();
+  });
+
   it("requires confirmation before deleting a folder and lets Cancel or Escape dismiss safely", async () => {
     const user = userEvent.setup();
     const onDeleteFolder = vi.fn();

@@ -404,7 +404,7 @@ def _build_standard_agent_node(
             )
             dynamic_prompt = dynamic_prompt + skills_block
 
-        pending_attachments = state.get("pending_attachments") or []
+        pending_attachments = (state.get("pending_attachments") or []) if (settings_map or {}).get(spec.slug, {}).get("allow_uploads", True) else []
         if agent_type == "data_analysis":
             logger.info("Agent[%s] pending_attachments=%d", spec.slug, len(pending_attachments))
         if agent_type == "data_analysis" and pending_attachments:
@@ -468,6 +468,15 @@ def _build_standard_agent_node(
             logger.warning("Agent[%s] synthesizing with %d child outputs", spec.slug, len(history))
 
         logger.info("Agent[%s] final system prompt length: %d", spec.slug, len(dynamic_prompt))
+
+        if state.get("project_context"):
+            dynamic_prompt += "\n\n" + state["project_context"]
+        if state.get("project_file_context") and (settings_map or {}).get(spec.slug, {}).get("allow_uploads", True):
+            dynamic_prompt += "\n\n<project_files>\n" + state["project_file_context"] + "\n</project_files>"
+            project_citations = [f"[{source['rank']}] {source['title']}" for source in state.get("sources") or []
+                                 if "/projects/" in (source.get("download_url") or "")]
+            if project_citations:
+                dynamic_prompt += "\nProject file citation ranks (cite only files used):\n" + "\n".join(project_citations)
 
         memory_enabled = settings_map is None or settings_map.get(spec.slug, {}).get("memory_enabled", False)
         if memory_enabled and state.get("memory_pipeline_enabled") and not state.get("memory_disabled"):
@@ -730,6 +739,7 @@ def make_agent_node(
                 config=run_config,
                 thread_id=f"{spec.slug}-research",
                 memory_context=background_context,
+                project_context=(state.get("project_context") or "") + ((state.get("project_file_context") or "") if (settings_map or {}).get(spec.slug, {}).get("allow_uploads", True) else ""),
             ):
                 if event.get("type") == "report":
                     report_text = event["content"]
@@ -746,6 +756,7 @@ def make_agent_node(
                         thread_id=f"{spec.slug}-research-resume",
                         resume_answer="Please proceed with a broad research approach covering all aspects mentioned.",
                         memory_context=background_context,
+                        project_context=(state.get("project_context") or "") + ((state.get("project_file_context") or "") if (settings_map or {}).get(spec.slug, {}).get("allow_uploads", True) else ""),
                     ):
                         if event2.get("type") == "report":
                             report_text = event2["content"]
@@ -796,6 +807,7 @@ def make_agent_node(
                 agent_slug=spec.slug,
                 user_id=state.get("user_id"),
                 conversation_id=state.get("conversation_id"),
+                project_context=(state.get("project_context") or "") + ((state.get("project_file_context") or "") if (settings_map or {}).get(spec.slug, {}).get("allow_uploads", True) else ""),
             )
             summary = (
                 f"Reviewed {pending['filename']}: {review.critical_count} critical, "
@@ -1036,6 +1048,8 @@ def make_router_node(
         profile_context = ""
         if memory_enabled and not state.get("memory_disabled"):
             profile_context = state.get("user_profile_context") or ""
+        if state.get("project_context"):
+            profile_context = (state["project_context"][:6000] + "\n" + profile_context).strip()
         profile_args = {"profile_context": profile_context} if profile_context else {}
 
         if history and current_agent != orchestrator:
@@ -1347,7 +1361,7 @@ def make_tools_node(
                     "Write the complete final report now, using every result and chart produced so far."
                 )
             else:
-                pending_attachments = state.get("pending_attachments") or []
+                pending_attachments = (state.get("pending_attachments") or []) if cfg.get("allow_uploads", True) else []
                 try:
                     dataframe_refs = []
                     if pending_attachments:

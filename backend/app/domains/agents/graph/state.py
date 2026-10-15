@@ -35,6 +35,8 @@ class AgentState(TypedDict):
     conversation_id: str | None
     agent_message_id: str | None
     trace_id: str | None
+    project_context: str | None
+    project_file_context: str | None
     memory_context: str | None
     user_profile_context: str | None
     commitment_context: str | None

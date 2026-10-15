@@ -17,6 +17,7 @@ from sqlalchemy import func, select, update
 from app.domains.agents.specialties.deep_research import DeepResearchConfig, run_deep_research
 from app.domains.agents.runtime.loader import AgentRuntime
 from app.domains.agents.services.visibility import agent_visible
+from app.domains.chat.services.projects import build_project_context
 from app.domains.chat.services.titles import ensure_conversation_title, start_title_generation
 from app.core.config import settings
 from app.core.errors import ErrorCode, PublicError, classify_exception, public_error
@@ -480,6 +481,7 @@ async def _handle_message(
             clarification_needed = False
 
             # Runtime settings reads must not hold a connection during research.
+            project_turn = await build_project_context(db, conv, content)
             await db.commit()
             async for event in run_deep_research(
                 user_message=content,
@@ -487,6 +489,7 @@ async def _handle_message(
                 thread_id=thread_id,
                 checkpointer=checkpointer,
                 langfuse_handler=langfuse_handler,
+                project_context=project_turn.context + (project_turn.file_context if agent_row.allow_uploads else ""),
             ):
                 evt_type = event.get("type")
 
@@ -747,6 +750,7 @@ async def _handle_clarification_response(
 
             report_text = ""
             collected_sources: list[dict] = []
+            project_turn = await build_project_context(db, conv, pending.original_message + "\n" + answer)
             await db.commit()
             async for event in run_deep_research(
                 user_message=pending.original_message,
@@ -755,6 +759,7 @@ async def _handle_clarification_response(
                 checkpointer=checkpointer,
                 resume_answer=answer,
                 langfuse_handler=langfuse_handler,
+                project_context=project_turn.context + (project_turn.file_context if agent_row.allow_uploads else ""),
             ):
                 evt_type = event.get("type")
 

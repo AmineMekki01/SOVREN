@@ -1344,6 +1344,36 @@ def upgrade() -> None:
     op.create_index("ix_llm_connection_models_tenant_id", "llm_connection_models", ["tenant_id"])
     op.create_index("ix_llm_connection_models_connection_id", "llm_connection_models", ["connection_id"])
 
+    # ===== private project workspaces =====
+    op.add_column("conversation_folders", sa.Column("is_project", sa.Boolean(), nullable=False, server_default=sa.false()))
+    op.add_column("conversation_folders", sa.Column("instructions", sa.Text(), nullable=False, server_default=""))
+    op.add_column("conversation_folders", sa.Column("context", sa.Text(), nullable=False, server_default=""))
+    op.add_column("conversation_folders", sa.Column("memory_enabled", sa.Boolean(), nullable=False, server_default=sa.true()))
+    op.add_column("conversation_folders", sa.Column("project_id", sa.Uuid(), sa.ForeignKey("conversation_folders.id", ondelete="CASCADE"), nullable=True))
+    op.create_index("ix_conversation_folders_project_id", "conversation_folders", ["project_id"])
+    op.create_check_constraint("ck_project_not_nested", "conversation_folders", "NOT is_project OR project_id IS NULL")
+    op.add_column("conversations", sa.Column("project_id", sa.Uuid(), sa.ForeignKey("conversation_folders.id", ondelete="SET NULL"), nullable=True))
+    op.create_index("ix_conversations_project_id", "conversations", ["project_id"])
+    op.add_column("conversations", sa.Column("project_memory_enabled", sa.Boolean(), nullable=False, server_default=sa.true()))
+    op.add_column("chat_attachments", sa.Column("project_id", sa.Uuid(), sa.ForeignKey("conversation_folders.id", ondelete="CASCADE"), nullable=True))
+    op.create_index("ix_chat_attachments_project_id", "chat_attachments", ["project_id"])
+    op.alter_column("chat_attachments", "conversation_id", existing_type=sa.Uuid(), nullable=True)
+    op.create_check_constraint("ck_attachment_single_scope", "chat_attachments",
+        "(conversation_id IS NOT NULL AND project_id IS NULL) OR (conversation_id IS NULL AND project_id IS NOT NULL)")
+    op.create_table("project_memories",
+        sa.Column("project_id", sa.Uuid(), sa.ForeignKey("conversation_folders.id", ondelete="CASCADE"), primary_key=True),
+        sa.Column("id", sa.Uuid(), primary_key=True),
+        sa.Column("tenant_id", sa.Uuid(), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("user_id", sa.Uuid(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("source_message_id", sa.Uuid(), sa.ForeignKey("messages.id", ondelete="CASCADE"), nullable=True),
+        sa.Column("content", sa.Text(), nullable=False),
+        sa.Column("excluded", sa.Boolean(), nullable=False, server_default=sa.false()),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+    )
+    op.create_index("ix_project_memories_user_id", "project_memories", ["user_id"])
+    op.create_index("ix_project_memories_tenant_id", "project_memories", ["tenant_id"])
+
     # ===== Row-Level Security =====
     apply_rls(op.execute)
 
@@ -1363,6 +1393,20 @@ def downgrade() -> None:
 
     # ===== undo Row-Level Security =====
     remove_rls(op.execute)
+
+    op.drop_table("project_memories")
+    op.drop_constraint("ck_attachment_single_scope", "chat_attachments", type_="check")
+    op.drop_index("ix_chat_attachments_project_id", table_name="chat_attachments")
+    op.drop_column("chat_attachments", "project_id")
+    op.alter_column("chat_attachments", "conversation_id", existing_type=sa.Uuid(), nullable=False)
+    op.drop_column("conversations", "project_memory_enabled")
+    op.drop_index("ix_conversations_project_id", table_name="conversations")
+    op.drop_column("conversations", "project_id")
+    op.drop_constraint("ck_project_not_nested", "conversation_folders", type_="check")
+    op.drop_index("ix_conversation_folders_project_id", table_name="conversation_folders")
+    op.drop_column("conversation_folders", "project_id")
+    for column in ("is_project", "instructions", "context", "memory_enabled"):
+        op.drop_column("conversation_folders", column)
 
     # ===== undo customer-managed model endpoints =====
     op.drop_table("llm_connection_models")

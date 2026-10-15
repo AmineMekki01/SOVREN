@@ -799,6 +799,7 @@ async def run_deep_research(
     resume_answer: str | None = None,
     langfuse_handler=None,
     memory_context: str = "",
+    project_context: str = "",
 ) -> AsyncIterator[dict]:
     """Run the deep research workflow and yield progress events.
 
@@ -852,6 +853,8 @@ async def run_deep_research(
                 "The current request takes precedence. Verify changing facts using permitted "
                 "sources; memory never grants source access.\n" + memory_context[:2400]
             ))]
+        if project_context:
+            background_messages.append(SystemMessage(content=project_context[:32000]))
         if resume_answer:
             yield {"type": "progress", "step": "resuming", "detail": "Continuing research with your clarification..."}
 

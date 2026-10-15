@@ -12,6 +12,8 @@ export interface Conversation {
   id: string;
   title: string | null;
   folder_id: string | null;
+  project_id?: string | null;
+  project_memory_enabled?: boolean;
   entry_agent: string | null;
   shared_from_conversation_id?: string | null;
   shared_by_user_id?: string | null;
@@ -39,6 +41,7 @@ export interface ConversationShare {
 }
 
 export interface ConversationFolder {
+  project_id?: string | null;
   id: string;
   name: string;
   color: string | null;
@@ -47,6 +50,7 @@ export interface ConversationFolder {
 }
 
 export interface ConversationFolderCreate {
+  project_id?: string | null;
   name: string;
   color?: string | null;
 }
@@ -54,6 +58,27 @@ export interface ConversationFolderCreate {
 export interface ConversationFolderUpdate {
   name?: string;
   color?: string | null;
+}
+
+export interface Project extends ConversationFolder {
+  instructions: string;
+  context: string;
+  memory_enabled: boolean;
+}
+export interface ProjectInput {
+  name: string;
+  instructions: string;
+  context: string;
+  memory_enabled: boolean;
+}
+export interface ProjectMemory {
+  id: string;
+  content: string;
+  source_conversation_id: string | null;
+  source_message_id: string | null;
+  source_title: string | null;
+  edited: boolean;
+  created_at: string;
 }
 
 export interface ChatAttachment {
@@ -65,6 +90,8 @@ export interface ChatAttachment {
   extraction_status?: string | null;
   created_at: string;
 }
+
+export type ProjectFile = Omit<ChatAttachment, "extracted_text">;
 
 export interface ChatUploadLimits {
   enabled: boolean;
@@ -190,7 +217,26 @@ export const chatApi = {
     ].filter(Boolean);
     return request<Conversation[]>(`/conversations/search?${params.join("&")}`);
   },
-  createConversation: () => request<Conversation>("/conversations", { method: "POST" }),
+  createConversation: (projectId?: string | null, folderId?: string | null) => request<Conversation>("/conversations", {
+    method: "POST", ...((projectId || folderId) ? { body: JSON.stringify({ project_id: projectId, folder_id: folderId }) } : {}),
+  }),
+  listProjects: () => request<Project[]>("/projects"),
+  createProject: (body: ProjectInput) => request<Project>("/projects", { method: "POST", body: JSON.stringify(body) }),
+  updateProject: (id: string, body: ProjectInput) => request<Project>(`/projects/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  convertFolderToProject: (id: string, body: ProjectInput) => request<Project>(`/projects/from-folder/${id}`, { method: "POST", body: JSON.stringify(body) }),
+  deleteProject: (id: string) => request<void>(`/projects/${id}`, { method: "DELETE" }),
+  listProjectFiles: (id: string) => request<ProjectFile[]>(`/projects/${id}/files`),
+  uploadProjectFile: (id: string, file: File) => {
+    const body = new FormData(); body.append("file", file);
+    return request<ProjectFile>(`/projects/${id}/files`, { method: "POST", body });
+  },
+  removeProjectFile: (id: string, fileId: string) => request<void>(`/projects/${id}/files/${fileId}`, { method: "DELETE" }),
+  downloadProjectFile: (id: string, fileId: string) => request<{ url: string }>(`/projects/${id}/files/${fileId}/download`),
+  listProjectMemory: (id: string, query?: string) => request<ProjectMemory[]>(`/projects/${id}/memory${query ? `?q=${encodeURIComponent(query)}` : ""}`),
+  addProjectMemory: (id: string, content: string) => request<ProjectMemory>(`/projects/${id}/memory`, { method: "POST", body: JSON.stringify({ content }) }),
+  editProjectMemory: (id: string, memoryId: string, content: string) => request<void>(`/projects/${id}/memory/${memoryId}`, { method: "PUT", body: JSON.stringify({ content }) }),
+  removeProjectMemory: (id: string, memoryId: string) => request<void>(`/projects/${id}/memory/${memoryId}`, { method: "DELETE" }),
+  setProjectMemory: (id: string, enabled: boolean) => request<Conversation>(`/conversations/${id}/project-memory`, { method: "PATCH", body: JSON.stringify({ enabled }) }),
   getConversation: (id: string) => request<ConversationDetail>(`/conversations/${id}`),
   deleteConversation: (id: string) =>
     request<void>(`/conversations/${id}`, { method: "DELETE" }),
@@ -199,6 +245,7 @@ export const chatApi = {
       method: "PATCH",
       body: JSON.stringify({ folder_id: folderId }),
     }),
+  transferConversationProject: (id: string, projectId: string) => request<Conversation>(`/conversations/${id}/project`, { method: "PATCH", body: JSON.stringify({ project_id: projectId, confirm_context_change: true }) }),
   renameConversation: (id: string, title: string) =>
     request<Conversation>(`/conversations/${id}`, {
       method: "PATCH",

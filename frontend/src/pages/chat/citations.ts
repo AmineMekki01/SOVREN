@@ -16,7 +16,7 @@ export interface SourceInfo {
 
 export async function openSourceDocument(downloadUrl: string, pendingTitle = "Opening source…"): Promise<void> {
   const endpoint = new URL(downloadUrl, window.location.origin);
-  if (endpoint.origin !== window.location.origin || !/^\/api\/knowledge\/documents\/[^/]+\/download$/.test(endpoint.pathname)) {
+  if (endpoint.origin !== window.location.origin || !/^\/api\/(?:knowledge\/documents\/[^/]+|projects\/[^/]+\/files\/[^/]+)\/download$/.test(endpoint.pathname)) {
     throw new ContentOpenError("invalid-url");
   }
   const target = openContentWindow(pendingTitle);

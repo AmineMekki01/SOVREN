@@ -50,7 +50,9 @@ class ConversationOut(BaseModel):
     id: uuid.UUID
     title: str | None
     folder_id: uuid.UUID | None
+    project_id: uuid.UUID | None = None
     entry_agent: str | None = None
+    project_memory_enabled: bool = True
     shared_from_conversation_id: uuid.UUID | None = None
     shared_by_user_id: uuid.UUID | None = None
     shared_at: datetime | None = None
@@ -255,6 +257,7 @@ class ConversationFolderOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
+    project_id: uuid.UUID | None = None
     name: str
     color: str | None
     created_at: datetime
@@ -265,6 +268,7 @@ class ConversationFolderCreate(BaseModel):
     """Conversation folder create schema."""
     name: str = Field(min_length=1, max_length=100)
     color: str | None = None
+    project_id: uuid.UUID | None = None
 
 
 class ConversationFolderUpdate(BaseModel):
@@ -414,3 +418,83 @@ class ConversationShareOut(BaseModel):
     recipient_name: str | None
     title: str | None
     shared_at: datetime
+
+
+class ProjectCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    instructions: str = Field(default="", max_length=6000)
+    context: str = Field(default="", max_length=12000)
+    memory_enabled: bool = True
+
+    @field_validator("name")
+    @classmethod
+    def strip_name(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Project name cannot be blank")
+        return value.strip()
+
+
+class ProjectUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    instructions: str | None = Field(default=None, max_length=6000)
+    context: str | None = Field(default=None, max_length=12000)
+    memory_enabled: bool | None = None
+
+    @field_validator("name")
+    @classmethod
+    def strip_name(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("Project name cannot be blank")
+        return value.strip() if value is not None else None
+
+
+class ProjectOut(ConversationFolderOut):
+    instructions: str
+    context: str
+    memory_enabled: bool
+
+
+class ConversationCreate(BaseModel):
+    project_id: uuid.UUID | None = None
+    folder_id: uuid.UUID | None = None
+
+
+class ProjectTransferRequest(BaseModel):
+    project_id: uuid.UUID
+    confirm_context_change: bool = False
+
+
+class ProjectMemorySetting(BaseModel):
+    enabled: bool
+
+
+class ProjectMemoryWrite(BaseModel):
+    content: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("content")
+    @classmethod
+    def strip_content(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Memory cannot be blank")
+        return value.strip()
+
+
+class ProjectMemoryOut(BaseModel):
+    id: uuid.UUID
+    content: str
+    source_conversation_id: uuid.UUID | None = None
+    source_message_id: uuid.UUID | None = None
+    source_title: str | None = None
+    edited: bool = False
+    created_at: datetime
+
+
+class ProjectFileOut(BaseModel):
+    """Project file lists never ship the entire extracted document to the browser."""
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    filename: str
+    mime_type: str | None
+    file_size: int
+    extraction_status: str | None
+    created_at: datetime

@@ -72,6 +72,12 @@ async def upload_chat_file(
     """
     conversation = await get_owned_conversation(conversation_id, user.id, db)
 
+    return await store_upload(file, user, db, conversation=conversation, subfolder=subfolder)
+
+
+async def store_upload(file, user, db, *, conversation=None, project=None, subfolder=None):
+    """Store one owner-scoped chat or project file through the same extraction pipeline."""
+    conversation_id = conversation.id if conversation is not None else None
     settings = await db.scalar(select(UploadSettings))
     if settings is None or not settings.enabled:
         raise HTTPException(
@@ -111,7 +117,8 @@ async def upload_chat_file(
         base_prefix += "/"
     safe_subfolder = "/".join(_sanitize_filename(part) for part in subfolder.split("/")) if subfolder else ""
     folder_prefix = f"{safe_subfolder}/" if safe_subfolder else ""
-    s3_key = f"{base_prefix}{folder_prefix}{user.id}/{conversation_id}/{timestamp}_{safe_name}"
+    scope = str(conversation_id) if conversation_id else f"projects/{project.id}"
+    s3_key = f"{base_prefix}{folder_prefix}{user.id}/{scope}/{timestamp}_{uuid.uuid4().hex}_{safe_name}"
 
     s3_client = _get_s3_client(credentials)
     extra_args = {}
@@ -128,7 +135,8 @@ async def upload_chat_file(
         ContentType=file.content_type or "application/octet-stream",
         Metadata={
             "user_id": str(user.id),
-            "conversation_id": str(conversation_id),
+            "conversation_id": str(conversation_id or ""),
+            "project_id": str(project.id) if project else "",
             "original_name": file.filename or "upload",
             "uploaded_at": datetime.now(timezone.utc).isoformat(),
         },
@@ -152,6 +160,7 @@ async def upload_chat_file(
     attachment = ChatAttachment(
         id=uuid.uuid4(),
         conversation_id=conversation_id,
+        project_id=project.id if project else None,
         user_id=user.id,
         filename=file.filename or "upload",
         mime_type=file.content_type,
@@ -181,7 +190,7 @@ async def upload_chat_file(
 
     await record_usage(
         user_id=user.id,
-        agent_slug=conversation.entry_agent or "chat",
+        agent_slug=(conversation.entry_agent if conversation else None) or "chat",
         model="s3-compatible",
         input_tokens=0,
         output_tokens=0,
@@ -196,7 +205,7 @@ async def upload_chat_file(
         resource_unit="bytes",
         actor_type="user",
         actor_id=str(user.id),
-        channel=conversation.channel,
+        channel=conversation.channel if conversation else "chat",
         run_id=str(attachment.id),
     )
 

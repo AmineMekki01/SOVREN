@@ -14,6 +14,7 @@ from app.domains.support.routers.issue_reports import router as issue_reports_ro
 from app.domains.identity.routers.auth import router as auth_router
 from app.domains.chat.routers.conversations import router as conversations_router
 from app.domains.chat.routers.folders import router as conversation_folders_router
+from app.domains.chat.routers.projects import router as projects_router
 from app.domains.chat.routers.sharing import router as conversation_sharing_router
 from app.domains.identity.routers.users_me import router as users_me_router
 from app.domains.chat.routers.chat import router as chat_router
@@ -55,7 +56,7 @@ for _r in (
     platform_llm_settings_router, platform_attachment_retention_router,
     issue_reports_router, auth_router,
     conversation_sharing_router, conversations_router,
-    conversation_folders_router, users_me_router, chat_router,
+    conversation_folders_router, projects_router, users_me_router, chat_router,
     chat_upload_router, chat_ws_router, agent_memory_router,
     admin_agents_router, admin_skills_router, admin_tools_router, admin_agent_templates_router,
     admin_usage_router, notifications_router, agent_eval_router, agent_workflows_router, workflow_catalog_router,
