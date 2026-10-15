@@ -95,6 +95,7 @@ export default function ChatPage() {
   const [selectedAgent, setSelectedAgent] = useState("");
   const [mode, setMode] = useState<Mode>("auto");
   const [focusKey, setFocusKey] = useState(0);
+  const chatDropTargetRef = useRef<HTMLElement>(null);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [testDraft, setTestDraft] = useState(false);
   const [feedbackMap, setFeedbackMap] = useState<Record<string, { thumbs_up: boolean }>>({});
@@ -832,7 +833,7 @@ export default function ChatPage() {
       />
 
       </ResponsiveNavigation>
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-app-surface">
+      <main ref={chatDropTargetRef} className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-app-surface">
         {noAgents && <div className="shrink-0 border-b border-line px-2 lg:hidden"><NavigationTrigger id="chat-navigation" open={navigation.open} onClick={() => navigation.setOpen(true)} /></div>}
         {noAgents ? (
           <div className="flex flex-1 items-center justify-center px-4 text-center">
@@ -1068,6 +1069,7 @@ export default function ChatPage() {
             />
 
             <Composer
+              dropTargetRef={chatDropTargetRef}
               agents={agents}
               selectedAgent={selectedAgent}
               disabled={isBusy && !dr.clarification}

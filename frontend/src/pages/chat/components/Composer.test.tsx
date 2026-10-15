@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { createRef } from "react";
 import userEvent from "@testing-library/user-event";
 import Composer from "./Composer";
 import type { Agent } from "@/lib/api";
@@ -51,6 +52,95 @@ function defaultProps() {
 }
 
 describe("Composer", () => {
+  it("accepts multiple files dropped anywhere in the chat pane and sends them through the existing upload pipeline", async () => {
+    const user = userEvent.setup();
+    const props = defaultProps();
+    const dropTargetRef = createRef<HTMLDivElement>();
+    render(<div ref={dropTargetRef} data-testid="chat-pane"><p>Conversation messages</p><Composer {...props} dropTargetRef={dropTargetRef} /></div>);
+    const files = [new File(["hello"], "notes.txt"), new File(["a,b\n1,2"], "orders.csv")];
+    const dataTransfer = { types: ["Files"], files, dropEffect: "none" };
+    fireEvent.dragEnter(screen.getByText("Conversation messages"), { dataTransfer });
+    expect(screen.getByText("chat.composer.dropFiles").closest('[role="status"]')).toBeInTheDocument();
+    expect(fireEvent.dragOver(screen.getByTestId("chat-pane"), { dataTransfer })).toBe(false);
+    expect(dataTransfer.dropEffect).toBe("copy");
+    expect(fireEvent.drop(screen.getByText("Conversation messages"), { dataTransfer })).toBe(false);
+    expect(screen.queryByText("chat.composer.dropFiles")).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(props.uploadFile).toHaveBeenCalledTimes(2));
+    expect(props.uploadFile).toHaveBeenCalledWith("conv-1", files[0]);
+    expect(props.uploadFile).toHaveBeenCalledWith("conv-1", files[1]);
+    expect(screen.getByRole("textbox")).toHaveFocus();
+    await user.type(screen.getByRole("textbox"), "Analyze these");
+    await user.click(screen.getByRole("button", { name: "chat.composer.sendMessage" }));
+    await vi.waitFor(() => expect(props.onSend).toHaveBeenCalledWith("Analyze these", null, expect.arrayContaining([expect.objectContaining({ id: "att-1" })])));
+    expect(props.onSend.mock.calls[0][2]).toHaveLength(2);
+  });
+
+  it("keeps the drop cue while crossing child elements and clears it on leave or cancelled drag", () => {
+    render(<Composer {...defaultProps()} />);
+    const area = screen.getByTestId("chat-composer");
+    const textbox = screen.getByRole("textbox");
+    const dataTransfer = { types: ["Files"], files: [] };
+    fireEvent.dragEnter(area, { dataTransfer });
+    fireEvent.dragEnter(textbox, { dataTransfer });
+    fireEvent.dragLeave(area, { dataTransfer });
+    expect(screen.getByText("chat.composer.dropFiles")).toBeInTheDocument();
+    fireEvent.dragLeave(textbox, { dataTransfer });
+    expect(screen.queryByText("chat.composer.dropFiles")).not.toBeInTheDocument();
+    fireEvent.dragEnter(area, { dataTransfer });
+    fireEvent.dragEnd(window);
+    expect(screen.queryByText("chat.composer.dropFiles")).not.toBeInTheDocument();
+  });
+
+  it("does not intercept dragged text or links", () => {
+    const props = defaultProps();
+    render(<Composer {...props} />);
+    const area = screen.getByTestId("chat-composer");
+    const dataTransfer = { types: ["text/plain", "text/uri-list"], files: [] };
+    expect(fireEvent.dragEnter(area, { dataTransfer })).toBe(true);
+    expect(fireEvent.dragOver(area, { dataTransfer })).toBe(true);
+    expect(fireEvent.drop(area, { dataTransfer })).toBe(true);
+    expect(screen.queryByText("chat.composer.dropFiles")).not.toBeInTheDocument();
+    expect(props.ensureConversation).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { disabled: true },
+    { awaitingPendingQuestion: true },
+    { awaitingClarification: true },
+    { uploadLimits: { enabled: false, max_file_size_mb: 25, max_files_per_message: 5 } },
+    { agents: [makeAgent({ allow_uploads: false })] },
+    { agents: [makeAgent({ agent_type: "deep_research" })] },
+  ])("blocks file drops when attachments are unavailable: %j", (overrides) => {
+    const props = { ...defaultProps(), ...overrides };
+    render(<Composer {...props} />);
+    const area = screen.getByTestId("chat-composer");
+    const dataTransfer = { types: ["Files"], files: [new File(["hello"], "notes.txt")] };
+    fireEvent.dragEnter(area, { dataTransfer });
+    expect(screen.getByText("chat.composer.dropUnavailable")).toBeInTheDocument();
+    expect(fireEvent.drop(area, { dataTransfer })).toBe(false);
+    expect(screen.getByText("chat.composer.dropUnavailable")).toHaveAttribute("role", "alert");
+    expect(props.ensureConversation).not.toHaveBeenCalled();
+    expect(props.uploadFile).not.toHaveBeenCalled();
+  });
+
+  it("applies size, count and type limits to dropped files, including files already selected", async () => {
+    const user = userEvent.setup();
+    const props = { ...defaultProps(), uploadLimits: { enabled: true, max_file_size_mb: 1, max_files_per_message: 3 } };
+    const { container } = render(<Composer {...props} />);
+    await user.upload(container.querySelector<HTMLInputElement>('input[type="file"]')!, new File(["hello"], "notes.txt"));
+    const area = screen.getByTestId("chat-composer");
+    fireEvent.drop(area, { dataTransfer: { types: ["Files"], files: [
+      new File(["bad"], "program.exe"),
+      new File([new Uint8Array(2 * 1024 * 1024)], "large.pdf"),
+      new File(["over limit"], "extra.csv"),
+    ] } });
+    expect(screen.getByTitle("chat.composer.unsupportedFile")).toHaveTextContent("program.exe");
+    expect(screen.getByTitle("chat.composer.fileTooLarge")).toHaveTextContent("large.pdf");
+    expect(screen.getByTitle("chat.composer.tooManyFiles")).toHaveTextContent("extra.csv");
+    expect(props.uploadFile).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "chat.composer.sendMessage" })).toBeDisabled();
+  });
+
   it("keeps Enter as a newline for touch keyboards and sends with the visible button", async () => {
     vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(pointer: coarse)" }));
     try {

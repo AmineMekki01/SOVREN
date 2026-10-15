@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, AtSign, Check, Loader2, Paperclip, RotateCw, SendHorizonal, Square, X } from "lucide-react";
 
@@ -21,6 +22,7 @@ interface ComposerFile {
 
 const POLL_INTERVAL_MS = 1_500;
 const POLL_TIMEOUT_MS = 240_000;
+const ACCEPTED_FILES = ".pdf,.docx,.doc,.txt,.md,.csv,.xlsx,.xls,.jpg,.jpeg,.png,.webp";
 
 interface ComposerProps {
   agents: Agent[];
@@ -43,6 +45,8 @@ interface ComposerProps {
   /** A pending ask_user question is unanswered -- the composer is locked
    * except for the question card's own controls until it's resolved. */
   awaitingPendingQuestion?: boolean;
+  /** Limit drops to this chat pane; standalone composers use their own area. */
+  dropTargetRef?: RefObject<HTMLElement | null>;
 }
 
 export default function Composer({
@@ -61,6 +65,7 @@ export default function Composer({
   awaitingClarification,
   onClarificationResponse,
   awaitingPendingQuestion,
+  dropTargetRef,
 }: ComposerProps) {
   const { t } = useTranslation();
   const mentionListId = useId();
@@ -70,6 +75,10 @@ export default function Composer({
   const [highlighted, setHighlighted] = useState(0);
   const [files, setFiles] = useState<ComposerFile[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const [draggingFiles, setDraggingFiles] = useState(false);
+  const [dropError, setDropError] = useState("");
+  const composerRef = useRef<HTMLDivElement>(null);
+  const dragDepthRef = useRef(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const nextKeyRef = useRef(0);
@@ -84,6 +93,67 @@ export default function Composer({
     activeAgent.allow_uploads !== false &&
     activeAgent.agent_type !== "deep_research" &&
     uploadLimits.enabled;
+  const canAttach = canUpload && !disabled && !submitting && !awaitingPendingQuestion && !awaitingClarification;
+
+  useEffect(() => {
+    setDropError("");
+    setDraggingFiles(false);
+    dragDepthRef.current = 0;
+  }, [canAttach, conversationEpoch]);
+
+  useEffect(() => {
+    const target = dropTargetRef?.current ?? composerRef.current;
+    if (!target) return;
+    const hasFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes("Files");
+    function enter(event: DragEvent) {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      dragDepthRef.current += 1;
+      setDraggingFiles(true);
+    }
+    function over(event: DragEvent) {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = canAttach ? "copy" : "none";
+    }
+    function leave(event: DragEvent) {
+      if (!hasFiles(event)) return;
+      dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+      if (!dragDepthRef.current) setDraggingFiles(false);
+    }
+    function reset() {
+      dragDepthRef.current = 0;
+      setDraggingFiles(false);
+    }
+    function drop(event: DragEvent) {
+      if (!hasFiles(event)) return;
+      // Stop the browser from opening the document, including when uploads
+      // are unavailable. Text and link drags retain their normal behavior.
+      event.preventDefault();
+      event.stopPropagation();
+      reset();
+      if (!canAttach) {
+        setDropError(t("chat.composer.dropUnavailable"));
+        return;
+      }
+      addFiles(Array.from(event.dataTransfer?.files ?? []));
+      textareaRef.current?.focus();
+    }
+    target.addEventListener("dragenter", enter);
+    target.addEventListener("dragover", over);
+    target.addEventListener("dragleave", leave);
+    target.addEventListener("drop", drop);
+    window.addEventListener("dragend", reset);
+    window.addEventListener("blur", reset);
+    return () => {
+      target.removeEventListener("dragenter", enter);
+      target.removeEventListener("dragover", over);
+      target.removeEventListener("dragleave", leave);
+      target.removeEventListener("drop", drop);
+      window.removeEventListener("dragend", reset);
+      window.removeEventListener("blur", reset);
+    };
+  });
 
   const suggestions =
     mentionQuery !== null
@@ -161,8 +231,13 @@ export default function Composer({
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const picked = Array.from(e.currentTarget.files ?? []);
-    if (picked.length === 0) return;
     e.currentTarget.value = "";
+    if (canAttach) addFiles(picked);
+  }
+
+  function addFiles(picked: File[]) {
+    if (picked.length === 0) return;
+    setDropError("");
     const maxBytes = uploadLimits.max_file_size_mb * 1024 * 1024;
     // Chips and the accepted set are computed here, not inside the setFiles
     // updater: updaters are not guaranteed to run synchronously (and run
@@ -181,6 +256,8 @@ export default function Composer({
           retryable: false,
           error: t("chat.composer.tooManyFiles", { max: uploadLimits.max_files_per_message }),
         });
+      } else if (!ACCEPTED_FILES.split(",").some(extension => file.name.toLowerCase().endsWith(extension))) {
+        chips.push({ key, file, status: "failed", retryable: false, error: t("chat.composer.unsupportedFile") });
       } else if (file.size > maxBytes) {
         chips.push({
           key,
@@ -389,8 +466,14 @@ export default function Composer({
   }
 
   return (
-    <div data-testid="chat-composer" className="chat-composer shrink-0 border-t border-line bg-app-surface px-2 py-2 sm:px-8 sm:py-4">
+    <div ref={composerRef} data-testid="chat-composer" className="chat-composer relative shrink-0 border-t border-line bg-app-surface px-2 py-2 sm:px-8 sm:py-4">
+      {draggingFiles && createPortal(
+        <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center rounded-xl border-2 border-dashed border-brand bg-card/95 p-4 text-center" role="status">
+          <div><Paperclip aria-hidden="true" className="mx-auto mb-3 h-8 w-8 text-brand" /><p className="text-base font-medium text-primary">{t(canAttach ? "chat.composer.dropFiles" : "chat.composer.dropUnavailable")}</p></div>
+        </div>, dropTargetRef?.current ?? composerRef.current!
+      )}
       <div className="relative mx-auto max-w-[940px]">
+        {dropError && <p role="alert" className="mb-2 text-sm text-danger">{dropError}</p>}
         <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">{files.map((file) => `${file.file.name}: ${t(`a11y.upload.${file.status}`)}`).join(". ")}</p>
         <p className="sr-only" role="alert" aria-atomic="true">{files.filter((file) => file.status === "failed").map((file) => `${file.file.name}: ${file.error ?? t("a11y.upload.failed")}`).join(". ")}</p>
         {mentionQuery !== null && suggestions.length > 0 && (
@@ -498,13 +581,13 @@ export default function Composer({
                   type="file"
                   aria-label={t("chat.composer.attachFile")}
                   multiple
-                  accept=".pdf,.docx,.doc,.txt,.md,.csv,.xlsx,.xls,.jpg,.jpeg,.png,.webp"
+                  accept={ACCEPTED_FILES}
                   onChange={handleFileChange}
                   className="hidden"
                 />
                 <button
                   onClick={() => fileInputRef.current?.click()}
-                  disabled={disabled || submitting || awaitingPendingQuestion}
+                  disabled={!canAttach}
                   className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-secondary transition hover:bg-hover hover:text-primary disabled:opacity-40"
                   aria-label={t("chat.composer.attachFile")}
                   title={t("chat.composer.attachFile")}
