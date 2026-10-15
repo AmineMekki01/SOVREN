@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, AtSign, Check, Loader2, Paperclip, RotateCw, SendHorizonal, Square, X } from "lucide-react";
 
@@ -63,6 +63,7 @@ export default function Composer({
   awaitingPendingQuestion,
 }: ComposerProps) {
   const { t } = useTranslation();
+  const mentionListId = useId();
   const [value, setValue] = useState("");
   const [forcedAgent, setForcedAgent] = useState<string | null>(null);
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
@@ -390,11 +391,15 @@ export default function Composer({
   return (
     <div data-testid="chat-composer" className="chat-composer shrink-0 border-t border-line bg-app-surface px-2 py-2 sm:px-8 sm:py-4">
       <div className="relative mx-auto max-w-[940px]">
+        <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">{files.map((file) => `${file.file.name}: ${t(`a11y.upload.${file.status}`)}`).join(". ")}</p>
+        <p className="sr-only" role="alert" aria-atomic="true">{files.filter((file) => file.status === "failed").map((file) => `${file.file.name}: ${file.error ?? t("a11y.upload.failed")}`).join(". ")}</p>
         {mentionQuery !== null && suggestions.length > 0 && (
-          <div className="absolute bottom-full left-0 mb-2 max-h-[40dvh] w-72 max-w-full overflow-y-auto rounded-xl border border-line bg-popover shadow-2xl">
+          <div id={mentionListId} role="listbox" aria-label={t("chat.composer.callAgent")} className="absolute bottom-full left-0 mb-2 max-h-[40dvh] w-72 max-w-full overflow-y-auto rounded-xl border border-line bg-popover shadow-2xl">
             {suggestions.map((a, i) => (
               <button
                 key={a.slug}
+                id={`${mentionListId}-${i}`} role="option" aria-selected={i === highlighted} tabIndex={-1}
+                onClick={() => pickAgent(a.slug)}
                 onMouseDown={(e) => {
                   e.preventDefault();
                   pickAgent(a.slug);
@@ -491,6 +496,7 @@ export default function Composer({
                 <input
                   ref={fileInputRef}
                   type="file"
+                  aria-label={t("chat.composer.attachFile")}
                   multiple
                   accept=".pdf,.docx,.doc,.txt,.md,.csv,.xlsx,.xls,.jpg,.jpeg,.png,.webp"
                   onChange={handleFileChange}
@@ -510,6 +516,10 @@ export default function Composer({
 
             <textarea
               ref={textareaRef}
+              aria-label={t("chat.composer.messagePlaceholder")}
+              aria-autocomplete="list"
+              aria-controls={mentionQuery !== null && suggestions.length > 0 ? mentionListId : undefined}
+              aria-activedescendant={mentionQuery !== null && suggestions.length > 0 ? `${mentionListId}-${highlighted}` : undefined}
               rows={1}
               enterKeyHint="enter"
               value={value}
@@ -563,7 +573,7 @@ export default function Composer({
                   (!value.trim() && !awaitingClarification)
                 }
                 className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white transition disabled:opacity-40 ${
-                  awaitingClarification ? "bg-success hover:bg-success-hover" : "bg-ink hover:bg-ink/90"
+                  awaitingClarification ? "bg-success-action hover:bg-success-action" : "bg-ink hover:bg-ink/90"
                 }`}
                 aria-label={awaitingClarification ? t("chat.composer.sendClarification") : t("chat.composer.sendMessage")}
               >

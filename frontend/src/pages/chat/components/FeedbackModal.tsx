@@ -87,6 +87,7 @@ export default function FeedbackModal({
         <div className="mb-4 flex gap-3">
           <button
             onClick={() => setThumbsUp(true)}
+            aria-pressed={thumbsUp}
             className={`flex flex-1 items-center justify-center gap-2 border-2 px-4 py-3 transition ${
               thumbsUp
                 ? "border-success bg-success-soft text-success"
@@ -98,6 +99,7 @@ export default function FeedbackModal({
           </button>
           <button
             onClick={() => setThumbsUp(false)}
+            aria-pressed={!thumbsUp}
             className={`flex flex-1 items-center justify-center gap-2 border-2 px-4 py-3 transition ${
               !thumbsUp
                 ? "border-danger bg-danger-soft text-danger"
@@ -113,6 +115,7 @@ export default function FeedbackModal({
         <div className="mb-4">
           <label className="eyebrow mb-1.5 block">{t("chat.feedbackModal.commentLabel")}</label>
           <Textarea
+            aria-label={t("chat.feedbackModal.commentLabel")}
             value={comment}
             onChange={(e) => setComment(e.target.value)}
             placeholder={t("chat.feedbackModal.commentPlaceholder")}
@@ -130,7 +133,7 @@ export default function FeedbackModal({
                 alt={t("chat.feedbackModal.screenshotPreviewAlt")}
                 className="max-h-40 w-full object-contain"
               />
-              <button
+              <button aria-label={t("common:actions.close")}
                 onClick={() => {
                   setScreenshotPreview(null);
                   setScreenshotAttachmentId(null);
@@ -141,7 +144,7 @@ export default function FeedbackModal({
               </button>
               {uploadingScreenshot && (
                 <div className="absolute inset-0 flex items-center justify-center bg-black/40">
-                  <span className="text-sm text-white">{t("chat.feedbackModal.uploading")}</span>
+                  <span role="status" className="text-sm text-white">{t("chat.feedbackModal.uploading")}</span>
                 </div>
               )}
             </div>
@@ -151,6 +154,7 @@ export default function FeedbackModal({
               <span className="text-sm text-secondary">{t("chat.feedbackModal.clickToUploadScreenshot")}</span>
               <input
                 type="file"
+                aria-label={t("chat.feedbackModal.clickToUploadScreenshot")}
                 accept="image/*"
                 onChange={handleScreenshotChange}
                 className="hidden"
@@ -160,7 +164,7 @@ export default function FeedbackModal({
         </div>
 
         {error && (
-          <div className="mb-3 border border-danger/30 bg-danger-soft px-3 py-2 text-sm text-danger">
+          <div role="alert" className="mb-3 border border-danger/30 bg-danger-soft px-3 py-2 text-sm text-danger">
             {error}
           </div>
         )}

@@ -158,7 +158,7 @@ export default function AdminSso() {
           <button
             onClick={handleSave}
             disabled={saving}
-            className="rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white transition hover:bg-brand/90 disabled:opacity-50"
+            className="rounded-lg bg-action px-4 py-2 text-sm font-medium text-white transition hover:bg-action disabled:opacity-50"
           >
             {saving ? t("sso.saving") : t("sso.save")}
           </button>

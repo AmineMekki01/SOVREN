@@ -1,3 +1,4 @@
+import Modal from "@/components/ui/Modal";
 import { useEffect, useState, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { Sparkles, Plus, Pencil, Trash2, X, Save, Loader2, Eye } from "lucide-react";
@@ -84,7 +85,7 @@ export default function AdminSkills() {
       >
         <button
           onClick={openCreate}
-          className="flex items-center gap-1.5 text-sm bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 text-white px-4 py-2 rounded-lg font-medium transition shadow-lg shadow-brand/15"
+          className="flex items-center gap-1.5 text-sm bg-gradient-to-br from-action to-violet-600 hover:from-action-hover hover:to-violet-600 text-white px-4 py-2 rounded-lg font-medium transition shadow-lg shadow-brand/15"
         >
           <Plus className="h-4 w-4" />
           {t("skills.newSkill")}
@@ -113,6 +114,8 @@ export default function AdminSkills() {
               key={skill.id}
               className="group relative cursor-pointer rounded-xl border border-line bg-card p-4 shadow-sm transition hover:border-brand/30 hover:shadow-md"
               onClick={() => setViewing(skill)}
+              role="button" tabIndex={0}
+              onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setViewing(skill); } }}
             >
               <div className="flex items-start justify-between gap-2 mb-2">
                 <div className="flex items-center gap-1.5 min-w-0">
@@ -138,11 +141,7 @@ export default function AdminSkills() {
 
       {/* Skill view popup */}
       {viewing && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => setViewing(null)}>
-          <div
-            className="flex max-h-[80vh] w-full max-w-lg flex-col rounded-2xl border border-line bg-card shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
+        <Modal open onClose={() => setViewing(null)} ariaLabel={viewing.name} className="flex max-h-[80vh] w-full max-w-lg flex-col rounded-2xl border border-line bg-card shadow-2xl">
             <div className="flex items-center justify-between px-5 py-4 border-b border-line">
               <div className="flex items-center gap-2 min-w-0">
                 <Sparkles className="h-4 w-4 text-brand shrink-0" />
@@ -151,7 +150,7 @@ export default function AdminSkills() {
                   <span className="text-[10px] uppercase tracking-wide text-tertiary bg-hover px-1.5 py-0.5 rounded shrink-0">{t("skills.disabled")}</span>
                 )}
               </div>
-              <button onClick={() => setViewing(null)} className="p-1.5 rounded-lg hover:bg-hover text-tertiary shrink-0">
+              <button aria-label={t("common:actions.close")} onClick={() => setViewing(null)} className="p-1.5 rounded-lg hover:bg-hover text-tertiary shrink-0">
                 <X className="h-4 w-4" />
               </button>
             </div>
@@ -183,25 +182,20 @@ export default function AdminSkills() {
               </button>
               <button
                 onClick={() => openEdit(viewing)}
-                className="flex items-center gap-1.5 px-3 py-2 text-sm bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
+                className="flex items-center gap-1.5 px-3 py-2 text-sm bg-gradient-to-br from-action to-violet-600 hover:from-action-hover hover:to-violet-600 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
               >
                 <Pencil className="h-3.5 w-3.5" />
                 {t("skills.edit")}
               </button>
             </div>
-          </div>
-        </div>
+          </Modal>
       )}
 
       {showEditor && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => setShowEditor(false)}>
-          <div
-            className="flex max-h-[80vh] w-full max-w-2xl flex-col rounded-2xl border border-line bg-card shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
+        <Modal open onClose={() => setShowEditor(false)} ariaLabel={editing ? t("skills.editSkill") : t("skills.newSharedSkill")} className="flex max-h-[80vh] w-full max-w-2xl flex-col rounded-2xl border border-line bg-card shadow-2xl">
             <div className="flex items-center justify-between px-5 py-4 border-b border-line">
               <h3 className="font-semibold text-primary">{editing ? t("skills.editSkill") : t("skills.newSharedSkill")}</h3>
-              <button onClick={() => setShowEditor(false)} className="p-1.5 rounded-lg hover:bg-hover text-tertiary">
+              <button aria-label={t("common:actions.close")} onClick={() => setShowEditor(false)} className="p-1.5 rounded-lg hover:bg-hover text-tertiary">
                 <X className="h-4 w-4" />
               </button>
             </div>
@@ -210,6 +204,7 @@ export default function AdminSkills() {
                 <label className="block text-xs font-medium text-secondary mb-1">{t("skills.name")}</label>
                 <input
                   type="text"
+                  aria-label={t("skills.name")}
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
                   placeholder={t("skills.namePlaceholder")}
@@ -219,6 +214,7 @@ export default function AdminSkills() {
               <div>
                 <label className="block text-xs font-medium text-secondary mb-1">{t("skills.descriptionLabel")}</label>
                 <textarea
+                  aria-label={t("skills.descriptionLabel")}
                   value={form.description}
                   onChange={(e) => setForm({ ...form, description: e.target.value })}
                   placeholder={t("skills.descriptionPlaceholder")}
@@ -229,6 +225,7 @@ export default function AdminSkills() {
               <div>
                 <label className="block text-xs font-medium text-secondary mb-1">{t("skills.contentSkillMd")}</label>
                 <textarea
+                  aria-label={t("skills.contentSkillMd")}
                   value={form.content}
                   onChange={(e) => setForm({ ...form, content: e.target.value })}
                   placeholder={"# skill-name\n\n## Instructions\n1. Step one\n2. Step two\n..."}
@@ -250,14 +247,13 @@ export default function AdminSkills() {
               <button
                 onClick={handleSave}
                 disabled={saving || !form.name.trim() || !form.description.trim()}
-                className="flex items-center gap-1.5 px-4 py-2 text-sm bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 disabled:opacity-50 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
+                className="flex items-center gap-1.5 px-4 py-2 text-sm bg-gradient-to-br from-action to-violet-600 hover:from-action-hover hover:to-violet-600 disabled:opacity-50 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
               >
                 {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
                 {saving ? t("skills.saving") : t("skills.saveSkill")}
               </button>
             </div>
-          </div>
-        </div>
+          </Modal>
       )}
     </div>
   );

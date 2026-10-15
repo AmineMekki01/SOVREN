@@ -808,7 +808,7 @@ describe("WorkflowDiagramEditor", () => {
 
   it("toggling fullscreen switches to the overlay layout, and Escape exits it", async () => {
     const user = userEvent.setup();
-    const { container } = render(
+    render(
       <WorkflowDiagramEditor
         workflowKey="hr"
         agentSlug="hr"
@@ -819,15 +819,15 @@ describe("WorkflowDiagramEditor", () => {
       />
     );
 
-    expect(container.querySelector(".fixed.inset-0.z-\\[100\\]")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "workflowEditor.workflowDiagramBuilderTitle" })).not.toBeInTheDocument();
 
     await user.click(screen.getByTitle("workflowEditor.openInFullscreen"));
 
-    expect(container.querySelector(".fixed.inset-0.z-\\[100\\]")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "workflowEditor.workflowDiagramBuilderTitle" })).toBeInTheDocument();
 
     fireEvent.keyDown(window, { key: "Escape" });
 
-    expect(container.querySelector(".fixed.inset-0.z-\\[100\\]")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "workflowEditor.workflowDiagramBuilderTitle" })).not.toBeInTheDocument();
   });
 
   it("shows condition state for an outgoing edge in the node panel", () => {

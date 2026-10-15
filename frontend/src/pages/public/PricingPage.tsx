@@ -141,7 +141,7 @@ export default function PricingPage() {
           <div className="mt-9 flex flex-wrap items-center gap-3">
             <Link
               to="/request-access"
-              className="group inline-flex items-center gap-2 rounded-full bg-brand px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+              className="group inline-flex items-center gap-2 rounded-full bg-action px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-action-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
             >
               {t({ fr: "Parler à Sovren", en: "Talk to Sovren" })}
               <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
@@ -187,7 +187,7 @@ export default function PricingPage() {
 
             <Link
               to="/request-access"
-              className="group mt-7 inline-flex items-center gap-2 rounded-full bg-brand px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+              className="group mt-7 inline-flex items-center gap-2 rounded-full bg-action px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-action-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
             >
               {t({ fr: "Demander une proposition", en: "Request a proposal" })}
               <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
@@ -355,7 +355,7 @@ export default function PricingPage() {
           </p>
           <Link
             to="/request-access"
-            className="group mt-8 inline-flex items-center gap-2 rounded-full bg-brand px-6 py-3 text-sm font-medium text-white transition-colors hover:bg-brand-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            className="group mt-8 inline-flex items-center gap-2 rounded-full bg-action px-6 py-3 text-sm font-medium text-white transition-colors hover:bg-action-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
           >
             {t({ fr: "Demander une proposition", en: "Request a proposal" })}
             <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />

@@ -74,8 +74,8 @@ function TenantUsagePanel({ tenant }: { tenant: TenantOut }) {
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div><h3 className="font-semibold text-primary">Daily usage</h3><p className="mt-1 text-xs text-tertiary">{compact(summary.input_tokens)} input · {compact(summary.output_tokens)} output tokens</p></div>
           <div className="flex overflow-hidden rounded-lg border border-line text-xs">
-            <button onClick={() => setMetric("tokens")} className={`px-3 py-1.5 ${metric === "tokens" ? "bg-brand text-white" : "text-secondary hover:bg-hover"}`}>Tokens</button>
-            <button onClick={() => setMetric("cost")} className={`px-3 py-1.5 ${metric === "cost" ? "bg-brand text-white" : "text-secondary hover:bg-hover"}`}>Cost</button>
+            <button onClick={() => setMetric("tokens")} className={`px-3 py-1.5 ${metric === "tokens" ? "bg-action text-white" : "text-secondary hover:bg-hover"}`}>Tokens</button>
+            <button onClick={() => setMetric("cost")} className={`px-3 py-1.5 ${metric === "cost" ? "bg-action text-white" : "text-secondary hover:bg-hover"}`}>Cost</button>
           </div>
         </div>
         {timeseries.length === 0 ? <p className="py-12 text-center text-sm text-tertiary">No usage for this period.</p> : <UsageBarChart data={timeseries} metric={metric} />}
@@ -201,7 +201,7 @@ export default function PlatformTenantWorkspacePage() {
       <AdminPageHeader title={tenant.name} description={`Tenant workspace · ${tenant.slug}`} />
       {error && <div className="rounded-lg border border-danger/30 bg-danger-soft p-3 text-sm text-danger">{error}</div>}
       <div className="flex flex-wrap gap-2 border-b border-line pb-3">
-        {tabs.map((item) => <button key={item} onClick={() => setTab(item)} className={`rounded-md px-3 py-1.5 text-sm ${tab === item ? "bg-brand text-white" : "text-secondary hover:bg-hover"}`}>{item}</button>)}
+        {tabs.map((item) => <button key={item} onClick={() => setTab(item)} className={`rounded-md px-3 py-1.5 text-sm ${tab === item ? "bg-action text-white" : "text-secondary hover:bg-hover"}`}>{item}</button>)}
       </div>
 
       {tab === "Overview" && <div className="grid gap-3 sm:grid-cols-3">

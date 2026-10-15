@@ -48,7 +48,7 @@ export default function JiraTicketButton({ conversationId }: JiraTicketButtonPro
       <button
         onClick={handleGenerateDraft}
         disabled={loading}
-        className="flex items-center gap-1.5 bg-brand/90 hover:bg-brand-hover disabled:opacity-50 px-3 py-1.5 rounded-lg text-sm font-medium text-white transition shadow-lg shadow-brand/10"
+        className="flex items-center gap-1.5 bg-action hover:bg-action-hover disabled:opacity-50 px-3 py-1.5 rounded-lg text-sm font-medium text-white transition shadow-lg shadow-brand/10"
       >
         {loading ? (
           <>

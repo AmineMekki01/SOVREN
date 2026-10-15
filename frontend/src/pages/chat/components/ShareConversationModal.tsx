@@ -1,3 +1,4 @@
+import Modal from "@/components/ui/Modal";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2, Search, Share2, X } from "lucide-react";
@@ -74,20 +75,13 @@ export default function ShareConversationModal({
   }
 
   return (
-    <div
-      className="viewport-overlay fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-      onClick={onClose}
-    >
-      <div role="dialog" aria-modal="true" aria-label={t("chat.share.title")}
-        className="viewport-dialog min-w-0 w-full max-w-md overflow-y-auto rounded-2xl border border-line bg-card shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <Modal open onClose={onClose} ariaLabel={t("chat.share.title")} className="viewport-dialog min-w-0 w-full max-w-md overflow-y-auto rounded-2xl border border-line bg-card shadow-2xl">
         <div className="flex items-center justify-between border-b border-line px-4 py-3">
           <div className="flex items-center gap-2">
             <Share2 className="h-4 w-4 text-brand" />
             <h2 className="text-sm font-semibold text-primary">{t("chat.share.title")}</h2>
           </div>
-          <button onClick={onClose} className="rounded p-1 text-tertiary hover:bg-hover hover:text-primary">
+          <button aria-label={t("common:actions.close")} onClick={onClose} className="rounded p-1 text-tertiary hover:bg-hover hover:text-primary">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -101,6 +95,7 @@ export default function ShareConversationModal({
             <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-tertiary" />
             <input
               type="text"
+              aria-label={t("chat.share.searchUsers")}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t("chat.share.searchUsers")}
@@ -126,6 +121,7 @@ export default function ShareConversationModal({
                   <button
                     key={u.id}
                     onClick={() => toggle(u.id)}
+                    aria-pressed={checked}
                     className={`flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs transition hover:bg-hover ${
                       checked ? "bg-brand-soft" : ""
                     }`}
@@ -146,7 +142,7 @@ export default function ShareConversationModal({
               })}
           </div>
 
-          {error && <p className="mt-2 text-xs text-danger">{error}</p>}
+          {error && <p role="alert" className="mt-2 text-xs text-danger">{error}</p>}
         </div>
 
         <div className="flex justify-end gap-2 border-t border-line px-4 py-3">
@@ -159,13 +155,12 @@ export default function ShareConversationModal({
           <button
             onClick={submit}
             disabled={selected.size === 0 || submitting}
-            className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-medium text-white transition hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-40"
+            className="flex items-center gap-1.5 rounded-lg bg-action px-3 py-1.5 text-xs font-medium text-white transition hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-40"
           >
             {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             {t("chat.share.submit", { count: selected.size })}
           </button>
         </div>
-      </div>
-    </div>
+      </Modal>
   );
 }

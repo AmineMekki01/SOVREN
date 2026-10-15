@@ -54,7 +54,7 @@ export default function AskUserCard({ question, answerType, options, answer, onS
             type="button"
             disabled={disabled || locallySubmitting || !textValue.trim()}
             onClick={() => onSubmit(textValue.trim())}
-            className="rounded-lg bg-brand px-3 py-1.5 text-sm text-white transition hover:bg-brand-hover disabled:opacity-50"
+            className="rounded-lg bg-action px-3 py-1.5 text-sm text-white transition hover:bg-action-hover disabled:opacity-50"
           >
             {t("chat.askUserCard.send")}
           </button>

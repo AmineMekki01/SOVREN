@@ -1,3 +1,4 @@
+import { expectAccessible } from "@/test/axe";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
@@ -9,6 +10,10 @@ vi.mock("@/lib/i18n", () => ({
 }));
 
 describe("HomePage", () => {
+  it("has no automated accessibility violations in the loaded page", async () => {
+    const { container } = render(<MemoryRouter><HomePage /></MemoryRouter>);
+    await expectAccessible(container);
+  });
   beforeEach(() => {
     vi.mocked(useLang).mockReturnValue({
       lang: "en",

@@ -420,7 +420,7 @@ export default function AdminConnectors() {
                   {t("connectors.mcp.discover")}
                 </Button>
               )}
-              <button
+              <button aria-label={t("connectors.edit")}
                 onClick={() => openEdit(c)}
                 className="p-2 text-tertiary transition hover:bg-hover hover:text-primary"
                 title={t("connectors.edit")}
@@ -442,7 +442,7 @@ export default function AdminConnectors() {
                   {testStates[c.slug]?.detail || t("connectors.testFailed")}
                 </span>
               )}
-              <button
+              <button aria-label={t("connectors.testConnection")}
                 onClick={() => testConnection(c.slug)}
                 disabled={testStates[c.slug]?.status === "loading"}
                 className="p-2 text-tertiary transition hover:bg-hover hover:text-primary disabled:opacity-50"
@@ -454,7 +454,7 @@ export default function AdminConnectors() {
                   <PlugZap className="h-4 w-4" />
                 )}
               </button>
-              <button
+              <button aria-label={t("connectors.delete")}
                 onClick={() => setDeleteTarget(c)}
                 className="p-2 text-tertiary transition hover:bg-danger-soft hover:text-danger"
                 title={t("connectors.delete")}

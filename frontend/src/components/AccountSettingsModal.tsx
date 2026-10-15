@@ -1,3 +1,4 @@
+import Modal from "@/components/ui/Modal";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Download, Trash2, X } from "lucide-react";
@@ -58,11 +59,10 @@ export default function AccountSettingsModal({ onClose, onDataCleared }: Account
   }
 
   return (
-    <div className="viewport-overlay fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
-      <div role="dialog" aria-modal="true" aria-label={t("accountSettings.title")} className="w-full max-w-md rounded-2xl border border-line/60 bg-card p-5 shadow-xl viewport-dialog min-w-0 overflow-y-auto">
+    <Modal open onClose={onClose} ariaLabel={t("accountSettings.title")} className="w-full max-w-md rounded-2xl border border-line/60 bg-card p-5 shadow-xl viewport-dialog min-w-0 overflow-y-auto">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-sm font-semibold text-primary">{t("accountSettings.title")}</h2>
-          <button onClick={onClose} className="rounded-lg p-1 text-tertiary hover:bg-hover hover:text-primary">
+          <button aria-label={t("common:actions.close")} onClick={onClose} className="rounded-lg p-1 text-tertiary hover:bg-hover hover:text-primary">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -77,7 +77,7 @@ export default function AccountSettingsModal({ onClose, onDataCleared }: Account
               <Download className="h-4 w-4" />
               {exporting ? t("accountSettings.exporting") : t("accountSettings.exportButton")}
             </button>
-            {exportError && <p className="mt-1.5 text-xs text-danger">{exportError}</p>}
+            {exportError && <p role="alert" className="mt-1.5 text-xs text-danger">{exportError}</p>}
           </div>
 
           <div className="border-t border-line/40 pt-4">
@@ -98,16 +98,17 @@ export default function AccountSettingsModal({ onClose, onDataCleared }: Account
                 </label>
                 <input
                   type="password"
+                  aria-label={t("accountSettings.passwordLabel")}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full rounded-lg border border-line/60 bg-canvas px-3 py-2 text-sm text-primary outline-none focus:border-danger/50"
                   autoFocus
                 />
-                {deleteError && <p className="text-xs text-danger">{deleteError}</p>}
+                {deleteError && <p role="alert" className="text-xs text-danger">{deleteError}</p>}
                 <button
                   onClick={handleConfirmDelete}
                   disabled={deleting || !password.trim()}
-                  className="w-full rounded-lg bg-danger px-3 py-2 text-xs font-medium text-white transition hover:bg-danger/90 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="w-full rounded-lg bg-danger-action px-3 py-2 text-xs font-medium text-white transition hover:bg-danger-action disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {deleting ? t("accountSettings.clearing") : t("accountSettings.confirmClearDataButton")}
                 </button>
@@ -115,7 +116,6 @@ export default function AccountSettingsModal({ onClose, onDataCleared }: Account
             )}
           </div>
         </div>
-      </div>
-    </div>
+      </Modal>
   );
 }

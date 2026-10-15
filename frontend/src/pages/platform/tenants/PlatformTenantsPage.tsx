@@ -113,7 +113,7 @@ export default function PlatformTenants() {
               const badge = profileBadge(t, tenant.sovereignty_profile);
               const queued = tenant.status === "purging";
               return (
-                <TRow key={tenant.id} className={tenant.status === "suspended" ? "opacity-60" : undefined}>
+                <TRow key={tenant.id} className={undefined}>
                   <TCell><span className="font-medium text-primary">{tenant.name}</span>{" "}<code className="bg-soft px-1.5 py-0.5 font-mono text-[10px] text-tertiary">{tenant.slug}</code></TCell>
                   <TCell>{badge ? <span className="text-xs text-secondary">{badge.level} · {badge.label}</span> : <span className="text-xs text-tertiary">—</span>}</TCell>
                   <TCell align="right" numeric>{compact(tenant.metrics.users)}</TCell>

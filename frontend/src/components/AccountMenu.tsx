@@ -1,5 +1,5 @@
 import ViewportPopover from "./ui/ViewportPopover";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { Info, LogOut, Moon, Settings, Sun } from "lucide-react";
@@ -14,7 +14,7 @@ const VARIANTS = {
     avatar: "bg-avatar-soft text-brand ring-1 ring-brand/10",
   },
   platform: {
-    avatar: "bg-gradient-to-br from-amber-500/20 to-orange-500/20 text-amber-500 ring-1 ring-white/5",
+    avatar: "bg-gradient-to-br from-amber-500/20 to-orange-500/20 text-warning ring-1 ring-white/5",
   },
 };
 
@@ -35,22 +35,11 @@ export default function AccountMenu({ variant = "brand", compact = false }: Acco
   const { theme, toggle: toggleTheme } = useTheme();
   const [menuOpen, setMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const colors = VARIANTS[variant];
 
-  useEffect(() => {
-    function handleClick(e: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClick);
-    return () => document.removeEventListener("mousedown", handleClick);
-  }, []);
-
   return (
-    <div ref={menuRef} className={compact ? "relative" : "relative border-t border-line"}>
+    <div className={compact ? "relative" : "relative border-t border-line"}>
       <button
         ref={triggerRef}
         aria-expanded={menuOpen}
@@ -73,7 +62,7 @@ export default function AccountMenu({ variant = "brand", compact = false }: Acco
         )}
       </button>
       {menuOpen && (
-        <ViewportPopover anchorRef={triggerRef} width={240} preferAbove={!compact} className="rounded-xl border border-line bg-popover py-1 shadow-lg">
+        <ViewportPopover anchorRef={triggerRef} onClose={() => setMenuOpen(false)} role="dialog" aria-label={t("accountSettings.title")} width={240} preferAbove={!compact} className="rounded-xl border border-line bg-popover py-1 shadow-lg">
           <button
             onClick={() => {
               toggleTheme();
@@ -122,7 +111,7 @@ export default function AccountMenu({ variant = "brand", compact = false }: Acco
       )}
       {settingsOpen && (
         <AccountSettingsModal
-          onClose={() => setSettingsOpen(false)}
+          onClose={() => { setSettingsOpen(false); triggerRef.current?.focus(); }}
           onDataCleared={() => {
             window.location.reload();
           }}

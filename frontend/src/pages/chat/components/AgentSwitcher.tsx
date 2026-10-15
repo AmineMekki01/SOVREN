@@ -1,5 +1,5 @@
 import ViewportPopover from "@/components/ui/ViewportPopover";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Bot, Check, ChevronDown } from "lucide-react";
 
 import type { Agent } from "@/lib/api";
@@ -15,10 +15,16 @@ export default function AgentSwitcher({ agents, selected, onSelect }: AgentSwitc
   const [highlighted, setHighlighted] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const listId = useId();
+
+  useEffect(() => {
+    if (open) listRef.current?.querySelectorAll<HTMLElement>('[role="option"]')[highlighted]?.focus();
+  }, [open, highlighted]);
 
   useEffect(() => {
     function onClickOutside(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      if (ref.current && !ref.current.contains(e.target as Node) && !listRef.current?.contains(e.target as Node)) setOpen(false);
     }
     document.addEventListener("mousedown", onClickOutside);
     return () => document.removeEventListener("mousedown", onClickOutside);
@@ -41,7 +47,7 @@ export default function AgentSwitcher({ agents, selected, onSelect }: AgentSwitc
     closeAndRefocus();
   }
 
-  function handleTriggerKeyDown(e: React.KeyboardEvent<HTMLButtonElement>) {
+  function handleTriggerKeyDown(e: React.KeyboardEvent) {
     if (agents.length === 0) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
@@ -55,7 +61,7 @@ export default function AgentSwitcher({ agents, selected, onSelect }: AgentSwitc
       else setHighlighted((h) => (h - 1 + agents.length) % agents.length);
       return;
     }
-    if (e.key === "Enter" && open) {
+    if ((e.key === "Enter" || e.key === " ") && open) {
       e.preventDefault();
       const picked = agents[highlighted];
       if (picked) pick(picked.slug);
@@ -65,6 +71,10 @@ export default function AgentSwitcher({ agents, selected, onSelect }: AgentSwitc
       e.preventDefault();
       closeAndRefocus();
     }
+    if (open && (e.key === "Home" || e.key === "End")) {
+      e.preventDefault(); setHighlighted(e.key === "Home" ? 0 : agents.length - 1);
+    }
+    if (open && e.key === "Tab") { setOpen(false); triggerRef.current?.focus(); }
   }
 
   const current = agents.find((a) => a.slug === selected);
@@ -77,6 +87,7 @@ export default function AgentSwitcher({ agents, selected, onSelect }: AgentSwitc
         onKeyDown={handleTriggerKeyDown}
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-controls={open ? listId : undefined}
         className="flex min-h-10 max-w-full items-center gap-2 rounded-lg border border-transparent bg-soft px-2 py-1.5 text-[12.5px] font-medium transition hover:border-brand/30 hover:bg-hover"
       >
         <span className="h-2 w-2 shrink-0 bg-brand" />
@@ -85,8 +96,10 @@ export default function AgentSwitcher({ agents, selected, onSelect }: AgentSwitc
       </button>
 
       {open && (
-        <ViewportPopover anchorRef={triggerRef} width={320} align="start"
+        <ViewportPopover ref={listRef} id={listId} anchorRef={triggerRef} width={320} align="start"
+          onClose={() => setOpen(false)} onKeyDown={handleTriggerKeyDown}
           role="listbox"
+          aria-label={current?.name ?? selected}
           className="rounded-2xl border border-line/80 bg-popover shadow-2xl"
         >
           <div className="max-h-80 overflow-y-auto py-1">
@@ -95,6 +108,7 @@ export default function AgentSwitcher({ agents, selected, onSelect }: AgentSwitc
                 key={a.slug}
                 role="option"
                 aria-selected={a.slug === selected}
+                tabIndex={i === highlighted ? 0 : -1}
                 onClick={() => pick(a.slug)}
                 onMouseEnter={() => setHighlighted(i)}
                 className={`flex w-full items-start gap-2.5 px-3 py-2.5 text-left transition ${

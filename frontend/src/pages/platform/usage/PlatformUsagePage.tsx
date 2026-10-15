@@ -168,13 +168,13 @@ export default function PlatformUsage() {
             <div className="flex rounded-lg border border-line overflow-hidden">
               <button
                 onClick={() => setChartMetric("tokens")}
-                className={`px-3 py-1 text-xs transition ${chartMetric === "tokens" ? "bg-brand text-white" : "bg-hover text-secondary hover:text-primary"}`}
+                className={`px-3 py-1 text-xs transition ${chartMetric === "tokens" ? "bg-action text-white" : "bg-hover text-secondary hover:text-primary"}`}
               >
                 {t("usage.tokensToggle")}
               </button>
               <button
                 onClick={() => setChartMetric("cost")}
-                className={`px-3 py-1 text-xs transition ${chartMetric === "cost" ? "bg-brand text-white" : "bg-hover text-secondary hover:text-primary"}`}
+                className={`px-3 py-1 text-xs transition ${chartMetric === "cost" ? "bg-action text-white" : "bg-hover text-secondary hover:text-primary"}`}
               >
                 {t("usage.costToggle")}
               </button>

@@ -88,7 +88,7 @@ export function LaunchRunModal({ launchRunForm, setLaunchRunForm, evalTestSets, 
           <button
             onClick={onLaunch}
             disabled={!launchRunForm.name.trim() || launchRunForm.selectedTestSetIds.size === 0}
-            className="flex items-center gap-1.5 bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 disabled:opacity-50 px-4 py-2 rounded-lg text-sm font-medium text-white transition"
+            className="flex items-center gap-1.5 bg-gradient-to-br from-action to-violet-600 hover:from-action-hover hover:to-violet-600 disabled:opacity-50 px-4 py-2 rounded-lg text-sm font-medium text-white transition"
           >
             <Rocket className="h-4 w-4" /> {t("evalModals.launch")}
           </button>

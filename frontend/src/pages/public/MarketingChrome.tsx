@@ -116,7 +116,7 @@ export function MarketingFooter() {
             </Link>
           </div>
           <span className="sov-mark">{t({ fr: "France · Union européenne", en: "France · European Union" })}</span>
-          <span className="sov-mark opacity-60">© {new Date().getFullYear()} Sovren</span>
+          <span className="sov-mark">© {new Date().getFullYear()} Sovren</span>
         </div>
       </div>
     </footer>

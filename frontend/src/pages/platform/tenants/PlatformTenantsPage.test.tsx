@@ -1,3 +1,4 @@
+import { expectAccessible } from "@/test/axe";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import PlatformTenantsPage from "./PlatformTenantsPage";
@@ -16,6 +17,12 @@ function makeTenant(overrides: Partial<TenantOut> = {}): TenantOut {
 }
 
 describe("PlatformTenantsPage", () => {
+  it("has no automated accessibility violations in the loaded page", async () => {
+    vi.mocked(api.listTenants).mockResolvedValue([makeTenant()]);
+    const { container } = render(<PlatformTenantsPage />);
+    await screen.findByText("Acme Ltd");
+    await expectAccessible(container);
+  });
   beforeEach(() => vi.clearAllMocks());
 
   it("shows the empty state when there are no tenants", async () => {

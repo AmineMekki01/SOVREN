@@ -13,11 +13,12 @@ interface Props {
 // The only tool that changes something outside this app; everything else only reads.
 const WRITES_TOOLS = new Set(["create_jira_ticket"]);
 
-function ToggleSwitch({ enabled, onClick }: { enabled: boolean; onClick: () => void }) {
+function ToggleSwitch({ enabled, onClick, label }: { enabled: boolean; onClick: () => void; label: string }) {
   return (
     <button
       type="button"
       role="switch"
+      aria-label={label}
       aria-checked={enabled}
       onClick={onClick}
       className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 ${
@@ -67,7 +68,7 @@ export default function ToolsGrid({ selectedTools, values, onToggle, onValueChan
                   <div className="flex min-w-0 flex-1 items-start gap-3">
                     <div
                       className={`flex h-9 w-9 shrink-0 items-center justify-center transition ${
-                        enabled ? "bg-brand text-white" : "bg-hover text-tertiary"
+                        enabled ? "bg-action text-white" : "bg-hover text-tertiary"
                       }`}
                     >
                       <Icon className="h-4 w-4" />
@@ -89,6 +90,7 @@ export default function ToolsGrid({ selectedTools, values, onToggle, onValueChan
                         <span className="whitespace-nowrap text-[11px] text-tertiary">{config.label}</span>
                         <input
                           type="number"
+                          aria-label={`${label}: ${config.label}`}
                           min={config.min}
                           max={config.max}
                           value={values[config.key] ?? config.default}
@@ -101,7 +103,7 @@ export default function ToolsGrid({ selectedTools, values, onToggle, onValueChan
                         />
                       </div>
                     )}
-                    <ToggleSwitch enabled={enabled} onClick={() => onToggle(tool)} />
+                    <ToggleSwitch enabled={enabled} label={label} onClick={() => onToggle(tool)} />
                   </div>
                 </div>
               );

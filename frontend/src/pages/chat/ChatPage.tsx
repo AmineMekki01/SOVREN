@@ -1,3 +1,4 @@
+import ChatAnnouncements from "./components/ChatAnnouncements";
 import ResponsiveNavigation, { NavigationTrigger, useNavigationDrawer } from "@/components/ui/ResponsiveNavigation";
 import { useWorkspaceViewport } from "@/hooks/useWorkspaceViewport";
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
@@ -330,7 +331,6 @@ export default function ChatPage() {
         cs.map((c) => (c.folder_id === id ? { ...c, folder_id: null } : c))
       );
     } catch (e: any) {
-      alert(e.message || t("chat.sidebar.deleteFolderFailed"));
       throw e;
     }
   }
@@ -760,6 +760,8 @@ export default function ChatPage() {
 
   return (
     <div ref={viewportRef} className="workspace-viewport flex overflow-hidden">
+      <ChatAnnouncements busy={isBusy} conversationId={activeId} stopped={messages.at(-1)?.stopped}
+        error={messages.at(-1)?.status === "error" ? t("a11y.responseFailed") : undefined} />
       <ResponsiveNavigation id="chat-navigation" label={t("navigation.chat")} open={navigation.open} desktop={navigation.desktop} onClose={() => navigation.setOpen(false)} className="lg:w-[260px]">
       <Sidebar
         conversations={conversations}

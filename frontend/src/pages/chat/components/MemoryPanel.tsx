@@ -163,7 +163,7 @@ export default function MemoryPanel({ agentSlug, agentName, onClose }: MemoryPan
                 <p className="eyebrow mb-2 mt-4">{t("chat.memoryPanel.supersededSection")}</p>
                 <ul className="space-y-2">
                   {superseded.map((m) => (
-                    <li key={m.id} className="rounded-lg border border-line bg-app-surface p-3 opacity-60">
+                    <li key={m.id} className="rounded-lg border border-line bg-app-surface p-3">
                       <p className="text-sm leading-relaxed text-primary line-through">{m.content}</p>
                       <p className="mt-1 text-[11px] text-tertiary">
                         {t("chat.memoryPanel.replaced", { date: formatLearned(m.updated_at) })}

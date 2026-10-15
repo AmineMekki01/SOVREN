@@ -301,8 +301,8 @@ export default function AdminLLMModels() {
                         <span
                           className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold tracking-wide ${
                             opt.level === "L3"
-                              ? "bg-emerald-500/10 text-emerald-500"
-                              : "bg-amber-500/10 text-amber-500"
+                              ? "bg-success-soft text-success"
+                              : "bg-warning-soft text-warning"
                           }`}
                         >
                           {opt.level}
@@ -406,7 +406,7 @@ export default function AdminLLMModels() {
             <button
               type="submit"
               disabled={saving}
-              className="inline-flex items-center gap-2 rounded-xl bg-brand from-brand to-violet-600 px-4 py-2 text-sm font-medium text-white transition hover:from-brand-hover hover:to-violet-500 disabled:opacity-50 shadow-lg shadow-brand/15"
+              className="inline-flex items-center gap-2 rounded-xl bg-action from-action to-violet-600 px-4 py-2 text-sm font-medium text-white transition hover:from-action-hover hover:to-violet-600 disabled:opacity-50 shadow-lg shadow-brand/15"
             >
               {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
               {saving ? t("llmModels.saving") : t("llmModels.saveSettings")}

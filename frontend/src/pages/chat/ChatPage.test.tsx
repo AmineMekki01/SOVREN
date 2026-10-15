@@ -1,3 +1,4 @@
+import { expectAccessible } from "@/test/axe";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -115,6 +116,11 @@ function renderAt(path: string, state?: unknown) {
 }
 
 describe("ChatPage", () => {
+  it("has no automated accessibility violations in the loaded page", async () => {
+    const { container } = renderAt("/");
+    await screen.findByPlaceholderText("chat.composer.messagePlaceholder");
+    await expectAccessible(container);
+  });
   it("preserves the composer and navigation search when a mobile drawer returns to desktop", async () => {
     window.innerWidth = 320;
     try {

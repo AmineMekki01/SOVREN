@@ -26,4 +26,26 @@ describe("viewport-bounded menus", () => {
     expect(Number.parseFloat(menu.style.width)).toBe(264);
     expect(Number.parseFloat(menu.style.top) + 220).toBeLessThanOrEqual(292);
   });
+
+  it("anchors to the clicked row without scrolling it when keyboard focus enters the menu", () => {
+    let scrolled = false;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return (this.tagName === "BUTTON" ? { left: 210, right: 242, top: scrolled ? -100 : 350, bottom: scrolled ? -68 : 382, height: 32 } : { height: 150 }) as DOMRect;
+    });
+    const focus = HTMLElement.prototype.focus;
+    vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (this: HTMLElement, options?: FocusOptions) {
+      if (!options?.preventScroll) scrolled = true;
+      focus.call(this, options);
+    });
+    function AnchoredMenu() {
+      const anchor = useRef<HTMLButtonElement>(null);
+      return <div style={{ transform: "translateX(0)", overflow: "auto" }}><button ref={anchor}>Options</button><ViewportPopover anchorRef={anchor} onClose={() => {}} role="menu" width={192}><button role="menuitem">Rename</button></ViewportPopover></div>;
+    }
+    render(<AnchoredMenu />);
+    const menu = screen.getByRole("menu");
+    expect(menu.parentElement).toBe(document.body);
+    expect(menu.style.left).toBe("50px");
+    expect(menu.style.top).toBe("386px");
+    expect(scrolled).toBe(false);
+  });
 });

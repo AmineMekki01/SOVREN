@@ -1,8 +1,11 @@
+import { useReducedMotion } from "@/hooks/useReducedMotion";
+import ViewportPopover from "@/components/ui/ViewportPopover";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import ReactMarkdown from "react-markdown";
 import Plot from "react-plotly.js";
+import ChartDataTable, { plotlyTableRows } from "@/components/ui/ChartDataTable";
 import remarkGfm from "remark-gfm";
 import { Check, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Paperclip, Pencil, RotateCcw, ThumbsUp, ThumbsDown, ArrowRight, Share2, Workflow, X, SendHorizonal, Sparkles, Square } from "lucide-react";
 
@@ -271,12 +274,14 @@ function AssistantMessage({
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const reducedMotion = useReducedMotion();
   const [highlightedRank, setHighlightedRank] = useState<number | null>(null);
   const [showModal, setShowModal] = useState(false);
   const [modalInitialUp, setModalInitialUp] = useState(true);
   const [messageCopied, setMessageCopied] = useState(false);
   const [sourcesExpanded, setSourcesExpanded] = useState(false);
   const [workflowRunsExpanded, setWorkflowRunsExpanded] = useState<Record<string, boolean>>({});
+  const downloadAnchor = useRef<HTMLButtonElement>(null);
   const [downloadMenuOpen, setDownloadMenuOpen] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [sourceError, setSourceError] = useState<string | null>(null);
@@ -337,7 +342,7 @@ function AssistantMessage({
     setSourcesExpanded(true);
     requestAnimationFrame(() => {
       const el = sourceItemRefs.current.get(rank);
-      el?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      el?.scrollIntoView({ behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest" });
     });
   };
 
@@ -454,11 +459,12 @@ function AssistantMessage({
                     <p className="eyebrow">Chart</p>
                     <p className="mt-1 text-sm font-semibold text-primary">{title}</p>
                   </div>
-                  <div className="p-2 sm:p-4">
+                  <div className="p-2 sm:p-4" role="img" aria-label={title}>
                     <Plot
                       data={chart.data as any}
                       layout={{
                         ...chart.layout,
+                        ...(reducedMotion ? { transition: { duration: 0, easing: "linear" as const } } : {}),
                         autosize: true,
                         paper_bgcolor: "transparent",
                         plot_bgcolor: "transparent",
@@ -472,9 +478,11 @@ function AssistantMessage({
                       }}
                       useResizeHandler
                       style={{ width: "100%", height: "400px" }}
-                      config={{ displaylogo: false, responsive: true }}
+                      config={{ displaylogo: false, responsive: true, displayModeBar: false }}
                     />
                   </div>
+                  <ChartDataTable caption={title} columns={[t("a11y.series"), t("a11y.point"), t("a11y.value")]}
+                    rows={plotlyTableRows(chart.data as unknown[])} />
                 </div>
               );
             }
@@ -603,13 +611,13 @@ function AssistantMessage({
         <div className="mt-2 flex items-center gap-2">
           <button
             onClick={() => void copyMessage()}
-            className={`p-1.5 transition ${messageCopied ? "text-success" : "text-tertiary opacity-40 hover:bg-hover hover:text-secondary hover:opacity-100"}`}
+            className={`p-1.5 transition ${messageCopied ? "text-success" : "text-tertiary hover:bg-hover hover:text-secondary"}`}
             title={t(messageCopied ? "chat.messages.copiedMessage" : "chat.messages.copyMessage")}
             aria-label={t(messageCopied ? "chat.messages.copiedMessage" : "chat.messages.copyMessage")}
           >
             {messageCopied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
           </button>
-          <button
+          <button aria-label={t("chat.messages.thumbsUp")}
             onClick={() => {
               setModalInitialUp(true);
               setShowModal(true);
@@ -617,13 +625,13 @@ function AssistantMessage({
             className={`p-1.5 transition ${
               hasFeedback && feedbackUp
                 ? "bg-success-soft text-success"
-                : "text-tertiary opacity-40 hover:bg-hover hover:text-secondary hover:opacity-100"
+                : "text-tertiary hover:bg-hover hover:text-secondary"
             }`}
             title={t("chat.messages.thumbsUp")}
           >
             <ThumbsUp className="h-4 w-4" />
           </button>
-          <button
+          <button aria-label={t("chat.messages.thumbsDown")}
             onClick={() => {
               setModalInitialUp(false);
               setShowModal(true);
@@ -631,25 +639,25 @@ function AssistantMessage({
             className={`p-1.5 transition ${
               hasFeedback && !feedbackUp
                 ? "bg-danger-soft text-danger"
-                : "text-tertiary opacity-40 hover:bg-hover hover:text-secondary hover:opacity-100"
+                : "text-tertiary hover:bg-hover hover:text-secondary"
             }`}
             title={t("chat.messages.thumbsDown")}
           >
             <ThumbsDown className="h-4 w-4" />
           </button>
           {isLastAssistant && onRegenerate && (
-            <button
+            <button aria-label={t("chat.messages.regenerateResponse")}
               onClick={onRegenerate}
-              className="p-1.5 text-tertiary opacity-40 transition hover:bg-hover hover:text-secondary hover:opacity-100"
+              className="p-1.5 text-tertiary transition hover:bg-hover hover:text-secondary"
               title={t("chat.messages.regenerateResponse")}
             >
               <RotateCcw className="h-4 w-4" />
             </button>
           )}
           {isAdmin && m.has_trace && (
-            <button
+            <button aria-label={t("chat.messages.viewTrace")}
               onClick={() => navigate(`/admin/traces/${m.serverId || m.id}`)}
-              className="flex items-center gap-1 p-1.5 text-tertiary opacity-40 transition hover:bg-hover hover:text-secondary hover:opacity-100"
+              className="flex items-center gap-1 p-1.5 text-tertiary transition hover:bg-hover hover:text-secondary"
               title={t("chat.messages.viewTrace")}
             >
               <ExternalLink className="h-4 w-4" />
@@ -657,38 +665,39 @@ function AssistantMessage({
           )}
           {canExportReport && (
             <div className="relative">
-              <button
+              <button aria-label={t("chat.messages.downloadReport")}
+                ref={downloadAnchor} aria-haspopup="menu" aria-expanded={downloadMenuOpen}
                 onClick={() => setDownloadMenuOpen((v) => !v)}
-                className="p-1.5 text-tertiary opacity-40 transition hover:bg-hover hover:text-secondary hover:opacity-100"
+                className="p-1.5 text-tertiary transition hover:bg-hover hover:text-secondary"
                 title={t("chat.messages.downloadReport")}
               >
                 <Download className="h-4 w-4" />
               </button>
               {downloadMenuOpen && (
-                <div className="absolute bottom-full left-0 z-10 mb-1 min-w-[160px] border border-line bg-canvas shadow-lg">
-                  <button
+                <ViewportPopover anchorRef={downloadAnchor} onClose={() => setDownloadMenuOpen(false)} role="menu" aria-label={t("chat.messages.downloadReport")} width={192} preferAbove className="rounded-lg border border-line bg-popover py-1 shadow-lg">
+                  <button role="menuitem"
                     onClick={() => handleDownload("html")}
                     className="block w-full px-3 py-2 text-left text-xs text-secondary transition hover:bg-hover hover:text-primary"
                   >
                     {t("chat.messages.downloadAsHtml")}
                   </button>
-                  <button
+                  <button role="menuitem"
                     onClick={() => handleDownload("docx")}
                     className="block w-full px-3 py-2 text-left text-xs text-secondary transition hover:bg-hover hover:text-primary"
                   >
                     {t("chat.messages.downloadAsWord")}
                   </button>
-                  <button
+                  <button role="menuitem"
                     onClick={() => handleDownload("pdf")}
                     className="block w-full px-3 py-2 text-left text-xs text-secondary transition hover:bg-hover hover:text-primary"
                   >
                     {t("chat.messages.downloadAsPdf")}
                   </button>
-                </div>
+                </ViewportPopover>
               )}
             </div>
           )}
-          {downloadError && <span className="text-[11px] text-danger">{downloadError}</span>}
+          {downloadError && <span role="alert" className="text-[11px] text-danger">{downloadError}</span>}
         </div>
       )}
       {showModal && conversationId && (
@@ -738,12 +747,12 @@ export default function MessageList({
     const isStreaming = last?.streaming ?? false;
     if (isStreaming) {
       // Follow along while steps/content are still coming in.
-      bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+      bottomRef.current?.scrollIntoView({ behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     } else if (wasStreamingRef.current) {
       // The final answer lands as one single block, not token-by-token --
       // jumping to the very bottom would skip straight past all of it, so
       // show the top of the just-finished message instead of its end.
-      lastMessageRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      lastMessageRef.current?.scrollIntoView({ behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
     }
     wasStreamingRef.current = isStreaming;
   }, [messages]);
@@ -837,7 +846,7 @@ export default function MessageList({
                 <div className="flex flex-col items-end gap-1.5">
                   <div className="flex items-center gap-2">
                     {!m.streaming && canEdit && onEditMessage && editingId !== m.id && (
-                      <button
+                      <button aria-label={t("chat.messages.editMessage")}
                         onClick={() => startEdit(m)}
                         className="flex h-9 w-9 shrink-0 items-center justify-center text-secondary transition hover:bg-hover hover:text-primary"
                         title={t("chat.messages.editMessage")}
@@ -874,17 +883,17 @@ export default function MessageList({
                       <div className="flex items-center justify-between gap-2 border-t border-line px-3 py-2">
                         <span className="text-[11px] text-tertiary">{t("chat.messages.enterToSendEscToCancel")}</span>
                         <div className="flex items-center gap-1">
-                          <button
+                          <button aria-label={t("chat.messages.cancel")}
                             onClick={cancelEdit}
                             className="flex h-7 w-7 items-center justify-center text-tertiary transition hover:bg-hover hover:text-secondary"
                             title={t("chat.messages.cancel")}
                           >
                             <X className="h-3.5 w-3.5" />
                           </button>
-                          <button
+                          <button aria-label={t("chat.messages.sendEditedMessage")}
                             onClick={() => submitEdit(m)}
                             disabled={!editContent.trim()}
-                            className="flex h-7 w-7 items-center justify-center bg-brand text-white transition hover:bg-brand-hover disabled:opacity-40"
+                            className="flex h-7 w-7 items-center justify-center bg-action text-white transition hover:bg-action-hover disabled:opacity-40"
                             title={t("chat.messages.sendEditedMessage")}
                           >
                             <SendHorizonal className="h-3.5 w-3.5" />

@@ -1,5 +1,6 @@
 import ViewportPopover from "@/components/ui/ViewportPopover";
-import { useState, useRef, useEffect } from "react";
+import Modal from "@/components/ui/Modal";
+import { useState, useRef, useEffect, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, ChevronRight, Folder, FolderPlus, HelpCircle, MessageSquare, MoreHorizontal, Pencil, Plus, Search, Settings, Share2, Trash2, X } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -33,7 +34,7 @@ interface SidebarProps {
   onNew: () => void;
   onDelete: (id: string) => void;
   onCreateFolder: (name: string, color: string | null) => void;
-  onDeleteFolder: (id: string) => void;
+  onDeleteFolder: (id: string) => void | Promise<void>;
   onMoveConversation: (conversationId: string, folderId: string | null) => void;
   onRename: (conversationId: string, title: string) => Promise<void>;
   onSearch: (query: string, agentSlug?: string) => Promise<Conversation[]>;
@@ -71,11 +72,20 @@ export default function Sidebar({
   const [menuOpen, setMenuOpen] = useState<string | null>(null);
   const [moveMenuOpen, setMoveMenuOpen] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [searchSuggestion, setSearchSuggestion] = useState(0);
+  const [suggestionsDismissed, setSuggestionsDismissed] = useState(false);
+  const searchListId = useId();
+  const deleteDescriptionId = useId();
   const [searchResults, setSearchResults] = useState<Conversation[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [sharing, setSharing] = useState<{ id: string; title: string | null } | null>(null);
+  const [folderToDelete, setFolderToDelete] = useState<ConversationFolder | null>(null);
+  const [deletingFolder, setDeletingFolder] = useState(false);
+  const [deleteFolderError, setDeleteFolderError] = useState("");
+  const cancelDeleteRef = useRef<HTMLButtonElement>(null);
+  const newChatRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuAnchorRef = useRef<HTMLButtonElement>(null);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -99,6 +109,20 @@ export default function Sidebar({
       return next;
     });
   };
+
+  async function confirmDeleteFolder() {
+    if (!folderToDelete || deletingFolder) return;
+    setDeletingFolder(true);
+    setDeleteFolderError("");
+    try {
+      await onDeleteFolder(folderToDelete.id);
+      setFolderToDelete(null);
+    } catch (error) {
+      setDeleteFolderError(error instanceof Error ? error.message : t("chat.sidebar.deleteFolderFailed"));
+    } finally {
+      setDeletingFolder(false);
+    }
+  }
 
   const startRename = (c: Conversation) => {
     setRenamingId(c.id);
@@ -127,6 +151,8 @@ export default function Sidebar({
   };
 
   const handleSearchChange = (value: string) => {
+    setSearchSuggestion(0);
+    setSuggestionsDismissed(false);
     setSearchQuery(value);
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
     if (!value.trim()) {
@@ -151,7 +177,7 @@ export default function Sidebar({
   };
 
   const agentMention = searchQuery.match(/^@([^\s]*)$/)?.[1]?.toLowerCase();
-  const agentSuggestions = agentMention === undefined
+  const agentSuggestions = agentMention === undefined || suggestionsDismissed
     ? []
     : agents.filter((agent) =>
       agent.slug.toLowerCase().includes(agentMention) || agent.name.toLowerCase().includes(agentMention)
@@ -204,7 +230,7 @@ export default function Sidebar({
     setNewFolderColor(FOLDER_COLORS[5]);
   };
 
-  const ConversationItem = ({ c }: { c: Conversation }) => {
+  const renderConversation = (c: Conversation) => {
     if (renamingId === c.id) {
       return (
         <div
@@ -255,15 +281,17 @@ export default function Sidebar({
           className="chat-sidebar-action flex h-9 w-9 shrink-0 items-center justify-center rounded text-secondary hover:bg-hover hover:text-primary"
           aria-label={t("chat.sidebar.conversationOptions")}
           aria-expanded={menuOpen === c.id || moveMenuOpen === c.id}
+          aria-haspopup="menu"
         >
           <MoreHorizontal className="h-3.5 w-3.5" />
         </button>
         {menuOpen === c.id && (
           <ViewportPopover
             ref={menuRef} anchorRef={menuAnchorRef} width={192}
+            onClose={() => setMenuOpen(null)} role="menu" aria-label={t("chat.sidebar.conversationOptions")}
             className="rounded-xl border border-line bg-popover py-1 shadow-2xl"
           >
-            <button
+            <button role="menuitem"
               onClick={(e) => {
                 e.stopPropagation();
                 startRename(c);
@@ -273,7 +301,7 @@ export default function Sidebar({
               <Pencil className="h-3.5 w-3.5 text-tertiary" />
               {t("chat.sidebar.rename")}
             </button>
-            <button
+            <button role="menuitem"
               onClick={(e) => {
                 e.stopPropagation();
                 setSharing({ id: c.id, title: c.title });
@@ -284,7 +312,7 @@ export default function Sidebar({
               <Share2 className="h-3.5 w-3.5 text-tertiary" />
               {t("chat.sidebar.share")}
             </button>
-            <button
+            <button role="menuitem"
               onClick={(e) => {
                 e.stopPropagation();
                 setMoveMenuOpen(c.id);
@@ -295,8 +323,8 @@ export default function Sidebar({
               <Folder className="h-3.5 w-3.5 text-tertiary" />
               {t("chat.sidebar.moveToFolder")}
             </button>
-            <div className="my-1 h-px bg-line" />
-            <button
+            <div role="separator" className="my-1 h-px bg-line" />
+            <button role="menuitem"
               onClick={(e) => {
                 e.stopPropagation();
                 setMenuOpen(null);
@@ -314,13 +342,14 @@ export default function Sidebar({
         {moveMenuOpen === c.id && (
           <ViewportPopover
             ref={menuRef} anchorRef={menuAnchorRef} width={208}
+            onClose={() => setMoveMenuOpen(null)} role="menu" aria-label={t("chat.sidebar.moveToFolder")}
             className="rounded-xl border border-line bg-popover py-1 shadow-2xl"
           >
             {folders.length === 0 && (
               <p className="px-3 py-2 text-xs text-tertiary">{t("chat.sidebar.noFoldersYet")}</p>
             )}
             {c.folder_id && (
-              <button
+              <button role="menuitem"
                 onClick={(e) => {
                   e.stopPropagation();
                   onMoveConversation(c.id, null);
@@ -333,7 +362,7 @@ export default function Sidebar({
               </button>
             )}
             {folders.map((f) => (
-              <button
+              <button role="menuitem"
                 key={f.id}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -372,6 +401,7 @@ export default function Sidebar({
 
       <div className="px-2 pt-2">
         <button
+          ref={newChatRef}
           onClick={onNew}
           className="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-ink bg-ink px-3 py-2 text-[13px] font-medium text-white transition hover:bg-ink/90"
         >
@@ -385,16 +415,31 @@ export default function Sidebar({
           <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-tertiary" />
           <input
             type="text"
+            aria-label={t("chat.sidebar.searchPlaceholder")}
+            role="combobox" aria-autocomplete="list" aria-expanded={agentSuggestions.length > 0}
+            aria-controls={agentSuggestions.length > 0 ? searchListId : undefined}
+            aria-activedescendant={agentSuggestions.length > 0 ? `${searchListId}-${searchSuggestion}` : undefined}
+            onKeyDown={(event) => {
+              if (!agentSuggestions.length) return;
+              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                event.preventDefault();
+                setSearchSuggestion((index) => (index + (event.key === "ArrowDown" ? 1 : -1) + agentSuggestions.length) % agentSuggestions.length);
+              } else if (event.key === "Enter") {
+                event.preventDefault(); handleSearchChange(`@${agentSuggestions[searchSuggestion].slug} `);
+              } else if (event.key === "Escape") { event.preventDefault(); setSuggestionsDismissed(true); }
+            }}
             value={searchQuery}
             onChange={(e) => handleSearchChange(e.target.value)}
             placeholder={t("chat.sidebar.searchPlaceholder")}
             className="w-full rounded-lg border border-transparent bg-soft py-2 pl-8 pr-7 text-xs text-primary placeholder-tertiary outline-none transition focus:border-brand/30 focus:bg-card focus:ring-2 focus:ring-brand/10"
           />
           {agentMention !== undefined && agentSuggestions.length > 0 && (
-            <div className="absolute z-20 mt-1 w-full overflow-hidden rounded-lg border border-line bg-card py-1 shadow-lg">
-              {agentSuggestions.map((agent) => (
+            <div id={searchListId} role="listbox" aria-label={t("chat.composer.callAgent")} className="absolute z-20 mt-1 w-full overflow-hidden rounded-lg border border-line bg-card py-1 shadow-lg">
+              {agentSuggestions.map((agent, index) => (
                 <button
                   key={agent.slug}
+                  id={`${searchListId}-${index}`} role="option" aria-selected={index === searchSuggestion} tabIndex={-1}
+                  onMouseEnter={() => setSearchSuggestion(index)}
                   type="button"
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => handleSearchChange(`@${agent.slug} `)}
@@ -446,7 +491,7 @@ export default function Sidebar({
                 placeholder={t("chat.sidebar.folderNamePlaceholder")}
                 className="flex-1 rounded-md bg-hover px-2 py-1 text-xs text-primary placeholder-tertiary outline-none ring-1 ring-line focus:ring-brand"
               />
-              <button
+              <button aria-label={t("common:actions.close")}
                 onClick={() => {
                   setCreatingFolder(false);
                   setNewFolderName("");
@@ -461,6 +506,8 @@ export default function Sidebar({
                 <button
                   key={c}
                   onClick={() => setNewFolderColor(c)}
+                  aria-label={t(`a11y.colors.${FOLDER_COLORS.indexOf(c)}`)}
+                  aria-pressed={newFolderColor === c}
                   className={`h-5 w-5 transition ${newFolderColor === c ? "ring-2 ring-primary" : ""}`}
                   style={{ backgroundColor: c }}
                 />
@@ -469,7 +516,7 @@ export default function Sidebar({
             <button
               onClick={handleCreateFolder}
               disabled={!newFolderName.trim()}
-              className="mt-2 w-full rounded-md bg-brand px-2 py-1 text-xs font-medium text-white transition hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-40"
+              className="mt-2 w-full rounded-md bg-action px-2 py-1 text-xs font-medium text-white transition hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-40"
             >
               {t("chat.sidebar.createFolder")}
             </button>
@@ -492,7 +539,7 @@ export default function Sidebar({
               </div>
             )}
             {!searching && displayedConversations.map((c) => (
-              <ConversationItem key={c.id} c={c} />
+              renderConversation(c)
             ))}
           </div>
         ) : (
@@ -523,7 +570,7 @@ export default function Sidebar({
                       </span>
                     </button>
                     <button
-                      onClick={() => onDeleteFolder(folder.id)}
+                      onClick={() => { setDeleteFolderError(""); setFolderToDelete(folder); }}
                       className="chat-sidebar-action ml-auto flex h-9 w-9 shrink-0 items-center justify-center rounded text-secondary hover:bg-hover hover:text-danger"
                       aria-label={t("chat.sidebar.deleteFolder")}
                     >
@@ -536,7 +583,7 @@ export default function Sidebar({
                         <p className="px-3 py-2 text-xs text-tertiary">{t("chat.sidebar.emptyFolder")}</p>
                       )}
                       {items.map((c) => (
-                        <ConversationItem key={c.id} c={c} />
+                        renderConversation(c)
                       ))}
                     </div>
                   )}
@@ -558,7 +605,7 @@ export default function Sidebar({
                       {group.label}
                     </div>
                     {group.items.map((c) => (
-                      <ConversationItem key={c.id} c={c} />
+                      renderConversation(c)
                     ))}
                   </div>
                 ))}
@@ -618,6 +665,23 @@ export default function Sidebar({
           onShared={() => setSharing(null)}
         />
       )}
+      {folderToDelete && <Modal open ariaLabel={t("chat.sidebar.deleteFolderConfirm", { name: folderToDelete.name })} descriptionId={deleteDescriptionId} className="max-w-md p-5"
+        initialFocusRef={cancelDeleteRef} fallbackFocusRef={newChatRef}
+        onClose={() => { if (!deletingFolder) setFolderToDelete(null); }}>
+        <h2 className="text-base font-semibold text-primary">{t("chat.sidebar.deleteFolder")}</h2>
+        <p className="mt-3 text-sm text-secondary">{t("chat.sidebar.deleteFolderConfirm", { name: folderToDelete.name })}</p>
+        <p id={deleteDescriptionId} className="mt-2 text-sm text-secondary">{t("chat.sidebar.deleteFolderConversationsKept")}</p>
+        {deleteFolderError && <p role="alert" className="mt-3 text-sm text-danger">{deleteFolderError}</p>}
+        <p role="status" aria-live="polite" className="sr-only">{deletingFolder ? t("chat.sidebar.deletingFolder") : ""}</p>
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
+          <button ref={cancelDeleteRef} type="button" disabled={deletingFolder} onClick={() => setFolderToDelete(null)}
+            className="rounded-lg border border-line px-3 py-2 text-sm text-primary hover:bg-hover disabled:opacity-50">{t("actions.cancel")}</button>
+          <button type="button" disabled={deletingFolder} onClick={() => void confirmDeleteFolder()}
+            className="rounded-lg bg-danger-action px-3 py-2 text-sm font-medium text-white disabled:opacity-50">
+            {t(deletingFolder ? "chat.sidebar.deletingFolder" : "chat.sidebar.confirmDeleteFolder")}
+          </button>
+        </div>
+      </Modal>}
     </aside>
   );
 }

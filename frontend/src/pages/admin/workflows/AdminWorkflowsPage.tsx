@@ -97,7 +97,7 @@ export default function AdminWorkflowsPage() {
                 <p className="mt-1 text-xs text-tertiary">{workflow.assigned_agent_slugs?.length ?? 0} {t("workflows.assigned")}</p>
               </div>
               <div className="flex shrink-0 items-center gap-1">
-                <button
+                <button aria-label={t("workflows.delete")}
                   onClick={(e) => openDelete(e, workflow)}
                   className="rounded-lg p-2 text-tertiary hover:bg-danger-soft hover:text-danger"
                   title={t("workflows.delete")}

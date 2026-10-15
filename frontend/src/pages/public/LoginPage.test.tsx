@@ -1,3 +1,4 @@
+import { expectAccessible } from "@/test/axe";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -33,6 +34,10 @@ function renderPage() {
 }
 
 describe("LoginPage", () => {
+  it("has no automated accessibility violations in the loaded page", async () => {
+    const { container } = renderPage();
+    await expectAccessible(container);
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(useLang).mockReturnValue({

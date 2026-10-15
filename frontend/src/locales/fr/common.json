@@ -157,7 +157,11 @@
       "newConversationTitle": "Nouvelle conversation",
       "workspaceFallback": "Espace de travail",
       "share": "Partager…",
-      "sharedBadge": "Partagée avec vous"
+      "sharedBadge": "Partagée avec vous",
+      "deleteFolderConfirm": "Supprimer « {{name}} » ?",
+      "deleteFolderConversationsKept": "Le dossier sera supprimé. Ses conversations seront déplacées dans « Sans dossier » et ne seront pas supprimées.",
+      "confirmDeleteFolder": "Supprimer le dossier",
+      "deletingFolder": "Suppression du dossier…"
     },
     "composer": {
       "clearForcedAgent": "Retirer l'agent forcé",
@@ -401,5 +405,42 @@
       "loadFailed": "Échec du chargement des collègues.",
       "shareFailed": "Échec du partage de la conversation."
     }
+  },
+  "a11y": {
+    "dialog": "Boîte de dialogue",
+    "remove": "Supprimer",
+    "copy": "Copier",
+    "viewChartData": "Voir les données du graphique",
+    "chartData": "Données du graphique",
+    "chartKeyboard": "Graphique. Utilisez les flèches gauche et droite pour parcourir les valeurs, Début et Fin pour aller aux extrémités.",
+    "date": "Date",
+    "tokens": "Tokens",
+    "cost": "Coût (USD)",
+    "label": "Libellé",
+    "value": "Valeur",
+    "series": "Série",
+    "point": "Point",
+    "responseStarted": "Génération de la réponse.",
+    "responseComplete": "Réponse terminée.",
+    "responseFailed": "La réponse n’a pas pu être terminée.",
+    "responseStopped": "Réponse arrêtée.",
+    "colors": [
+      "Rouge",
+      "Orange",
+      "Jaune",
+      "Vert",
+      "Cyan",
+      "Bleu",
+      "Violet",
+      "Rose",
+      "Rose foncé"
+    ],
+    "upload": {
+      "uploading": "Envoi en cours",
+      "processing": "Traitement en cours",
+      "ready": "Prêt",
+      "failed": "Échec de l’envoi"
+    },
+    "selection": "Sélection"
   }
 }

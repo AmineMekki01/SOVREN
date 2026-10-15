@@ -414,8 +414,8 @@ export default function AdminToolsPage() {
                   <p className="mt-2 font-mono text-[11px] text-tertiary">{tool.slug} · {tool.read_only ? t("tools.readOnly") : t("tools.writesData")}</p>
                 </div>
                 <div className="flex shrink-0 flex-wrap gap-1 self-end opacity-100 transition xl:self-start">
-                  <button type="button" onClick={() => openEdit(tool)} className="rounded p-2 text-tertiary hover:bg-hover hover:text-primary" title={t("tools.edit")}><Pencil className="h-4 w-4" /></button>
-                  <button type="button" onClick={() => remove(tool)} className="rounded p-2 text-tertiary hover:bg-danger-soft hover:text-danger" title={t("tools.delete")}><Trash2 className="h-4 w-4" /></button>
+                  <button aria-label={t("tools.edit")} type="button" onClick={() => openEdit(tool)} className="rounded p-2 text-tertiary hover:bg-hover hover:text-primary" title={t("tools.edit")}><Pencil className="h-4 w-4" /></button>
+                  <button aria-label={t("tools.delete")} type="button" onClick={() => remove(tool)} className="rounded p-2 text-tertiary hover:bg-danger-soft hover:text-danger" title={t("tools.delete")}><Trash2 className="h-4 w-4" /></button>
                 </div>
               </div>
             </div>

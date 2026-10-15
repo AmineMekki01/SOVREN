@@ -157,7 +157,11 @@
       "newConversationTitle": "New conversation",
       "workspaceFallback": "Workspace",
       "share": "Share…",
-      "sharedBadge": "Shared with you"
+      "sharedBadge": "Shared with you",
+      "deleteFolderConfirm": "Delete “{{name}}”?",
+      "deleteFolderConversationsKept": "The folder will be removed. Its conversations will move to Unfiled and will not be deleted.",
+      "confirmDeleteFolder": "Delete folder",
+      "deletingFolder": "Deleting folder…"
     },
     "composer": {
       "clearForcedAgent": "Clear forced agent",
@@ -401,5 +405,42 @@
       "loadFailed": "Failed to load teammates.",
       "shareFailed": "Failed to share the conversation."
     }
+  },
+  "a11y": {
+    "dialog": "Dialog",
+    "remove": "Remove",
+    "copy": "Copy",
+    "viewChartData": "View chart data",
+    "chartData": "Chart data",
+    "chartKeyboard": "Chart. Use Left and Right arrows to explore values, Home and End to jump.",
+    "date": "Date",
+    "tokens": "Tokens",
+    "cost": "Cost (USD)",
+    "label": "Label",
+    "value": "Value",
+    "series": "Series",
+    "point": "Point",
+    "responseStarted": "Generating response.",
+    "responseComplete": "Response complete.",
+    "responseFailed": "The response could not be completed.",
+    "responseStopped": "Response stopped.",
+    "colors": [
+      "Red",
+      "Orange",
+      "Yellow",
+      "Green",
+      "Cyan",
+      "Blue",
+      "Violet",
+      "Pink",
+      "Rose"
+    ],
+    "upload": {
+      "uploading": "Uploading",
+      "processing": "Processing",
+      "ready": "Ready",
+      "failed": "Upload failed"
+    },
+    "selection": "Selection"
   }
 }

@@ -1,4 +1,6 @@
 import { useMemo, useRef, useState, type MouseEvent } from "react";
+import { useTranslation } from "react-i18next";
+import ChartDataTable from "@/components/ui/ChartDataTable";
 
 export interface ChartSeries {
   key: string;
@@ -52,6 +54,7 @@ export default function MultiSeriesChart({
   unit?: "count" | "percent";
 }) {
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+  const { t } = useTranslation();
   const plotRef = useRef<HTMLDivElement>(null);
 
   const allDates = useMemo(
@@ -121,6 +124,17 @@ export default function MultiSeriesChart({
         <div
           ref={plotRef}
           className="relative min-w-0 flex-1 cursor-crosshair"
+          tabIndex={0}
+          role="group"
+          aria-label={t("a11y.chartKeyboard")}
+          onFocus={() => setHoverIndex(0)}
+          onBlur={() => setHoverIndex(null)}
+          onKeyDown={(event) => {
+            if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+            event.preventDefault();
+            setHoverIndex((index) => event.key === "Home" ? 0 : event.key === "End" ? allDates.length - 1
+              : Math.max(0, Math.min(allDates.length - 1, (index ?? 0) + (event.key === "ArrowRight" ? 1 : -1))));
+          }}
           onMouseMove={handleMove}
           onMouseLeave={() => setHoverIndex(null)}
         >
@@ -197,6 +211,8 @@ export default function MultiSeriesChart({
               />
               <div
                 data-testid="chart-tooltip"
+                role="status"
+                aria-live="polite"
                 className="pointer-events-none absolute top-0 z-10 min-w-[9rem] border border-line bg-popover px-2.5 py-2 text-xs shadow-lg"
                 style={{
                   left: `${xPct(hoverIndex)}%`,
@@ -243,6 +259,8 @@ export default function MultiSeriesChart({
           ))}
         </div>
       )}
+      <ChartDataTable columns={[t("a11y.date"), ...series.map((s) => s.label)]}
+        rows={allDates.map((date) => [date, ...series.map((s) => s.points.find((point) => point.x === date)?.y)])} />
     </div>
   );
 }

@@ -160,7 +160,7 @@ export default function AgentListTable({
                     )}
                   </TCell>
                   <TCell align="right">
-                    <button
+                    <button aria-label={t("listTable.deleteAgent")}
                       onClick={(e) => {
                         e.stopPropagation();
                         onDelete(a.slug);

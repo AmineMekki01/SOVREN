@@ -688,14 +688,14 @@ export default function EvalTab({
                       >
                         <Plus className="h-3.5 w-3.5" /> {t("evalTab.addTestButton")}
                       </button>
-                      <button
+                      <button aria-label={t("evalTab.edit")}
                         onClick={() => handleEditTestSet(ts.id)}
                         className="text-tertiary transition hover:text-secondary"
                         title={t("evalTab.edit")}
                       >
                         <Pencil className="h-3.5 w-3.5" />
                       </button>
-                      <button
+                      <button aria-label={t("evalTab.delete")}
                         onClick={() => handleDeleteTestSet(ts.id)}
                         className="text-tertiary transition hover:text-danger"
                         title={t("evalTab.delete")}
@@ -1053,7 +1053,7 @@ export default function EvalTab({
                       </TCell>
                       <TCell className="whitespace-nowrap text-secondary">{new Date(r.created_at).toLocaleString()}</TCell>
                       <TCell align="right">
-                        <button
+                        <button aria-label={t("evalTab.delete")}
                           onClick={(e) => { e.stopPropagation(); onDeleteRun(r); }}
                           className="text-tertiary transition hover:text-danger"
                           title={t("evalTab.delete")}
@@ -1204,21 +1204,21 @@ export default function EvalTab({
                         </TCell>
                         <TCell align="right">
                           <div className="flex items-center justify-end gap-2">
-                            <button
+                            <button aria-label={s.enabled ? t("evalTab.disable") : t("evalTab.enable")}
                               onClick={() => handleToggleSchedule(s)}
                               className={`transition ${s.enabled ? "text-success hover:text-warning" : "text-tertiary hover:text-success"}`}
                               title={s.enabled ? t("evalTab.disable") : t("evalTab.enable")}
                             >
                               <Power className="h-3.5 w-3.5" />
                             </button>
-                            <button
+                            <button aria-label={t("evalTab.edit")}
                               onClick={() => handleEditSchedule(s)}
                               className="text-tertiary transition hover:text-secondary"
                               title={t("evalTab.edit")}
                             >
                               <Settings className="h-3.5 w-3.5" />
                             </button>
-                            <button
+                            <button aria-label={t("evalTab.delete")}
                               onClick={() => handleDeleteSchedule(s)}
                               className="text-tertiary transition hover:text-danger"
                               title={t("evalTab.delete")}

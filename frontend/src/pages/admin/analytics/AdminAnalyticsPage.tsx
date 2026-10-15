@@ -299,7 +299,7 @@ export default function AdminAnalyticsPage() {
         ))}
       </div>
 
-      <Card padding="sm" className={loading ? "opacity-60 transition-opacity" : "transition-opacity"}>
+      <Card padding="sm" aria-busy={loading} className="transition-opacity">
         <h3 className="mb-1 text-sm font-semibold text-primary">{t("analytics.leaderboardTitle")}</h3>
         <p className="mb-4 text-xs text-tertiary">{t("analytics.leaderboardHint")}</p>
         {rows.length === 0 ? (
@@ -397,7 +397,7 @@ export default function AdminAnalyticsPage() {
         )}
       </Card>
 
-      <Card padding="sm" className={loading ? "opacity-60 transition-opacity" : "transition-opacity"}>
+      <Card padding="sm" aria-busy={loading} className="transition-opacity">
         <h3 className="mb-4 flex items-center gap-1.5 text-sm font-semibold text-primary">
           {t("analytics.adoptionChartTitle")}
           <InfoHint text={t("analytics.adoptionChartInfo")} />
@@ -409,7 +409,7 @@ export default function AdminAnalyticsPage() {
         )}
       </Card>
 
-      <Card padding="sm" className={loading ? "opacity-60 transition-opacity" : "transition-opacity"}>
+      <Card padding="sm" aria-busy={loading} className="transition-opacity">
         <h3 className="mb-4 flex items-center gap-1.5 text-sm font-semibold text-primary">
           {t("analytics.feedbackChartTitle")}
           <InfoHint text={t("analytics.feedbackChartInfo")} />
@@ -421,7 +421,7 @@ export default function AdminAnalyticsPage() {
         )}
       </Card>
 
-      <Card padding="sm" className={loading ? "opacity-60 transition-opacity" : "transition-opacity"}>
+      <Card padding="sm" aria-busy={loading} className="transition-opacity">
         <h3 className="mb-4 flex items-center gap-1.5 text-sm font-semibold text-primary">
           {t("analytics.errorChartTitle")}
           <InfoHint text={t("analytics.errorChartInfo")} />
@@ -433,7 +433,7 @@ export default function AdminAnalyticsPage() {
         )}
       </Card>
 
-      <Card padding="sm" className={loading ? "opacity-60 transition-opacity" : "transition-opacity"}>
+      <Card padding="sm" aria-busy={loading} className="transition-opacity">
         <h3 className="mb-4 flex items-center gap-1.5 text-sm font-semibold text-primary">
           {t("analytics.retentionChartTitle")}
           <InfoHint text={t("analytics.retentionChartInfo")} />

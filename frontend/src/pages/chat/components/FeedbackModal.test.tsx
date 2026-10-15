@@ -113,7 +113,7 @@ describe("FeedbackModal", () => {
       extracted_text: null,
       created_at: "2026-01-01T00:00:00Z",
     });
-    const { container } = render(
+    render(
       <FeedbackModal
         conversationId="conv-1"
         messageId="msg-1"
@@ -124,7 +124,7 @@ describe("FeedbackModal", () => {
     );
 
     const file = new File(["fake-image"], "shot.png", { type: "image/png" });
-    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const input = screen.getByLabelText("chat.feedbackModal.clickToUploadScreenshot") as HTMLInputElement;
     await user.upload(input, file);
 
     expect(await screen.findByAltText("chat.feedbackModal.screenshotPreviewAlt")).toBeInTheDocument();
@@ -132,7 +132,7 @@ describe("FeedbackModal", () => {
   });
 
   it("rejects a non-image file without uploading", async () => {
-    const { container } = render(
+    render(
       <FeedbackModal
         conversationId="conv-1"
         messageId="msg-1"
@@ -143,7 +143,7 @@ describe("FeedbackModal", () => {
     );
 
     const file = new File(["not an image"], "notes.txt", { type: "text/plain" });
-    const input = container.querySelector('input[type="file"]')!;
+    const input = screen.getByLabelText("chat.feedbackModal.clickToUploadScreenshot");
     fireEvent.change(input, { target: { files: [file] } });
 
     expect(screen.getByText("chat.feedbackModal.onlyImagesAllowed")).toBeInTheDocument();

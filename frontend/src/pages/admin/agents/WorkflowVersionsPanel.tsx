@@ -1,3 +1,4 @@
+import Modal from "@/components/ui/Modal";
 import { Fragment, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Eye, History, RotateCcw, X } from "lucide-react";
@@ -27,8 +28,7 @@ export default function WorkflowVersionsPanel({ versions, restoring, onClose, on
   };
 
   return (
-    <div className="animate-fade-in fixed inset-0 z-[110] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-      <div className="animate-scale-in max-h-[80vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-line bg-canvas p-6 shadow-2xl">
+    <Modal open onClose={onClose} ariaLabel={t("workflowVersionsPanel.title")} className="animate-scale-in max-h-[80vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-line bg-canvas p-6 shadow-2xl">
         <div className="mb-4 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <History className="h-4 w-4 text-tertiary" />
@@ -98,7 +98,6 @@ export default function WorkflowVersionsPanel({ versions, restoring, onClose, on
             </Table>
           </div>
         )}
-      </div>
-    </div>
+      </Modal>
   );
 }

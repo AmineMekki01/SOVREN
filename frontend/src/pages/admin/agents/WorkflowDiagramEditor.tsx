@@ -1,3 +1,4 @@
+import ViewportPopover from "@/components/ui/ViewportPopover";
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -747,7 +748,7 @@ function WorkflowCanvasEdge(props: EdgeProps) {
       )}
       {hovered && (
         <EdgeLabelRenderer>
-          <button
+          <button aria-label={t("common:a11y.remove")}
             onMouseEnter={() => setHovered(true)}
             onMouseLeave={() => setHovered(false)}
             onClick={(e) => {
@@ -758,7 +759,7 @@ function WorkflowCanvasEdge(props: EdgeProps) {
               position: "absolute",
               transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
             }}
-            className="nodrag nopan flex h-5 w-5 items-center justify-center rounded-full border border-danger/50 bg-danger-soft text-danger shadow-md transition hover:bg-danger hover:text-white"
+            className="nodrag nopan flex h-5 w-5 items-center justify-center rounded-full border border-danger/50 bg-danger-soft text-danger shadow-md transition hover:bg-danger-action hover:text-white"
           >
             <X className="h-3 w-3" />
           </button>
@@ -782,6 +783,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
   const [testRunning, setTestRunning] = useState(false);
   const [testError, setTestError] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<WorkflowTestRunResult | null>(null);
+  const addAnchor = useRef<HTMLButtonElement>(null);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [secrets, setSecrets] = useState<Secret[]>([]);
   const [toolDefinitions, setToolDefinitions] = useState<ToolDefinition[]>([]);
@@ -1358,16 +1360,6 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
 
   const workNodeCount = canvasNodes.filter((n) => n.data.nodeType !== "input" && n.data.nodeType !== "output").length;
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && fullscreen) {
-        setFullscreen(false);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [fullscreen]);
-
   const editorContent = (
     <>
       <div className={fullscreen ? "grid h-full grid-cols-[minmax(0,1fr)_400px] gap-4" : "grid h-full grid-cols-[minmax(0,1fr)_360px] gap-4"}>
@@ -1391,21 +1383,21 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
             <div className="flex items-center gap-0.5 rounded-lg bg-card p-0.5">
               <button
                 onClick={() => switchMode("edit")}
-                className={"flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition " + (mode === "edit" ? "bg-brand text-white" : "text-secondary hover:bg-hover")}
+                className={"flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition " + (mode === "edit" ? "bg-action text-white" : "text-secondary hover:bg-hover")}
               >
                 <Pencil className="h-3.5 w-3.5" />
                 {t("workflowEditor.editModeLabel")}
               </button>
               <button
                 onClick={() => switchMode("yaml")}
-                className={"flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition " + (mode === "yaml" ? "bg-brand text-white" : "text-secondary hover:bg-hover")}
+                className={"flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition " + (mode === "yaml" ? "bg-action text-white" : "text-secondary hover:bg-hover")}
               >
                 <FileCode className="h-3.5 w-3.5" />
                 {t("workflowEditor.yamlModeLabel")}
               </button>
               <button
                 onClick={() => switchMode("test")}
-                className={"flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition " + (mode === "test" ? "bg-brand text-white" : "text-secondary hover:bg-hover")}
+                className={"flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition " + (mode === "test" ? "bg-action text-white" : "text-secondary hover:bg-hover")}
               >
                 <Play className="h-3.5 w-3.5" />
                 {t("workflowEditor.testModeLabel")}
@@ -1417,18 +1409,19 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
             {mode === "edit" && (
             <div className="relative">
               <button
+                ref={addAnchor} aria-haspopup="menu" aria-expanded={addMenuOpen}
                 onClick={() => setAddMenuOpen((open) => !open)}
                 disabled={workNodeCount >= MAX_WORKFLOW_NODES}
                 title={workNodeCount >= MAX_WORKFLOW_NODES ? t("workflowEditor.nodeCapReached", { max: MAX_WORKFLOW_NODES }) : undefined}
-                className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-2 text-xs font-medium text-white transition hover:bg-brand-hover disabled:opacity-40 disabled:cursor-not-allowed"
+                className="flex items-center gap-1.5 rounded-lg bg-action px-3 py-2 text-xs font-medium text-white transition hover:bg-action-hover disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <Plus className="h-3.5 w-3.5" />
                 {t("workflowEditor.addNode")}
               </button>
               {addMenuOpen && (
-                <div className="absolute right-0 top-full z-20 mt-1 w-44 rounded-lg border border-line bg-canvas shadow-lg">
+                <ViewportPopover anchorRef={addAnchor} onClose={() => setAddMenuOpen(false)} role="menu" aria-label={t("workflowEditor.addNode")} width={192} preferAbove className="rounded-lg border border-line bg-popover py-1 shadow-lg">
                   {(["agent", "tool", "http", "transform", "summarize", "ask_user"] as const).map((nodeType) => (
-                    <button
+                    <button role="menuitem"
                       key={nodeType}
                       onClick={() => {
                         addStep(nodeType);
@@ -1439,7 +1432,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                       {t(`workflowEditor.nodeType${nodeType.split("_").map((s) => s[0].toUpperCase() + s.slice(1)).join("")}`)}
                     </button>
                   ))}
-                </div>
+                </ViewportPopover>
               )}
             </div>
             )}
@@ -1472,7 +1465,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
               {t("workflowEditor.reflow")}
             </button>
             )}
-            <button
+            <button aria-label={fullscreen ? t("workflowEditor.exitFullscreen") : t("workflowEditor.openInFullscreen")}
               onClick={toggleFullscreen}
               title={fullscreen ? t("workflowEditor.exitFullscreen") : t("workflowEditor.openInFullscreen")}
               className="rounded-lg border border-line bg-card px-2 py-2 text-xs font-medium text-secondary transition hover:bg-hover"
@@ -1577,7 +1570,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                 <Plus className="h-3.5 w-3.5" />
                 {t("workflowEditor.branch")}
               </button>
-              <button
+              <button aria-label={t("workflowEditor.deleteNodeTooltip")}
                 onClick={() => removeStep(selectedNodeId)}
                 className="rounded-lg border border-line p-2 text-secondary transition hover:border-danger/30 hover:bg-danger-soft hover:text-danger"
                 title={t("workflowEditor.deleteNodeTooltip")}
@@ -1621,7 +1614,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                 <button
                   onClick={runTest}
                   disabled={testRunning}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white transition hover:bg-brand-hover disabled:opacity-50"
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-action px-4 py-2 text-sm font-medium text-white transition hover:bg-action-hover disabled:opacity-50"
                 >
                   {testRunning ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
                   {testRunning ? t("workflowEditor.testRunning") : t("workflowEditor.testRunButton")}
@@ -1797,7 +1790,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                     placeholder={t("workflowEditor.inputSchemaDescriptionPlaceholder")}
                     className="flex-1 rounded-lg border border-line bg-card px-2 py-1.5 text-xs text-primary outline-none"
                   />
-                  <button
+                  <button aria-label={t("common:a11y.remove")}
                     onClick={() =>
                       updateNode(activeNode.id, (node) => ({
                         ...node,
@@ -2081,7 +2074,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                       }))}
                       className="w-1/2 rounded-lg border border-line bg-canvas px-2 py-1.5 text-xs text-primary outline-none"
                     />
-                    <button
+                    <button aria-label={t("common:a11y.remove")}
                       onClick={() => updateNode(activeNode.id, (node) => ({
                         ...node, httpConfig: { ...node.httpConfig, headers: node.httpConfig.headers.filter((_, i) => i !== index) },
                       }))}
@@ -2132,7 +2125,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                       }))}
                       className="w-1/2 rounded-lg border border-line bg-canvas px-2 py-1.5 text-xs text-primary outline-none"
                     />
-                    <button
+                    <button aria-label={t("common:a11y.remove")}
                       onClick={() => updateNode(activeNode.id, (node) => ({
                         ...node, httpConfig: { ...node.httpConfig, query_params: node.httpConfig.query_params.filter((_, i) => i !== index) },
                       }))}
@@ -2274,7 +2267,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                       }))}
                       className="w-1/2 rounded-lg border border-line bg-canvas px-2 py-1.5 text-xs text-primary outline-none"
                     />
-                    <button
+                    <button aria-label={t("common:a11y.remove")}
                       onClick={() => updateNode(activeNode.id, (node) => ({
                         ...node, httpConfig: { ...node.httpConfig, outputs: node.httpConfig.outputs.filter((_, i) => i !== index) },
                       }))}
@@ -2338,7 +2331,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                       }))}
                       className="w-1/2 rounded-lg border border-line bg-canvas px-2 py-1.5 text-xs text-primary outline-none"
                     />
-                    <button
+                    <button aria-label={t("common:a11y.remove")}
                       onClick={() => updateNode(activeNode.id, (node) => ({
                         ...node,
                         transformConfig: { outputs: node.transformConfig.outputs.filter((_, i) => i !== index) },
@@ -2429,7 +2422,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                         }))}
                         className="w-full rounded-lg border border-line bg-canvas px-2 py-1.5 text-xs text-primary outline-none"
                       />
-                      <button
+                      <button aria-label={t("common:a11y.remove")}
                         onClick={() => updateNode(activeNode.id, (node) => ({
                           ...node,
                           askUserConfig: { ...node.askUserConfig, options: (node.askUserConfig.options ?? []).filter((_, i) => i !== index) },
@@ -2544,7 +2537,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                           </p>
                         )}
                       </div>
-                      <button
+                      <button aria-label={t("workflowEditor.removeInputTooltip")}
                         onClick={() => removeInput(activeNode.id, index)}
                         className="rounded-md p-1.5 text-tertiary transition hover:bg-danger-soft hover:text-danger"
                         title={t("workflowEditor.removeInputTooltip")}
@@ -2625,7 +2618,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
                           />
                         )}
                       </div>
-                      <button
+                      <button aria-label={t("workflowEditor.removeOutputTooltip")}
                         onClick={() => removeOutput(activeNode.id, index)}
                         className="rounded-md p-1.5 text-tertiary transition hover:bg-danger-soft hover:text-danger"
                         title={t("workflowEditor.removeOutputTooltip")}
@@ -2710,7 +2703,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
   if (fullscreen) {
     return (
       <ReactFlowProvider>
-        <div className="fixed inset-0 z-[100] bg-canvas p-4">
+        <Modal open onClose={toggleFullscreen} ariaLabel={t("workflowEditor.workflowDiagramBuilderTitle")} className="!h-full !max-h-none !max-w-none flex flex-col rounded-none bg-canvas p-4" overlayClassName="!p-0">
           <div className="flex h-full flex-col">
             <div className="mb-2 flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -2734,7 +2727,7 @@ export default function WorkflowDiagramEditor({ workflowKey, agentSlug, agents, 
               {editorContent}
             </div>
           </div>
-        </div>
+        </Modal>
       </ReactFlowProvider>
     );
   }

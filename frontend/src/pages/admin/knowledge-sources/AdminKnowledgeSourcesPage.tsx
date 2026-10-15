@@ -783,7 +783,7 @@ export default function AdminKnowledgeSources() {
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-1 border-t border-line pt-3 opacity-100 transition focus-within:opacity-100 xl:border-0 xl:pt-0">
                 {editingSlug !== s.slug && (
-                  <button
+                  <button aria-label={t("knowledgeSources.rename")}
                     onClick={() => startEdit(s)}
                     className="p-2 text-tertiary transition hover:bg-hover hover:text-primary"
                     title={t("knowledgeSources.rename")}
@@ -799,7 +799,7 @@ export default function AdminKnowledgeSources() {
                   <RefreshCw className={`h-3.5 w-3.5 ${syncingSlugs.has(s.slug) ? "animate-spin" : ""}`} />
                   {syncingSlugs.has(s.slug) ? t("knowledgeSources.syncingLabel") : t("knowledgeSources.sync")}
                 </Button>
-                <button
+                <button aria-label={t("knowledgeSources.delete")}
                   onClick={() => setDeleteTarget(s)}
                   className="p-2 text-tertiary transition hover:bg-danger-soft hover:text-danger"
                   title={t("knowledgeSources.delete")}

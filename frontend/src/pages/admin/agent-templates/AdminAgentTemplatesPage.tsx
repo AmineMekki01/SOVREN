@@ -1,3 +1,4 @@
+import Modal from "@/components/ui/Modal";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -7,14 +8,14 @@ import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
 
 const TAG_COLORS: Record<string, string> = {
   starter: "bg-success-soft text-success border-success/20",
-  general: "bg-blue-500/10 text-blue-400 border-blue-500/20",
+  general: "bg-blue-500/10 text-blue-800 dark:text-blue-300 border-blue-500/20",
   research: "bg-warning-soft text-warning border-warning/20",
   support: "bg-danger-soft text-danger border-danger/20",
-  it: "bg-orange-500/10 text-orange-400 border-orange-500/20",
-  hr: "bg-pink-500/10 text-pink-400 border-pink-500/20",
-  finance: "bg-teal-500/10 text-teal-400 border-teal-500/20",
-  coding: "bg-violet-500/10 text-violet-400 border-violet-500/20",
-  sales: "bg-cyan-500/10 text-cyan-400 border-cyan-500/20",
+  it: "bg-orange-500/10 text-orange-800 dark:text-orange-300 border-orange-500/20",
+  hr: "bg-pink-500/10 text-pink-800 dark:text-pink-300 border-pink-500/20",
+  finance: "bg-teal-500/10 text-teal-800 dark:text-teal-300 border-teal-500/20",
+  coding: "bg-violet-500/10 text-violet-800 dark:text-violet-300 border-violet-500/20",
+  sales: "bg-cyan-500/10 text-cyan-800 dark:text-cyan-300 border-cyan-500/20",
 };
 
 function tagColor(tag: string): string {
@@ -188,8 +189,7 @@ export default function AdminAgentTemplates() {
 
       {/* Preview / Deploy Modal */}
       {selectedTemplate && (
-        <div className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-          <div className="animate-scale-in w-full max-w-lg rounded-2xl border border-line/80 bg-canvas p-6 shadow-2xl">
+        <Modal open onClose={closePreview} ariaLabel={selectedTemplate.name} className="animate-scale-in w-full max-w-lg rounded-2xl border border-line/80 bg-canvas p-6 shadow-2xl">
             <div className="mb-5 flex items-start justify-between">
               <div className="flex items-center gap-3">
                 <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-brand/10">
@@ -200,7 +200,7 @@ export default function AdminAgentTemplates() {
                   <p className="text-xs text-tertiary">{selectedTemplate.id}</p>
                 </div>
               </div>
-              <button
+              <button aria-label={t("common:actions.close")}
                 onClick={closePreview}
                 className="rounded-lg p-1 text-tertiary hover:bg-hover hover:text-secondary"
               >
@@ -245,7 +245,7 @@ export default function AdminAgentTemplates() {
                 </div>
               )}
               {isOrchestrator && (
-                <div className="flex items-center gap-2 text-sm text-violet-300">
+                <div className="flex items-center gap-2 text-sm text-violet-800 dark:text-violet-300">
                   <Rocket className="h-4 w-4 text-violet-500" />
                   <span className="font-medium">{t("agentTemplates.orchestratorEnabled")}</span>
                 </div>
@@ -273,16 +273,16 @@ export default function AdminAgentTemplates() {
                 </div>
               )}
               {isRouter && (
-                <div className="flex items-start gap-2 text-sm text-blue-300">
-                  <Rocket className="mt-0.5 h-4 w-4 shrink-0 text-blue-400" />
+                <div className="flex items-start gap-2 text-sm text-blue-800 dark:text-blue-300">
+                  <Rocket className="mt-0.5 h-4 w-4 shrink-0 text-blue-800 dark:text-blue-300" />
                   <span>
                     {t("agentTemplates.routingAgentNoticePrefix")} <strong>{t("agentTemplates.routingAgentWord")}</strong>{t("agentTemplates.routingAgentNoticeSuffix")}
                   </span>
                 </div>
               )}
               {isOrchestrator && (
-                <div className="flex items-start gap-2 text-sm text-violet-300">
-                  <Rocket className="mt-0.5 h-4 w-4 shrink-0 text-violet-400" />
+                <div className="flex items-start gap-2 text-sm text-violet-800 dark:text-violet-300">
+                  <Rocket className="mt-0.5 h-4 w-4 shrink-0 text-violet-800 dark:text-violet-300" />
                   <span>
                     {t("agentTemplates.orchestratorAgentNoticePrefix")} <strong>{t("agentTemplates.orchestratorAgentWord")}</strong>{t("agentTemplates.orchestratorAgentNoticeSuffix")}
                   </span>
@@ -385,7 +385,7 @@ export default function AdminAgentTemplates() {
                 <button
                   onClick={handleDeploy}
                   disabled={deploying || !deployForm.slug.trim() || Boolean(existingSingletonAgent) || agents.some((a) => a.slug === deployForm.slug.trim())}
-                  className="flex items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="flex items-center gap-2 rounded-lg bg-action px-4 py-2 text-sm font-medium text-white hover:bg-action-hover disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {deploying ? (
                     <>
@@ -401,8 +401,7 @@ export default function AdminAgentTemplates() {
                 </button>
               )}
             </div>
-          </div>
-        </div>
+          </Modal>
       )}
     </div>
   );

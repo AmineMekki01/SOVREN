@@ -1,3 +1,4 @@
+import Modal from "@/components/ui/Modal";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -274,7 +275,7 @@ export default function AgentWorkflowEditor({ agentSlug, workflowSlug, agents }:
 
   return (
     <>
-      <div className="fixed inset-0 z-[90] flex flex-col bg-canvas animate-fade-in">
+      <Modal open onClose={leaveEditor} ariaLabel={editing.name || agentSlug} className="!h-full !max-h-none !max-w-none flex flex-col rounded-none bg-canvas p-4" overlayClassName="!p-0">
         <div className="flex items-center gap-4 border-b border-line/60 px-6 py-4 bg-canvas backdrop-blur-sm">
           <button
             onClick={leaveEditor}
@@ -297,7 +298,7 @@ export default function AgentWorkflowEditor({ agentSlug, workflowSlug, agents }:
               placeholder={t("workflowEditor.workflowNamePlaceholder")}
               className="min-w-0 flex-1 rounded-xl border border-line/60 bg-card px-3 py-2 text-sm font-medium text-primary outline-none transition focus:border-brand/50 focus:ring-2 focus:ring-brand/10"
             />
-            <button
+            <button aria-label={t("workflowEditor.toggleEnabledTooltip")}
               onClick={toggleWorkflowEnabled}
               className="flex items-center gap-2 rounded-xl border border-line/60 bg-card px-3 py-2 text-sm transition hover:bg-hover"
               title={t("workflowEditor.toggleEnabledTooltip")}
@@ -330,7 +331,7 @@ export default function AgentWorkflowEditor({ agentSlug, workflowSlug, agents }:
           )}
 
           {workflow && (
-            <button
+            <button aria-label={t("workflowEditor.versionsButtonTooltip")}
               onClick={openVersions}
               className="rounded-xl border border-line/60 bg-card p-2 text-secondary transition hover:bg-hover"
               title={t("workflowEditor.versionsButtonTooltip")}
@@ -340,7 +341,7 @@ export default function AgentWorkflowEditor({ agentSlug, workflowSlug, agents }:
           )}
 
           {workflow && (
-            <button
+            <button aria-label={t("workflowEditor.deleteWorkflowTooltip")}
               onClick={remove}
               className="rounded-xl border border-line/60 bg-card p-2 text-tertiary transition hover:border-danger/30 hover:bg-danger-soft hover:text-danger"
               title={t("workflowEditor.deleteWorkflowTooltip")}
@@ -369,7 +370,7 @@ export default function AgentWorkflowEditor({ agentSlug, workflowSlug, agents }:
 
           <button
             onClick={openPublishModal}
-            className="flex items-center gap-1.5 rounded-xl bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 px-4 py-2 text-sm font-medium text-white transition shadow-lg shadow-brand/15"
+            className="flex items-center gap-1.5 rounded-xl bg-gradient-to-br from-action to-violet-600 hover:from-action-hover hover:to-violet-600 px-4 py-2 text-sm font-medium text-white transition shadow-lg shadow-brand/15"
           >
             <Rocket className="h-4 w-4" />
             {t("workflowEditor.publish")}
@@ -462,11 +463,10 @@ export default function AgentWorkflowEditor({ agentSlug, workflowSlug, agents }:
             }
           />
         </div>
-      </div>
+      </Modal>
 
       {showPublishModal && (
-        <div className="animate-fade-in fixed inset-0 z-[120] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="animate-scale-in w-full max-w-sm space-y-4 rounded-2xl border border-line bg-canvas p-6 shadow-2xl">
+        <Modal open onClose={() => setShowPublishModal(false)} ariaLabel={t("workflowEditor.publishModalTitle")} className="animate-scale-in w-full max-w-sm space-y-4 rounded-2xl border border-line bg-canvas p-6 shadow-2xl">
             <div className="flex items-center gap-3">
               <div className="flex h-10 w-10 items-center justify-center rounded-full bg-brand/10">
                 <Rocket className="h-5 w-5 text-brand" />
@@ -497,14 +497,13 @@ export default function AgentWorkflowEditor({ agentSlug, workflowSlug, agents }:
               <button
                 onClick={publish}
                 disabled={publishing}
-                className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white transition hover:bg-brand-hover disabled:opacity-50"
+                className="flex items-center gap-1.5 rounded-lg bg-action px-4 py-2 text-sm font-medium text-white transition hover:bg-action-hover disabled:opacity-50"
               >
                 {publishing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Rocket className="h-4 w-4" />}
                 {publishing ? t("workflowEditor.publishing") : t("workflowEditor.publish")}
               </button>
             </div>
-          </div>
-        </div>
+          </Modal>
       )}
 
       {showVersions && (

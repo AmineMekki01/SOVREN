@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import Modal from "@/components/ui/Modal";
 import { useTranslation } from "react-i18next";
 import { Bot, Loader2, Plus } from "lucide-react";
 import type { AgentSettingCreate, DbUser, ModelOption } from "@/lib/api";
@@ -31,20 +31,11 @@ export default function CreateAgentPanel({
   onClearError,
 }: CreateAgentPanelProps) {
   const { t } = useTranslation("adminAgents");
-  useEffect(() => {
-    if (!open) return;
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
 
   if (!open) return null;
 
   return (
-    <div className="animate-fade-in viewport-overlay fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="animate-scale-in bg-card border border-line rounded-2xl p-3 sm:p-6 viewport-dialog min-w-0 w-full max-w-2xl space-y-4 max-h-[90vh] overflow-y-auto shadow-2xl">
+    <Modal open onClose={onClose} ariaLabel={t("createAgentPanel.title")} className="animate-scale-in bg-card border border-line rounded-2xl p-3 sm:p-6 viewport-dialog min-w-0 w-full max-w-2xl space-y-4 max-h-[90vh] overflow-y-auto shadow-2xl">
         <div className="flex items-center gap-2 pb-3 border-b border-line">
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand/10">
             <Bot className="h-4 w-4 text-brand" />
@@ -156,13 +147,12 @@ export default function CreateAgentPanel({
           <button
             onClick={onCreate}
             disabled={creating}
-            className="flex items-center gap-1.5 bg-brand hover:bg-brand-hover disabled:opacity-50 px-4 py-2 rounded-lg text-sm font-medium text-white transition shadow-lg shadow-brand/15"
+            className="flex items-center gap-1.5 bg-action hover:bg-action-hover disabled:opacity-50 px-4 py-2 rounded-lg text-sm font-medium text-white transition shadow-lg shadow-brand/15"
           >
             {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
             {creating ? t("createAgentPanel.creating") : t("createAgentPanel.createAgent")}
           </button>
         </div>
-      </div>
-    </div>
+      </Modal>
   );
 }

@@ -42,7 +42,7 @@ function ErrorFallback({ error, isAuthenticated }: FallbackProps) {
             <button
               onClick={handleReport}
               disabled={reportState === "sending" || reportState === "sent"}
-              className="rounded-lg bg-brand/90 px-3 py-1.5 text-sm text-white transition hover:bg-brand-hover disabled:opacity-50"
+              className="rounded-lg bg-action px-3 py-1.5 text-sm text-white transition hover:bg-action-hover disabled:opacity-50"
             >
               {reportState === "sent"
                 ? t("errorBoundary.reported")

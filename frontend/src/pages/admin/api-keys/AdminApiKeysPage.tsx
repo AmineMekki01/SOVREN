@@ -106,7 +106,7 @@ export default function AdminApiKeysPage() {
             setShowForm((s) => !s);
             setNewKey(null);
           }}
-          className="flex items-center gap-1.5 text-sm bg-brand from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 px-3 py-2 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
+          className="flex items-center gap-1.5 text-sm bg-action from-action to-violet-600 hover:from-action-hover hover:to-violet-600 px-3 py-2 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
         >
           <Plus className="h-3.5 w-3.5" />
           {showForm ? t("apiKeys.cancel") : t("apiKeys.addKey")}
@@ -142,7 +142,7 @@ export default function AdminApiKeysPage() {
                 <code className="flex-1 bg-canvas border border-line rounded-lg px-3 py-2 text-xs text-primary font-mono break-all">
                   {newKey}
                 </code>
-                <button
+                <button aria-label={t("common:a11y.copy")}
                   onClick={copyKey}
                   className="shrink-0 rounded-lg border border-line bg-card hover:bg-hover px-3 py-2 text-sm transition"
                 >
@@ -150,7 +150,7 @@ export default function AdminApiKeysPage() {
                 </button>
               </div>
             </div>
-            <button
+            <button aria-label={t("common:actions.close")}
               onClick={() => setNewKey(null)}
               className="shrink-0 rounded-md p-1.5 text-tertiary hover:bg-hover transition"
             >
@@ -184,7 +184,7 @@ export default function AdminApiKeysPage() {
           <button
             onClick={create}
             disabled={saving || !form.agent_slug || !form.name}
-            className="flex items-center gap-1.5 bg-success hover:bg-success-hover disabled:opacity-50 px-4 py-2 rounded-lg text-sm font-medium text-white transition shadow-lg shadow-success/15"
+            className="flex items-center gap-1.5 bg-success-action hover:bg-success-action disabled:opacity-50 px-4 py-2 rounded-lg text-sm font-medium text-white transition shadow-lg shadow-success/15"
           >
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
             {t("apiKeys.createKey")}
@@ -204,7 +204,7 @@ export default function AdminApiKeysPage() {
           <div
             key={k.id}
             className={`bg-card border rounded-xl px-4 py-3 transition hover:border-line ${
-              k.revoked_at ? "border-danger/20 opacity-60" : "border-line"
+              k.revoked_at ? "border-danger/20" : "border-line"
             }`}
           >
             <div className="flex items-center justify-between">
@@ -229,14 +229,14 @@ export default function AdminApiKeysPage() {
               </div>
               {!k.revoked_at && (
                 <div className="flex items-center gap-1">
-                  <button
+                  <button aria-label={t("apiKeys.revoke")}
                     onClick={() => revoke(k.id)}
                     className="rounded-md p-2 text-tertiary hover:text-warning hover:bg-warning-soft transition"
                     title={t("apiKeys.revoke")}
                   >
                     <Ban className="h-4 w-4" />
                   </button>
-                  <button
+                  <button aria-label={t("apiKeys.delete")}
                     onClick={() => remove(k.id)}
                     className="rounded-md p-2 text-tertiary hover:text-danger hover:bg-danger-soft transition"
                     title={t("apiKeys.delete")}

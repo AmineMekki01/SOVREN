@@ -10,11 +10,11 @@ import { SECRET_TYPES, SECRET_TYPE_LABELS, SECRET_TYPE_SCHEMAS, type SecretType 
 function SecretTypeBadge({ type }: { type: string }) {
   const colors: Record<string, string> = {
     notion: "bg-brand/10 text-brand border-brand/20",
-    jira: "bg-sky-500/10 text-sky-400 border-sky-500/20",
+    jira: "bg-sky-500/10 text-sky-800 dark:text-sky-300 border-sky-500/20",
     s3: "bg-warning-soft text-warning border-warning/20",
-    gdrive: "bg-green-500/10 text-green-400 border-green-500/20",
-    slack: "bg-fuchsia-500/10 text-fuchsia-400 border-fuchsia-500/20",
-    snowflake: "bg-cyan-500/10 text-cyan-400 border-cyan-500/20",
+    gdrive: "bg-green-500/10 text-green-800 dark:text-green-300 border-green-500/20",
+    slack: "bg-fuchsia-500/10 text-fuchsia-800 dark:text-fuchsia-300 border-fuchsia-500/20",
+    snowflake: "bg-cyan-500/10 text-cyan-800 dark:text-cyan-300 border-cyan-500/20",
     custom: "bg-hover text-secondary border-line",
   };
   return (
@@ -266,7 +266,7 @@ export default function AdminSecrets() {
             setShowForm((s) => !s);
             setEditingSlug(null);
           }}
-          className="flex items-center gap-1.5 text-sm bg-brand from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 px-3 py-2 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
+          className="flex items-center gap-1.5 text-sm bg-action from-action to-violet-600 hover:from-action-hover hover:to-violet-600 px-3 py-2 rounded-lg font-medium text-white transition shadow-lg shadow-brand/15"
         >
           <Plus className="h-3.5 w-3.5" />
           {showForm ? t("secrets.cancel") : t("secrets.addSecret")}
@@ -334,7 +334,7 @@ export default function AdminSecrets() {
           <button
             onClick={create}
             disabled={saving}
-            className="flex items-center gap-1.5 bg-success hover:bg-success-hover disabled:opacity-50 px-4 py-2 rounded-lg text-sm font-medium text-white transition shadow-lg shadow-success/15"
+            className="flex items-center gap-1.5 bg-success-action hover:bg-success-action disabled:opacity-50 px-4 py-2 rounded-lg text-sm font-medium text-white transition shadow-lg shadow-success/15"
           >
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
             {t("secrets.saveSecret")}
@@ -356,7 +356,7 @@ export default function AdminSecrets() {
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-medium text-primary">{t("secrets.editing", { name: s.name })}</span>
-                  <button onClick={() => setEditingSlug(null)} className="rounded-md p-1.5 text-tertiary hover:bg-hover transition">
+                  <button aria-label={t("common:actions.close")} onClick={() => setEditingSlug(null)} className="rounded-md p-1.5 text-tertiary hover:bg-hover transition">
                     <X className="h-4 w-4" />
                   </button>
                 </div>
@@ -373,7 +373,7 @@ export default function AdminSecrets() {
                 <button
                   onClick={saveEdit}
                   disabled={saving}
-                  className="flex items-center gap-1.5 bg-success hover:bg-success-hover disabled:opacity-50 px-4 py-2 rounded-lg text-sm font-medium text-white transition"
+                  className="flex items-center gap-1.5 bg-success-action hover:bg-success-action disabled:opacity-50 px-4 py-2 rounded-lg text-sm font-medium text-white transition"
                 >
                   {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
                   {t("secrets.saveChanges")}
@@ -396,14 +396,14 @@ export default function AdminSecrets() {
                   </div>
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-1 self-end sm:self-auto">
-                  <button
+                  <button aria-label={t("secrets.edit")}
                     onClick={() => startEdit(s)}
                     className="rounded-md p-2 text-tertiary hover:text-brand hover:bg-brand/10 transition"
                     title={t("secrets.edit")}
                   >
                     <Pencil className="h-4 w-4" />
                   </button>
-                  <button
+                  <button aria-label={t("secrets.delete")}
                     onClick={() => remove(s.slug)}
                     className="rounded-md p-2 text-tertiary hover:text-danger hover:bg-danger-soft transition"
                     title={t("secrets.delete")}

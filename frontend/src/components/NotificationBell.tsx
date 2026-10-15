@@ -29,7 +29,6 @@ export default function NotificationBell({ category, viewAllPath, compact = fals
   const [error, setError] = useState(false);
   const [open, setOpen] = useState(false);
   const [pendingId, setPendingId] = useState<string | null>(null);
-  const ref = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
   const load = useCallback(async () => {
@@ -58,21 +57,6 @@ export default function NotificationBell({ category, viewAllPath, compact = fals
     };
   }, [load]);
 
-  useEffect(() => {
-    function handleClick(event: MouseEvent) {
-      if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false);
-    }
-    function handleEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
-    }
-    document.addEventListener("mousedown", handleClick);
-    document.addEventListener("keydown", handleEscape);
-    return () => {
-      document.removeEventListener("mousedown", handleClick);
-      document.removeEventListener("keydown", handleEscape);
-    };
-  }, []);
-
   async function openNotification(notification: Notification) {
     if (pendingId) return;
     setPendingId(notification.id);
@@ -91,7 +75,7 @@ export default function NotificationBell({ category, viewAllPath, compact = fals
   }
 
   return (
-    <div ref={ref} className={compact ? "absolute bottom-2 right-3 z-10" : "relative border-t border-line px-3 py-2"}>
+    <div className={compact ? "absolute bottom-2 right-3 z-10" : "relative border-t border-line px-3 py-2"}>
       <button
         ref={triggerRef}
         onClick={() => { setOpen((value) => !value); if (!open) void load(); }}
@@ -109,8 +93,8 @@ export default function NotificationBell({ category, viewAllPath, compact = fals
           <span
             data-testid="notification-unread-badge"
             className={compact
-              ? "absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-medium text-white"
-              : "ml-auto flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-medium text-white"}
+              ? "absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger-action px-1 text-[10px] font-medium text-white"
+              : "ml-auto flex h-4 min-w-4 items-center justify-center rounded-full bg-danger-action px-1 text-[10px] font-medium text-white"}
           >
             {unreadCount > 99 ? "99+" : unreadCount}
           </span>
@@ -118,7 +102,7 @@ export default function NotificationBell({ category, viewAllPath, compact = fals
       </button>
 
       {open && (
-        <ViewportPopover anchorRef={triggerRef} width={320} preferAbove role="dialog" aria-label={t("notifications.bellLabel")} className="rounded-xl border border-line bg-popover shadow-lg">
+        <ViewportPopover anchorRef={triggerRef} onClose={() => setOpen(false)} width={320} preferAbove role="dialog" aria-label={t("notifications.bellLabel")} className="rounded-xl border border-line bg-popover shadow-lg">
           <div className="flex items-center justify-between border-b border-line px-3 py-2">
             <p className="text-xs font-semibold text-primary">{t("notifications.bellLabel")}</p>
             <button onClick={() => void load()} aria-label={t("actions.refresh")} className="rounded p-1 text-tertiary hover:bg-hover hover:text-primary">

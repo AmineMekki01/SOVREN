@@ -1,3 +1,4 @@
+import { expectAccessible } from "@/test/axe";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -56,6 +57,11 @@ function renderPage() {
 }
 
 describe("AdminUsersPage", () => {
+  it("has no automated accessibility violations in the loaded page", async () => {
+    const { container } = renderPage();
+    await screen.findByText("jane@example.com");
+    await expectAccessible(container);
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     vi.spyOn(window, "confirm").mockReturnValue(true);

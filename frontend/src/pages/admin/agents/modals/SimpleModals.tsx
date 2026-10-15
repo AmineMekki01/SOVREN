@@ -42,7 +42,7 @@ export function DeleteConfirmModal({ slug, referencedBy = [], deleting = false, 
           <button
             onClick={onConfirm}
             disabled={deleting}
-            className="flex items-center gap-1.5 bg-danger hover:bg-danger-hover disabled:opacity-50 px-4 py-2 rounded-lg text-sm font-medium text-white transition shadow-lg shadow-danger/15"
+            className="flex items-center gap-1.5 bg-danger-action hover:bg-danger-action disabled:opacity-50 px-4 py-2 rounded-lg text-sm font-medium text-white transition shadow-lg shadow-danger/15"
           >
             {deleting && <Loader2 className="h-4 w-4 animate-spin" />}
             {deleting ? t("simpleModals.deleting") : t("simpleModals.delete")}
@@ -158,7 +158,7 @@ export function PublishModal({
             <button
               onClick={onPublishAnyway}
               disabled={publishing}
-              className="flex items-center gap-1.5 bg-danger hover:bg-danger-hover disabled:opacity-50 px-4 py-2 rounded-lg text-sm font-medium text-white transition shadow-lg shadow-danger/15"
+              className="flex items-center gap-1.5 bg-danger-action hover:bg-danger-action disabled:opacity-50 px-4 py-2 rounded-lg text-sm font-medium text-white transition shadow-lg shadow-danger/15"
             >
               {publishing ? <Loader2 className="h-4 w-4 animate-spin" /> : <AlertTriangle className="h-4 w-4" />}
               {publishing ? t("simpleModals.publishing") : t("simpleModals.publishAnyway")}
@@ -167,7 +167,7 @@ export function PublishModal({
             <button
               onClick={onPublish}
               disabled={publishing}
-              className="flex items-center gap-1.5 bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 disabled:opacity-50 px-4 py-2 rounded-lg text-sm font-medium text-white transition shadow-lg shadow-brand/15"
+              className="flex items-center gap-1.5 bg-gradient-to-br from-action to-violet-600 hover:from-action-hover hover:to-violet-600 disabled:opacity-50 px-4 py-2 rounded-lg text-sm font-medium text-white transition shadow-lg shadow-brand/15"
             >
               {publishing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Rocket className="h-4 w-4" />}
               {publishing ? t("simpleModals.publishing") : t("simpleModals.publish")}
@@ -293,7 +293,7 @@ export function DeployModal({
           <button
             onClick={() => onDeploy({ visibility, allowed_users: allowedUsers, beta_users: betaUsers })}
             disabled={deploying}
-            className="flex items-center gap-1.5 bg-gradient-to-br from-brand to-violet-600 hover:from-brand-hover hover:to-violet-500 disabled:opacity-50 px-4 py-2 rounded-lg text-sm font-medium text-white transition shadow-lg shadow-brand/15"
+            className="flex items-center gap-1.5 bg-gradient-to-br from-action to-violet-600 hover:from-action-hover hover:to-violet-600 disabled:opacity-50 px-4 py-2 rounded-lg text-sm font-medium text-white transition shadow-lg shadow-brand/15"
           >
             {deploying ? <Loader2 className="h-4 w-4 animate-spin" /> : <Rocket className="h-4 w-4" />}
             {deploying ? t("deployModal.deploying") : t("deployModal.deploy")}

@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import Segmented from "./Segmented";
+import userEvent from "@testing-library/user-event";
+import { expectAccessible } from "@/test/axe";
 
 const options = [
   { label: "Auto", value: "auto" },
@@ -25,12 +27,20 @@ describe("Segmented", () => {
     expect(onChange).toHaveBeenCalledWith("deep");
   });
 
-  it("calls onChange when the collapsed select changes", () => {
+  it("supports a bounded mobile listbox with arrows, selection, Escape and focus restoration", async () => {
+    const user = userEvent.setup();
     const onChange = vi.fn();
     render(<Segmented options={options} value="auto" onChange={onChange} aria-label="Retrieval depth" />);
-
-    fireEvent.change(screen.getByRole("combobox", { name: "Retrieval depth" }), { target: { value: "deep" } });
-
+    const trigger = screen.getByRole("button", { name: "Retrieval depth: Auto" });
+    await user.click(trigger);
+    expect(screen.getByRole("option", { name: "Auto" })).toHaveFocus();
+    await user.keyboard("{End}{Enter}");
     expect(onChange).toHaveBeenCalledWith("deep");
+    expect(trigger).toHaveFocus();
+    await user.click(trigger);
+    await expectAccessible(screen.getByRole("listbox"));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
   });
 });

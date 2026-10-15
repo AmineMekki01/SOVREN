@@ -1,5 +1,6 @@
+import { expectAccessible } from "@/test/axe";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import Sidebar from "./Sidebar";
@@ -93,6 +94,75 @@ function renderSidebar(props: Partial<ReturnType<typeof baseProps>> = {}) {
 }
 
 describe("Sidebar", () => {
+  it("requires confirmation before deleting a folder and lets Cancel or Escape dismiss safely", async () => {
+    const user = userEvent.setup();
+    const onDeleteFolder = vi.fn();
+    renderSidebar({ folders: [makeFolder()], onDeleteFolder });
+    const trigger = screen.getByRole("button", { name: "chat.sidebar.deleteFolder" });
+    await user.click(trigger);
+    expect(onDeleteFolder).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "actions.cancel" })).toHaveFocus();
+    expect(screen.getByText("chat.sidebar.deleteFolderConversationsKept")).toBeInTheDocument();
+    await expectAccessible(screen.getByRole("dialog"));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    await user.click(trigger);
+    await user.click(screen.getByRole("button", { name: "actions.cancel" }));
+    expect(onDeleteFolder).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("deletes the confirmed folder once and keeps the dialog busy until deletion finishes", async () => {
+    const user = userEvent.setup();
+    let finish!: () => void;
+    const onDeleteFolder = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+    renderSidebar({ folders: [makeFolder()], onDeleteFolder });
+    await user.click(screen.getByRole("button", { name: "chat.sidebar.deleteFolder" }));
+    await user.click(screen.getByRole("button", { name: "chat.sidebar.confirmDeleteFolder" }));
+    expect(onDeleteFolder).toHaveBeenCalledExactlyOnceWith("folder-1");
+    expect(screen.getByRole("button", { name: "chat.sidebar.deletingFolder" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "actions.cancel" })).toBeDisabled();
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await act(async () => finish());
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("shows deletion errors in the confirmation dialog and keeps the folder available", async () => {
+    const user = userEvent.setup();
+    renderSidebar({ folders: [makeFolder()], onDeleteFolder: vi.fn().mockRejectedValue(new Error("Deletion unavailable")) });
+    await user.click(screen.getByRole("button", { name: "chat.sidebar.deleteFolder" }));
+    await user.click(screen.getByRole("button", { name: "chat.sidebar.confirmDeleteFolder" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Deletion unavailable");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "chat.sidebar.confirmDeleteFolder" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "actions.cancel" }));
+    expect(screen.getByText("Work")).toBeInTheDocument();
+  });
+
+  it("names folder colors, exposes their selected state, and supports keyboard menu navigation", async () => {
+    const user = userEvent.setup();
+    renderSidebar({ conversations: [makeConversation()] });
+    await user.click(screen.getByRole("button", { name: "chat.sidebar.newFolder" }));
+    const blue = screen.getByRole("button", { name: "a11y.colors.5" });
+    expect(blue).toHaveAttribute("aria-pressed", "true");
+    const red = screen.getByRole("button", { name: "a11y.colors.0" });
+    await user.click(red);
+    expect(red).toHaveAttribute("aria-pressed", "true");
+    expect(blue).toHaveAttribute("aria-pressed", "false");
+    const trigger = screen.getByRole("button", { name: "chat.sidebar.conversationOptions" });
+    await user.click(trigger);
+    expect(screen.getByRole("button", { name: "chat.sidebar.conversationOptions" })).toBe(trigger);
+    expect(trigger.isConnected).toBe(true);
+    expect(screen.getByRole("menuitem", { name: "chat.sidebar.rename" })).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("menuitem", { name: "chat.sidebar.share" })).toHaveFocus();
+    await expectAccessible(screen.getByRole("menu"));
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: "chat.sidebar.conversationOptions" })).toHaveFocus();
+  });
+
   it("offers keyboard-selectable conversations and a visible options action without hover", async () => {
     const user = userEvent.setup();
     const props = baseProps();
@@ -102,7 +172,7 @@ describe("Sidebar", () => {
     await user.keyboard("{Enter}");
     expect(props.onSelect).toHaveBeenCalledWith("conv-1");
     await user.click(screen.getByRole("button", { name: "chat.sidebar.conversationOptions" }));
-    expect(screen.getByRole("button", { name: "chat.sidebar.rename" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "chat.sidebar.rename" })).toBeInTheDocument();
   });
   beforeEach(() => {
     vi.mocked(useLang).mockReturnValue({
@@ -205,7 +275,7 @@ describe("Sidebar", () => {
 
     const input = screen.getByPlaceholderText("chat.sidebar.searchPlaceholder");
     await user.type(input, "@");
-    await user.click(screen.getByRole("button", { name: /@hr/i }));
+    await user.click(screen.getByRole("option", { name: /@hr/i }));
 
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 350));

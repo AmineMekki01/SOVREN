@@ -29,7 +29,7 @@ describe("AccountSettingsModal", () => {
     const onClose = vi.fn();
     render(<AccountSettingsModal onClose={onClose} onDataCleared={vi.fn()} />);
 
-    await user.click(screen.getByRole("button", { name: "" }));
+    await user.click(screen.getByRole("button", { name: "common:actions.close" }));
 
     expect(onClose).toHaveBeenCalled();
   });

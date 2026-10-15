@@ -222,6 +222,7 @@ export default function AdminUsers() {
                     </TCell>
                     <TCell>
                       <Select
+                        aria-label={`${t("users.roleLabel")}: ${u.email}`}
                         value={u.role}
                         disabled={isSelf || isSaving}
                         onChange={(e) => handleRoleChange(u, e.target.value as "user" | "admin" | "ai_admin" | "analyst")}
