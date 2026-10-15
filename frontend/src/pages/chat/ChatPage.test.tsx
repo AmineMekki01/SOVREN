@@ -46,9 +46,14 @@ vi.mock("@/lib/api", () => ({
     }
   },
   api: {
+    listProjects: vi.fn().mockResolvedValue([]),
+    listProjectFiles: vi.fn().mockResolvedValue([]),
+    listProjectMemory: vi.fn().mockResolvedValue([]),
     listConversationFolders: vi.fn(),
     listConversations: vi.fn(),
     listAgents: vi.fn(),
+    transferConversationProject: vi.fn(),
+    updateConversationFolder: vi.fn(),
     getConversation: vi.fn(),
     createConversation: vi.fn(),
     deleteConversation: vi.fn(),
@@ -165,10 +170,45 @@ describe("ChatPage", () => {
       steps: [],
     });
     vi.mocked(useDraftAgentPreview).mockReturnValue(null);
+    vi.mocked(api.listProjects).mockResolvedValue([]);
     vi.mocked(api.listConversationFolders).mockResolvedValue([]);
     vi.mocked(api.listConversations).mockResolvedValue([]);
     vi.mocked(api.listAgents).mockResolvedValue([makeAgent()]);
     vi.mocked(api.searchConversations).mockResolvedValue([]);
+  });
+
+  it("creates new chats in the selected project", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listProjects).mockResolvedValue([{ id: "p1", name: "Launch", instructions: "Use euros", context: "", memory_enabled: true, color: null, created_at: "2026-01-01", updated_at: "2026-01-01" }]);
+    vi.mocked(api.createConversation).mockResolvedValue(makeConversation({ id: "project-chat", project_id: "p1", folder_id: null }));
+    render(<MemoryRouter initialEntries={["/?project=p1&chat=1"]}><Routes><Route path="/:conversationId?" element={<ChatPage />} /></Routes></MemoryRouter>);
+    await screen.findByText("chat.page.eyebrowAgent");
+    await user.type(screen.getByPlaceholderText("chat.composer.messagePlaceholder"), "Summarise our launch");
+    await user.click(screen.getByRole("button", { name: "chat.composer.sendMessage" }));
+    expect(api.createConversation).toHaveBeenCalledWith("p1", null);
+  });
+
+  it("shows project navigation instead of chat controls on a project overview", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listProjects).mockResolvedValue([{ id: "p1", name: "Launch", instructions: "Use euros", context: "Paris", memory_enabled: true, color: null, created_at: "2026-01-01", updated_at: "2026-01-01" }]);
+    render(<MemoryRouter initialEntries={["/?project=p1"]}><Routes><Route path="/:conversationId?" element={<ChatPage />} /></Routes></MemoryRouter>);
+    await screen.findByRole("heading", { name: "Launch" });
+    expect(screen.queryByRole("button", { name: "Chat" })).not.toBeInTheDocument();
+    expect(screen.queryByText("chat.page.newChat")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "projects.newChat" }));
+    expect(mockNavigate).toHaveBeenCalledWith("/?project=p1&chat=1");
+  });
+
+  it("creates a chat inside its selected project folder", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listProjects).mockResolvedValue([{ id: "p1", name: "Finance", instructions: "Use euros", context: "", memory_enabled: true, color: null, created_at: "2026-01-01", updated_at: "2026-01-01" }]);
+    vi.mocked(api.listConversationFolders).mockResolvedValue([{ id: "audit", project_id: "p1", name: "Audit", color: null, created_at: "2026-01-01", updated_at: "2026-01-01" }]);
+    vi.mocked(api.createConversation).mockResolvedValue(makeConversation({ id: "project-chat", project_id: "p1", folder_id: "audit" }));
+    render(<MemoryRouter initialEntries={["/?project=p1&folder=audit&chat=1"]}><Routes><Route path="/:conversationId?" element={<ChatPage />} /></Routes></MemoryRouter>);
+    await screen.findByText("chat.page.eyebrowAgent");
+    await user.type(screen.getByPlaceholderText("chat.composer.messagePlaceholder"), "Audit sales");
+    await user.click(screen.getByRole("button", { name: "chat.composer.sendMessage" }));
+    expect(api.createConversation).toHaveBeenCalledWith("p1", "audit");
   });
 
   it("shows a loading state before conversations/agents finish loading", () => {

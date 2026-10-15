@@ -1,3 +1,7 @@
+import { ProjectFolderEditor } from "./projects/ProjectOrganization";
+import ProjectEditor from "./projects/ProjectEditor";
+import ProjectWorkspace from "./projects/ProjectWorkspace";
+import type { Project, ProjectInput } from "./api";
 import ChatAnnouncements from "./components/ChatAnnouncements";
 import ResponsiveNavigation, { NavigationTrigger, useNavigationDrawer } from "@/components/ui/ResponsiveNavigation";
 import { useWorkspaceViewport } from "@/hooks/useWorkspaceViewport";
@@ -73,6 +77,17 @@ export default function ChatPage() {
   );
   const didInitAgentRef = useRef(false);
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [folderEditor, setFolderEditor] = useState<{ projectId: string; folder?: ConversationFolder } | null>(null);
+  const [projectEditor, setProjectEditor] = useState<{ project?: Project; folder?: ConversationFolder } | null>(null);
+  const [conversationProjectId, setConversationProjectId] = useState<string | null>(null);
+  const [conversationMemoryEnabled, setConversationMemoryEnabled] = useState(true);
+  const [projectError, setProjectError] = useState("");
+  const queryFolderId = new URLSearchParams(location.search).get("folder");
+  const queryProjectId = new URLSearchParams(location.search).get("project");
+  const projectId = urlConversationId ? conversationProjectId : queryProjectId;
+  const activeProject = projects.find(p => p.id === projectId);
+  const projectOverview = !urlConversationId && !!queryProjectId && !new URLSearchParams(location.search).has("chat");
   const [folders, setFolders] = useState<ConversationFolder[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -160,6 +175,7 @@ export default function ChatPage() {
   useEffect(() => {
     loadConversations();
     loadFolders();
+    api.listProjects().then(setProjects).catch(() => setProjectError(t("projects.failed")));
     api.getChatUploadLimits()
       .then(setUploadLimits)
       .catch(() => {});
@@ -204,6 +220,8 @@ export default function ChatPage() {
     setMessages([]);
     setFeedbackMap({});
     const detail = await api.getConversation(id);
+    setConversationProjectId(detail.project_id ?? null);
+    setConversationMemoryEnabled(detail.project_memory_enabled !== false);
     setSharedByMe(detail.shared_by_user_id != null);
     setSharedByName(detail.shared_by_name ?? null);
     setSharedBaseMessageCount(detail.shared_base_message_count ?? null);
@@ -293,9 +311,11 @@ export default function ChatPage() {
 
 
 
-  function newChat() {
+  function newChat(project?: string, folder?: string) {
     suppressParamRef.current = urlConversationId ?? null;
-    if (location.pathname !== "/") navigate("/");
+    navigate(project ? `/?project=${project}&chat=1${folder ? `&folder=${folder}` : ""}` : "/");
+    setConversationProjectId(project ?? null);
+    setConversationMemoryEnabled(true);
     activeIdRef.current = null;
     setResolution(null);
     setActiveId(null);
@@ -323,6 +343,14 @@ export default function ChatPage() {
     }
   }
 
+  async function handleDeleteProject(id: string) {
+    await api.deleteProject(id);
+    setProjects(ps => ps.filter(project => project.id !== id));
+    setFolders(fs => fs.filter(folder => folder.project_id !== id));
+    setConversations(cs => cs.map(conversation => conversation.project_id === id ? { ...conversation, project_id: null, folder_id: null } : conversation));
+    if (projectId === id) newChat();
+  }
+
   async function handleDeleteFolder(id: string) {
     try {
       await api.deleteConversationFolder(id);
@@ -338,6 +366,7 @@ export default function ChatPage() {
   async function handleMoveConversation(conversationId: string, folderId: string | null) {
     try {
       const updated = await api.moveConversationToFolder(conversationId, folderId);
+      if (activeId === conversationId) setConversationProjectId(updated.project_id ?? null);
       setConversations((cs) =>
         cs.map((c) => (c.id === conversationId ? updated : c))
       );
@@ -345,6 +374,12 @@ export default function ChatPage() {
       alert(e.message || t("chat.sidebar.moveConversationFailed"));
       throw e;
     }
+  }
+
+  async function handleTransferConversation(conversationId: string, destinationId: string) {
+    const updated = await api.transferConversationProject(conversationId, destinationId);
+    setConversations(cs => cs.map(conversation => conversation.id === conversationId ? updated : conversation));
+    if (activeId === conversationId) setConversationProjectId(updated.project_id ?? null);
   }
 
   async function handleRename(conversationId: string, title: string) {
@@ -363,7 +398,8 @@ export default function ChatPage() {
     if (activeIdRef.current) return activeIdRef.current;
     pendingConversationRef.current ??= (async () => {
       try {
-        const created = await api.createConversation();
+        const created = await api.createConversation(projectId, queryFolderId);
+        setConversationProjectId(created.project_id ?? null);
         activeIdRef.current = created.id;
         // Set active before navigating so the URL-driven open effect sees
         // param === activeId and does not reload over the optimistic messages.
@@ -764,6 +800,16 @@ export default function ChatPage() {
         error={messages.at(-1)?.status === "error" ? t("a11y.responseFailed") : undefined} />
       <ResponsiveNavigation id="chat-navigation" label={t("navigation.chat")} open={navigation.open} desktop={navigation.desktop} onClose={() => navigation.setOpen(false)} className="lg:w-[260px]">
       <Sidebar
+        projects={projects}
+        onOpenProject={(id, folderId) => { navigation.setOpen(false); newChat(); navigate(`/?project=${id}${folderId ? `&folder=${folderId}` : ""}`); }}
+        onNewProjectChat={(id, folderId) => { navigation.setOpen(false); newChat(id, folderId); }}
+        onCreateProjectFolder={(id) => { navigation.setOpen(false); setFolderEditor({ projectId: id }); }}
+        onRenameProjectFolder={(folder) => { navigation.setOpen(false); setFolderEditor({ projectId: folder.project_id!, folder }); }}
+        onTransferConversation={handleTransferConversation}
+        onProjectSettings={(project) => { navigation.setOpen(false); setProjectEditor({ project }); }}
+        onDeleteProject={handleDeleteProject}
+        onCreateProject={() => { navigation.setOpen(false); setProjectEditor({}); }}
+        onConvertFolder={(folder) => { navigation.setOpen(false); setProjectEditor({ folder }); }}
         conversations={conversations}
         folders={folders}
         agents={agents}
@@ -799,7 +845,10 @@ export default function ChatPage() {
           </div>
         ) : (
           <>
-            <header
+            {projectOverview ? <header className="flex min-h-14 shrink-0 items-center gap-2 border-b border-line bg-card px-2 sm:px-5">
+              <NavigationTrigger id="chat-navigation" open={navigation.open} onClick={() => navigation.setOpen(true)} />
+              <span className="text-sm font-medium text-secondary">{t("projects.workspace")}</span>
+            </header> : <header
               className={`chat-header relative z-10 flex shrink-0 flex-wrap items-center gap-2 px-2 py-2 transition-colors sm:px-5 sm:py-3 ${
                 testDraft
                   ? "border-b-2 border-accent-gold/30 bg-accent-gold-soft"
@@ -816,7 +865,7 @@ export default function ChatPage() {
                     if (slug !== selectedAgent) {
                       setSelectedAgent(slug);
                       setTestDraft(false);
-                      newChat();
+                      newChat(activeProject?.id, queryFolderId ?? conversations.find(conversation => conversation.id === activeId)?.folder_id ?? undefined);
                     }
                   }}
                 />
@@ -879,9 +928,22 @@ export default function ChatPage() {
                   </div>
                 )}
               </div>
-            </header>
+            </header>}
 
-            {resolution && resolution.id === urlConversationId ? (
+            {projectError && <p role="alert" className="px-4 py-2 text-sm text-danger">{projectError}</p>}
+            {activeProject && !projectOverview && <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2 text-xs text-secondary">
+              <button className="min-w-0 break-words text-brand underline" onClick={() => { newChat(); navigate(`/?project=${activeProject.id}`); }}>{activeProject.name}</button>
+              {activeId && <label className="flex items-center gap-2"><input type="checkbox" checked={conversationMemoryEnabled} disabled={isBusy} onChange={async e => {
+                try { const updated = await api.setProjectMemory(activeId, e.target.checked); setConversationMemoryEnabled(updated.project_memory_enabled !== false); }
+                catch { setProjectError(t("projects.failed")); }
+              }} />{t("projects.includeChat")}</label>}
+            </div>}
+            {projectOverview ? activeProject ? <ProjectWorkspace key={activeProject.id} project={activeProject} conversations={conversations} folders={folders.filter(folder => folder.project_id === activeProject.id)} folderId={queryFolderId}
+              onFolderSelect={id => navigate(`/?project=${activeProject.id}${id ? `&folder=${id}` : ""}`)}
+              onCreateFolder={() => setFolderEditor({ projectId: activeProject.id })}
+              onRenameFolder={folder => setFolderEditor({ projectId: activeProject.id, folder })}
+              onDeleteFolder={handleDeleteFolder}
+              onNew={folderId => newChat(activeProject.id, folderId)} onSettings={() => setProjectEditor({ project: activeProject })} onDelete={() => handleDeleteProject(activeProject.id)} /> : <p role="status" className="p-4 text-sm text-secondary">{t("projects.unavailable")}</p> : resolution && resolution.id === urlConversationId ? (
               <div className="flex flex-1 items-center justify-center px-4 text-center">
                 {resolution.state === "loading" ? (
                   <div className="flex items-center gap-2 text-sm text-tertiary">
@@ -1028,6 +1090,16 @@ export default function ChatPage() {
         )}
       </main>
 
+      {folderEditor && <ProjectFolderEditor folder={folderEditor.folder} onClose={() => setFolderEditor(null)} onSave={async name => {
+        const folder = folderEditor.folder ? await api.updateConversationFolder(folderEditor.folder.id, { name }) : await api.createConversationFolder({ name, project_id: folderEditor.projectId });
+        setFolders(fs => [...fs.filter(existing => existing.id !== folder.id), folder]);
+      }} />}
+      {projectEditor && <ProjectEditor initial={projectEditor.project ?? (projectEditor.folder ? { name: projectEditor.folder.name, instructions: "", context: "", memory_enabled: true } : undefined)} onClose={() => setProjectEditor(null)} onSave={async (value: ProjectInput) => {
+        const saved = projectEditor.project ? await api.updateProject(projectEditor.project.id, value) : projectEditor.folder ? await api.convertFolderToProject(projectEditor.folder.id, value) : await api.createProject(value);
+        setProjects(ps => [saved, ...ps.filter(p => p.id !== saved.id)]);
+        if (projectEditor.folder) setFolders(fs => fs.filter(f => f.id !== projectEditor.folder?.id));
+        if (!projectEditor.project) { newChat(); navigate(`/?project=${saved.id}`); }
+      }} />}
       {showMemoryPanel && (
         <ResponsiveNavigation id="memory-navigation" label={t("chat.page.memory")} open desktop={navigation.desktop} side="right" onClose={() => setShowMemoryPanel(false)} className="lg:w-[300px]">
         <MemoryPanel

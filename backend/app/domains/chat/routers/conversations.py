@@ -6,7 +6,7 @@ from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DbSession
 from app.models import Conversation, Message, User
-from app.domains.chat.schemas import ConversationDetail, ConversationOut, MessageOut, MoveToFolderRequest, RenameConversationRequest
+from app.domains.chat.schemas import ConversationCreate, ProjectTransferRequest, ProjectMemorySetting, ConversationDetail, ConversationOut, MessageOut, MoveToFolderRequest, RenameConversationRequest
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
 
@@ -41,6 +41,7 @@ async def list_conversations(
     user: CurrentUser,
     db: DbSession,
     folder_id: uuid.UUID | None = Query(None),
+    project_id: uuid.UUID | None = Query(None),
     unfiled: bool = Query(False, description="Filter conversations with no folder"),
 ) -> list[ConversationOut]:
     """
@@ -63,8 +64,12 @@ async def list_conversations(
         .where(Conversation.user_id == user.id, Conversation.channel == "chat")
         .order_by(Conversation.updated_at.desc())
     )
+    if project_id is not None:
+        stmt = stmt.where(Conversation.project_id == project_id)
     if unfiled:
         stmt = stmt.where(Conversation.folder_id.is_(None))
+        if project_id is None:
+            stmt = stmt.where(Conversation.project_id.is_(None))
     elif folder_id is not None:
         stmt = stmt.where(Conversation.folder_id == folder_id)
     result = await db.scalars(stmt)
@@ -172,7 +177,7 @@ async def search_conversations(
 
 
 @router.post("", response_model=ConversationOut, status_code=status.HTTP_201_CREATED)
-async def create_conversation(user: CurrentUser, db: DbSession) -> ConversationOut:
+async def create_conversation(user: CurrentUser, db: DbSession, body: ConversationCreate | None = None) -> ConversationOut:
     """
     Create a new empty conversation.
     
@@ -183,7 +188,17 @@ async def create_conversation(user: CurrentUser, db: DbSession) -> ConversationO
     Returns:
         ConversationOut object representing the created conversation
     """
-    conversation = Conversation(user_id=user.id)
+    project_id = body.project_id if body else None
+    if project_id:
+        from app.domains.chat.services.projects import get_owned_project
+        await get_owned_project(db, project_id, user.id, user.tenant_id)
+    folder_id = body.folder_id if body else None
+    if folder_id is not None:
+        from app.domains.chat.routers.folders import get_owned_folder
+        folder = await get_owned_folder(folder_id, user.id, db)
+        if folder.tenant_id != user.tenant_id or folder.project_id != project_id:
+            raise HTTPException(status_code=409, detail="Folder must belong to the same project as the conversation")
+    conversation = Conversation(user_id=user.id, project_id=project_id, folder_id=folder_id)
     db.add(conversation)
     await db.commit()
     await db.refresh(conversation)
@@ -300,15 +315,50 @@ async def move_conversation_to_folder(
     Raises:
         HTTPException: If conversation not found or not owned by user
     """
-    conversation = await get_owned_conversation(conversation_id, user.id, db)
+    conversation = await db.scalar(select(Conversation).where(
+        Conversation.id == conversation_id, Conversation.user_id == user.id,
+        Conversation.tenant_id == user.tenant_id,
+    ).with_for_update())
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
     if body.folder_id is not None:
-        from app.models import ConversationFolder
-        folder = await db.get(ConversationFolder, body.folder_id)
-        if folder is None or folder.user_id != user.id:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND, detail="Folder not found"
-            )
+        from app.domains.chat.routers.folders import get_owned_folder
+        folder = await get_owned_folder(body.folder_id, user.id, db)
+        if folder.tenant_id != user.tenant_id:
+            raise HTTPException(status_code=404, detail="Folder not found")
+        if folder.project_id != conversation.project_id:
+            raise HTTPException(status_code=409, detail="Choose a folder inside this conversation's project. Changing projects requires the separate project transfer action.")
     conversation.folder_id = body.folder_id
+    await db.commit()
+    await db.refresh(conversation)
+    return ConversationOut.model_validate(conversation)
+
+
+@router.patch("/{conversation_id}/project-memory", response_model=ConversationOut)
+async def set_project_memory(conversation_id: uuid.UUID, body: ProjectMemorySetting, user: CurrentUser, db: DbSession):
+    conversation = await get_owned_conversation(conversation_id, user.id, db)
+    conversation.project_memory_enabled = body.enabled
+    await db.commit()
+    await db.refresh(conversation)
+    return ConversationOut.model_validate(conversation)
+
+
+@router.patch("/{conversation_id}/project", response_model=ConversationOut)
+async def transfer_conversation_project(conversation_id: uuid.UUID, body: ProjectTransferRequest, user: CurrentUser, db: DbSession):
+    from app.domains.chat.services.projects import get_owned_project
+    conversation = await db.scalar(select(Conversation).where(
+        Conversation.id == conversation_id, Conversation.user_id == user.id,
+        Conversation.tenant_id == user.tenant_id,
+    ).with_for_update())
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    await get_owned_project(db, body.project_id, user.id, user.tenant_id)
+    if conversation.project_id == body.project_id:
+        return ConversationOut.model_validate(conversation)
+    if conversation.project_id is not None and not body.confirm_context_change:
+        raise HTTPException(status_code=409, detail="Confirm the change of project instructions, files and memory before moving this conversation")
+    conversation.project_id = body.project_id
+    conversation.folder_id = None
     await db.commit()
     await db.refresh(conversation)
     return ConversationOut.model_validate(conversation)

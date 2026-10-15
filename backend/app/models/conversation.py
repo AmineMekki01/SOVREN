@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -33,6 +33,10 @@ class Conversation(Base):
     folder_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("conversation_folders.id", ondelete="SET NULL"), index=True, nullable=True
     )
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("conversation_folders.id", ondelete="SET NULL"), index=True, nullable=True
+    )
+    project_memory_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
     title: Mapped[str | None] = mapped_column(String(255), nullable=True)
     entry_agent: Mapped[str | None] = mapped_column(String(50), nullable=True)
     channel: Mapped[str] = mapped_column(String(20), nullable=False, server_default="chat")
@@ -67,5 +71,5 @@ class Conversation(Base):
     )
 
     folder: Mapped["ConversationFolder"] = relationship(
-        "ConversationFolder", back_populates="conversations"
+        "ConversationFolder", back_populates="conversations", foreign_keys=[folder_id]
     )

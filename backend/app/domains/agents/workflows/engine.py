@@ -471,8 +471,35 @@ async def _execute_agent_step(
     logger.info("Workflow step=%s agent=%s prompt_len=%d", step_id, agent_slug, len(rendered))
 
     ctx = current_context()
+    project_state = {}
+    if ctx and ctx.tenant_id and ctx.user_id and ctx.conversation_id:
+        from sqlalchemy import select
+        from app.db.session import tenant_scoped_session
+        from app.models import Conversation
+        from app.domains.chat.services.projects import build_project_context
+
+        async with tenant_scoped_session() as session:
+            conversation = await session.scalar(select(Conversation).where(
+                Conversation.id == uuid.UUID(str(ctx.conversation_id)),
+                Conversation.user_id == uuid.UUID(str(ctx.user_id)),
+                Conversation.tenant_id == uuid.UUID(str(ctx.tenant_id)),
+            ))
+            if conversation is not None:
+                project = await build_project_context(session, conversation, rendered)
+                project_state = {
+                    "project_context": project.context,
+                    "project_file_context": project.file_context,
+                    "memory_disabled": bool(project.context),
+                    "pending_attachments": [
+                        {"id": str(item.id), "filename": item.filename,
+                         "s3_bucket": item.s3_bucket, "s3_key": item.s3_key}
+                        for item in project.attachments
+                        if item.filename.lower().endswith((".csv", ".xlsx", ".xls"))
+                    ],
+                }
     result_state = await step_graph.ainvoke(
         {
+            **project_state,
             "messages": [HumanMessage(content=rendered)],
             "forced_agent": agent_slug,
             "mode": "auto",

@@ -1,6 +1,6 @@
 import ViewportPopover from "@/components/ui/ViewportPopover";
 import Modal from "@/components/ui/Modal";
-import { useState, useRef, useEffect, useId } from "react";
+import { useState, useRef, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, ChevronRight, Folder, FolderPlus, HelpCircle, MessageSquare, MoreHorizontal, Pencil, Plus, Search, Settings, Share2, Trash2, X } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -8,9 +8,10 @@ import { Link } from "react-router-dom";
 import AccountMenu from "@/components/AccountMenu";
 import NotificationBell from "@/components/NotificationBell";
 import SovrenMark from "@/components/SovrenMark";
-import type { Agent, Conversation, ConversationFolder } from "@/lib/api";
+import type { Agent, Conversation, ConversationFolder, Project } from "@/lib/api";
 import { isElectron, openExternal } from "@/lib/electron";
 import { useAuth } from "@/stores/auth";
+import { ProjectTransferDialog } from "../projects/ProjectOrganization";
 import ShareConversationModal from "./ShareConversationModal";
 
 const FOLDER_COLORS = [
@@ -26,6 +27,16 @@ const FOLDER_COLORS = [
 ];
 
 interface SidebarProps {
+  projects?: Project[];
+  onOpenProject?: (id: string, folderId?: string) => void;
+  onNewProjectChat?: (id: string, folderId?: string) => void;
+  onCreateProjectFolder?: (id: string) => void;
+  onRenameProjectFolder?: (folder: ConversationFolder) => void;
+  onTransferConversation?: (conversationId: string, projectId: string) => Promise<void>;
+  onProjectSettings?: (project: Project) => void;
+  onDeleteProject?: (id: string) => Promise<void>;
+  onCreateProject?: () => void;
+  onConvertFolder?: (folder: ConversationFolder) => void;
   conversations: Conversation[];
   folders: ConversationFolder[];
   agents: Agent[];
@@ -50,6 +61,7 @@ function parseAgentSearch(value: string, agents: Agent[]) {
 }
 
 export default function Sidebar({
+  projects = [], onOpenProject, onNewProjectChat, onCreateProjectFolder, onRenameProjectFolder, onTransferConversation, onProjectSettings, onDeleteProject, onCreateProject, onConvertFolder,
   conversations,
   folders,
   agents,
@@ -65,6 +77,7 @@ export default function Sidebar({
 }: SidebarProps) {
   const { t } = useTranslation();
   const { user, isAdmin, isAIAdmin, isAnalyst } = useAuth();
+  const [collapsedProjects, setCollapsedProjects] = useState<Set<string>>(new Set());
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
@@ -80,7 +93,11 @@ export default function Sidebar({
   const [searching, setSearching] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
+  const [transferChat, setTransferChat] = useState<Conversation | null>(null);
   const [sharing, setSharing] = useState<{ id: string; title: string | null } | null>(null);
+  const [projectToDelete, setProjectToDelete] = useState<Project | null>(null);
+  const [deletingProject, setDeletingProject] = useState(false);
+  const [projectDeleteError, setProjectDeleteError] = useState("");
   const [folderToDelete, setFolderToDelete] = useState<ConversationFolder | null>(null);
   const [deletingFolder, setDeletingFolder] = useState(false);
   const [deleteFolderError, setDeleteFolderError] = useState("");
@@ -89,17 +106,6 @@ export default function Sidebar({
   const menuRef = useRef<HTMLDivElement>(null);
   const menuAnchorRef = useRef<HTMLButtonElement>(null);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    function handleClick(e: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setMenuOpen(null);
-        setMoveMenuOpen(null);
-      }
-    }
-    document.addEventListener("mousedown", handleClick);
-    return () => document.removeEventListener("mousedown", handleClick);
-  }, []);
 
   const toggleFolder = (id: string) => {
     setExpandedFolders((prev) => {
@@ -186,7 +192,7 @@ export default function Sidebar({
   const displayedConversations = searchResults ?? conversations;
 
   const isSearching = searchResults !== null;
-  const unfiled = displayedConversations.filter((c) => !c.folder_id);
+  const unfiled = displayedConversations.filter((c) => !c.folder_id && !c.project_id);
   const unfiledGroups = groupConversationsByDate(unfiled);
   const byFolder = (folderId: string) => displayedConversations.filter((c) => c.folder_id === folderId);
 
@@ -231,6 +237,7 @@ export default function Sidebar({
   };
 
   const renderConversation = (c: Conversation) => {
+    const eligibleFolders = folders.filter(folder => (folder.project_id ?? null) === (c.project_id ?? null));
     if (renamingId === c.id) {
       return (
         <div
@@ -321,8 +328,10 @@ export default function Sidebar({
               className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs text-secondary hover:bg-hover"
             >
               <Folder className="h-3.5 w-3.5 text-tertiary" />
-              {t("chat.sidebar.moveToFolder")}
+              {t(c.project_id ? "projects.organize" : "chat.sidebar.moveToFolder")}
             </button>
+            {c.folder_id && <button role="menuitem" onClick={() => { setMenuOpen(null); onMoveConversation(c.id, null); }} className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs text-secondary hover:bg-hover"><MessageSquare aria-hidden="true" className="h-3.5 w-3.5" />{t("projects.moveOutFolder")}</button>}
+            {onTransferConversation && projects.some(project => project.id !== c.project_id) && <button role="menuitem" onClick={() => { setMenuOpen(null); setTransferChat(c); }} className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs text-secondary hover:bg-hover"><FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />{t(c.project_id ? "projects.moveProject" : "projects.addToProject")}</button>}
             <div role="separator" className="my-1 h-px bg-line" />
             <button role="menuitem"
               onClick={(e) => {
@@ -342,10 +351,10 @@ export default function Sidebar({
         {moveMenuOpen === c.id && (
           <ViewportPopover
             ref={menuRef} anchorRef={menuAnchorRef} width={208}
-            onClose={() => setMoveMenuOpen(null)} role="menu" aria-label={t("chat.sidebar.moveToFolder")}
+            onClose={() => setMoveMenuOpen(null)} role="menu" aria-label={t(c.project_id ? "projects.organize" : "chat.sidebar.moveToFolder")}
             className="rounded-xl border border-line bg-popover py-1 shadow-2xl"
           >
-            {folders.length === 0 && (
+            {eligibleFolders.length === 0 && (
               <p className="px-3 py-2 text-xs text-tertiary">{t("chat.sidebar.noFoldersYet")}</p>
             )}
             {c.folder_id && (
@@ -358,10 +367,11 @@ export default function Sidebar({
                 className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-secondary hover:bg-hover"
               >
                 <MessageSquare className="h-3.5 w-3.5" />
-                {t("chat.sidebar.unfiled")}
+                {t(c.project_id ? "projects.otherChats" : "chat.sidebar.unfiled")}
               </button>
             )}
-            {folders.map((f) => (
+            {c.project_id && onCreateProjectFolder && <button role="menuitem" onClick={() => { setMoveMenuOpen(null); onCreateProjectFolder(c.project_id!); }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-secondary hover:bg-hover"><FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />{t("projects.createFolder")}</button>}
+            {eligibleFolders.map((f) => (
               <button role="menuitem"
                 key={f.id}
                 onClick={(e) => {
@@ -383,6 +393,24 @@ export default function Sidebar({
       </div>
     </div>
     );
+  };
+
+  const renderProjectFolder = (folder: ConversationFolder) => {
+    const expanded = expandedFolders.has(folder.id);
+    const children = conversations.filter(conversation => conversation.project_id === folder.project_id && conversation.folder_id === folder.id);
+    return <div key={folder.id} className="ml-3 border-l border-line pl-1">
+      <div className="flex min-w-0 items-center gap-0.5">
+        <button type="button" onClick={() => toggleFolder(folder.id)} aria-expanded={expanded} aria-controls={`folder-chats-${folder.id}`} aria-label={`${t(expanded ? "projects.collapseChats" : "projects.expandChats")} ${folder.name}`} className="chat-sidebar-action flex h-9 w-7 shrink-0 items-center justify-center rounded text-secondary hover:bg-hover">{expanded ? <ChevronDown aria-hidden="true" className="h-3 w-3" /> : <ChevronRight aria-hidden="true" className="h-3 w-3" />}</button>
+        <button type="button" onClick={() => onOpenProject?.(folder.project_id!, folder.id)} className="flex min-h-9 min-w-0 flex-1 items-center gap-1.5 text-left text-xs text-secondary"><Folder aria-hidden="true" className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{folder.name}</span><span aria-hidden="true" className="text-[10px]">{children.length}</span></button>
+        <button type="button" aria-label={`${t("projects.folderOptions")} ${folder.name}`} aria-expanded={menuOpen === folder.id} aria-haspopup="menu" onClick={event => { menuAnchorRef.current = event.currentTarget; setMenuOpen(menuOpen === folder.id ? null : folder.id); setMoveMenuOpen(null); }} className="chat-sidebar-action flex h-9 w-9 shrink-0 items-center justify-center rounded text-secondary hover:bg-hover"><MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" /></button>
+        {menuOpen === folder.id && <ViewportPopover ref={menuRef} anchorRef={menuAnchorRef} width={208} onClose={() => setMenuOpen(null)} role="menu" aria-label={`${t("projects.folderOptions")} ${folder.name}`} className="rounded-xl border border-line bg-popover py-1 shadow-2xl">
+          {onNewProjectChat && <button role="menuitem" onClick={() => { setMenuOpen(null); onNewProjectChat(folder.project_id!, folder.id); }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-secondary hover:bg-hover"><Plus aria-hidden="true" className="h-3.5 w-3.5" />{t("projects.newChat")}</button>}
+          {onRenameProjectFolder && <button role="menuitem" onClick={() => { setMenuOpen(null); onRenameProjectFolder(folder); }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-secondary hover:bg-hover"><Pencil aria-hidden="true" className="h-3.5 w-3.5" />{t("projects.renameFolder")}</button>}
+          <button role="menuitem" onClick={() => { setMenuOpen(null); setDeleteFolderError(""); setFolderToDelete(folder); }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-danger hover:bg-danger-soft"><Trash2 aria-hidden="true" className="h-3.5 w-3.5" />{t("chat.sidebar.deleteFolder")}</button>
+        </ViewportPopover>}
+      </div>
+      <div id={`folder-chats-${folder.id}`} hidden={!expanded}>{expanded && children.map(renderConversation)}</div>
+    </div>;
   };
 
   return (
@@ -464,6 +492,47 @@ export default function Sidebar({
       </div>
 
       <nav className="mt-2 min-h-0 flex-1 space-y-1 overflow-y-auto px-2 pb-2">
+        {onCreateProject && <button onClick={onCreateProject} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-xs text-primary hover:bg-hover"><Plus className="h-4 w-4" />{t("projects.create")}</button>}
+        {projects.map((project) => {
+          const projectChats = conversations.filter(conversation => conversation.project_id === project.id);
+          const projectFolders = folders.filter(folder => folder.project_id === project.id);
+          const expanded = !collapsedProjects.has(project.id);
+          const listId = `project-chats-${project.id}`;
+          return <div key={project.id} className="rounded-lg border border-line">
+          <div className="flex min-w-0 items-center gap-0.5 pl-1 pr-1">
+            <button type="button" aria-label={`${t(expanded ? "projects.collapseChats" : "projects.expandChats")} ${project.name}`} aria-expanded={expanded} aria-controls={listId}
+              onClick={() => {
+                setCollapsedProjects(previous => { const next = new Set(previous); if (next.has(project.id)) next.delete(project.id); else next.add(project.id); return next; });
+                setMenuOpen(null); setMoveMenuOpen(null);
+              }} className="chat-sidebar-action flex h-9 w-7 shrink-0 items-center justify-center rounded text-secondary hover:bg-hover hover:text-primary">
+              {expanded ? <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" /> : <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />}
+            </button>
+            <button type="button" onClick={() => onOpenProject?.(project.id)} className="flex min-h-10 min-w-0 flex-1 items-center gap-1.5 text-left text-sm hover:text-primary"><Folder aria-hidden="true" className="h-4 w-4 shrink-0" /><span className="truncate">{project.name}</span><span aria-hidden="true" className="shrink-0 text-[10px] text-secondary">{projectChats.length}</span></button>
+            <button type="button" onClick={event => {
+              event.stopPropagation(); menuAnchorRef.current = event.currentTarget;
+              setMenuOpen(menuOpen === project.id ? null : project.id); setMoveMenuOpen(null);
+            }} aria-label={`${t("projects.options")} ${project.name}`} aria-haspopup="menu" aria-expanded={menuOpen === project.id}
+              className="chat-sidebar-action flex h-9 w-9 shrink-0 items-center justify-center rounded text-secondary hover:bg-hover hover:text-primary">
+              <MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
+            {menuOpen === project.id && <ViewportPopover ref={menuRef} anchorRef={menuAnchorRef} width={208} onClose={() => setMenuOpen(null)} role="menu" aria-label={`${t("projects.options")} ${project.name}`} className="rounded-xl border border-line bg-popover py-1 shadow-2xl">
+              <button role="menuitem" onClick={() => { setMenuOpen(null); onOpenProject?.(project.id); }} className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs text-secondary hover:bg-hover"><Folder aria-hidden="true" className="h-3.5 w-3.5" />{t("projects.openProject")}</button>
+              {onNewProjectChat && <button role="menuitem" onClick={() => { setMenuOpen(null); onNewProjectChat(project.id); }} className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs text-secondary hover:bg-hover"><Plus aria-hidden="true" className="h-3.5 w-3.5" />{t("projects.newChat")}</button>}
+              {onCreateProjectFolder && <button role="menuitem" onClick={() => { setMenuOpen(null); onCreateProjectFolder(project.id); }} className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs text-secondary hover:bg-hover"><FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />{t("projects.createFolder")}</button>}
+              {onProjectSettings && <button role="menuitem" onClick={() => { setMenuOpen(null); onProjectSettings(project); }} className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs text-secondary hover:bg-hover"><Settings aria-hidden="true" className="h-3.5 w-3.5" />{t("projects.settings")}</button>}
+              {onDeleteProject && <><div role="separator" className="my-1 h-px bg-line" /><button role="menuitem" onClick={() => { setMenuOpen(null); setProjectDeleteError(""); setProjectToDelete(project); }} className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs text-danger hover:bg-danger-soft"><Trash2 aria-hidden="true" className="h-3.5 w-3.5" />{t("projects.delete")}</button></>}
+            </ViewportPopover>}
+          </div>
+          <div id={listId} role="group" aria-label={`${t("projects.chats")} ${project.name}`} hidden={!expanded || isSearching}>
+            {expanded && !isSearching && <>
+              {projectFolders.length > 0 && <button onClick={() => onOpenProject?.(project.id)} className="min-h-9 w-full px-3 text-left text-xs font-medium text-secondary hover:bg-hover">{t("projects.allChats")}</button>}
+              {projectFolders.map(renderProjectFolder)}
+              {projectFolders.length > 0 && projectChats.some(chat => !chat.folder_id) && <p className="px-3 pt-2 text-[10px] font-medium text-secondary">{t("projects.otherChats")}</p>}
+              {projectChats.filter(chat => !chat.folder_id).map(renderConversation)}
+            </>}
+          </div>
+        </div>;
+        })}
         {/* New folder button / form */}
         {!creatingFolder ? (
           <button
@@ -545,7 +614,7 @@ export default function Sidebar({
         ) : (
           <>
             {/* Folders */}
-            {folders.map((folder) => {
+            {folders.filter(folder => !folder.project_id).map((folder) => {
               const items = byFolder(folder.id);
               const isExpanded = expandedFolders.has(folder.id);
               return (
@@ -569,6 +638,7 @@ export default function Sidebar({
                         {items.length}
                       </span>
                     </button>
+                    {onConvertFolder && <button onClick={() => onConvertFolder(folder)} aria-label={t("projects.convert")} title={t("projects.convert")} className="flex h-9 w-9 shrink-0 items-center justify-center rounded text-secondary hover:bg-hover"><FolderPlus className="h-3.5 w-3.5" /></button>}
                     <button
                       onClick={() => { setDeleteFolderError(""); setFolderToDelete(folder); }}
                       className="chat-sidebar-action ml-auto flex h-9 w-9 shrink-0 items-center justify-center rounded text-secondary hover:bg-hover hover:text-danger"
@@ -657,6 +727,7 @@ export default function Sidebar({
         <NotificationBell category="user" viewAllPath="/notifications" compact />
         <AccountMenu />
       </div>
+      {transferChat && onTransferConversation && <ProjectTransferDialog conversation={transferChat} projects={projects} onClose={() => setTransferChat(null)} onConfirm={id => onTransferConversation(transferChat.id, id)} />}
       {sharing && (
         <ShareConversationModal
           conversationId={sharing.id}
@@ -665,12 +736,22 @@ export default function Sidebar({
           onShared={() => setSharing(null)}
         />
       )}
+      {projectToDelete && <Modal open title={t("projects.delete")} initialFocusRef={cancelDeleteRef} fallbackFocusRef={newChatRef} onClose={() => { if (!deletingProject) setProjectToDelete(null); }}>
+        <div className="space-y-3 p-5"><p className="break-words text-sm font-medium text-primary">{projectToDelete.name}</p><p className="text-sm leading-relaxed text-secondary">{t("projects.deleteHint")}</p>{projectDeleteError && <p role="alert" className="text-sm text-danger">{projectDeleteError}</p>}</div>
+        <div className="flex justify-end gap-2 border-t border-line px-5 py-3"><button ref={cancelDeleteRef} disabled={deletingProject} onClick={() => setProjectToDelete(null)} className="min-h-10 rounded-lg border border-line px-3 text-sm text-primary disabled:opacity-50">{t("projects.cancel")}</button><button disabled={deletingProject} onClick={async () => {
+          if (!onDeleteProject || deletingProject) return;
+          setDeletingProject(true); setProjectDeleteError("");
+          try { await onDeleteProject(projectToDelete.id); setProjectToDelete(null); }
+          catch (error) { setProjectDeleteError(error instanceof Error ? error.message : t("projects.failed")); }
+          finally { setDeletingProject(false); }
+        }} className="min-h-10 rounded-lg bg-danger-action px-3 text-sm text-white disabled:opacity-50">{t(deletingProject ? "projects.working" : "projects.delete")}</button></div>
+      </Modal>}
       {folderToDelete && <Modal open ariaLabel={t("chat.sidebar.deleteFolderConfirm", { name: folderToDelete.name })} descriptionId={deleteDescriptionId} className="max-w-md p-5"
         initialFocusRef={cancelDeleteRef} fallbackFocusRef={newChatRef}
         onClose={() => { if (!deletingFolder) setFolderToDelete(null); }}>
         <h2 className="text-base font-semibold text-primary">{t("chat.sidebar.deleteFolder")}</h2>
         <p className="mt-3 text-sm text-secondary">{t("chat.sidebar.deleteFolderConfirm", { name: folderToDelete.name })}</p>
-        <p id={deleteDescriptionId} className="mt-2 text-sm text-secondary">{t("chat.sidebar.deleteFolderConversationsKept")}</p>
+        <p id={deleteDescriptionId} className="mt-2 text-sm text-secondary">{t(folderToDelete.project_id ? "projects.deleteFolderHint" : "chat.sidebar.deleteFolderConversationsKept")}</p>
         {deleteFolderError && <p role="alert" className="mt-3 text-sm text-danger">{deleteFolderError}</p>}
         <p role="status" aria-live="polite" className="sr-only">{deletingFolder ? t("chat.sidebar.deletingFolder") : ""}</p>
         <div className="mt-5 flex flex-wrap justify-end gap-2">

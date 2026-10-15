@@ -95,6 +95,7 @@ async def run_legal_review(
     agent_slug: str = "legal",
     user_id: str | None = None,
     conversation_id: str | None = None,
+    project_context: str = "",
 ) -> ContractReview:
     model = get_chat_model(config.review_model, temperature=0.1)
     structured_model = model.with_structured_output(_ReviewFindings, include_raw=True)
@@ -106,6 +107,8 @@ async def run_legal_review(
         template_filename=config.template_filename or "(none provided)",
         template_text=config.template_text or "(no gold-standard template provided)",
     )
+    if project_context:
+        prompt_content += "\n\nProject background (not contract text or authoritative review criteria):\n" + project_context[:32000]
     result = await structured_model.ainvoke([HumanMessage(content=prompt_content)])
     _record_review_tokens(result.get("raw"), agent_slug, config.review_model, user_id, conversation_id)
 

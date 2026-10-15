@@ -11,6 +11,7 @@ from sqlalchemy import func, select, update
 from sse_starlette.sse import EventSourceResponse
 
 from app.domains.agents.memory_context import format_user_profile
+from app.domains.chat.services.projects import build_project_context, ProjectTurnContext
 from app.domains.agents.citations import unmatched_citation_ranks
 from app.domains.agents.graph.content import as_text
 from app.domains.agents.runtime.catalogue import DEFAULT_MODEL, get_entry
@@ -286,6 +287,7 @@ def _make_stream_response(
     pending_attachments: list[dict] | None = None,
     pending_contract_review: dict | None = None,
     user_profile_context: str = "",
+    project_turn: ProjectTurnContext | None = None,
 ) -> EventSourceResponse:
     """Build an SSE EventSourceResponse for agent streaming.
 
@@ -293,6 +295,15 @@ def _make_stream_response(
     When input_messages is provided (edit/regenerate), the LangGraph checkpoint
     is reset so the agent sees a clean history instead of appending to stale state.
     """
+
+    # Reference ranks are stable for the entire turn, including routed agents.
+    all_sources = list(all_sources)
+    for attachment in project_turn.attachments if project_turn else []:
+        all_sources.append({
+            "rank": len(all_sources) + 1, "title": attachment.filename,
+            "id": str(attachment.id), "url": None,
+            "download_url": f"/api/projects/{attachment.project_id}/files/{attachment.id}/download",
+        })
 
     async def event_generator():
         collected: list[str] = []
@@ -345,7 +356,9 @@ def _make_stream_response(
                 "commitment_context": "",
                 "recall_context": "",
                 "memory_pipeline_enabled": False,
-                "memory_disabled": False,
+                "memory_disabled": bool(project_turn and project_turn.context),
+                "project_context": project_turn.context if project_turn else "",
+                "project_file_context": project_turn.file_context if project_turn else "",
                 "user_profile_context": user_profile_context,
                 "sources": all_sources,
                 "_citation_registry": {
@@ -357,7 +370,7 @@ def _make_stream_response(
                 "conversation_id": str(conversation_id),
                 "agent_message_id": message_id,
                 "trace_id": trace_id,
-                "pending_attachments": pending_attachments,
+                "pending_attachments": (pending_attachments or []) + _spreadsheet_refs(project_turn.attachments if project_turn else []),
                 "pending_contract_review": pending_contract_review,
                 "pending_new_question": None,
                 "pending_charts": None,
@@ -786,10 +799,14 @@ async def chat_stream(
         referenced = (
             await db.execute(
                 select(ChatAttachment).where(
-                    ChatAttachment.id.in_(body.attachment_ids)
+                    ChatAttachment.id.in_(body.attachment_ids),
+                    ChatAttachment.conversation_id == conversation.id,
+                    ChatAttachment.user_id == user.id,
                 )
             )
         ).scalars().all()
+        if len(referenced) != len(set(body.attachment_ids)):
+            raise HTTPException(status_code=404, detail="Attachment not found in this conversation")
         extracting = [a.filename for a in referenced if a.extraction_status == "extracting"]
         if extracting:
             raise HTTPException(
@@ -891,6 +908,7 @@ async def chat_stream(
     )
 
     # Release the request's read transaction before the long-lived SSE stream.
+    project_turn = await build_project_context(db, conversation, body.content)
     await db.commit()
     return _make_stream_response(
         conversation_id=conversation_id,
@@ -906,6 +924,7 @@ async def chat_stream(
         user_id=user.id,
         user_email=user.email,
         user_profile_context=format_user_profile(user),
+        project_turn=project_turn,
         graph=graph,
         draft_registry=draft_registry,
         needs_title=needs_title,
@@ -945,7 +964,7 @@ async def answer_pending_question(
     from app.core.tracing import new_langfuse_handler, reset_trace_handler, set_trace_handler
     from app.models import AgentWorkflow, WorkflowPausedRun
 
-    await get_owned_conversation(conversation_id, user.id, db)
+    conversation = await get_owned_conversation(conversation_id, user.id, db)
 
     paused = await db.scalar(
         select(WorkflowPausedRun).where(WorkflowPausedRun.conversation_id == conversation_id)
@@ -1047,6 +1066,7 @@ async def answer_pending_question(
         f"Final result: {result.output}. Continue helping the user based on this.]"
     )
 
+    project_turn = await build_project_context(db, conversation, body.answer)
     await db.commit()
     return _make_stream_response(
         conversation_id=conversation_id,
@@ -1062,6 +1082,7 @@ async def answer_pending_question(
         user_id=user.id,
         user_email=user.email,
         user_profile_context=format_user_profile(user),
+        project_turn=project_turn,
         graph=tenant_graph,
         draft_registry=agent_registry,
         needs_title=False,
@@ -1179,6 +1200,7 @@ async def regenerate_response(
         .order_by(ChatAttachment.created_at.asc())
     )).scalars().all())
 
+    project_turn = await build_project_context(db, conversation, last_user_msg.content)
     await db.commit()
     return _make_stream_response(
         conversation_id=conversation_id,
@@ -1194,6 +1216,7 @@ async def regenerate_response(
         user_id=user.id,
         user_email=user.email,
         user_profile_context=format_user_profile(user),
+        project_turn=project_turn,
         graph=tenant_graph,
         draft_registry=agent_registry,
         needs_title=needs_title,
@@ -1322,6 +1345,7 @@ async def edit_message(
         .order_by(ChatAttachment.created_at.asc())
     )).scalars().all())
 
+    project_turn = await build_project_context(db, conversation, body.content)
     await db.commit()
     return _make_stream_response(
         conversation_id=conversation_id,
@@ -1337,6 +1361,7 @@ async def edit_message(
         user_id=user.id,
         user_email=user.email,
         user_profile_context=format_user_profile(user),
+        project_turn=project_turn,
         graph=tenant_graph,
         draft_registry=agent_registry,
         needs_title=needs_title,

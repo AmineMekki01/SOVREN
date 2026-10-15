@@ -16,6 +16,7 @@ from app.models.chat_attachment import ChatAttachment
 from app.models.connector import Connector
 from app.models.conversation import Conversation
 from app.models.conversation_folder import ConversationFolder
+from app.models.project_memory import ProjectMemory
 from app.models.feedback_attachment import FeedbackAttachment
 from app.models.issue_report import IssueReport
 from app.models.knowledge_source import KnowledgeSource
@@ -57,6 +58,7 @@ __all__ = [
     "Connector",
     "Conversation",
     "ConversationFolder",
+    "ProjectMemory",
     "FeedbackAttachment",
     "IssueReport",
     "KnowledgeSource",
