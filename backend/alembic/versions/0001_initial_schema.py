@@ -90,6 +90,8 @@ def upgrade() -> None:
         sa.Column("history_summary", sa.Text(), nullable=True),
         sa.Column("history_summary_message_count", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("history_summary_fold_count", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("history_summary_source_hash", sa.String(64), nullable=True),
+        sa.Column("history_summary_revision", sa.Integer(), nullable=False, server_default="0"),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),

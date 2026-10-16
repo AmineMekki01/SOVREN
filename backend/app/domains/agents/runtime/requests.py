@@ -1,5 +1,7 @@
 """Shared request guard for specialist stages, including structured schemas."""
 
+from dataclasses import replace
+
 from app.core.errors import AppError, ErrorCode
 from app.domains.agents.graph.context import (
     HistoryBudgetError,
@@ -19,10 +21,10 @@ class _Counter:
         return count if isinstance(count, int) and count >= 0 else len(text.encode("utf-8"))
 
 
-async def stage_request_options(model_id, model, messages, *, stage, tools=()):
+async def stage_request_options(model_id, model, messages, *, stage, tools=(), output_limit=None):
     mode = (
         "quick"
-        if stage == "clarification"
+        if stage in {"clarification", "routing"}
         else "mid"
         if stage in {"brief", "compression", "supervisor"}
         else "deep"
@@ -31,6 +33,10 @@ async def stage_request_options(model_id, model, messages, *, stage, tools=()):
     budget = RequestBudget.for_model(
         model_id, window, mode, "legal" if stage == "legal_review" else "standard"
     )
+    if output_limit is not None:
+        if type(output_limit) is not int or output_limit <= 0:
+            raise ValueError("Stage output limit must be a positive integer.")
+        budget = replace(budget, output=min(budget.output, output_limit))
     try:
         budget.check(messages, list(tools), _Counter(model))
     except HistoryBudgetError as exc:

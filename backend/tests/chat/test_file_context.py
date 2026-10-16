@@ -222,6 +222,12 @@ async def test_chat_edit_and_regeneration_keep_clean_request_and_same_file_evide
     assert result.status_code == 200
     async with session_factory() as db:
         message_id = await db.scalar(select(Message.id).where(Message.conversation_id == conv_id))
+    async with session_factory() as db:
+        cached = await db.get(Conversation, conv_id)
+        cached.history_summary = "obsolete context"
+        cached.history_summary_message_count = 10
+        cached.history_summary_source_hash = "a" * 64
+        await db.commit()
     result = await client.post(
         f"/api/chat/{conv_id}/regenerate", headers=auth_headers, json={"mode": "quick"}
     )
@@ -232,6 +238,12 @@ async def test_chat_edit_and_regeneration_keep_clean_request_and_same_file_evide
         json={"content": "only hotel limits", "mode": "quick"},
     )
     assert result.status_code == 200
+    async with session_factory() as db:
+        cached = await db.get(Conversation, conv_id)
+        assert cached.history_summary is None
+        assert cached.history_summary_source_hash is None
+        assert cached.history_summary_message_count == 0
+        assert cached.history_summary_revision == 2
     assert [call["llm_content"] for call in calls] == [
         "summarize it",
         "summarize it",

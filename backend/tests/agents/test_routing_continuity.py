@@ -171,7 +171,12 @@ async def test_supervisor_records_only_the_returned_final_child_result(monkeypat
         current_agent="hr", response_text="Verified final findings",
         _orchestrator_result_pending=True,
     ))
-    assert result["orchestrator_history"] == [{"agent": "hr", "output": "Verified final findings"}]
+    handoff = result["orchestrator_history"][0]
+    assert handoff["agent"] == "hr" and handoff["output"] == "Verified final findings"
+    assert handoff["task"] == "nah i mean tbibi app"
+    assert handoff["available_source_references"] == []
+    assert handoff["available_result_ids"] == []
+    assert handoff["available_chart_ids"] == []
     assert result["_orchestrator_result_pending"] is False
     assert delegate.call_args.args[3] == result["orchestrator_history"]
 
@@ -203,7 +208,7 @@ async def test_routing_context_is_bounded_and_excludes_tools_system_and_latest_m
 async def test_classifier_receives_context_as_data_and_falls_back_to_owner(monkeypatch, registry):
     llm = SimpleNamespace(ainvoke=AsyncMock(return_value=AIMessage(content="unknown-agent")))
     monkeypatch.setattr(builder, "get_chat_model", Mock(return_value=llm))
-    monkeypatch.setattr(builder, "resolve_internal_model", AsyncMock(return_value="test-model"))
+    monkeypatch.setattr(builder, "resolve_internal_model", AsyncMock(return_value="gpt-5.6-luna"))
     monkeypatch.setattr(builder, "record_usage_from_context", Mock())
     context = builder._routing_conversation_context(state()["messages"])
     result = await builder._llm_route("nah i mean tbibi app", "hr", registry, conversation_context=context)

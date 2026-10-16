@@ -11,11 +11,19 @@ import uuid
 from contextlib import asynccontextmanager
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from app.domains.agents.runtime.catalogue import DEFAULT_MODEL, is_premium_model
 from app.domains.chat.services import history_summary
-from app.domains.chat.services.history_summary import FULL_REBUILD_EVERY, maintain_history_summary
+from app.domains.chat.services.history_summary import (
+    FULL_REBUILD_EVERY, invalidate_history_summary, maintain_history_summary, source_hash,
+)
+
+
+class SummaryModel:
+    def get_num_tokens(self, text):
+        return len(text.encode("utf-8"))
+
 
 
 @pytest.fixture(autouse=True)
@@ -73,8 +81,8 @@ async def test_nothing_to_summarize_when_everything_fits(a_conversation, monkeyp
 
 @pytest.mark.asyncio
 async def test_first_fold_summarizes_the_overflow(a_conversation, session_factory, monkeypatch):
-    class FakeLLM:
-        async def ainvoke(self, messages):
+    class FakeLLM(SummaryModel):
+        async def ainvoke(self, messages, **kwargs):
             class Resp:
                 content = "SUMMARY: earlier discussion about onboarding."
             return Resp()
@@ -102,8 +110,8 @@ async def test_repeated_call_with_no_new_overflow_does_not_refold(a_conversation
     do not call the LLM again."""
     calls = []
 
-    class FakeLLM:
-        async def ainvoke(self, messages):
+    class FakeLLM(SummaryModel):
+        async def ainvoke(self, messages, **kwargs):
             calls.append(messages)
             class Resp:
                 content = "first summary"
@@ -129,8 +137,8 @@ async def test_second_fold_summarizes_only_the_new_delta(a_conversation, monkeyp
     itself reproduces the cost problem it exists to solve."""
     seen_prompts = []
 
-    class FakeLLM:
-        async def ainvoke(self, messages):
+    class FakeLLM(SummaryModel):
+        async def ainvoke(self, messages, **kwargs):
             seen_prompts.append(messages[-1].content)
             class Resp:
                 content = f"summary after {len(seen_prompts)} folds"
@@ -159,13 +167,14 @@ async def test_every_tenth_fold_rebuilds_from_the_full_prefix(a_conversation, se
         convo = await session.get(Conversation, a_conversation)
         convo.history_summary = "stale drifting summary"
         convo.history_summary_message_count = 4
+        convo.history_summary_source_hash = source_hash(_messages(10)[:4])
         convo.history_summary_fold_count = FULL_REBUILD_EVERY - 1
         await session.commit()
 
     seen_prompts = []
 
-    class FakeLLM:
-        async def ainvoke(self, messages):
+    class FakeLLM(SummaryModel):
+        async def ainvoke(self, messages, **kwargs):
             seen_prompts.append(messages[-1].content)
             class Resp:
                 content = "rebuilt summary"
@@ -190,10 +199,11 @@ async def test_llm_failure_keeps_the_previous_summary(a_conversation, session_fa
         convo = await session.get(Conversation, a_conversation)
         convo.history_summary = "existing good summary"
         convo.history_summary_message_count = 4
+        convo.history_summary_source_hash = source_hash(_messages(10)[:4])
         await session.commit()
 
-    class FailingLLM:
-        async def ainvoke(self, messages):
+    class FailingLLM(SummaryModel):
+        async def ainvoke(self, messages, **kwargs):
             raise RuntimeError("provider down")
 
     monkeypatch.setattr("app.domains.chat.services.history_summary.get_chat_model", lambda *a, **k: FailingLLM())
@@ -213,8 +223,8 @@ async def test_uses_the_included_default_model(a_conversation, monkeypatch):
 
     def fake_get_chat_model(model, **kw):
         seen_models.append(model)
-        class FakeLLM:
-            async def ainvoke(self, messages):
+        class FakeLLM(SummaryModel):
+            async def ainvoke(self, messages, **kwargs):
                 class Resp:
                     content = "ok"
                 return Resp()
@@ -277,14 +287,152 @@ async def test_stale_fold_cannot_overwrite_a_concurrent_summary(
             convo.history_summary = "newer summary"
             convo.history_summary_message_count = 18
             convo.history_summary_fold_count = 2
+            convo.history_summary_source_hash = source_hash(_messages(10)[:18])
             await session.commit()
         return "stale summary"
 
     monkeypatch.setattr(history_summary, "_summarize", summarize)
     messages = _messages(10)
-    assert await maintain_history_summary(a_conversation, messages, messages[-4:]) == "newer summary"
+    # The concurrent summary covers messages outside this request's old
+    # prefix, so it must not be injected into this request.
+    assert await maintain_history_summary(a_conversation, messages, messages[-4:]) is None
     async with session_factory() as session:
         convo = await session.get(Conversation, a_conversation)
         assert convo.history_summary == "newer summary"
         assert convo.history_summary_message_count == 18
         assert convo.history_summary_fold_count == 2
+
+
+async def test_changed_prefix_with_same_count_rebuilds_instead_of_reusing(a_conversation, monkeypatch):
+    prompts = []
+
+    async def summarize(prompt, body):
+        prompts.append(body)
+        return f"summary {len(prompts)}"
+
+    monkeypatch.setattr(history_summary, "_summarize", summarize)
+    messages = _messages(10)
+    assert await maintain_history_summary(a_conversation, messages, messages[-4:]) == "summary 1"
+    messages[0] = HumanMessage(content="Use corrected prices now")
+    assert await maintain_history_summary(a_conversation, messages, messages[-4:]) == "summary 2"
+    assert "corrected prices" in prompts[1] and "summary 1" not in prompts[1]
+
+
+async def test_invalid_summary_is_not_a_fallback_when_rebuild_fails(a_conversation, session_factory, monkeypatch):
+    from app.models import Conversation
+
+    async with session_factory() as session:
+        convo = await session.get(Conversation, a_conversation)
+        convo.history_summary = "Use reported profit 30"
+        convo.history_summary_message_count = 16
+        convo.history_summary_source_hash = source_hash(_messages(10)[:16])
+        await session.commit()
+
+    async def fail(*args):
+        raise RuntimeError("provider down")
+
+    monkeypatch.setattr(history_summary, "_summarize", fail)
+    messages = _messages(10)
+    messages[0] = HumanMessage(content="I approve corrected profit -50")
+    assert await maintain_history_summary(a_conversation, messages, messages[-4:]) is None
+
+
+@pytest.mark.parametrize("failure", [False, True])
+async def test_invalidation_during_provider_call_prevents_stale_restore(
+    a_conversation, session_factory, monkeypatch, failure,
+):
+    from app.models import Conversation
+
+    async def summarize(*args):
+        async with session_factory() as session:
+            await invalidate_history_summary(session, a_conversation)
+            await session.commit()
+        if failure:
+            raise RuntimeError("provider down after edit")
+        return "old history returned after edit"
+
+    monkeypatch.setattr(history_summary, "_summarize", summarize)
+    messages = _messages(10)
+    assert await maintain_history_summary(a_conversation, messages, messages[-4:]) is None
+    async with session_factory() as session:
+        convo = await session.get(Conversation, a_conversation)
+        assert convo.history_summary is None
+        assert convo.history_summary_revision == 1
+
+
+def test_summary_lineage_covers_roles_tool_args_and_linkage():
+    original = [AIMessage(content="", tool_calls=[
+        {"name": "read_analysis_result", "args": {"result_id": "reported"}, "id": "one"},
+    ]), ToolMessage(content="profit 30", tool_call_id="one")]
+    changed = [AIMessage(content="", tool_calls=[
+        {"name": "read_analysis_result", "args": {"result_id": "corrected"}, "id": "one"},
+    ]), ToolMessage(content="profit 30", tool_call_id="one")]
+    assert source_hash(original) != source_hash(changed)
+    formatted = history_summary._format(original)
+    assert '"role": "tool"' in formatted and '"tool_call_id": "one"' in formatted
+    assert '"result_id": "reported"' in formatted
+    # Runtime-only message IDs do not invalidate the semantic prefix.
+    assert source_hash([HumanMessage(content="same", id="a")]) == source_hash([
+        HumanMessage(content="same", id="b"),
+    ])
+
+
+async def test_summary_request_is_bounded_before_provider_invocation(monkeypatch):
+    from unittest.mock import AsyncMock
+    from app.domains.agents.graph.context import HistoryBudgetError
+
+    model = SummaryModel()
+    model.ainvoke = AsyncMock()
+    monkeypatch.setattr(history_summary, "get_chat_model", lambda *a, **kw: model)
+    with pytest.raises(HistoryBudgetError):
+        await history_summary._summarize("summary", "x" * 40_000)
+    model.ainvoke.assert_not_awaited()
+
+
+async def test_truncated_summary_is_rejected_and_output_is_capped(monkeypatch):
+    from unittest.mock import AsyncMock
+    from app.core.errors import AppError
+
+    model = SummaryModel()
+    model.ainvoke = AsyncMock(return_value=AIMessage(
+        content="unfinished", response_metadata={"finish_reason": "length"},
+    ))
+    monkeypatch.setattr(history_summary, "get_chat_model", lambda *a, **kw: model)
+    with pytest.raises(AppError):
+        await history_summary._summarize("summary", "short transcript")
+    options = model.ainvoke.call_args.kwargs
+    assert options.get("max_tokens", options.get("max_completion_tokens")) == 2048
+
+
+async def test_oversized_periodic_rebuild_continues_with_valid_delta(
+    a_conversation, session_factory, monkeypatch,
+):
+    from app.domains.agents.graph.context import HistoryBudgetError
+    from app.models import Conversation
+
+    messages = _messages(10)
+    async with session_factory() as session:
+        convo = await session.get(Conversation, a_conversation)
+        convo.history_summary = "valid previous summary"
+        convo.history_summary_message_count = 4
+        convo.history_summary_source_hash = source_hash(messages[:4])
+        convo.history_summary_fold_count = FULL_REBUILD_EVERY - 1
+        await session.commit()
+    prompts = []
+
+    async def summarize(prompt, body):
+        prompts.append(body)
+        if prompt == history_summary._REBUILD_PROMPT:
+            raise HistoryBudgetError("Full rebuild exceeds cap")
+        assert "valid previous summary" in body
+        assert "user message 0" not in body
+        return "new delta included"
+
+    monkeypatch.setattr(history_summary, "_summarize", summarize)
+    assert await maintain_history_summary(a_conversation, messages, messages[-4:]) == "new delta included"
+    assert len(prompts) == 2
+    async with session_factory() as session:
+        convo = await session.get(Conversation, a_conversation)
+        assert convo.history_summary_fold_count == FULL_REBUILD_EVERY
+        assert convo.history_summary_message_count == 16
+        assert convo.history_summary_source_hash == source_hash(messages[:16])

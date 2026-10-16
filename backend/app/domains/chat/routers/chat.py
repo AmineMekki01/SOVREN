@@ -60,6 +60,7 @@ from app.core.execution_context import (
 )
 from app.core.rate_limit import limiter
 from app.core.tracing import new_langfuse_handler, trace_config, trace_url_from_id
+from app.domains.chat.services.history_summary import invalidate_history_summary
 from app.domains.chat.services.titles import ensure_conversation_title, start_title_generation
 from app.core.tenant_context import get_current_tenant
 
@@ -1140,10 +1141,10 @@ async def regenerate_response(
     last_user_msg = all_messages[last_user_idx]
 
     msgs_to_delete = all_messages[last_user_idx + 1:]
-    if msgs_to_delete:
-        for m in msgs_to_delete:
-            await db.delete(m)
-        await db.commit()
+    for m in msgs_to_delete:
+        await db.delete(m)
+    await invalidate_history_summary(db, conversation.id)
+    await db.commit()
 
     agent_registry, tenant_graph = await runtime.for_tenant()
     registry_keys = list(agent_registry.keys())
@@ -1267,7 +1268,7 @@ async def edit_message(
         )
 
     target_msg.content = body.content
-    await db.commit()
+    await db.flush()
 
     msgs_result = await db.scalars(
         select(Message)
@@ -1283,10 +1284,10 @@ async def edit_message(
             break
 
     msgs_to_delete = all_messages[target_idx + 1:] if target_idx is not None else []
-    if msgs_to_delete:
-        for m in msgs_to_delete:
-            await db.delete(m)
-        await db.commit()
+    for m in msgs_to_delete:
+        await db.delete(m)
+    await invalidate_history_summary(db, conversation.id)
+    await db.commit()
 
     agent_registry, tenant_graph = await runtime.for_tenant()
     registry_keys = list(agent_registry.keys())
