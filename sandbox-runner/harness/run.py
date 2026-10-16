@@ -5,6 +5,7 @@ submitted script."""
 import sys
 import traceback
 import re
+import json
 from pathlib import Path
 
 import pandas as pd
@@ -16,6 +17,37 @@ MAX_CHART_COUNT = 10
 MAX_CHART_BYTES = 512 * 1024
 MAX_TOTAL_CHART_BYTES = 2 * 1024 * 1024
 CHART_ID = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
+MAX_RESULT_BYTES = 128 * 1024
+MAX_TOTAL_RESULT_BYTES = 512 * 1024
+MAX_RESULT_COUNT = 10
+
+
+def _make_save_result():
+    destination = OUTPUT_DIR / "results"
+    sizes = {}
+
+    def save_result(value, id="result", description=""):
+        if not CHART_ID.fullmatch(id):
+            raise ValueError("result id must be a simple identifier")
+        if id not in sizes and len(sizes) >= MAX_RESULT_COUNT:
+            raise ValueError("too many saved results")
+        if isinstance(value, pd.DataFrame):
+            data = json.loads(value.to_json(orient="split", date_format="iso"))
+            kind = "table"
+        elif isinstance(value, pd.Series):
+            data = json.loads(value.to_json(date_format="iso"))
+            kind = "json"
+        else:
+            data, kind = value, "json"
+        payload = json.dumps({"kind": kind, "description": str(description)[:500], "data": data}, allow_nan=False)
+        size = len(payload.encode("utf-8"))
+        if size > MAX_RESULT_BYTES or sum(sizes.values()) - sizes.get(id, 0) + size > MAX_TOTAL_RESULT_BYTES:
+            raise ValueError("saved results exceed the JSON size limit")
+        destination.mkdir(parents=True, exist_ok=True)
+        (destination / f"{id}.json").write_text(payload, encoding="utf-8")
+        sizes[id] = size
+
+    return save_result
 
 
 def _make_save_chart():
@@ -63,6 +95,8 @@ def main() -> int:
         "dataframes": dataframes,
         "df": df,
         "save_chart": _make_save_chart(),
+        "save_result": _make_save_result(),
+        "results": json.loads((DATA_DIR / "results.json").read_text()) if (DATA_DIR / "results.json").exists() else {},
     }
     try:
         exec(compile(code, "<agent_code>", "exec"), globals_dict)

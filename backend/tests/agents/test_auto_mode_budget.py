@@ -1,6 +1,7 @@
 """Auto-mode context budgeting: one resolved mode drives every decision."""
 
 import uuid
+from dataclasses import replace
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
@@ -31,6 +32,7 @@ class _FakeChat:
 
     async def ainvoke(self, messages, **kwargs):
         self._captured["invocations"].append(list(messages))
+        self._captured["invoke_kwargs"].append(kwargs)
         return AIMessage(content="done")
 
 
@@ -40,7 +42,7 @@ async def _async_return(value):
 
 @pytest.fixture
 def captured(monkeypatch):
-    calls = {"chat_model_kwargs": [], "invocations": [], "mode_events": [], "bound_tools": []}
+    calls = {"chat_model_kwargs": [], "invocations": [], "mode_events": [], "bound_tools": [], "invoke_kwargs": []}
 
     def fake_get_chat_model(model, temperature=0.3, reasoning_effort=None):
         calls["chat_model_kwargs"].append(
@@ -185,7 +187,9 @@ async def test_explicit_deep_keeps_reflection(captured):
 async def test_long_history_summary_recomputes_budget(monkeypatch, captured):
     # A summary that arrives after the first trim must shrink the history
     # allowance instead of pushing the assembled prompt past the window.
-    summary = "S" * 8_000
+    # Keep total summary + fixed grounding overhead at the original stress
+    # level. The byte-counting fake deliberately treats each char as a token.
+    summary = "S" * (6_500 - len(graph_module.grounding_context({})))
     monkeypatch.setattr(
         graph_module,
         "maintain_history_summary",
@@ -212,19 +216,19 @@ async def test_long_history_summary_recomputes_budget(monkeypatch, captured):
     sent_tokens = sum(len(m.content or "") for m in sent)
     reserve = int(WINDOW * PROFILE_QUICK.response_reserve_ratio)
 
-    # The recomputed budget fits what is actually left after the summary.
-    sys_tokens = len(sent[0].content)
-    expected_remaining = max(0, WINDOW - sys_tokens - reserve)
-    assert event["history_budget"] == min(
-        expected_remaining, int(WINDOW * PROFILE_QUICK.max_history_ratio)
-    ) or event["history_budget"] == min(400, expected_remaining)
-    assert sent_tokens + reserve <= WINDOW
+    # Tool definitions, wire framing and safety also consume the remaining
+    # allowance; the current question and summary both survive.
+    assert event["history_budget"] < min(
+        WINDOW - len(sent[0].content) - reserve, int(WINDOW * PROFILE_QUICK.max_history_ratio)
+    )
+    assert sent[-1].content == "latest question"
+    assert summary in sent[0].content
+    assert sent_tokens + reserve + 256 <= WINDOW
 
 
-async def test_overrun_keeps_only_last_user_message(monkeypatch, captured):
-    # When system + reserve alone exceed the window the node must not
-    # silently overshoot: history drops to the last user message and the
-    # overrun is recorded in the trace event.
+async def test_overrun_stops_before_a_provider_call(monkeypatch, captured):
+    # A summary/system prompt that leaves no room for the current question
+    # must produce a controlled failure instead of an oversized model call.
     monkeypatch.setattr(
         graph_module,
         "resolve_runtime_context_window",
@@ -238,7 +242,7 @@ async def test_overrun_keeps_only_last_user_message(monkeypatch, captured):
     history = [HumanMessage(content="old " + "q" * 300), AIMessage(content="a" * 300)]
     history.append(HumanMessage(content="latest question"))
 
-    await _run(
+    result = await _run(
         captured,
         "latest question",
         mode="quick",
@@ -247,11 +251,11 @@ async def test_overrun_keeps_only_last_user_message(monkeypatch, captured):
     )
 
     event = captured["mode_events"][0]
-    sent = captured["invocations"][0]
     assert event["context_overrun"] is True
     assert event["history_budget"] == 0
-    assert len(sent) == 2
-    assert sent[-1].content == "latest question"
+    assert captured["invocations"] == []
+    assert "exceed" in result["_context_error"]
+    assert _route_from_agent(result) == "turn_end"
 
 
 async def test_search_history_bound_only_when_turns_fold(captured):
@@ -271,6 +275,26 @@ async def test_search_history_not_bound_without_folding(captured):
 
     for bound in captured["bound_tools"]:
         assert "search_history" not in bound
+
+
+async def test_upload_disabled_agent_keeps_project_instructions_but_receives_no_file_context(monkeypatch, captured):
+    from unittest.mock import AsyncMock
+
+    inspect = AsyncMock()
+    monkeypatch.setattr(graph_module, "run_schema_inspect", inspect)
+    node = make_agent_node(
+        _spec(), registry={}, agent_type="data_analysis",
+        settings_map={"test-agent": {"allow_uploads": False}},
+    )
+    await node(_state("describe the project", "quick",
+        project_context="Approved project instructions",
+        project_file_context="PRIVATE FILE CONTENT",
+        pending_attachments=[{"filename": "private.csv"}],
+    ))
+    inspect.assert_not_awaited()
+    sent = captured["invocations"][0][0].content
+    assert "Approved project instructions" in sent
+    assert "PRIVATE FILE CONTENT" not in sent
 
 
 async def test_retrieval_budget_scales_with_top_k(monkeypatch):
@@ -315,12 +339,13 @@ async def test_search_history_returns_matching_persisted_messages(
         await session.commit()
         convo_id = convo.id
 
-    node = graph_module.make_tools_node(agent_settings={})
+    node = graph_module.make_tools_node(agent_settings={"hr": {}})
     state = {
         "messages": [
             AIMessage(content="", tool_calls=[{"id": "c1", "name": "search_history", "args": {"query": "wifi"}}])
         ],
         "current_agent": "hr",
+        "_history_recall_enabled": True,
         "conversation_id": str(convo_id),
     }
     result = await node(state)
@@ -342,14 +367,78 @@ async def test_search_history_no_match(session_factory, create_test_user):
         await session.commit()
         convo_id = convo.id
 
-    node = graph_module.make_tools_node(agent_settings={})
+    node = graph_module.make_tools_node(agent_settings={"hr": {}})
     state = {
         "messages": [
             AIMessage(content="", tool_calls=[{"id": "c1", "name": "search_history", "args": {"query": "zebra"}}])
         ],
         "current_agent": "hr",
+        "_history_recall_enabled": True,
         "conversation_id": str(convo_id),
     }
     result = await node(state)
 
     assert "No earlier messages matched" in result["messages"][0].content
+
+
+async def test_mode_selection_uses_clean_request_not_reference_text(captured):
+    result = await _run(captured, "deep analysis architecture debug " * 100,
+                        user_request="hi")
+    assert result["effective_mode"] == "quick"
+    assert captured["invoke_kwargs"][0] == {"max_completion_tokens": 1000}
+
+
+async def test_large_tool_schema_stops_before_provider_call(captured):
+    spec = _spec()
+    spec = replace(spec, tools=["web_search"])
+    node = make_agent_node(spec, registry={}, settings_map={spec.slug: {
+        "tool_definitions": {"web_search": {"description": "s" * WINDOW * 2}},
+    }})
+    result = await node(_state("hi", "quick"))
+    assert result["_context_error"]
+    assert captured["invocations"] == []
+
+
+async def test_file_tools_require_manifest_and_upload_permission(captured):
+    manifest = [{"id": str(uuid.uuid4()), "filename": "policy.pdf", "status": "ready"}]
+    enabled = make_agent_node(_spec(), registry={})
+    result = await enabled(_state("hi", "quick", file_manifest=manifest))
+    assert result["_file_tools_enabled"] is True
+    assert {"search_files", "read_file_section"}.issubset(captured["bound_tools"][-1])
+    captured["bound_tools"].clear()
+    disabled = make_agent_node(_spec(), registry={}, settings_map={"test-agent": {"allow_uploads": False}})
+    result = await disabled(_state("hi", "quick", file_manifest=manifest))
+    assert result["_file_tools_enabled"] is False
+    assert "policy.pdf" not in captured["invocations"][-1][0].content
+    assert all("read_file_section" not in tools for tools in captured["bound_tools"])
+
+
+async def test_output_truncation_is_explicit_instead_of_appearing_complete(captured, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr(_FakeChat, "ainvoke", AsyncMock(return_value=AIMessage(
+        content="Incomplete report", response_metadata={"finish_reason": "length"},
+    )))
+    result = await _run(captured, "hi", mode="quick")
+    assert "Partial answer" in result["response_text"]
+    assert "output limit" in result["response_text"]
+
+
+@pytest.mark.parametrize("uploads_allowed", [True, False])
+async def test_research_file_scope_uses_clean_request_and_preserves_upload_policy(captured, monkeypatch, uploads_allowed):
+    from app.domains.agents.specialties import deep_research
+
+    calls = []
+
+    async def fake_research(**kwargs):
+        calls.append(kwargs)
+        yield {"type": "report", "content": "report"}
+
+    monkeypatch.setattr(deep_research, "run_deep_research", fake_research)
+    node = make_agent_node(_spec(), registry={}, agent_type="deep_research", settings_map={
+        "test-agent": {"allow_uploads": uploads_allowed},
+    })
+    manifest = [{"id": str(uuid.uuid4()), "filename": "source.pdf"}]
+    await node(_state("old reference data", "quick", user_request="Compare findings", file_manifest=manifest))
+    assert calls[0]["user_message"] == "Compare findings"
+    assert bool(calls[0]["config"].file_scope) is uploads_allowed

@@ -260,8 +260,11 @@ async def test_research_planning_receives_scoped_background(monkeypatch, resume)
     graph = SimpleNamespace(astream_events=events, aget_state=AsyncMock(return_value=SimpleNamespace(values={})))
     monkeypatch.setattr(research, "build_deep_research_graph", lambda *args, **kwargs: graph)
     monkeypatch.setattr(research, "_stream_final_report", report)
-    structured = SimpleNamespace(ainvoke=AsyncMock(return_value=SimpleNamespace(need_clarification=False, verification="Proceed")))
-    model = SimpleNamespace(with_structured_output=lambda *args: structured)
+    structured = SimpleNamespace(ainvoke=AsyncMock(return_value={
+        "raw": AIMessage(content="{}"), "parsing_error": None,
+        "parsed": SimpleNamespace(need_clarification=False, verification="Proceed"),
+    }))
+    model = SimpleNamespace(with_structured_output=lambda *args, **kwargs: structured)
     monkeypatch.setattr(research, "get_chat_model", lambda *args, **kwargs: model)
     result = [event async for event in research.run_deep_research(
         "Research deployment options", research.DeepResearchConfig(), "research-guidance",

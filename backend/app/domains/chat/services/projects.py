@@ -247,6 +247,7 @@ async def build_project_context(db, conversation, query: str) -> ProjectTurnCont
                     ChatAttachment.s3_bucket,
                     ChatAttachment.s3_key,
                     ChatAttachment.extraction_status,
+                    ChatAttachment.file_size,
                     func.substr(ChatAttachment.extracted_text, 1, 20000).label("extracted_text"),
                 )
                 .where(

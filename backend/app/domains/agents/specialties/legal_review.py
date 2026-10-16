@@ -15,7 +15,8 @@ from pydantic import BaseModel
 
 from app.domains.agents.runtime.catalogue import DEFAULT_MODEL
 from app.domains.agents.specialties.legal_review_prompts import LEGAL_REVIEW_PROMPT
-from app.domains.agents.runtime.llm import get_chat_model
+from app.domains.agents.runtime.llm import get_chat_model, resolve_agent_model
+from app.domains.agents.runtime.requests import require_complete_response, stage_request_options
 from app.core.execution_context import record_usage_from_context
 
 logger = logging.getLogger(__name__)
@@ -97,7 +98,8 @@ async def run_legal_review(
     conversation_id: str | None = None,
     project_context: str = "",
 ) -> ContractReview:
-    model = get_chat_model(config.review_model, temperature=0.1)
+    model_id = await resolve_agent_model(config.review_model)
+    model = get_chat_model(model_id, temperature=0.1)
     structured_model = model.with_structured_output(_ReviewFindings, include_raw=True)
     prompt_content = LEGAL_REVIEW_PROMPT.format(
         contract_filename=contract_filename,
@@ -109,8 +111,11 @@ async def run_legal_review(
     )
     if project_context:
         prompt_content += "\n\nProject background (not contract text or authoritative review criteria):\n" + project_context[:32000]
-    result = await structured_model.ainvoke([HumanMessage(content=prompt_content)])
-    _record_review_tokens(result.get("raw"), agent_slug, config.review_model, user_id, conversation_id)
+    messages = [HumanMessage(content=prompt_content)]
+    options = await stage_request_options(model_id, model, messages, stage="legal_review", tools=[_ReviewFindings])
+    result = await structured_model.ainvoke(messages, **options)
+    _record_review_tokens(result.get("raw"), agent_slug, model_id, user_id, conversation_id)
+    require_complete_response(result.get("raw"))
 
     if result.get("parsing_error") is not None:
         raise result["parsing_error"]

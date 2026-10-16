@@ -16,6 +16,7 @@ import logging
 import re
 import sys
 from typing import Annotated
+from dataclasses import dataclass, field
 
 import httpx
 from langchain_core.tools import tool
@@ -53,11 +54,23 @@ def _missing_imports(code: str) -> list[str]:
     return sorted(missing)
 
 
-async def run_execute_code(code: str, dataframe_refs: list[dict]) -> tuple[str, dict]:
+@dataclass(frozen=True)
+class AnalysisOutput:
+    text: str
+    charts: dict
+    results: dict = field(default_factory=dict)
+
+    def __iter__(self):
+        # Preserve the public text/charts unpacking contract for callers.
+        yield self.text
+        yield self.charts
+
+
+async def run_execute_code(code: str, dataframe_refs: list[dict], *, saved_results: dict | None = None) -> AnalysisOutput:
     """Returns (text_result, charts). text_result is the code's stdout, or
     a Python traceback/clean error message if it failed."""
     if _MULTI_PANEL_CHART_CODE.search(code):
-        return (
+        return AnalysisOutput(
             "Execution rejected: charts in chat must be separate figures. "
             "Create one Plotly figure and one save_chart call for each requested chart; "
             "do not use subplots or facets.",
@@ -65,7 +78,7 @@ async def run_execute_code(code: str, dataframe_refs: list[dict]) -> tuple[str, 
         )
     missing = _missing_imports(code)
     if missing:
-        return (
+        return AnalysisOutput(
             f"Execution rejected: the sandbox has no module named "
             f"{', '.join(repr(m) for m in missing)}. Installed packages: "
             f"{', '.join(sorted(_SANDBOX_PACKAGES))}, plus the Python standard "
@@ -73,18 +86,19 @@ async def run_execute_code(code: str, dataframe_refs: list[dict]) -> tuple[str, 
             {},
         )
     try:
-        result = await call_sandbox(code=code, dataframe_refs=dataframe_refs)
+        kwargs = {"saved_results": saved_results} if saved_results else {}
+        result = await call_sandbox(code=code, dataframe_refs=dataframe_refs, **kwargs)
     except httpx.HTTPError:
         logger.exception("sandbox-runner unreachable during execute_code")
-        return "Execution failed: the analysis environment is unavailable right now. Try again shortly.", {}
+        return AnalysisOutput("Execution failed: the analysis environment is unavailable right now. Try again shortly.", {})
 
     charts = result.get("charts") or {}
     if result.get("truncated") and any(result["truncated"].values()):
         truncated_names = [n for n, v in result["truncated"].items() if v]
         logger.info("Dataset truncated at row ceiling for: %s", truncated_names)
     if result.get("error"):
-        return f"Execution failed:\n{result['error']}", charts
-    return result.get("stdout") or "(no output)", charts
+        return AnalysisOutput(f"Execution failed:\n{result['error']}", charts)
+    return AnalysisOutput(result.get("stdout") or "(no output)", charts, result.get("results") or {})
 
 
 @tool
@@ -97,6 +111,7 @@ async def execute_code(
         "live while the code runs, so never put code, variable, or column names in it.",
     ],
     dataframe_refs: Annotated[list[dict], "Injected by the tools node, not the LLM"] = [],
+    result_ids: Annotated[list[str], "Optional saved result IDs from the current conversation to load into results[id]"] = [],
 ) -> str:
     """
     Run Python code against the uploaded spreadsheet data in an isolated
@@ -121,8 +136,26 @@ async def execute_code(
     in the output, so split a larger dashboard across several calls. Keep
     chart saves at the end of the code, after the printed analysis.
 
+    Each call starts fresh. Save reusable metrics or small tables with
+    save_result(value, id="sales_metrics", description="Calculation basis").
+    value must be JSON-compatible, a pandas DataFrame or Series. A call may
+    save 10 results, at most 128 KiB each and 512 KiB total. The tool returns
+    stable result IDs. To reuse one, pass its ID in result_ids and access
+    results["result_ID"] (a table has columns/index/data). These are historical
+    computations, not automatically verified facts; check the calculation basis.
+    Table data reloads as JSON: reconstruct the DataFrame and parse dates or
+    other types explicitly rather than assuming Python dtypes were preserved.
+
     Returns the code's stdout, or a Python traceback if it raised -- read
     the traceback and retry with corrected code if it failed.
     """
+    if result_ids:
+        return "Saved results require an authorized conversation execution context."
     text, _charts = await run_execute_code(code, dataframe_refs)
     return text
+
+
+@tool
+async def read_analysis_result(result_id: str, section: str = "data", start_char: int = 0, max_chars: int = 8000) -> dict:
+    """Read saved computation data or code by stable result ID from this conversation. Returns bounded sections and file-version provenance; historical results are not automatically verified facts."""
+    return {"error": "This tool requires an authorized conversation result context."}

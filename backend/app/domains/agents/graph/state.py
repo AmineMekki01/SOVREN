@@ -12,6 +12,12 @@ class SourceInfo(TypedDict):
 
 class AgentState(TypedDict):
     messages: Annotated[list[AnyMessage], add_messages]
+    user_request: str | None
+    file_manifest: list[dict] | None
+    _file_tools_enabled: bool | None
+    _analysis_results_enabled: bool | None
+    analysis_results: dict[str, dict] | None
+    new_analysis_results: dict[str, dict] | None
     current_agent: str
     routing_agent: str | None
     routing_entry_agent: str | None
@@ -53,5 +59,7 @@ class AgentState(TypedDict):
     _analysis_completion_attempts: int | None
     _analysis_needs_completion: bool | None
     _mode_resolution_logged: bool | None
+    _history_recall_enabled: bool | None
+    _context_error: str | None
     pending_contract_review: dict | None
     contract_review: dict | None

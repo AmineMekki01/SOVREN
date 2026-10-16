@@ -154,7 +154,7 @@ async def test_tools_node_web_search_logs_counts_not_content(monkeypatch, caplog
     }))
     monkeypatch.setitem(tool_registry_module.TOOL_REGISTRY, "web_search", fake_tool)
 
-    node = graph_module.make_tools_node(agent_settings={"general": {}})
+    node = graph_module.make_tools_node(agent_settings={"general": {"selected_tools": ["web_search"]}})
     state = {
         "messages": [_ai_message_calling("web_search", {"query": PROMPT_CANARY})],
         "current_agent": "general",

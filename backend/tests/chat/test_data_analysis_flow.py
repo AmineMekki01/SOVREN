@@ -287,6 +287,7 @@ async def test_prompt_names_the_exact_dataframe_keys(
     and prevents an untrusted filename from becoming a filesystem key.
     """
     import uuid as _uuid
+    from datetime import UTC, datetime, timedelta
 
     from sqlalchemy import select as _select
 
@@ -298,11 +299,12 @@ async def test_prompt_names_the_exact_dataframe_keys(
         owner_id = (await session.scalars(
             _select(Conversation.user_id).where(Conversation.id == _uuid.UUID(convo["id"]))
         )).one()
-        for fname in ("customers.csv", "orders.csv"):
+        for index, fname in enumerate(("customers.csv", "orders.csv")):
             session.add(ChatAttachment(
                 id=_uuid.uuid4(), conversation_id=_uuid.UUID(convo["id"]), user_id=owner_id,
                 filename=fname, mime_type="text/csv",
                 s3_bucket="uploads", s3_key=f"tenant/{fname}",
+                created_at=datetime.now(UTC) + timedelta(seconds=index),
             ))
         await session.commit()
 

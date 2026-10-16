@@ -46,7 +46,7 @@ async def test_multiple_tool_calls_in_one_turn_run_concurrently(monkeypatch):
     monkeypatch.setattr(graph_module, "_retrieve_and_format", slow_retrieve)
     monkeypatch.setitem(tool_registry_module.TOOL_REGISTRY, "web_search", fake_web_search)
 
-    node = graph_module.make_tools_node(agent_settings={"general": {"connected_sources": ["src1"]}})
+    node = graph_module.make_tools_node(agent_settings={"general": {"selected_tools": ["web_search"], "connected_sources": ["src1"]}})
     state = {
         "messages": [_ai_message_calling_two(("retrieve", {"query": "x"}), ("web_search", {"query": "y"}))],
         "current_agent": "general",
@@ -79,7 +79,7 @@ async def test_result_order_matches_tool_call_order_even_when_calls_complete_out
     monkeypatch.setattr(graph_module, "_retrieve_and_format", slow_retrieve)
     monkeypatch.setitem(tool_registry_module.TOOL_REGISTRY, "web_search", fake_web_search)
 
-    node = graph_module.make_tools_node(agent_settings={"general": {"connected_sources": ["src1"]}})
+    node = graph_module.make_tools_node(agent_settings={"general": {"selected_tools": ["web_search"], "connected_sources": ["src1"]}})
     state = {
         "messages": [_ai_message_calling_two(("retrieve", {"query": "x"}), ("web_search", {"query": "y"}))],
         "current_agent": "general",
@@ -110,7 +110,7 @@ async def test_one_failing_tool_call_does_not_prevent_the_others_result(monkeypa
     monkeypatch.setattr(graph_module, "_retrieve_and_format", boom)
     monkeypatch.setitem(tool_registry_module.TOOL_REGISTRY, "web_search", fake_web_search)
 
-    node = graph_module.make_tools_node(agent_settings={"general": {"connected_sources": ["src1"]}})
+    node = graph_module.make_tools_node(agent_settings={"general": {"selected_tools": ["web_search"], "connected_sources": ["src1"]}})
     state = {
         "messages": [_ai_message_calling_two(("retrieve", {"query": "x"}), ("web_search", {"query": "y"}))],
         "current_agent": "general",
@@ -137,7 +137,7 @@ async def test_web_search_branch_extracts_text_not_raw_json(monkeypatch):
     }))
     monkeypatch.setitem(tool_registry_module.TOOL_REGISTRY, "web_search", fake_tool)
 
-    node = graph_module.make_tools_node(agent_settings={"general": {}})
+    node = graph_module.make_tools_node(agent_settings={"general": {"selected_tools": ["web_search"]}})
     state = {
         "messages": [_ai_message_calling("web_search", {"query": "something"})],
         "current_agent": "general",
@@ -170,7 +170,7 @@ async def test_web_search_branch_flags_injection_without_altering_content(monkey
     mock_score = MagicMock()
     monkeypatch.setattr(graph_module, "score_injection_heuristic", mock_score)
 
-    node = graph_module.make_tools_node(agent_settings={"general": {}})
+    node = graph_module.make_tools_node(agent_settings={"general": {"selected_tools": ["web_search"]}})
     state = {
         "messages": [_ai_message_calling("web_search", {"query": "evil topic"})],
         "current_agent": "general",
@@ -197,7 +197,7 @@ async def test_web_search_branch_does_not_flag_clean_content(monkeypatch):
     mock_score = MagicMock()
     monkeypatch.setattr(graph_module, "score_injection_heuristic", mock_score)
 
-    node = graph_module.make_tools_node(agent_settings={"general": {}})
+    node = graph_module.make_tools_node(agent_settings={"general": {"selected_tools": ["web_search"]}})
     state = {
         "messages": [_ai_message_calling("web_search", {"query": "weather"})],
         "current_agent": "general",
@@ -223,7 +223,7 @@ async def test_retrieve_branch_flags_injection_without_altering_content(monkeypa
     mock_score = MagicMock()
     monkeypatch.setattr(graph_module, "score_injection_heuristic", mock_score)
 
-    node = graph_module.make_tools_node(agent_settings={"general": {"connected_sources": ["src1"]}})
+    node = graph_module.make_tools_node(agent_settings={"general": {"selected_tools": ["web_search"], "connected_sources": ["src1"]}})
 
     state = {
         "messages": [_ai_message_calling("retrieve", {"query": "poisoned doc"})],
@@ -269,7 +269,7 @@ async def test_retrieve_uses_configured_sources_not_model_arguments(monkeypatch)
 async def test_retrieve_with_missing_source_configuration_never_calls_rag(monkeypatch):
     fake_retrieve = AsyncMock()
     monkeypatch.setattr(graph_module, "_retrieve_and_format", fake_retrieve)
-    node = graph_module.make_tools_node(agent_settings={"hr": {"connected_sources": None}})
+    node = graph_module.make_tools_node(agent_settings={"hr": {"selected_tools": ["retrieve"], "connected_sources": None}})
 
     result = await node({
         "messages": [_ai_message_calling("retrieve", {"query": "anything"})],
@@ -401,7 +401,7 @@ async def test_unknown_tool_name_still_errors_when_not_in_the_workflow_lookup_ei
 
     result = await node(state)
 
-    assert result["messages"][0].content == "Error: unknown tool 'run_onboarding'"
+    assert result["messages"][0].content == "Error: tool 'run_onboarding' is not available to this agent."
 
 
 async def test_workflow_tool_lookup_is_scoped_per_agent():
@@ -468,7 +468,7 @@ async def test_a_turn_with_no_workflow_call_returns_an_empty_pending_workflow_ru
     fake_tool.ainvoke = AsyncMock(return_value='{"text": "ok", "sources": []}')
     monkeypatch.setitem(tool_registry_module.TOOL_REGISTRY, "web_search", fake_tool)
 
-    node = graph_module.make_tools_node(agent_settings={"general": {}})
+    node = graph_module.make_tools_node(agent_settings={"general": {"selected_tools": ["web_search"]}})
     state = {
         "messages": [_ai_message_calling("web_search", {"query": "x"})],
         "current_agent": "general",
@@ -606,7 +606,7 @@ async def test_each_builtin_tool_name_routes_to_its_own_handler(monkeypatch):
     monkeypatch.setitem(tool_registry_module.TOOL_REGISTRY, "get_jira_ticket", fake_jira_get)
     monkeypatch.setitem(tool_registry_module.TOOL_REGISTRY, "get_my_jira_tickets", fake_jira_mine)
 
-    node = graph_module.make_tools_node(agent_settings={"general": {"connected_sources": ["src1"]}})
+    node = graph_module.make_tools_node(agent_settings={"general": {"selected_tools": ["web_search", "get_jira_ticket", "get_my_jira_tickets"], "connected_sources": ["src1"]}})
 
     cases = [
         ("retrieve", {"query": "q"}, "RETRIEVED"),
@@ -634,7 +634,7 @@ async def test_tool_handler_lookup_aliases_a_renamed_tool_to_its_builtin(monkeyp
     monkeypatch.setitem(tool_registry_module.TOOL_REGISTRY, "web_search", fake_web)
 
     node = graph_module.make_tools_node(
-        agent_settings={"general": {}},
+        agent_settings={"general": {"selected_tools": ["company_search"]}},
         tool_handler_lookup={"general": {"company_search": "web_search"}},
     )
     out = await node({

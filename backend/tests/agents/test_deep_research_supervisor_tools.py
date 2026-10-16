@@ -100,7 +100,7 @@ async def test_compress_research_falls_back_to_raw_findings_on_empty_output(monk
     from app.domains.agents.specialties import deep_research
 
     class _EmptyModel:
-        async def ainvoke(self, _messages):
+        async def ainvoke(self, _messages, **kwargs):
             return AIMessage(content="")
 
     monkeypatch.setattr(deep_research, "get_chat_model", lambda *a, **k: _EmptyModel())
@@ -143,7 +143,7 @@ async def test_compress_research_records_tokens_under_the_agents_own_slug(monkey
     )
 
     class _FakeModel:
-        async def ainvoke(self, _messages):
+        async def ainvoke(self, _messages, **kwargs):
             msg = AIMessage(content="synthesized findings")
             msg.usage_metadata = {"input_tokens": 10, "output_tokens": 5}
             return msg
@@ -232,3 +232,34 @@ async def test_researcher_tools_records_each_billable_web_search_and_enforces_bu
     }]
     assert result.update["web_search_calls"] == 1
     assert "budget reached" in result.update["researcher_messages"][1].content
+
+
+@pytest.mark.asyncio
+async def test_research_sources_keep_existing_global_ranks_in_report(monkeypatch):
+    from app.domains.agents.specialties import deep_research
+
+    class Search:
+        name = "web_search"
+
+        async def ainvoke(self, args):
+            return json.dumps({"text": "New evidence [1]", "sources": [{"id": "web", "title": "Web", "rank": 1}]})
+
+    config = DeepResearchConfig(citation_registry={"file": 4})
+    monkeypatch.setattr(deep_research, "_get_research_tools", lambda config: [Search()])
+    result = await researcher_tools({"researcher_messages": [AIMessage(content="", tool_calls=[
+        {"name": "web_search", "args": {}, "id": "search"},
+    ])]}, config)
+    assert result.update["sources"][0]["rank"] == 5
+    assert "[5]" in result.update["researcher_messages"][0].content
+
+    prompts = []
+
+    class Model:
+        async def ainvoke(self, messages, **kwargs):
+            prompts.append(messages[0].content)
+            return AIMessage(content="Report [5]")
+
+    monkeypatch.setattr(deep_research, "get_chat_model", lambda *args, **kwargs: Model())
+    report = await deep_research.final_report_generation({"sources": result.update["sources"], "notes": []}, config)
+    assert "[5] Web" in prompts[0]
+    assert report["final_report"] == "Report [5]"
