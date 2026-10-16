@@ -15,7 +15,9 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from sqlalchemy import func, select, update
 
 from app.domains.agents.specialties.deep_research import DeepResearchConfig, run_deep_research
-from app.domains.agents.runtime.loader import AgentRuntime
+from app.domains.agents.runtime.loader import AgentRuntime, build_graph_config
+from app.domains.agents.services.live_access import require_live_access
+from app.domains.chat.services.file_context import conversation_files, file_manifest
 from app.domains.agents.services.visibility import agent_visible
 from app.domains.chat.services.projects import build_project_context
 from app.domains.chat.services.titles import ensure_conversation_title, start_title_generation
@@ -46,6 +48,21 @@ from app.domains.chat.services.credits import (
 )
 from app.models import AgentSettings, Conversation, Message
 from app.models.user import User
+
+async def _bind_research_access(db, user, agent_slug, conversation, dr_config, project_turn):
+    _, configs, _ = await build_graph_config(db)
+    cfg = configs[agent_slug]
+    files = list(await conversation_files(db, conversation)) + project_turn.attachments
+    scope = {
+        "user_id": str(user.id), "conversation_id": str(conversation.id),
+        "_project_scope": project_turn.project_id,
+        "file_manifest": file_manifest(files) if cfg.get("allow_uploads", True) else [],
+    }
+    dr_config.connected_sources = list(cfg.get("connected_sources") or [])
+    dr_config.retrieval_top_k = cfg.get("retrieval_top_k", 5)
+    dr_config.file_scope = scope if cfg.get("allow_uploads", True) else {}
+    dr_config.access_guard = lambda: require_live_access(scope, agent_slug, cfg)
+
 
 logger = logging.getLogger(__name__)
 
@@ -482,6 +499,7 @@ async def _handle_message(
 
             # Runtime settings reads must not hold a connection during research.
             project_turn = await build_project_context(db, conv, content)
+            await _bind_research_access(db, user, agent_slug, conv, dr_config, project_turn)
             await db.commit()
             async for event in run_deep_research(
                 user_message=content,
@@ -751,6 +769,7 @@ async def _handle_clarification_response(
             report_text = ""
             collected_sources: list[dict] = []
             project_turn = await build_project_context(db, conv, pending.original_message + "\n" + answer)
+            await _bind_research_access(db, user, agent_slug, conv, dr_config, project_turn)
             await db.commit()
             async for event in run_deep_research(
                 user_message=pending.original_message,

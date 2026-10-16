@@ -42,6 +42,7 @@ class AgentState(TypedDict):
     agent_message_id: str | None
     trace_id: str | None
     project_context: str | None
+    _project_scope: str | None
     project_file_context: str | None
     memory_context: str | None
     user_profile_context: str | None
@@ -56,6 +57,8 @@ class AgentState(TypedDict):
     pending_workflow_runs: list[dict] | None
     pending_new_question: dict | None
     _execute_code_calls: int | None
+    _answer_validation_attempts: int | None
+    _answer_needs_repair: bool | None
     _analysis_completion_attempts: int | None
     _analysis_needs_completion: bool | None
     _mode_resolution_logged: bool | None

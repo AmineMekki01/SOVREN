@@ -1,6 +1,7 @@
 """Shared request guard for specialist stages, including structured schemas."""
 
 from dataclasses import replace
+from inspect import iscoroutinefunction
 
 from app.core.errors import AppError, ErrorCode
 from app.domains.agents.graph.context import (
@@ -17,7 +18,7 @@ class _Counter:
 
     def get_num_tokens(self, text):
         counter = getattr(self.model, "get_num_tokens", None)
-        count = counter(text) if callable(counter) else None
+        count = counter(text) if callable(counter) and not iscoroutinefunction(counter) else None
         return count if isinstance(count, int) and count >= 0 else len(text.encode("utf-8"))
 
 
@@ -30,6 +31,11 @@ async def stage_request_options(model_id, model, messages, *, stage, tools=(), o
         else "deep"
     )
     window = await resolve_runtime_context_window(model_id)
+    practical_windows = {
+        "conversation_title": 8192, "query_expansion": 8192, "memory_merge_check": 8192, "memory_recall_detect": 8192,
+        "reflection": 32768, "memory_consistency_check": 32768, "memory_extraction": 32768,
+    }
+    window = min(window, practical_windows.get(stage, window))
     budget = RequestBudget.for_model(
         model_id, window, mode, "legal" if stage == "legal_review" else "standard"
     )

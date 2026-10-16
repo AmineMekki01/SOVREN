@@ -87,14 +87,15 @@ async def test_router_gets_profile_without_widening_allowed_agents(monkeypatch, 
 
 
 @pytest.mark.asyncio
-async def test_rewrite_includes_bounded_guidance(monkeypatch):
+async def test_rewrite_keeps_guidance_within_checked_request(monkeypatch):
     llm = MagicMock(ainvoke=AsyncMock(return_value=SimpleNamespace(content="deployment Python 3.12")))
     monkeypatch.setattr(builder, "get_chat_model", MagicMock(return_value=llm))
     await builder._expand_query("Help fix my deployment", model="mistral-small-2603", memory_context="Uses Python 3.12\n" + "x" * 5000)
     prompt = llm.ainvoke.call_args.args[0][0].content
     assert "Uses Python 3.12" in prompt
     assert "current request wins" in prompt
-    assert "x" * 2500 not in prompt
+    assert "x" * 5000 in prompt
+    assert 0 < llm.ainvoke.call_args.kwargs["max_tokens"] <= 2048
 
 
 @pytest.mark.asyncio

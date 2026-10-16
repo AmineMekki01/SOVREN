@@ -78,6 +78,7 @@ async def test_saved_charts_missing_from_model_text_are_appended_with_clear_head
 @pytest.fixture
 async def data_analysis_env(monkeypatch, session_factory):
     monkeypatch.setattr(chat_module, "tenant_scoped_session", session_factory)
+    monkeypatch.setattr("app.domains.chat.services.titles.generate_title", AsyncMock(return_value="Analysis test"))
 
     # First LLM turn emits a tool call for execute_code; second turn (after
     # the tool result comes back) emits the final answer referencing the chart.
@@ -559,7 +560,11 @@ async def test_long_routed_analysis_exceeds_default_graph_limit_and_finishes(
         "name": "execute_code", "id": f"round-{index}",
         "args": {"code": "print('verified results')", "task": "Compute analysis results"},
     }]) for index in range(18)] + [AIMessage(content="Verified full analysis: sales 1200. ![Revenue](chart:revenue)")]
-    monkeypatch.setattr(graph_module, "get_chat_model", lambda *args, **kwargs: ScriptedChatModel(responses=responses))
+    def model(*args, **kwargs):
+        if kwargs.get("temperature") == 0.1:
+            return ScriptedChatModel(responses=[AIMessage(content="SATISFACTORY")])
+        return ScriptedChatModel(responses=responses)
+    monkeypatch.setattr(graph_module, "get_chat_model", model)
     graph = graph_module.build_graph(MemorySaver() if checkpointed else None, agent_registry=registry, agent_settings={})
     seed_runtime(fastapi_app.state.runtime, registry, graph)
     convo = (await client.post("/api/conversations", headers=auth_headers)).json()

@@ -12,6 +12,10 @@ async def main():
         async with engine.begin() as connection:
             await connection.execute(text(
                 "ALTER TABLE conversations ADD COLUMN IF NOT EXISTS "
+                "history_summary_partial_chars INTEGER NOT NULL DEFAULT 0"
+            ))
+            await connection.execute(text(
+                "ALTER TABLE conversations ADD COLUMN IF NOT EXISTS "
                 "history_summary_source_hash VARCHAR(64)"
             ))
             await connection.execute(text(

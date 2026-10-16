@@ -68,3 +68,14 @@ async def test_probe_stops_before_provider_when_reservation_is_exhausted(tmp_pat
     assert len(report["cases"]) == 1
     assert report["passed"] == 0
     assert "synthetic-not-a-key" not in output.read_text()
+
+
+def test_new_heldout_evidence_is_independent_of_expected_answers():
+    from copy import deepcopy
+
+    for case in probe.heldout_cases():
+        original = probe.fixtures(case)
+        poisoned_grader = deepcopy(case)
+        poisoned_grader['expected'] = {'profit': 999999, 'source_id': 'invented'}
+        assert probe.fixtures(poisoned_grader) == original
+    assert {c['id'] for c in probe.heldout_cases()}.isdisjoint(probe.CASE_IDS)

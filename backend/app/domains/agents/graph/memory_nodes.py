@@ -16,6 +16,7 @@ from langchain_core.messages import SystemMessage
 from app.domains.agents.background import spawn_background
 from app.domains.agents.graph.content import as_text, strip_json_fence
 from app.domains.agents.runtime.llm import get_chat_model, resolve_internal_model
+from app.domains.agents.runtime.requests import require_complete_response, stage_request_options
 from app.domains.agents.graph.state import AgentState
 from app.core.execution_context import record_usage_from_context
 
@@ -314,8 +315,8 @@ async def _check_response_consistency(
         "You are a consistency checker for an AI assistant. Below is what the assistant "
         "knows/remembers about this user, and a draft reply it is about to send.\n\n"
         f"{known}\n\n"
-        f"User's latest message: {user_msg[:500]}\n"
-        f"Draft reply: {draft_response[:1000]}\n\n"
+        f"User's latest message: {user_msg}\n"
+        f"Draft reply: {draft_response}\n\n"
         "Does the draft reply CLEARLY contradict a remembered fact/preference (wrong name, "
         "ignoring a stated preference, contradicting something the user was told before), or "
         "break a prior commitment? Only flag concrete, unambiguous contradictions - never "
@@ -328,8 +329,13 @@ async def _check_response_consistency(
     try:
         internal_model = await resolve_internal_model()
         llm = get_chat_model(internal_model, temperature=0.0)
-        response = await llm.ainvoke([SystemMessage(content=prompt)])
+        messages = [SystemMessage(content=prompt)]
+        options = await stage_request_options(
+            internal_model, llm, messages, stage="memory_consistency_check", output_limit=2048,
+        )
+        response = await llm.ainvoke(messages, **options)
         record_usage_from_context(response, internal_model, operation="memory_consistency_check")
+        require_complete_response(response)
         text = as_text(getattr(response, "content", response)).strip()
         parsed = json.loads(strip_json_fence(text))
         return bool(parsed.get("conflict")), str(parsed.get("reason", ""))

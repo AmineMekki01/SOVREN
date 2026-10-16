@@ -211,7 +211,8 @@ async def test_llm_failure_keeps_the_previous_summary(a_conversation, session_fa
     all_msgs = _messages(10)
     summary = await maintain_history_summary(a_conversation, all_msgs, all_msgs[-4:])
 
-    assert summary == "existing good summary"
+    assert summary.endswith("existing good summary")
+    assert "Partial historical coverage" in summary
 
 
 @pytest.mark.asyncio
@@ -436,3 +437,112 @@ async def test_oversized_periodic_rebuild_continues_with_valid_delta(
         assert convo.history_summary_fold_count == FULL_REBUILD_EVERY
         assert convo.history_summary_message_count == 16
         assert convo.history_summary_source_hash == source_hash(messages[:16])
+
+
+async def test_large_first_summary_resumes_single_message_without_skipping_tail(
+    a_conversation, session_factory, monkeypatch,
+):
+    import json
+    from app.domains.agents.graph.context import HistoryBudgetError
+    from app.models import Conversation
+
+    monkeypatch.setattr(history_summary, "SUMMARY_CHUNK_BYTES", 128)
+    monkeypatch.setattr(history_summary, "SUMMARY_MAX_CHUNKS", 2)
+    message = HumanMessage(content="📊 report " * 100 + " END_DECISION: keep reported prices")
+    messages = [message, HumanMessage(content="current request")]
+    fragments, calls = [], 0
+
+    async def summarize(prompt, body):
+        nonlocal calls
+        if not body.startswith('{"existing_summary":'):
+            raise HistoryBudgetError("Full prefix too large")
+        calls += 1
+        data = json.loads(body)
+        fragments.append(data["transcript_fragment"])
+        return "summary of processed fragments"
+
+    monkeypatch.setattr(history_summary, "_summarize", summarize)
+    result = await maintain_history_summary(a_conversation, messages, messages[-1:])
+    assert calls == 2 and "Partial historical coverage" in result
+    async with session_factory() as session:
+        convo = await session.get(Conversation, a_conversation)
+        assert convo.history_summary_message_count == 0
+        assert convo.history_summary_partial_chars > 0
+    for _ in range(30):
+        before = calls
+        result = await maintain_history_summary(a_conversation, messages, messages[-1:])
+        assert calls - before <= 2
+        if "Partial historical coverage" not in result:
+            break
+    else:
+        pytest.fail("Summary cursor never reached the end")
+    assert "".join(fragments) == history_summary._format([message])
+    assert "END_DECISION" in fragments[-1]
+    before = calls
+    assert await maintain_history_summary(a_conversation, messages, messages[-1:]) == result
+    assert calls == before
+    async with session_factory() as session:
+        convo = await session.get(Conversation, a_conversation)
+        assert convo.history_summary_partial_chars == 0
+        assert convo.history_summary_message_count == 1
+        assert convo.history_summary_source_hash == source_hash([message])
+
+
+async def test_edit_beyond_partial_cursor_invalidates_saved_progress(
+    a_conversation, session_factory, monkeypatch,
+):
+    from app.models import Conversation
+
+    messages = [HumanMessage(content="x" * 500 + "old decision"), HumanMessage(content="current")]
+    async with session_factory() as session:
+        convo = await session.get(Conversation, a_conversation)
+        convo.history_summary = "old partial interpretation"
+        convo.history_summary_message_count = 0
+        convo.history_summary_partial_chars = 100
+        convo.history_summary_source_hash = history_summary._cursor_hash(messages, 0, 100)
+        await session.commit()
+    messages[0] = HumanMessage(content="x" * 500 + "NEW DECISION")
+    prompts = []
+
+    async def summarize(prompt, body):
+        prompts.append(body)
+        return "new summary"
+
+    monkeypatch.setattr(history_summary, "_summarize", summarize)
+    assert await maintain_history_summary(a_conversation, messages, messages[-1:]) == "new summary"
+    assert "NEW DECISION" in prompts[0] and "old partial interpretation" not in prompts[0]
+
+
+async def test_invalidation_clears_partial_cursor(a_conversation, session_factory):
+    from app.models import Conversation
+
+    async with session_factory() as session:
+        convo = await session.get(Conversation, a_conversation)
+        convo.history_summary_partial_chars = 100
+        await session.flush()
+        await invalidate_history_summary(session, a_conversation)
+        await session.commit()
+        assert convo.history_summary_partial_chars == 0
+
+
+async def test_summary_allowance_is_shared_by_all_nodes_in_one_turn(
+    a_conversation, monkeypatch,
+):
+    from unittest.mock import AsyncMock
+    from app.core.execution_context import ExecutionContext, set_execution_context, reset_execution_context
+
+    model = SummaryModel()
+    model.ainvoke = AsyncMock(return_value=AIMessage(content='partial summary'))
+    monkeypatch.setattr(history_summary, 'get_chat_model', lambda *a, **kw: model)
+    messages = [HumanMessage(content='x' * 150_000), HumanMessage(content='current')]
+    ctx = ExecutionContext()
+    token = set_execution_context(ctx)
+    try:
+        first = await maintain_history_summary(a_conversation, messages, messages[-1:])
+        second = await maintain_history_summary(a_conversation, messages, messages[-1:])
+        assert 'Partial historical coverage' in first
+        assert second == first
+        assert model.ainvoke.await_count == history_summary.SUMMARY_MAX_CHUNKS
+        assert ctx.budget.used['history_summary_calls'] == history_summary.SUMMARY_MAX_CHUNKS
+    finally:
+        reset_execution_context(token)

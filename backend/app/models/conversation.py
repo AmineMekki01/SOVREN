@@ -49,6 +49,9 @@ class Conversation(Base):
         Integer(), nullable=False, server_default="0"
     )
     history_summary_source_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    history_summary_partial_chars: Mapped[int] = mapped_column(
+        Integer(), nullable=False, server_default="0"
+    )
     history_summary_revision: Mapped[int] = mapped_column(
         Integer(), nullable=False, server_default="0"
     )

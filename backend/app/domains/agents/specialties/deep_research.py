@@ -112,6 +112,7 @@ class DeepResearchConfig:
     citation_registry: dict = field(default_factory=dict)
     # Runtime-only grant. Never loaded from an agent's saved JSON configuration.
     file_scope: dict = field(default_factory=dict, repr=False)
+    access_guard: Any = field(default=None, repr=False, compare=False)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> "DeepResearchConfig":
@@ -310,6 +311,8 @@ async def clarify_with_user(state: ResearchState, dr_config: DeepResearchConfig)
         capabilities="Use the configured research tools to resolve questions where possible.",
     )
     request = [HumanMessage(content=prompt_content)]
+    if dr_config.access_guard:
+        await dr_config.access_guard()
     options = await stage_request_options(model_id, model, request, stage="clarification", tools=[ClarifyWithUser])
     result = await clarification_model.ainvoke(request, **options)
     _dr_record_tokens(result.get("raw"), model_id)
@@ -346,6 +349,8 @@ async def write_research_brief(state: ResearchState, dr_config: DeepResearchConf
         date=_get_today_str(),
     )
     request = [HumanMessage(content=prompt_content)]
+    if dr_config.access_guard:
+        await dr_config.access_guard()
     options = await stage_request_options(model_id, model, request, stage="brief", tools=[ResearchQuestion])
     result = await research_model.ainvoke(request, **options)
     _dr_record_tokens(result.get("raw"), model_id)
@@ -399,6 +404,8 @@ async def supervisor(state: SupervisorState, dr_config: DeepResearchConfig) -> C
     research_model = model.bind_tools(lead_researcher_tools)
 
     supervisor_messages = state.get("supervisor_messages", [])
+    if dr_config.access_guard:
+        await dr_config.access_guard()
     options = await stage_request_options(model_id, model, supervisor_messages, stage="supervisor", tools=lead_researcher_tools)
     response = await research_model.ainvoke(supervisor_messages, **options)
     _dr_record_tokens(response, model_id)
@@ -415,6 +422,8 @@ async def supervisor(state: SupervisorState, dr_config: DeepResearchConfig) -> C
 
 async def supervisor_tools(state: SupervisorState, dr_config: DeepResearchConfig) -> Command:
     """Execute supervisor tool calls - research delegation, completion, reflection."""
+    if dr_config.access_guard:
+        await dr_config.access_guard()
     supervisor_messages = state.get("supervisor_messages", [])
     research_iterations = state.get("research_iterations", 0)
     most_recent = supervisor_messages[-1]
@@ -569,6 +578,8 @@ async def researcher(state: ResearcherState, dr_config: DeepResearchConfig) -> C
         date=_get_today_str(),
     )
     messages = [SystemMessage(content=system_prompt)] + researcher_messages
+    if dr_config.access_guard:
+        await dr_config.access_guard()
     options = await stage_request_options(model_id, model, messages, stage="researcher", tools=tools)
     response = await research_model.ainvoke(messages, **options)
     _dr_record_tokens(response, model_id)
@@ -585,6 +596,8 @@ async def researcher(state: ResearcherState, dr_config: DeepResearchConfig) -> C
 
 async def researcher_tools(state: ResearcherState, dr_config: DeepResearchConfig) -> Command:
     """Execute researcher tool calls - search tools and think_tool."""
+    if dr_config.access_guard:
+        await dr_config.access_guard()
     researcher_messages = state.get("researcher_messages", [])
     most_recent = researcher_messages[-1]
     tool_calls = getattr(most_recent, "tool_calls", [])
@@ -697,6 +710,8 @@ async def compress_research(state: ResearcherState, dr_config: DeepResearchConfi
     messages = [SystemMessage(content=compression_prompt)] + researcher_messages
 
     try:
+        if dr_config.access_guard:
+            await dr_config.access_guard()
         options = await stage_request_options(model_id, model, messages, stage="compression")
         response = await model.ainvoke(messages, **options)
         _dr_record_tokens(response, model_id)
@@ -764,6 +779,8 @@ async def final_report_generation(state: ResearchState, dr_config: DeepResearchC
 
     try:
         request = [HumanMessage(content=prompt)]
+        if dr_config.access_guard:
+            await dr_config.access_guard()
         options = await stage_request_options(model_id, model, request, stage="report")
         response = await model.ainvoke(request, **options)
         _dr_record_tokens(response, model_id)
@@ -841,6 +858,8 @@ async def _stream_final_report(state: dict, config: DeepResearchConfig) -> Async
     try:
         full_response = None
         request = [HumanMessage(content=prompt)]
+        if config.access_guard:
+            await config.access_guard()
         options = await stage_request_options(model_id, model, request, stage="report")
         async for chunk in model.astream(request, **options):
             full_response = chunk if full_response is None else full_response + chunk
@@ -970,6 +989,8 @@ async def run_deep_research(
                 capabilities=capabilities,
             )
             request = [HumanMessage(content=prompt_content)]
+            if config.access_guard:
+                await config.access_guard()
             options = await stage_request_options(model_id, model, request, stage="clarification", tools=[ClarifyWithUser])
             result = await clarification_model.ainvoke(request, **options)
             _dr_record_tokens(result.get("raw"), model_id)

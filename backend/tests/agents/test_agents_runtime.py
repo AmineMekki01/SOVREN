@@ -169,7 +169,8 @@ async def test_normalize_sources_batches_slug_lookup_in_a_single_query(session_f
 
     assert call_count == 1
     assert result is not None
-    assert set(result) == {str(ks1.id), str(ks2.id), real_uuid}
+    assert set(result) == {str(ks1.id), str(ks2.id)}
+    assert real_uuid not in result, "A dangling UUID is not an existing source grant"
 
 
 @pytest.mark.asyncio
