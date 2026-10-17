@@ -24,6 +24,7 @@ test("compiled startup registers all local IPC handlers before opening a window"
     device_id: "00000000-0000-4000-8000-000000000002", device_key: "test-device-proof",
     grants: {grant: {root: checkout, origin: "http://localhost:5173", user_id: "owner"}},
     workspaces: {[workspaceId]: {grant_id: "grant"}},
+    command_rules: [{grant_id: 'grant', user_id: 'owner', kind: 'prefix', value: ['npm', 'run', 'build'], label: 'npm run build'}],
   }));
   const requests = [];
   let userId = "owner";
@@ -82,7 +83,7 @@ test("compiled startup registers all local IPC handlers before opening a window"
     require: name => name === "electron" ? electron : actualRequire(name),
     module: {exports: {}}, exports: {}, __dirname: path.dirname(file), __filename: file,
     process: {env: {}, platform: "darwin", execPath: process.execPath},
-    console, URL, Buffer, AbortController, AbortSignal,
+    console, URL, Buffer, TextDecoder, TextEncoder, AbortController, AbortSignal,
     fetch: async (url, options) => {
       requests.push({url, body: options.body ? JSON.parse(options.body) : null});
       let value = {status: "running"};
@@ -105,6 +106,7 @@ test("compiled startup registers all local IPC handlers before opening a window"
   assert.deepEqual(Object.keys(info), ["device_id"]);
   await handlers.get("local-coding-info")(event, {token: "test-auth-token"});
   assert.deepEqual((JSON.parse(await fs.readFile(stateFile, "utf8"))).workspaces, {});
+  assert.equal(JSON.parse(await fs.readFile(stateFile, "utf8")).command_rules[0].directory, checkout);
   assert.equal(await fs.readFile(path.join(checkout, "user-change.txt"), "utf8"), "keep my uncommitted changes");
   assert.equal(requests[1].url, "http://localhost:5173/api/coding/local/sessions/reconcile");
   assert.equal(requests[1].body.workspace_ids[0], workspaceId);
@@ -113,7 +115,10 @@ test("compiled startup registers all local IPC handlers before opening a window"
   activeWorkspaceIds = [workspaceId];
   job = {workspace_id: workspaceId, conversation_id: "chat", grant_id: "grant", claim_token: "claim", request: {operation: "initialize"}};
   await handlers.get("local-coding-process")(event, {token: "test-auth-token", operation_id: "00000000-0000-4000-8000-000000000003"});
-  job = {...job, request: {operation: "command", command: "printf approved > approved-marker.txt", task: "Write a test marker", reason: "Prove no command executes before explicit approval"}};
+  await handlers.get("local-coding-clear-command-rules")(event, {token: "test-auth-token", workspace_id: workspaceId});
+  await fs.mkdir(path.join(checkout, 'frontend'));
+  const commandDirectory = path.join(checkout, 'frontend');
+  job = {...job, request: {operation: "command_in_directory", cwd: 'frontend', command: "printf approved > approved-marker.txt", task: "Write a test marker", reason: "Prove no command executes before explicit approval"}};
   const run = handlers.get("local-coding-process")(event, {token: "test-auth-token", operation_id: "00000000-0000-4000-8000-000000000004"});
   let pending;
   for (let attempt = 0; attempt < 100; attempt++) {
@@ -125,24 +130,27 @@ test("compiled startup registers all local IPC handlers before opening a window"
   assert.ok(pending);
   assert.equal(pending.command, job.request.command);
   assert.equal(pending.reason, job.request.reason);
+  assert.equal(pending.directory, commandDirectory);
   await assert.rejects(fs.access(path.join(checkout, "approved-marker.txt")));
+  await assert.rejects(fs.access(path.join(commandDirectory, "approved-marker.txt")));
   userId = "different-account";
   await assert.rejects(handlers.get("local-coding-command-decision")(event, {token: "test-auth-token", request_id: pending.id, decision: "once"}), /another account/);
   userId = "owner";
   await handlers.get("local-coding-command-decision")(event, {token: "test-auth-token", request_id: pending.id, decision: "always"});
   await run;
-  assert.equal(await fs.readFile(path.join(checkout, "approved-marker.txt"), "utf8"), "approved");
+  assert.equal(await fs.readFile(path.join(commandDirectory, "approved-marker.txt"), "utf8"), "approved");
   assert.equal((await handlers.get("local-coding-info")(event, {token: "test-auth-token"})).approvals.length, 0);
   const savedRules = JSON.parse(await fs.readFile(stateFile, "utf8")).command_rules;
   assert.equal(savedRules.length, 1);
   assert.equal(savedRules[0].kind, "exact");
+  assert.equal(savedRules[0].directory, commandDirectory);
   assert.ok(!JSON.stringify(savedRules).includes(job.request.command));
-  await fs.unlink(path.join(checkout, "approved-marker.txt"));
+  await fs.unlink(path.join(commandDirectory, "approved-marker.txt"));
   await handlers.get("local-coding-process")(event, {token: "test-auth-token", operation_id: "00000000-0000-4000-8000-000000000005"});
-  assert.equal(await fs.readFile(path.join(checkout, "approved-marker.txt"), "utf8"), "approved");
+  assert.equal(await fs.readFile(path.join(commandDirectory, "approved-marker.txt"), "utf8"), "approved");
   await handlers.get("local-coding-clear-command-rules")(event, {token: "test-auth-token", workspace_id: workspaceId});
   assert.equal(JSON.parse(await fs.readFile(stateFile, "utf8")).command_rules.length, 0);
-  await fs.unlink(path.join(checkout, "approved-marker.txt"));
+  await fs.unlink(path.join(commandDirectory, "approved-marker.txt"));
   const denied = handlers.get("local-coding-process")(event, {token: "test-auth-token", operation_id: "00000000-0000-4000-8000-000000000006"});
   pending = null;
   for (let attempt = 0; attempt < 100; attempt++) {
@@ -154,6 +162,18 @@ test("compiled startup registers all local IPC handlers before opening a window"
   await handlers.get("local-coding-command-decision")(event, {token: "test-auth-token", request_id: pending.id, decision: "deny"});
   await denied;
   await assert.rejects(fs.access(path.join(checkout, "approved-marker.txt")));
+  await assert.rejects(fs.access(path.join(commandDirectory, "approved-marker.txt")));
+
+  job = {...job, request: {operation: 'create', path: 'frontend/src/regression.spec.ts', content: 'export const fixture = true;\n'}};
+  await handlers.get('local-coding-process')(event, {token: 'test-auth-token', operation_id: '00000000-0000-4000-8000-000000000007'});
+  assert.equal(await fs.readFile(path.join(commandDirectory, 'src/regression.spec.ts'), 'utf8'), 'export const fixture = true;\n');
+  assert.equal((await handlers.get('local-coding-info')(event, {token: 'test-auth-token'})).approvals.length, 0);
+
+  job = {...job, request: {operation: 'patch', path: 'frontend/src/regression.spec.ts', expected_sha256: require('node:crypto').createHash('sha256').update('export const fixture = true;\n').digest('hex'), old_text: 'true', new_text: 'false'}};
+  await handlers.get('local-coding-process')(event, {token: 'test-auth-token', operation_id: '00000000-0000-4000-8000-000000000008'});
+  assert.equal(requests.at(-1).body.result.error, undefined);
+  assert.equal(requests.at(-1).body.result.status, 'patch');
+  assert.equal(await fs.readFile(path.join(commandDirectory, 'src/regression.spec.ts'), 'utf8'), 'export const fixture = false;\n');
 
 
   await assert.rejects(

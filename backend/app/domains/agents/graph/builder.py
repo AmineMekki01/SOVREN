@@ -606,13 +606,22 @@ def _build_standard_agent_node(
             )
 
         mode_suffix = _mode_suffix(effective_mode, agent_type)
+        coding_finalizing = False
+        if agent_type == 'coding':
+            ctx = current_context()
+            remaining = ctx.budget.remaining('coding_operations') if ctx else None
+            coding_finalizing = (state.get('step_count') or 0) >= loop_budget('coding', effective_mode).steps or remaining == 0
+            if coding_finalizing:
+                # The reserved delivery pass cannot execute tools. Budgeting
+                # their schemas here can prevent that final report entirely.
+                request_tools = []
         effective_tools_llm = effective_llm.bind_tools(request_tools) if request_tools else effective_llm
 
         system_msg = SystemMessage(content=dynamic_prompt + mode_suffix)
         system_tokens = effective_llm.get_num_tokens(system_msg.content or "")
         request_budget = RequestBudget.for_model(effective_model_name, effective_window, effective_mode, agent_type)
         # Reserve conditional recall up front, before it can affect trimming.
-        budget_tools = [*request_tools, search_history]
+        budget_tools = [*request_tools, search_history] if not coding_finalizing else []
         retrieval_tokens = 0
         history_budget, active_budget = request_budget.history_allowance(
             system_msg, budget_tools, effective_llm, profile
@@ -666,7 +675,7 @@ def _build_standard_agent_node(
                 return context_failure(exc)
 
         folded_count = len(state["messages"]) - len(trimmed_history)
-        if folded_count > 0:
+        if folded_count > 0 and not coding_finalizing:
             effective_tools_llm = effective_llm.bind_tools(
                 budget_tools
             )
@@ -705,22 +714,21 @@ def _build_standard_agent_node(
 
         output_kwargs = output_token_kwargs(effective_model_name, request_budget.output)
         await require_live_access(state, spec.slug, (settings_map or {}).get(spec.slug, {}))
-        coding_finalizing = False
         coding_attempts = 0
         if agent_type == "coding":
             previous = state["messages"][-1] if state.get("messages") else None
             retrying = isinstance(previous, AIMessage) and state.get("_coding_needs_completion")
             coding_attempts = (state.get("_coding_completion_attempts") or 0) if retrying else 0
-            ctx = current_context()
-            remaining = ctx.budget.remaining("coding_operations") if ctx else None
-            if (state.get("step_count") or 0) >= loop_budget("coding", effective_mode).steps or remaining == 0:
-                coding_finalizing = True
+            if coding_finalizing:
                 messages.append(SystemMessage(content=(
                     "The coding task allowance is exhausted. Finish now without tools. "
                     "Summarize actual changes, check results and remaining work from tool evidence. "
                     "Clearly mark incomplete work. Never imply that unrun checks passed."
                 )))
-                request_budget.check(messages, [], effective_llm)
+                try:
+                    request_budget.check(messages, [], effective_llm)
+                except HistoryBudgetError as exc:
+                    return context_failure(exc)
                 effective_tools_llm = effective_llm
             else:
                 if retrying:

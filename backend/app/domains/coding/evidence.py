@@ -29,7 +29,7 @@ def turn_evidence(messages) -> CodingEvidence:
                 continue
             calls[call['id']] = call.get('args', {})
             evidence.actions += 1
-            if calls[call['id']].get('operation') in {'write', 'delete', 'command', 'review'}:
+            if calls[call['id']].get('operation') in {'create', 'patch', 'write', 'delete', 'command', 'review'}:
                 evidence.review = None
         if getattr(message, 'type', None) != 'tool':
             continue
@@ -43,7 +43,7 @@ def turn_evidence(messages) -> CodingEvidence:
             result = None
         success = (isinstance(result, dict) and not result.get('error')
                    and getattr(message, 'status', None) != 'error')
-        if operation in {'write', 'delete', 'command', 'review'}:
+        if operation in {'create', 'patch', 'write', 'delete', 'command', 'review'}:
             # Also invalidate on result: calls in one model batch can be
             # interleaved, and failed commands may have partially edited files.
             evidence.review = None
@@ -55,7 +55,7 @@ def turn_evidence(messages) -> CodingEvidence:
             evidence.commands[message.tool_call_id] = (args, result)
             before, after = result.get('revision_before'), result.get('revision_after')
             evidence.mutated |= bool(before and after and before != after)
-        elif operation in {'write', 'delete'}:
+        elif operation in {'create', 'patch', 'write', 'delete'}:
             evidence.mutated |= success
         elif (operation == 'review' and success and isinstance(result.get('files'), list)
               and isinstance(result.get('diff'), str) and isinstance(result.get('revision'), str)
@@ -90,6 +90,7 @@ def command_evidence_context(evidence: CodingEvidence) -> str:
         rows.append({
             'verification_call_id': call_id,
             'command': public_text(args.get('command'), 160),
+            'cwd': public_text(result.get('cwd') or args.get('cwd') or args.get('path') or '.', 160),
             'exit_code': result.get('exit_code') if type(result.get('exit_code')) is int else None,
             'execution_error': bool(result.get('error')),
             'matches_latest_review': bool(revision and result.get('revision_before') == revision
@@ -168,7 +169,8 @@ def verification_receipt(evidence: CodingEvidence, args: dict) -> tuple[str | No
     for command, result in selected:
         label = public_text(command.get('command'), 500).replace('`', '\\`').replace('\n', ' ')
         code = result.get('exit_code', 'unknown')
-        lines.append(f'- `{label}` — exit {code}.' + (' Execution reported an error.' if result.get('error') else ''))
+        cwd = public_text(result.get('cwd') or command.get('cwd') or command.get('path') or '.', 200).replace('`', '\\`').replace('\n', ' ')
+        lines.append(f'- `{label}` — exit {code}. Directory: `{cwd}`.' + (' Execution reported an error.' if result.get('error') else ''))
     if note.strip():
         lines.append(public_text(note.strip(), 2000))
     return '\n'.join(lines), None

@@ -23,7 +23,16 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
   let processing = false;
   const controllers = new Set<AbortController>();
   const state = () => statePromise ||= (async () => {
-    try { return JSON.parse(await fs.readFile(stateFile, "utf8")) as State; }
+    try {
+      const current = JSON.parse(await fs.readFile(stateFile, "utf8")) as State;
+      // Historical commands always ran at the grant root. Bind their saved
+      // permissions there, never to newly supported subdirectories.
+      for (const rule of current.command_rules || []) {
+        const grant = current.grants[rule.grant_id];
+        if (!rule.directory && grant?.user_id === rule.user_id) rule.directory = grant.root;
+      }
+      return current;
+    }
     catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
       return {device_id: randomUUID(), device_key: randomBytes(32).toString("hex"), grants: {}, workspaces: {}};
@@ -37,7 +46,7 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
   }
   const approvals = new CommandApprovals(
     () => cachedRules,
-    async rule => { const current = await state(); current.command_rules = [...(current.command_rules || []).filter(existing => !(existing.grant_id === rule.grant_id && existing.user_id === rule.user_id && existing.kind === rule.kind && JSON.stringify(existing.value) === JSON.stringify(rule.value))), rule]; cachedRules = current.command_rules; await save(current); },
+    async rule => { const current = await state(); current.command_rules = [...(current.command_rules || []).filter(existing => !(existing.grant_id === rule.grant_id && existing.user_id === rule.user_id && existing.directory === rule.directory && existing.kind === rule.kind && JSON.stringify(existing.value) === JSON.stringify(rule.value))), rule]; cachedRules = current.command_rules; await save(current); },
     () => getWindow()?.webContents.send("local-coding-approvals-changed"),
   );
   let cachedRules: CommandRule[] = [];
@@ -205,17 +214,17 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
           } else {
             const files = new LocalFiles(grant.root, path.join(path.dirname(stateFile), "workspaces", job.workspace_id, "baseline.json"));
             let approvalSource = "";
-            result = await files.operate(operation, async command => {
+            result = await files.operate(operation, async (command, directory) => {
               const decision = await approvals.request({
                 user_id: user.id, grant_id: job.grant_id, workspace_id: job.workspace_id,
                 conversation_id: job.conversation_id, operation_id: args.operation_id,
-                command, directory: grant.root, task: operation.task || "Run terminal command",
+                command, directory, task: operation.task || "Run terminal command",
                 reason: operation.reason || "No explanation was supplied for this older request.",
               }, controller.signal);
               approvalSource = decision.source;
               return decision.approved;
             }, controller.signal);
-            if (operation.operation === "command") result.approval_source = approvalSource;
+            if (operation.operation === "command" || operation.operation === 'command_in_directory') result.approval_source = approvalSource;
             if (operation.operation === "initialize") {
               current.workspaces[job.workspace_id] = {grant_id: job.grant_id};
               await save(current);

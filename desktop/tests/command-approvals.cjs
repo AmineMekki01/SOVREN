@@ -42,6 +42,19 @@ test('always allows the reviewed command type only for this repository and accou
   await reset;
 });
 
+test('saved command permissions do not cross working directories', async () => {
+  const {approvals, rules} = fixture();
+  const first = approvals.request(input, new AbortController().signal);
+  await approvals.decide(approvals.list('owner')[0].id, 'owner', 'always');
+  await first;
+  assert.equal(rules[0].directory, input.directory);
+  const otherFolder = approvals.request({...input, directory: input.directory + '/frontend'}, new AbortController().signal);
+  const pending = approvals.list('owner')[0];
+  assert.equal(pending.directory, input.directory + '/frontend');
+  await approvals.decide(pending.id, 'owner', 'deny');
+  assert.equal((await otherFolder).approved, false);
+});
+
 test('scripts and compound commands never inherit a blanket shell or python permission', () => {
   const script = "python3 - <<'PY'\nprint('one')\nPY";
   const rule = {...commandPolicy(script), user_id: 'owner', grant_id: 'repo-grant'};

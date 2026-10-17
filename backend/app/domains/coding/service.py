@@ -14,6 +14,7 @@ from app.domains.coding.git_provider import GitProvider, binding_hash, normalize
 from app.domains.connectors.services.credentials import decrypt_credentials, get_connector_credentials
 from app.models import AgentSettings, Connector, Conversation, User, ToolDefinition
 from app.models.coding_workspace import CodingOperation, CodingWorkspace, PersonalCodingRepository
+from app.domains.coding.paths import execution_request
 
 
 async def executor(method, path, payload=None):
@@ -201,7 +202,7 @@ async def operate(user_id, tenant_id, conversation_id, agent_slug, body):
         db.add(operation)
         await db.commit()
         try:
-            result = await executor('POST', f'/workspaces/{workspace.id}/operations', body)
+            result = await executor('POST', f'/workspaces/{workspace.id}/operations', execution_request(body))
             # Revocation while a command runs prevents returning its contents.
             await db.refresh(user)
             if not user.is_active:

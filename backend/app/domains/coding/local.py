@@ -13,6 +13,7 @@ from sqlalchemy import select, update
 
 from app.api.deps import CurrentUser, DbSession
 from app.domains.coding import service
+from app.domains.coding.paths import execution_request
 from app.models.coding_workspace import CodingOperation, CodingWorkspace, PersonalCodingRepository
 
 router = APIRouter(prefix='/coding/local', tags=['coding'])
@@ -26,7 +27,7 @@ async def dispatch(db, workspace, body):
     operation = CodingOperation(
         tenant_id=workspace.tenant_id, workspace_id=workspace.id,
         operation=body['operation'], detail=(body.get('command') or body.get('path') or body.get('query') or '')[:8000],
-        request=body, status='pending',
+        request=execution_request(body), status='pending',
     )
     db.add(operation)
     await db.commit()

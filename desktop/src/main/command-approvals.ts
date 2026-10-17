@@ -1,6 +1,6 @@
 /** One-use approval requests. No shell execution or renderer-supplied commands. */
 import { createHash, randomUUID } from 'node:crypto';
-export type CommandRule = { grant_id: string; user_id: string; kind: 'prefix' | 'exact'; value: string[] | string; label: string };
+export type CommandRule = { grant_id: string; user_id: string; directory?: string; kind: 'prefix' | 'exact'; value: string[] | string; label: string };
 export type CommandApproval = { id: string; user_id: string; grant_id: string; workspace_id: string; conversation_id: string; operation_id: string; command: string; directory: string; task: string; reason: string; rule_label: string; rule_kind: 'prefix' | 'exact'; expires_at: number };
 export type CommandDecision = 'once' | 'always' | 'deny';
 export type ApprovalResult = { approved: boolean; source: 'once' | 'saved_rule' | 'denied' };
@@ -8,7 +8,7 @@ const digest = (text: string) => createHash('sha256').update(text).digest('hex')
 
 /** Deliberately narrow grammar. Scripts, redirects, substitutions and compound
  * commands are exact-only; they never become a blanket python/shell grant. */
-export function commandPolicy(command: string): Omit<CommandRule, 'grant_id' | 'user_id'> {
+export function commandPolicy(command: string): Omit<CommandRule, 'grant_id' | 'user_id' | 'directory'> {
   if (/^[a-zA-Z0-9_./:@%+,= -]+$/.test(command) && !/(?:--(?:prefix|cwd|directory|work-tree|git-dir|exec|pre|ext-diff|textconv)(?:=|\s|$)|(?:^|\s)-C(?:\s|$)|(?:^|[\s=])(?:\/|\.\.(?:\/|$)))/.test(command)) {
     const words = command.trim().split(/\s+/);
     const [program, second, third] = words;
@@ -44,7 +44,7 @@ export class CommandApprovals {
     if (claimed.deciding) throw new Error('This command approval is already being decided.');
     claimed.deciding = true;
     try {
-      if (decision === 'always') await this.saveRule({...commandPolicy(request.command), grant_id: request.grant_id, user_id: userId});
+      if (decision === 'always') await this.saveRule({...commandPolicy(request.command), grant_id: request.grant_id, user_id: userId, directory: request.directory});
     } catch (error) { claimed.deciding = false; throw error; }
     const row = this.pending.get(id);
     if (!row) throw new Error('Command approval expired; no command was run.');
@@ -52,7 +52,7 @@ export class CommandApprovals {
   }
   async request(input: Omit<CommandApproval, 'id' | 'rule_label' | 'rule_kind' | 'expires_at'>, signal: AbortSignal): Promise<ApprovalResult> {
     if (signal.aborted) return {approved: false, source: 'denied'};
-    if (this.rules().some(rule => rule.grant_id === input.grant_id && rule.user_id === input.user_id && ruleMatches(rule, input.command))) return {approved: true, source: 'saved_rule'};
+    if (this.rules().some(rule => rule.grant_id === input.grant_id && rule.user_id === input.user_id && rule.directory === input.directory && ruleMatches(rule, input.command))) return {approved: true, source: 'saved_rule'};
     const policy = commandPolicy(input.command);
     const request: CommandApproval = {...input, id: randomUUID(), rule_label: policy.label, rule_kind: policy.kind, expires_at: Date.now() + 180_000};
     return new Promise(resolve => {

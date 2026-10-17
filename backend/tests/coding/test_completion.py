@@ -79,6 +79,8 @@ def test_empty_review_does_not_prove_implementation_but_inspection_can_finish():
 
 
 @pytest.mark.parametrize('operation,result', [
+    ('create', {'status': 'create'}), ('create', {'error': 'File already exists'}),
+    ('patch', {'status': 'patch'}), ('patch', {'error': 'Patch text was not found'}),
     ('write', {'status': 'write'}), ('delete', {'status': 'delete'}),
     ('command', {'exit_code': 0}), ('command', {'error': 'timed out', 'exit_code': 130}),
     ('write', {'error': 'hash mismatch'}), ('review', {'error': 'review failed'}),
@@ -96,6 +98,16 @@ def test_a_new_review_can_follow_a_failed_operation_and_existing_work_is_not_age
     assert issue is None and 'Checks blocked' in text
 
 
+@pytest.mark.parametrize('operation', ['create', 'patch'])
+def test_file_edit_is_recorded_as_a_mutation_but_refused_edit_is_not(operation):
+    created = [HumanMessage(content='Add test coverage')] + exchange('edit', operation, {'status': operation}) + review()
+    assert turn_evidence(created).mutated
+    assert finish_result({'messages': created}, finish(summary='Added test coverage.'))[1] is None
+    refused = [HumanMessage(content='Add test coverage')] + exchange('edit', operation, {'error': 'File conflict'}) + review()
+    assert not turn_evidence(refused).mutated
+    assert 'No implementation change' in finish_result({'messages': refused}, finish())[1]
+
+
 def test_successful_check_receipt_comes_from_exact_current_turn_command():
     messages = edited() + check() + review()
     result, issue = finish_result({'messages': messages}, finish(
@@ -103,6 +115,16 @@ def test_successful_check_receipt_comes_from_exact_current_turn_command():
     assert issue is None and '`pytest -q` — exit 0.' in result
     assert 'Selected checks succeeded' in result
     assert finish_result({'messages': messages + [HumanMessage(content='Another fix')]}, finish())[1]
+
+
+def test_command_directory_is_in_the_evidence_index_and_host_receipt():
+    messages = edited() + exchange('check', 'command', {
+        'exit_code': 0, 'cwd': 'frontend', 'revision_before': 'current', 'revision_after': 'current',
+    }, command='npm test', cwd='frontend') + review()
+    evidence = turn_evidence(messages)
+    assert json.loads(command_evidence_context(evidence).split('\n')[-1])['commands'][0]['cwd'] == 'frontend'
+    text, issue = finish_result({'messages': messages}, finish(verification_status='passed', verification_call_ids=['check']))
+    assert issue is None and 'Directory: `frontend`.' in text
 
 
 def test_verification_only_continuation_does_not_force_a_pointless_new_edit():

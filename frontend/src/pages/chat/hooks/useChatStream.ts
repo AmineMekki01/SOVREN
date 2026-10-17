@@ -19,6 +19,7 @@ export interface StepPayload {
   operation?: string;
   path?: string;
   command?: string;
+  cwd?: string;
   query?: string;
   reason?: string;
   approval_source?: "once" | "saved_rule" | "denied";

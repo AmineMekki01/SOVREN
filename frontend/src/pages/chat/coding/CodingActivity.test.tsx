@@ -10,11 +10,12 @@ describe('inline coding work', () => {
     const { container } = render(<CodingActivity streaming={false} steps={[
       { step: 'thinking', detail: 'Coding Agent' },
       { step: 'coding_progress', id: 'note', detail: 'The parser fix is in place. Checking edge cases now.' },
-      { step: 'coding_activity', id: 'command', operation: 'command', detail: 'Test the parser', command: 'pytest tests/parser.py', status: 'failed', exit_code: 1, output: '1 failed', duration_ms: 1200 },
+      { step: 'coding_activity', id: 'command', operation: 'command', cwd: 'backend', detail: 'Test the parser', command: 'pytest tests/parser.py', status: 'failed', exit_code: 1, output: '1 failed', duration_ms: 1200 },
     ]} />);
     expect(screen.getByText('The parser fix is in place. Checking edge cases now.')).toBeInTheDocument();
     expect(screen.getByText('coding.activityStatus.failed')).toBeInTheDocument();
     expect(screen.getByLabelText('coding.activityOutput')).toHaveTextContent('1 failed');
+    expect(screen.getByText('backend')).toBeInTheDocument();
     expect(screen.queryByText('Coding Agent')).not.toBeInTheDocument();
     const summary = container.querySelector('summary')!;
     summary.focus();
@@ -28,5 +29,12 @@ describe('inline coding work', () => {
     ]} />);
     expect(screen.getByText('coding.activityStatus.interrupted')).toBeInTheDocument();
     expect(screen.queryByText('coding.activityStatus.completed')).not.toBeInTheDocument();
+  });
+  it.each(['create', 'patch'])('shows an explicit %s action without exposing its file body', operation => {
+    render(<CodingActivity streaming={false} steps={[
+      { step: 'coding_activity', id: 'new-file', operation, path: 'src/validator.spec.ts', status: 'completed' },
+    ]} />);
+    expect(screen.getByText(`coding.operation.${operation} · src/validator.spec.ts`)).toBeInTheDocument();
+    expect(screen.getByText('coding.activityStatus.completed')).toBeInTheDocument();
   });
 });

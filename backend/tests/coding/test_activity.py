@@ -25,13 +25,15 @@ def test_coding_continues_beyond_chat_cap_and_recursion_supports_all_rounds(monk
     assert loop_budget('standard', 'quick').steps == 5
 
 
-def test_activity_uses_real_failure_and_never_includes_write_content():
-    args = {'operation': 'write', 'path': 'main.py', 'content': 'SECRET FILE CONTENT', 'task': 'Fix parser'}
+@pytest.mark.parametrize('operation', ['write', 'create', 'patch'])
+def test_activity_uses_real_failure_and_never_includes_write_content(operation):
+    args = {'operation': operation, 'path': 'main.py', 'content': 'SECRET FILE CONTENT', 'old_text': 'SECRET OLD TEXT', 'new_text': 'SECRET NEW TEXT', 'task': 'Fix parser'}
     start = coding_activity('call-1', args)
     end = coding_activity('call-1', args, json.dumps({'error': 'Hash mismatch'}), 12)
     assert start['status'] == 'running'
     assert end['status'] == 'failed' and end['output'] == 'Hash mismatch'
     assert 'SECRET FILE CONTENT' not in json.dumps([start, end])
+    assert 'SECRET OLD TEXT' not in json.dumps([start, end]) and 'SECRET NEW TEXT' not in json.dumps([start, end])
     result = coding_activity('call-2', {'operation': 'command', 'command': 'pytest -q'}, json.dumps({'stdout': '1 failed', 'exit_code': 1}))
     assert result['status'] == 'failed' and result['exit_code'] == 1
     assert _step_payload_for({'event': 'on_custom_event', 'name': 'coding_activity', 'data': result}, set(), {}) == result
@@ -42,6 +44,14 @@ def test_activity_redacts_common_credentials_and_bounds_output():
     for secret in ('abc', 'super-secret', 'user:password', 'sk-12345678901234567890'):
         assert secret not in text
     assert len(public_text('x' * 100000)) < 8100
+
+
+def test_command_activity_uses_actual_returned_directory_and_keeps_task_description():
+    args = {'operation': 'command', 'path': 'frontend', 'command': 'npm test', 'task': 'Run frontend tests'}
+    start = coding_activity('call', args)
+    assert start['cwd'] == 'frontend' and 'path' not in start
+    end = coding_activity('call', args, json.dumps({'exit_code': 0, 'cwd': 'frontend', 'stdout': 'passed'}))
+    assert end['cwd'] == 'frontend' and end['detail'] == 'Run frontend tests'
 
 
 @pytest.mark.asyncio

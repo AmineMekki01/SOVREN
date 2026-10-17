@@ -467,11 +467,14 @@ async def test_coding_reserves_a_tool_free_delivery_pass(monkeypatch, captured, 
     ctx.budget.used['coding_operations'] = 1 if exhausted == 'operations' else 0
     token = set_execution_context(ctx)
     try:
-        node = make_agent_node(replace(_spec(), tools=['coding_workspace']), registry={}, agent_type='coding')
+        node = make_agent_node(replace(_spec(), tools=['coding_workspace']), registry={}, agent_type='coding', settings_map={
+            'test-agent': {'tool_definitions': {'coding_workspace': {'description': 's' * WINDOW * 2}}},
+        })
         result = await node(_state('Finish the code change', 'mid', step_count=120 if exhausted == 'rounds' else 4))
     finally:
         reset_execution_context(token)
     assert captured['delivery_bound'] is False
+    assert captured['bound_tools'] == []
     assert 'Finish now without tools' in captured['invocations'][-1][-1].content
     assert result['response_text'].endswith('done')
     assert 'Incomplete' in result['response_text']

@@ -3,14 +3,31 @@ import difflib
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path('/workspace')
 BASE = Path('/baseline')
 LIMIT = 128_000
 IGNORED = {'.git', 'node_modules', '.venv', '__pycache__', '.pytest_cache', 'dist', 'build'}
+
+
+def missing_file(name):
+    return {'error': f'File does not exist: {name}. Use operation=create to add a new file; a prior read is not required.',
+            'error_code': 'file_not_found', 'path': name, 'next_operation': 'create'}
+
+
+def existing_file(name):
+    return {'error': f'File already exists: {name}. Read it and use write with the returned SHA256 to edit it.',
+            'error_code': 'file_exists', 'path': name, 'next_operation': 'read'}
+
+
+def changed_file(name):
+    return {'error': f'File changed while editing: {name}. Read its current content and SHA256 before retrying.',
+            'error_code': 'file_changed', 'path': name, 'next_operation': 'read'}
 
 
 def path_for(name):
@@ -21,6 +38,31 @@ def path_for(name):
     if not path.is_relative_to(ROOT) or any(p.is_symlink() for p in [ROOT / Path(*relative.parts[:i]) for i in range(1, len(relative.parts) + 1)]):
         raise ValueError('Symlink paths are unavailable.')
     return path
+
+
+def command_directory(body):
+    if body['operation'] == 'command_in_directory' and ('cwd' not in body or body['cwd'] in {'', '.'}):
+        raise ValueError('This command requires explicit cwd support. Update the coding runner and retry.')
+    value = body.get('cwd', '.')
+    alias = body.get('path', '')
+    def normalize(value):
+        if not isinstance(value, str) or len(value) > 1000 or re.search(r'[\x00-\x1f\x7f]', value):
+            raise ValueError('cwd must be a repository-relative directory of up to 1000 characters.')
+        value = value.replace('\\', '/')
+        parts = value.split('/')
+        if value.startswith('/') or re.match(r'^[a-zA-Z]:', value) or any(p in {'..', '.git', '.ssh', '.aws'} for p in parts):
+            raise ValueError('cwd must stay inside the repository, outside private directories.')
+        return '/'.join(p for p in parts if p not in {'', '.'}) or '.'
+    cwd = normalize(value)
+    if alias:
+        legacy = normalize(alias)
+        if cwd != '.' and cwd != legacy:
+            raise ValueError('Conflicting command directories; use cwd only.')
+        cwd = legacy
+    directory = path_for(cwd)
+    if not directory.is_dir():
+        raise ValueError(f'Command directory does not exist or is not a directory: {cwd}')
+    return directory, cwd
 
 
 def files(root):
@@ -93,8 +135,12 @@ def operate(body):
         return {'files': list(all_files)[:1000], 'truncated': len(all_files) > 1000}
     if operation == 'read':
         path = path_for(body.get('path', ''))
-        if not path.is_file() or path.stat().st_size > 5_000_000:
-            raise ValueError('File unavailable or exceeds the read limit.')
+        if not path.exists():
+            return missing_file(body.get('path', ''))
+        if not path.is_file():
+            return {'error': 'Path is not a file.', 'error_code': 'not_a_file', 'path': body.get('path', '')}
+        if path.stat().st_size > 5_000_000:
+            raise ValueError('File exceeds the 5 MB read limit.')
         raw = path.read_bytes()
         content = raw.decode('utf-8')
         start = max(1, int(body.get('start_line', 1)))
@@ -116,24 +162,73 @@ def operate(body):
                     if len(matches) >= 100:
                         return {'matches': matches, 'truncated': True}
         return {'matches': matches, 'truncated': False}
-    if operation in {'write', 'delete'}:
+    if operation in {'create', 'patch', 'write', 'delete'}:
         path = path_for(body.get('path', ''))
         if path == ROOT:
             raise ValueError('Select a file.')
+        if path.exists() and not path.is_file():
+            return {'error': 'Path is not a file.', 'error_code': 'not_a_file', 'path': body.get('path', '')}
         expected = body.get('expected_sha256', '')
-        current = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else 'new'
-        if expected != current:
-            raise ValueError('File changed or was not read first. Read its current hash before editing; use new for a new file.')
+        if path.is_file() and path.stat().st_size > 5_000_000:
+            raise ValueError('File exceeds the 5 MB edit limit.')
+        original = path.read_bytes() if path.is_file() else None
+        current = hashlib.sha256(original).hexdigest() if original is not None else 'new'
+        if operation == 'create' and current != 'new':
+            return existing_file(body['path'])
+        if operation != 'create':
+            if current == 'new' and (operation != 'write' or expected != 'new'):
+                return missing_file(body['path'])
+            if current != 'new' and expected == 'new':
+                return existing_file(body['path'])
+            if expected != current:
+                raise ValueError('File changed or its current SHA256 was not supplied. Read the existing file and use its returned SHA256 before editing.')
         if operation == 'delete':
             path.unlink()
         else:
             content = body.get('content', '')
-            if len(content.encode()) > 256_000:
-                raise ValueError('Edit exceeds 256 KB.')
+            if operation == 'patch':
+                old, new = body.get('old_text', ''), body.get('new_text', '')
+                if (not isinstance(old, str) or not isinstance(new, str) or not old
+                        or len(old.encode()) > 64_000 or len(new.encode()) > 64_000):
+                    return {'error': 'Patch requires nonempty old_text and old_text/new_text of up to 64 KB each.', 'error_code': 'invalid_patch', 'path': body['path']}
+                if old == new:
+                    return {'error': 'Patch would not change the file.', 'error_code': 'patch_no_change', 'path': body['path']}
+                source = original.decode('utf-8')
+                if '\0' in source:
+                    raise ValueError('Patch supports UTF-8 text files without NUL bytes.')
+                first = source.find(old)
+                if first < 0 or source.find(old, first + 1) != -1:
+                    return {'error': 'Patch text was not found. Read the current file and use exact text.' if first < 0 else 'Patch text matches more than once. Include more surrounding text to identify one occurrence.',
+                            'error_code': 'patch_not_found' if first < 0 else 'patch_ambiguous', 'path': body['path'], 'next_operation': 'read'}
+                content = source[:first] + new + source[first + len(old):]
+            if len(content.encode()) > (5_000_000 if operation == 'patch' else 256_000):
+                raise ValueError('Patched file exceeds 5 MB.' if operation == 'patch' else 'Edit exceeds 256 KB.')
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(content)
-        return {'path': body['path'], 'status': operation, 'sha256': hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None}
-    if operation == 'command':
+            descriptor, temporary = tempfile.mkstemp(prefix='.sovren-', dir=path.parent)
+            try:
+                with os.fdopen(descriptor, 'wb') as output:
+                    output.write(content.encode())
+                    os.fchmod(output.fileno(), path.stat().st_mode & 0o777 if original is not None else 0o644)
+                path_for(body['path'])  # recheck symlink ancestors
+                if current == 'new':
+                    # Publish without replacing an intervening user file.
+                    try:
+                        os.link(temporary, path)
+                    except FileExistsError:
+                        return existing_file(body['path'])
+                else:
+                    try:
+                        latest = path.read_bytes()
+                    except FileNotFoundError:
+                        return changed_file(body['path'])
+                    if hashlib.sha256(latest).hexdigest() != current:
+                        return changed_file(body['path'])
+                    os.replace(temporary, path)
+            finally:
+                Path(temporary).unlink(missing_ok=True)
+        return {'path': body['path'], 'status': operation, 'sha256': hashlib.sha256(content.encode()).hexdigest() if operation != 'delete' else None}
+    if operation in {'command', 'command_in_directory'}:
+        directory, cwd = command_directory(body)
         command = body.get('command', '')
         if not command or len(command) > 8000:
             raise ValueError('Command must be between 1 and 8000 characters.')
@@ -146,9 +241,9 @@ def operate(body):
                 # A check without both revisions cannot certify the final code.
                 return None
         before = revision()
-        result = subprocess.run(['/bin/sh', '-c', command], cwd=ROOT, check=False)
+        result = subprocess.run(['/bin/sh', '-c', command], cwd=directory, check=False)
         after = revision()
-        return {'exit_code': result.returncode, 'command': command,
+        return {'exit_code': result.returncode, 'command': command, 'cwd': cwd,
                 'revision_before': before, 'revision_after': after,
                 **({'revision_error': 'Workspace revision unavailable; do not claim verification on the final code.'}
                    if not before or not after else {})}

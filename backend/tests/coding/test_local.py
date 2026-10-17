@@ -73,10 +73,12 @@ async def test_local_claim_is_owner_device_bound_and_not_replayable(client, auth
     assert (await client.post(finish, headers=auth_headers, json=payload)).status_code == 200
 
 
-async def test_live_relay_delivers_tool_result_without_cloud_executor(client, auth_headers, local_env, coding_env):
+@pytest.mark.parametrize('body', [{'operation': 'read', 'path': 'main.py'},
+                                 {'operation': 'command', 'command': 'npm test', 'cwd': 'frontend'}])
+async def test_live_relay_delivers_tool_result_without_cloud_executor(client, auth_headers, local_env, coding_env, body):
     user, cid, _, agent, executor = coding_env
     _, proof, _ = local_env
-    task = asyncio.create_task(service.operate(user.id, user.tenant_id, cid, agent.slug, {'operation': 'read', 'path': 'main.py'}))
+    task = asyncio.create_task(service.operate(user.id, user.tenant_id, cid, agent.slug, body))
     try:
         for _ in range(40):
             pending = (await client.get('/api/coding/local/pending?device_id=' + proof['device_id'], headers=auth_headers)).json()
@@ -86,6 +88,8 @@ async def test_live_relay_delivers_tool_result_without_cloud_executor(client, au
         assert pending
         operation_id = pending[0]['id']
         claim = (await client.post(f'/api/coding/local/operations/{operation_id}/claim', headers=auth_headers, json=proof)).json()
+        if body['operation'] == 'command':
+            assert claim['request']['operation'] == 'command_in_directory' and claim['request']['cwd'] == 'frontend'
         result = {'content': '1: print(42)', 'sha256': 'read-hash'}
         response = await client.post(f'/api/coding/local/operations/{operation_id}/complete', headers=auth_headers,
                                      json={**proof, 'claim_token': claim['claim_token'], 'result': result})

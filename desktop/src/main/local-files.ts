@@ -11,12 +11,51 @@ const LIMIT = 128_000;
 const MAX_FILE = 5_000_000;
 const ignored = new Set([".git", "node_modules", ".venv", "__pycache__", ".pytest_cache", "dist", "build", ".ssh", ".aws"]);
 const hash = (value: Buffer | string) => createHash("sha256").update(value).digest("hex");
+const missingFile = (name: string) => ({error: 'File does not exist: ' + name + '. Use operation=create to add a new file; a prior read is not required.', error_code: 'file_not_found', path: name, next_operation: 'create'});
+const existingFile = (name: string) => ({error: 'File already exists: ' + name + '. Read it and use write with the returned SHA256 to edit it.', error_code: 'file_exists', path: name, next_operation: 'read'});
+const changedFile = (name: string) => ({error: 'File changed while editing: ' + name + '. Read its current content and SHA256 before retrying.', error_code: 'file_changed', path: name, next_operation: 'read'});
 export type Operation = {
   operation: string; task?: string; reason?: string; path?: string; query?: string; content?: string;
-  expected_sha256?: string; command?: string; start_line?: number;
+  expected_sha256?: string; command?: string; cwd?: string; start_line?: number;
+  old_text?: string; new_text?: string;
   line_count?: number; timeout_seconds?: number;
 };
 type Snapshot = Record<string, { content: string; mode: string }>;
+type ApproveCommand = (command: string, directory: string) => Promise<boolean>;
+
+export function commandCwd(body: Operation): string {
+  const normalize = (value: string) => {
+    if (typeof value !== 'string' || value.length > 1000 || /[\x00-\x1f\x7f]/.test(value)) throw new Error('cwd must be a repository-relative directory of up to 1000 characters.');
+    const portable = value.replaceAll('\\', '/'), parts = portable.split('/');
+    if (portable.startsWith('/') || /^[a-zA-Z]:/.test(portable) || parts.some(p => ['..', '.git', '.ssh', '.aws'].includes(p))) throw new Error('cwd must stay inside the repository, outside private directories.');
+    return parts.filter(p => p && p !== '.').join('/') || '.';
+  };
+  if (body.operation === 'command_in_directory' && (!body.cwd || body.cwd === '.')) throw new Error('This command requires explicit cwd support. Update the desktop and retry.');
+  let cwd = normalize(body.cwd ?? '.');
+  if (body.path) {
+    const alias = normalize(body.path);
+    if (cwd !== '.' && cwd !== alias) throw new Error('Conflicting command directories; use cwd only.');
+    cwd = alias;
+  }
+  return cwd;
+}
+
+export async function commandDirectory(root: string, cwd: string): Promise<string> {
+  if (await fs.realpath(root) !== root || (await fs.lstat(root)).isSymbolicLink()) throw new Error('Repository folder changed. Reconnect it.');
+  let directory = root;
+  for (const piece of cwd === '.' ? [] : cwd.split('/')) {
+    directory = path.join(directory, piece);
+    let stat;
+    try { stat = await fs.lstat(directory); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      throw new Error('Command directory does not exist: ' + cwd);
+    }
+    if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error('Command cwd must be an existing directory without symlinks: ' + cwd);
+  }
+  if (directory !== root && !directory.startsWith(root + path.sep)) throw new Error('Command cwd is outside the repository.');
+  return directory;
+}
 
 export function allowedName(name: string): boolean {
   const parts = name.split(/[\\/]/);
@@ -138,7 +177,7 @@ export class LocalFiles {
     return {revision: digest.digest("hex"), files, diff: diff.slice(0, LIMIT), truncated};
   }
 
-  async operate(body: Operation, approve: (command: string) => Promise<boolean>, signal?: AbortSignal): Promise<Record<string, unknown>> {
+  async operate(body: Operation, approve: ApproveCommand, signal?: AbortSignal): Promise<Record<string, unknown>> {
     if (body.operation === "initialize") return this.initialize();
     if (body.operation === "review") return this.review();
     if (body.operation === "list") {
@@ -146,8 +185,18 @@ export class LocalFiles {
       return {files: names.slice(0, 1000), truncated: names.length > 1000};
     }
     if (body.operation === "read") {
-      if (!(await this.names()).includes((body.path || "").replaceAll("\\", "/"))) throw new Error("File is ignored or unavailable in this repository.");
-      const raw = await this.readFile(body.path || "");
+      const name = body.path || '';
+      let raw: Buffer;
+      try {
+        const target = await this.resolve(name);
+        if (!(await fs.stat(target)).isFile()) return {error: 'Path is not a file: ' + name, error_code: 'not_a_file', path: name};
+        const normalized = name.replaceAll('\\', '/').split('/').filter(piece => piece && piece !== '.').join('/');
+        if (!(await this.names()).includes(normalized)) return {error: 'Existing file is excluded by Git ignore rules: ' + name + '. Do not change ignore rules to bypass this restriction.', error_code: 'file_ignored', path: name};
+        raw = await this.readFile(name);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return missingFile(name);
+        throw error;
+      }
       const lines = new TextDecoder("utf-8", {fatal: true}).decode(raw).split("\n");
       const start = Math.max(1, body.start_line || 1), count = Math.min(500, Math.max(1, body.line_count || 200));
       const selected = lines.slice(start - 1, start - 1 + count).map((line, i) => `${start + i}: ${line}`).join("\n");
@@ -169,37 +218,74 @@ export class LocalFiles {
       }
       return {matches, truncated: false};
     }
-    if (body.operation === "write" || body.operation === "delete") {
+    if (['create', 'patch', 'write', 'delete'].includes(body.operation)) {
       const name = body.path || "";
-      const target = await this.resolve(name, body.operation === "write");
       let original: Buffer | null = null;
       try { original = await this.readFile(name); }
       catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
-      if ((original ? hash(original) : "new") !== body.expected_sha256) throw new Error("File changed or was not read first. Read its current hash before editing.");
-      if (body.operation === "write") {
-        const content = Buffer.from(body.content || "");
-        if (content.length > 256_000) throw new Error("Edit exceeds 256 KB.");
+      if (body.operation === 'create' && original !== null) return existingFile(name);
+      if (body.operation !== 'create') {
+        if (original === null && (body.operation !== 'write' || body.expected_sha256 !== 'new')) return missingFile(name);
+        if (original !== null && body.expected_sha256 === 'new') return existingFile(name);
+        if ((original ? hash(original) : 'new') !== body.expected_sha256) throw new Error('File changed or its current SHA256 was not supplied. Read the existing file and use its returned SHA256 before editing.');
+      }
+      let updatedHash: string | null = null;
+      if (body.operation !== 'delete') {
+        let content = Buffer.from(body.content || '');
+        if (body.operation === 'patch') {
+          const oldText = body.old_text ?? '', newText = body.new_text ?? '';
+          if (!oldText || Buffer.byteLength(oldText) > 64_000 || Buffer.byteLength(newText) > 64_000) return {error: 'Patch requires nonempty old_text and old_text/new_text of up to 64 KB each.', error_code: 'invalid_patch', path: name};
+          if (oldText === newText) return {error: 'Patch would not change the file.', error_code: 'patch_no_change', path: name};
+          const source = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(original!);
+          if (source.includes('\0')) throw new Error('Patch supports UTF-8 text files without NUL bytes.');
+          const first = source.indexOf(oldText);
+          if (first < 0 || source.indexOf(oldText, first + 1) !== -1) return {error: first < 0 ? 'Patch text was not found. Read the current file and use exact text.' : 'Patch text matches more than once. Include more surrounding text to identify one occurrence.', error_code: first < 0 ? 'patch_not_found' : 'patch_ambiguous', path: name, next_operation: 'read'};
+          content = Buffer.from(source.slice(0, first) + newText + source.slice(first + oldText.length));
+        }
+        const limit = body.operation === 'patch' ? MAX_FILE : 256_000;
+        if (content.length > limit) throw new Error(body.operation === 'patch' ? 'Patched file exceeds 5 MB.' : 'Edit exceeds 256 KB.');
+        const target = await this.resolve(name, true);
         const temporary = path.join(path.dirname(target), ".sovren-" + randomUUID());
         try {
           const mode = original ? (await fs.stat(target)).mode & 0o777 : 0o644;
           await fs.writeFile(temporary, content, {flag: "wx", mode});
           await this.resolve(name, true);
-          await fs.rename(temporary, target);
+          // Linking the complete temporary file is atomic and never replaces
+          // a target created by the user between our inspection and this step.
+          if (original === null) {
+            try { await fs.link(temporary, target); }
+            catch (error) {
+              if ((error as NodeJS.ErrnoException).code === 'EEXIST') return existingFile(name);
+              throw error;
+            }
+          } else {
+            // The file may change while the complete replacement is prepared.
+            // Recheck after the async work instead of applying an old read.
+            let latest: Buffer;
+            try { latest = await this.readFile(name); }
+            catch (error) {
+              if ((error as NodeJS.ErrnoException).code === 'ENOENT') return changedFile(name);
+              throw error;
+            }
+            if (hash(latest) !== hash(original)) return changedFile(name);
+            await fs.rename(temporary, target);
+          }
+          updatedHash = hash(content);
         } finally { await fs.unlink(temporary).catch(() => {}); }
-      } else await fs.unlink(target);
+      } else await fs.unlink(await this.resolve(name));
       const touched = JSON.parse(await fs.readFile(this.baselineFile + ".touched", "utf8").catch(() => "[]")) as string[];
       await fs.writeFile(this.baselineFile + ".touched", JSON.stringify([...new Set([...touched, name])]), {mode: 0o600});
-      return {path: name, status: body.operation, sha256: body.operation === "write" ? hash(body.content || "") : null};
+      return {path: name, status: body.operation, sha256: updatedHash};
     }
-    if (body.operation === "command") {
+    if (body.operation === "command" || body.operation === 'command_in_directory') {
       let before: string | undefined;
       const revision = async () => {
         // Unsupported deliverables must not prevent a corrective command,
         // but missing evidence can never substantiate passed verification.
         try { return (await this.review(false)).revision; } catch { return undefined; }
       };
-      const result = await runCommand(this.root, body, async command => {
-        if (!await approve(command)) return false;
+      const result = await runCommand(this.root, body, async (command, directory) => {
+        if (!await approve(command, directory)) return false;
         before = await revision(); // after approval: disk may change while waiting
         return true;
       }, signal);
@@ -211,13 +297,15 @@ export class LocalFiles {
   }
 }
 
-export async function runCommand(root: string, body: Operation, approve: (command: string) => Promise<boolean>, signal?: AbortSignal): Promise<Record<string, unknown>> {
+export async function runCommand(root: string, body: Operation, approve: ApproveCommand, signal?: AbortSignal): Promise<Record<string, unknown>> {
   const command = body.command || "";
   if (!command || command.length > 8000) throw new Error("Command must contain 1–8000 characters.");
   if (process.platform === "win32") throw new Error("Local terminal execution currently supports macOS and Linux.");
-  if (!(await approve(command))) return {error: "This local command was not approved. Do not retry it without a new user request.", exit_code: 126};
+  const cwd = commandCwd(body);
+  const directory = await commandDirectory(root, cwd);
+  if (!(await approve(command, directory))) return {error: "This local command was not approved. Do not retry it without a new user request.", exit_code: 126, cwd};
   if (signal?.aborted) return {error: "Local operation interrupted before execution.", exit_code: 130};
-  if (await fs.realpath(root) !== root || (await fs.lstat(root)).isSymbolicLink()) throw new Error("Repository folder changed. Reconnect it.");
+  await commandDirectory(root, cwd); // revalidate after the approval wait
   return new Promise((resolve, reject) => {
     // An independent supervisor enforces timeout and stops the command group
     // when the desktop's stdin pipe closes, including an unexpected app exit.
@@ -238,7 +326,7 @@ export async function runCommand(root: string, body: Operation, approve: (comman
       command.on("close",code=>{clearTimeout(timer);if(force)clearTimeout(force);process.exit(stopped?130:code??1)});
     `;
     const child = spawn(process.execPath, ["-e", supervisor, JSON.stringify({command, timeout: Math.min(120, Math.max(1, body.timeout_seconds || 120)) * 1000})], {
-      cwd: root, env: {...process.env, ELECTRON_RUN_AS_NODE: "1"}, detached: true, stdio: ["pipe", "pipe", "pipe"],
+      cwd: directory, env: {...process.env, ELECTRON_RUN_AS_NODE: "1"}, detached: true, stdio: ["pipe", "pipe", "pipe"],
     });
     let output = Buffer.alloc(0), truncated = false, stopped = false;
     let force: ReturnType<typeof setTimeout> | undefined;
@@ -264,7 +352,7 @@ export async function runCommand(root: string, body: Operation, approve: (comman
     child.once("error", error => {cleanup(); reject(error);});
     child.once("close", code => {
       cleanup();
-      resolve({stdout: output.toString("utf8"), exit_code: stopped ? 130 : code ?? 1,
+      resolve({stdout: output.toString("utf8"), cwd, exit_code: stopped ? 130 : code ?? 1,
         output_truncated: truncated, ...(stopped ? {error: "Local command stopped or timed out. Inspect local changes before retrying."} : {})});
     });
   });

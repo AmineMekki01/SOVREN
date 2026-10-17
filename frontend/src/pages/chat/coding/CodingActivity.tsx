@@ -38,6 +38,7 @@ export default function CodingActivity({ steps, streaming, stopped = false }: {
             <div className="space-y-2 border-t border-line px-3 py-2 text-secondary">
               {entry.detail && <p className="m-0 break-words">{entry.detail}</p>}
               {entry.reason && <p className="m-0 break-words">{entry.reason}</p>}
+              {entry.cwd && <p className="m-0 break-all text-xs">{t('coding.approvalDirectory')}: <code>{entry.cwd}</code></p>}
               {entry.approval_source && <p className="m-0 text-xs">{t(`coding.approvalSource.${entry.approval_source}`)}</p>}
               {entry.query && <p className="m-0 break-words">{entry.query}</p>}
               {entry.total_lines !== undefined && <p className="m-0">{t('coding.activityLines', { count: entry.total_lines })}</p>}

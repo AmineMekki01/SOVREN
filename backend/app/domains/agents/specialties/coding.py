@@ -41,6 +41,8 @@ async def coding_context(state, slug):
                 'Do not claim changes or tests without actual tool evidence. ' + execution +
                 'Keep the user informed with concise public work summaries. ' + progress +
                 'Include a short task description with each tool call. For commands, also supply reason: why this exact command is needed. State the effect and purpose plainly before approval. These are user-facing work summaries, never private reasoning. '
+                'For commands in a subproject, set cwd to its existing repository-relative directory (for example jarvis-ui). '
+                'Use cwd=. for the repository root. path is for file operations. Each command starts in its own cwd; prior commands do not change it. '
                 'After an error, inspect the cause and change your approach; do not repeat the same failing operation unchanged. ' +
                 'For a bug reproduction or regression check, execute the actual production function/module or real application path. '
                 'Source-string assertions and a separately copied simulation of the logic are static checks, not a behavioral reproduction or regression test. '
@@ -48,9 +50,13 @@ async def coding_context(state, slug):
                 'Where appropriate, keep a focused regression test that fails before the fix and passes afterward. '
                 'If a runtime reproduction is unavailable, say so instead of overstating static evidence. '
                 'Read files before overwriting them and use their returned SHA256. Preserve unrelated work. '
+                'For a new file, use operation=create with path and content; no prior read or hash is needed. '
+                'Create refuses to overwrite existing files. file_not_found means missing, not ignored; do not repeatedly read it or change ignore rules. '
+                'For focused edits prefer operation=patch with the returned expected_sha256 and exact old_text/new_text. '
+                'Include enough surrounding text for exactly one match. After a stale hash or missing/ambiguous match, read the current file; do not force or guess a replacement. '
                 'Keep working until the requested outcome is achieved or a concrete blocker requires the user. '
                 'Public progress text does not finish the run. Use finish_coding_task ALONE to finish, with the final answer in summary. '
-                'For completed work, review AFTER the last write/delete/command and pass its exact review_revision to finish. '
+                'For completed work, review AFTER the last create/patch/write/delete/command and pass its exact review_revision to finish. '
                 'One such review is sufficient; do not repeat it unless the workspace changes or completion validation requests a fresh review. '
                 'Use task_kind=inspect for explanations, reviews or verification-only work without new modifications; use change for implementation. '
                 'Copy verification_call_id from command result JSON or the recorded command evidence index into verification_call_ids. '
@@ -100,7 +106,7 @@ def finish_result(state: dict, args: dict) -> tuple[str | None, str | None]:
         return None, 'Use task_kind=change for implementation or inspect for explanation/review/verification without new modifications.'
     if outcome == 'completed':
         if evidence.review is None:
-            return None, 'Before reporting completed work, call coding_workspace review after the last write/delete/command in this turn.'
+            return None, 'Before reporting completed work, call coding_workspace review after the last create/patch/write/delete/command in this turn.'
         if args.get('review_revision') != evidence.review['revision']:
             return None, 'Supply the exact review_revision from your latest successful workspace review.'
         if task_kind == 'change' and (not evidence.mutated or not evidence.review['files']):

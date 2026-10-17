@@ -7,25 +7,42 @@ from langchain_core.tools import tool
 
 from app.core.execution_context import current_context
 from app.domains.coding.service import operate
+from app.domains.coding.paths import command_cwd
 
 
 @tool
 async def coding_workspace(
-    operation: Literal['list', 'search', 'read', 'write', 'delete', 'command', 'review'],
+    operation: Literal['list', 'search', 'read', 'create', 'patch', 'write', 'delete', 'command', 'review'],
     path: str = '', query: str = '', content: str = '', expected_sha256: str = '',
     command: str = '', start_line: int = 1, line_count: int = 200, timeout_seconds: int = 60,
     task: str = '', reason: str = '',
+    cwd: str = '.',
+    old_text: str = '', new_text: str = '',
 ) -> str:
     """Work on the repository attached to this coding session.
 
     list/search/read inspect actual files. Search is literal. read returns a
-    SHA256 required by write/delete; use expected_sha256=new for a new file.
+    SHA256 required by write/delete for existing files.
+    create adds a new UTF-8 file without a prior read or hash and NEVER
+    overwrites an existing file. Missing parent directories are created.
     write replaces one complete UTF-8 file; preserve unrelated work.
+    Prefer patch for focused edits: supply the current expected_sha256 and
+    exact old_text/new_text (up to 64 KB each). old_text must occur exactly
+    once; include enough unchanged surrounding text to make it unique.
+    Patch changes only that occurrence, preserving other bytes and file mode.
+    Read again after a stale hash or missing/ambiguous match; do not guess.
+    Legacy write with expected_sha256=new also creates without overwriting.
+    A file_not_found error means the file is missing, not ignored; use create
+    when the task needs a new file. Do not retry reading a nonexistent file.
     task explains what the operation does. For commands, reason explains why
     it is needed for the user's task. Both must be supplied before approval.
-    command executes a bounded shell command. Server workspaces are isolated
-    without network or provider credentials. Local checkouts run on the user's
-    computer, without a sandbox, after approval or a matching saved command permission.
+    command executes a bounded shell command.
+    Set cwd to an existing repository-relative directory, e.g. jarvis-ui, or .
+    for the repository root. path is for file operations; do not use it as a
+    command directory. Each command has its own cwd; it does not persist.
+    Server workspaces are isolated without network or provider credentials.
+    Local checkouts run on the user's computer, without a sandbox, after
+    approval or a matching saved command permission.
     Command result JSON includes verification_call_id: copy it into the finish
     tool's verification_call_ids when reporting check results. Never invent IDs.
     review returns actual changed files and a bounded unified diff. Inspect
@@ -40,13 +57,20 @@ async def coding_workspace(
     try:
         if operation == 'command' and (not task.strip() or not reason.strip()):
             raise ValueError("Before requesting command approval, provide task (what it does) and reason (why it is needed).")
+        if operation == 'command':
+            cwd = command_cwd(cwd, path)
+            path = ''
         # Bound before persistence/transport, even when the model emits an
         # oversized argument outside the advertised tool schema.
         if len(content.encode()) > 256_000 or len(command) > 8000 or len(query) > 300 or len(path) > 1000:
             raise ValueError('Coding tool arguments exceed their limit.')
+        if len(old_text.encode()) > 64_000 or len(new_text.encode()) > 64_000:
+            raise ValueError('Patch old_text and new_text must each fit within 64 KB.')
         result = await operate(uuid.UUID(ctx.user_id), uuid.UUID(ctx.tenant_id), uuid.UUID(ctx.conversation_id), ctx.agent_slug, {
             'operation': operation, 'path': path, 'query': query, 'content': content,
             'expected_sha256': expected_sha256, 'command': command,
+            'cwd': cwd,
+            'old_text': old_text, 'new_text': new_text,
             'start_line': max(1, start_line), 'line_count': min(500, max(1, line_count)),
             'timeout_seconds': min(120, max(1, timeout_seconds)), 'task': task[:240], 'reason': reason[:600],
         })
@@ -69,7 +93,7 @@ async def finish_coding_task(
     """Explicitly finish a coding run or ask for necessary user input.
 
     Call this ALONE after actual work, never for an interim progress update.
-    completed requires review AFTER the final write/delete/command and its
+    completed requires review AFTER the final create/patch/write/delete/command and its
     exact review_revision. task_kind=inspect is for explanation/review/checks without new edits;
     change requires actual implementation changes in this turn. summary is
     the final user-visible answer: actual changes, checks and their results.

@@ -25,6 +25,9 @@ def coding_activity(call_id: str, args: dict, result: str | None = None, duratio
     for key, limit in (('reason', 600), ('path', 1000), ('command', 2000), ('query', 300)):
         if args.get(key):
             payload[key] = public_text(args[key], limit)
+    if operation == 'command':
+        payload['cwd'] = public_text(args.get('cwd') or args.get('path') or '.', 1000)
+        payload.pop('path', None)
     if result is None:
         return payload
     try:
@@ -39,6 +42,8 @@ def coding_activity(call_id: str, args: dict, result: str | None = None, duratio
         payload['output'] = public_text(data['error'])
     elif operation == 'command':
         payload['output'] = public_text(data.get('stdout') or '')
+        if isinstance(data.get('cwd'), str):
+            payload['cwd'] = public_text(data['cwd'], 1000)
     elif operation == 'review':
         payload['output'] = public_text(data.get('diff') or '')
     elif operation == 'list':
