@@ -1,5 +1,7 @@
 """Coding fixtures shared by provider and local relay tests."""
 import uuid
+import hashlib
+import json
 from unittest.mock import AsyncMock
 
 import pytest
@@ -7,6 +9,16 @@ import pytest
 from app.domains.coding import service
 from app.domains.coding.git_provider import GitProvider
 from app.models import AgentSettings, Connector, Conversation, Secret, User
+
+
+@pytest.fixture
+def repo_result():
+    """Mock executor response using the current instruction protocol."""
+    def result(data, scope='.'):
+        digest = hashlib.sha256(json.dumps([scope, [], []], separators=(',', ':')).encode()).hexdigest()
+        return {**data, 'repository_instructions': {'version': 1, 'scope': scope, 'digest': digest,
+                                                  'files': [], 'issues': [], 'complete': True}}
+    return result
 
 
 @pytest.fixture

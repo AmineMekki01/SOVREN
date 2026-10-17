@@ -115,10 +115,10 @@ def test_finish_requires_review_in_this_turn_and_reports_concrete_unfinished_wor
 
 
 @pytest.mark.asyncio
-async def test_commands_require_effect_and_purpose_before_execution(monkeypatch):
+async def test_commands_require_effect_and_purpose_before_execution(monkeypatch, repo_result):
     import uuid
     from app.domains.agents.tools import coding
-    operation = AsyncMock(return_value={'stdout': 'passed', 'exit_code': 0})
+    operation = AsyncMock(return_value=repo_result({'stdout': 'passed', 'exit_code': 0}))
     monkeypatch.setattr(coding, 'operate', operation)
     ctx = ExecutionContext(user_id=str(uuid.uuid4()), tenant_id=str(uuid.uuid4()), conversation_id=str(uuid.uuid4()), agent_slug='coder')
     token = set_execution_context(ctx)

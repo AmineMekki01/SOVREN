@@ -4,9 +4,11 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import sys
 import unittest
 from unittest.mock import patch
 
+sys.path.insert(0, str(Path(__file__).parents[1] / 'harness'))
 spec = importlib.util.spec_from_file_location('operations', Path(__file__).parents[1] / 'harness' / 'operations.py')
 operations = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(operations)

@@ -50,4 +50,15 @@ describe('inline coding work', () => {
     expect(screen.queryByText('coding.activityStatus.completed')).not.toBeInTheDocument();
     await expectAccessible(container);
   });
+  it('shows instruction source paths and a discovery filter in keyboard-accessible details', async () => {
+    const { container } = render(<CodingActivity streaming={false} steps={[
+      { step: 'coding_activity', id: 'scoped', operation: 'list', path: 'frontend', glob: '**/*.ts', status: 'completed',
+        instructions: [{ path: 'AGENTS.md', sha256: '0123456789abcdef' }, { path: 'frontend/AGENTS.md', sha256: 'abcdef0123456789' }], instructions_complete: true },
+      { step: 'coding_activity', id: 'unreadable', operation: 'create', status: 'blocked', executed: false, instructions_complete: false },
+    ]} />);
+    expect(screen.getByText('frontend/AGENTS.md')).toBeInTheDocument();
+    expect(screen.getByText('**/*.ts')).toBeInTheDocument();
+    expect(screen.getByText('coding.activityInstructionsIncomplete')).toBeInTheDocument();
+    await expectAccessible(container);
+  });
 });

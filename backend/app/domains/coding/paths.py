@@ -24,6 +24,12 @@ def command_cwd(cwd='.', legacy_path='') -> str:
 
 
 def execution_request(body: dict) -> dict:
+    if 'instruction_digest' in body:
+        # Versioned operation fails closed on an old executor or relay that
+        # drops the guarded action/acknowledgement fields.
+        inner = execution_request({key: value for key, value in body.items() if key != 'instruction_digest'})
+        return {**inner, 'operation': 'repository_v1', 'action': inner['operation'],
+                'instruction_digest': body['instruction_digest']}
     if body.get('operation') != 'command':
         return body
     cwd = command_cwd(body.get('cwd', '.'), body.get('path', ''))

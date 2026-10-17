@@ -183,6 +183,18 @@ test("compiled startup registers all local IPC handlers before opening a window"
   assert.equal(inventory.cwd, 'frontend');
   assert.equal(JSON.parse(inventory.files.find(file => file.path === 'frontend/package.json').content).scripts.test, 'node --test');
 
+  await fs.writeFile(path.join(checkout, 'AGENTS.md'), 'Preserve existing work.');
+  job = {...job, request: {operation: 'repository_v1', action: 'create', instruction_digest: '', path: 'frontend/src/guarded.ts', content: 'guarded'}};
+  await handlers.get('local-coding-process')(event, {token: 'test-auth-token', operation_id: '00000000-0000-4000-8000-000000000010'});
+  const deferred = requests.at(-1).body.result;
+  assert.equal(deferred.error_code, 'instructions_changed');
+  assert.equal(deferred.executed, false);
+  await assert.rejects(fs.access(path.join(commandDirectory, 'src/guarded.ts')));
+  job.request.instruction_digest = deferred.repository_instructions.digest;
+  await handlers.get('local-coding-process')(event, {token: 'test-auth-token', operation_id: '00000000-0000-4000-8000-000000000011'});
+  assert.equal(requests.at(-1).body.result.status, 'create');
+  assert.equal(await fs.readFile(path.join(commandDirectory, 'src/guarded.ts'), 'utf8'), 'guarded');
+
 
   await assert.rejects(
     handlers.get("local-coding-info")({sender: contents, senderFrame: {...contents.mainFrame, routingId: 2}}),

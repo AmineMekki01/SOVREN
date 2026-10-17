@@ -21,6 +21,9 @@ export interface StepPayload {
   command?: string;
   cwd?: string;
   query?: string;
+  glob?: string;
+  instructions?: { path: string; sha256: string }[];
+  instructions_complete?: boolean;
   reason?: string;
   approval_source?: "once" | "saved_rule" | "denied";
   status?: "running" | "completed" | "failed" | "blocked";

@@ -112,20 +112,20 @@ def test_python_metadata_errors_and_poetry_runtime_constraints_are_explicit():
 
 
 @pytest.mark.asyncio
-async def test_real_tool_binding_requests_authorized_cwd_and_returns_facts_only(client, auth_headers, coding_env):
+async def test_real_tool_binding_requests_authorized_cwd_and_returns_facts_only(client, auth_headers, coding_env, repo_result):
     from app.domains.agents.tools.coding import coding_workspace
     user, cid, connector, agent, executor = coding_env
     setup = await client.put(f'/api/coding/conversations/{cid}/workspace', headers=auth_headers,
                              json={'agent_slug': agent.slug, 'connector_id': str(connector.id)})
     assert setup.status_code == 200
     executor.reset_mock()
-    executor.return_value = {'cwd': 'frontend', 'files': [manifest(scripts={'test': 'vitest run'}, devDependencies={'vitest': '^1.6.0'}, arbitrary_secret='not part of inventory')]}
+    executor.return_value = repo_result({'cwd': 'frontend', 'files': [manifest(scripts={'test': 'vitest run'}, devDependencies={'vitest': '^1.6.0'}, arbitrary_secret='not part of inventory')]}, 'frontend')
     token = set_execution_context(ExecutionContext(user_id=str(user.id), tenant_id=str(user.tenant_id),
                                                   conversation_id=str(cid), agent_slug=agent.slug))
     try:
         result = json.loads(await coding_workspace.ainvoke({'operation': 'tooling', 'cwd': 'frontend'}))
         body = executor.call_args.args[2]
-        assert body['operation'] == 'tooling' and body['cwd'] == 'frontend' and body['command'] == ''
+        assert body['operation'] == 'repository_v1' and body['action'] == 'tooling' and body['cwd'] == 'frontend' and body['command'] == ''
         assert result['manifests'][0]['existing_test_tools'] == ['vitest']
         assert 'arbitrary_secret' not in json.dumps(result)
         activity = coding_activity('inventory', {'operation': 'tooling', 'cwd': 'frontend'}, json.dumps(result))

@@ -224,7 +224,8 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
               approvalSource = decision.source;
               return decision.approved;
             }, controller.signal);
-            if (operation.operation === "command" || operation.operation === 'command_in_directory') result.approval_source = approvalSource;
+            if (operation.operation === "command" || operation.operation === 'command_in_directory'
+              || (operation.operation === 'repository_v1' && ['command', 'command_in_directory'].includes(operation.action || '') && approvalSource)) result.approval_source = approvalSource;
             if (operation.operation === "initialize") {
               current.workspaces[job.workspace_id] = {grant_id: job.grant_id};
               await save(current);

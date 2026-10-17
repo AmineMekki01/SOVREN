@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from repository_context import discover, repository_instructions, scoped_path
 
 ROOT = Path('/workspace')
 BASE = Path('/baseline')
@@ -146,6 +147,30 @@ def review(include_diff=True):
 
 def operate(body):
     operation = body['operation']
+    if operation == 'repository_v1':
+        action = body.get('action')
+        if action not in {'list', 'search', 'read', 'instructions', 'tooling', 'create', 'patch', 'write', 'delete', 'command', 'command_in_directory'} or not isinstance(body.get('instruction_digest'), str):
+            raise ValueError('Repository instruction protocol unavailable. Update the coding runner/backend and retry.')
+        inner = {**body, 'operation': action}
+        if action in {'command', 'command_in_directory', 'tooling'}:
+            _, scope = command_directory(inner)
+        else:
+            scope = scoped_path(body.get('path', ''))
+            if action in {'read', 'create', 'patch', 'write', 'delete'}:
+                scope = str(Path(scope).parent)
+        instructions = repository_instructions(ROOT, scope, path_for)
+        if action in {'create', 'patch', 'write', 'delete', 'command', 'command_in_directory'} and (
+            not instructions['complete'] or (instructions['digest'] != body['instruction_digest'] and (instructions['files'] or body['instruction_digest']))
+        ):
+            return {'error': 'Applicable repository instructions are new or changed. Read the returned root-to-directory AGENTS.md rules, then retry this action.' if instructions['complete'] else 'Applicable repository instructions are incomplete. Resolve the reported issues before editing or running commands.',
+                    'error_code': 'instructions_changed' if instructions['complete'] else 'instructions_incomplete', 'executed': False, 'repository_instructions': instructions}
+        if action == 'instructions':
+            return {'repository_instructions': instructions}
+        try:
+            return {**operate(inner), 'repository_instructions': instructions}
+        except (OSError, ValueError) as exc:
+            return {'error': str(exc)[:1000], 'repository_instructions': instructions,
+                    **({'execution_unknown': True} if action in {'command', 'command_in_directory'} else {})}
     if operation == 'initialize':
         branch = body['branch']
         subprocess.run(['git', 'init', '-b', branch], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
@@ -171,9 +196,8 @@ def operate(body):
         return review()
     if operation == 'tooling':
         return tooling_files(body)
-    if operation == 'list':
-        all_files = files(ROOT)
-        return {'files': list(all_files)[:1000], 'truncated': len(all_files) > 1000}
+    if operation in {'list', 'search'}:
+        return discover(ROOT, body, path_for)
     if operation == 'read':
         path = path_for(body.get('path', ''))
         if not path.exists():
@@ -189,20 +213,6 @@ def operate(body):
         lines = content.splitlines()
         selected = '\n'.join(f'{i + 1}: {line}' for i, line in enumerate(lines) if start - 1 <= i < start - 1 + count)
         return {'content': selected[:LIMIT], 'sha256': hashlib.sha256(raw).hexdigest(), 'total_lines': len(lines), 'truncated': len(selected) > LIMIT}
-    if operation == 'search':
-        query = body.get('query', '')
-        if not query or len(query) > 300:
-            raise ValueError('Supply a literal search query, up to 300 characters.')
-        matches = []
-        for name, data in files(ROOT).items():
-            if b'\0' in data:
-                continue
-            for number, line in enumerate(data.decode('utf-8', errors='replace').splitlines(), 1):
-                if query.casefold() in line.casefold():
-                    matches.append({'path': name, 'line': number, 'text': line[:500]})
-                    if len(matches) >= 100:
-                        return {'matches': matches, 'truncated': True}
-        return {'matches': matches, 'truncated': False}
     if operation in {'create', 'patch', 'write', 'delete'}:
         path = path_for(body.get('path', ''))
         if path == ROOT:
@@ -294,7 +304,7 @@ def operate(body):
 if __name__ == '__main__':
     try:
         response = operate(json.loads(sys.argv[1]))
-        print('\nSOVREN_RESULT=' + json.dumps(response))
+        print('\nSOVREN_RESULT=' + json.dumps(response, ensure_ascii=False))
     except Exception as exc:
         print('\nSOVREN_RESULT=' + json.dumps({'error': str(exc)[:1000]}))
         sys.exit(1)

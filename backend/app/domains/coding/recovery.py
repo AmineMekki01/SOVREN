@@ -41,8 +41,9 @@ def action_identity(args: dict, *, replay=False) -> str:
             value['content'] = args.get('content', '')
         if operation == 'patch':
             value.update(old_text=args.get('old_text', ''), new_text=args.get('new_text', ''))
-    elif operation == 'search':
-        value['query'] = args.get('query', '')
+    elif operation in {'list', 'search'}:
+        value.update(path=_path(args.get('path')), query=args.get('query', '') if operation == 'search' else '',
+                     glob=args.get('glob', ''), cursor=args.get('cursor', ''), page_size=args.get('page_size', 100))
     elif operation != 'review':
         value.update({key: item for key, item in args.items() if key not in {'task', 'reason'}})
     return _digest(value)
@@ -118,6 +119,13 @@ class CodingRecovery:
             self.blocked_key, self.last_block = blocked, {'args': args, 'result': result}
             return
         operation = args.get('operation')
+        instructions = result.get('repository_instructions')
+        if isinstance(instructions, dict) and isinstance(instructions.get('digest'), str):
+            resource = ('instructions', instructions.get('scope'))
+            if self.observations.get(resource) != instructions['digest']:
+                self.observations[resource] = instructions['digest']
+                self.epoch += 1
+                self.blocked_count, self.blocked_key = 0, None
         failed = 'error' in result or result.get('exit_code', 0) != 0
         if operation == 'command' and type(result.get('exit_code')) is not int:
             failed = True

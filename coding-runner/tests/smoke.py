@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+from pathlib import Path
 import tarfile
 import urllib.error
 import urllib.request
@@ -121,6 +122,48 @@ try:
     changes = {file['path']: file for file in exported['files']}
     check('publication export uses actual content', base64.b64decode(changes['calc.py']['content']) == b'def add(a, b):\n    return a + b\n', exported)
     check('created file is included in review and publication', changes['frontend/src/validator.spec.ts']['status'] == 'added' and base64.b64decode(changes['frontend/src/validator.spec.ts']['content']) == b'export const fixture = true;\n', exported)
+    # A separate fixture exercises the actual API schema, protocol wrapper and
+    # image filesystem, without modifying the earlier acceptance repository.
+    fixture = json.loads(Path('/app/tests/fixtures/discovery-project.json').read_text())['files']
+    fixture.update({f'many/{index:04}.ts': 'needle\n' for index in range(1005)})
+    id = str(uuid.uuid4())
+    workspaces.append(id)
+    status, result = request('PUT', f'/workspaces/{id}', {'archive': archive(fixture), 'branch': 'sovren/' + uuid.UUID(id).hex[:16]})
+    check('provision instruction/discovery repository', status == 200, result)
+    def guarded(action, **body):
+        return op(operation='repository_v1', action=action, instruction_digest='', **body)
+    page = guarded('list', path='frontend/src', glob='**/*.ts', page_size=1)
+    check('guarded API preserves scoped glob pagination', page.get('files') == ['frontend/src/alpha.ts'] and bool(page.get('next_cursor')), page)
+    later = guarded('list', path='frontend/src', glob='**/*.ts', page_size=1, cursor=page['next_cursor'])
+    check('second filename page is discoverable', later.get('files') == ['frontend/src/literal[1].ts'], later)
+    rules = guarded('instructions', path='frontend/src')['repository_instructions']
+    check('instruction sources are root-to-scope without sibling rules', [file['path'] for file in rules['files']] == ['AGENTS.md', 'frontend/AGENTS.md', 'frontend/src/AGENTS.md'], rules)
+    blocked = guarded('command_in_directory', cwd='frontend/src', command='touch should-not-run')
+    check('command waits for applicable instructions', blocked.get('error_code') == 'instructions_changed' and blocked.get('executed') is False, blocked)
+    check('deferred command made no filesystem change', op(operation='read', path='frontend/src/should-not-run').get('error_code') == 'file_not_found')
+    ran = op(operation='repository_v1', action='command_in_directory', instruction_digest=rules['digest'], cwd='frontend/src', command='printf instruction-aware')
+    check('acknowledged command executes in the correct scope', ran.get('exit_code') == 0 and 'instruction-aware' in ran.get('stdout', ''), ran)
+    source = guarded('read', path='frontend/src/alpha.ts')
+    changed = op(operation='repository_v1', action='patch', instruction_digest=rules['digest'], path='frontend/src/alpha.ts', expected_sha256=source['sha256'], old_text='true', new_text='false')
+    check('acknowledged focused edit succeeds', changed.get('status') == 'patch', changed)
+    stale = guarded('list', path='frontend/src', glob='**/*.ts', page_size=1, cursor=page['next_cursor'])
+    check('discovery rejects a changed snapshot cursor', stale.get('error_code') == 'cursor_stale', stale)
+    cursor, count, last = '', 0, None
+    while True:
+        page = guarded('list', path='many', page_size=200, cursor=cursor)
+        count += len(page.get('files', []))
+        last = page.get('files', [None])[-1]
+        cursor = page.get('next_cursor')
+        if not cursor:
+            break
+    check('pagination reaches files beyond the former thousand-file cutoff', count == 1005 and last == 'many/1004.ts', count)
+    bad = op(operation='repository_v1', action='command', command='touch invalid-protocol')
+    check('missing instruction acknowledgement field fails closed', bool(bad.get('error')), bad)
+    root = op(operation='read', path='AGENTS.md')
+    op(operation='write', path='AGENTS.md', expected_sha256=root['sha256'], content='x' * 16001)
+    incomplete = op(operation='repository_v1', action='create', instruction_digest=rules['digest'], path='frontend/src/blocked.ts', content='blocked')
+    check('oversized instruction files block edits explicitly', incomplete.get('error_code') == 'instructions_incomplete' and incomplete.get('executed') is False, incomplete)
+    check('incomplete-instruction edit has no side effects', op(operation='read', path='frontend/src/blocked.ts').get('error_code') == 'file_not_found')
     print(json.dumps({'passed': len(checks), 'checks': checks}, indent=2))
 finally:
     for id in workspaces:

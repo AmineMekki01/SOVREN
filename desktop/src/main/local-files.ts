@@ -6,6 +6,7 @@ import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { contextualDiff } from './review-diff';
 import { toolingFiles } from './tooling-files';
+import {discover, scopedPath, repositoryInstructions} from './repository-context';
 
 const exec = promisify(execFile);
 const LIMIT = 128_000;
@@ -20,6 +21,8 @@ export type Operation = {
   expected_sha256?: string; command?: string; cwd?: string; start_line?: number;
   old_text?: string; new_text?: string;
   line_count?: number; timeout_seconds?: number;
+  glob?: string; cursor?: string; page_size?: number;
+  action?: string; instruction_digest?: string;
 };
 type Snapshot = Record<string, { content: string; mode: string }>;
 type ApproveCommand = (command: string, directory: string) => Promise<boolean>;
@@ -179,6 +182,47 @@ export class LocalFiles {
   }
 
   async operate(body: Operation, approve: ApproveCommand, signal?: AbortSignal): Promise<Record<string, unknown>> {
+    if (body.operation === 'repository_v1') {
+      const action = body.action;
+      if (!action || !['list', 'search', 'read', 'instructions', 'tooling', 'create', 'patch', 'write', 'delete', 'command', 'command_in_directory'].includes(action)
+        || typeof body.instruction_digest !== 'string') throw new Error('Repository instruction protocol unavailable. Update the desktop/backend and retry.');
+      const inner = {...body, operation: action};
+      const scope = ['command', 'command_in_directory', 'tooling'].includes(action) ? commandCwd(inner)
+        : ['read', 'create', 'patch', 'write', 'delete'].includes(action) ? path.posix.dirname(scopedPath(body.path)) : scopedPath(body.path);
+      const visible = new Set(await this.names());
+      const loadInstructions = () => repositoryInstructions(scope, async name => {
+        try {
+          const target = await this.resolve(name);
+          if (!visible.has(name)) throw new Error('Instructions are excluded by repository visibility rules.');
+          if ((await fs.stat(target)).size > 16_000) return Buffer.alloc(16_001);
+          return await this.readFile(name);
+        } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
+      });
+      const instructions = await loadInstructions();
+      const protectedAction = ['create', 'patch', 'write', 'delete', 'command', 'command_in_directory'].includes(action);
+      if (protectedAction && (!instructions.complete || (instructions.digest !== body.instruction_digest && (instructions.files.length || body.instruction_digest)))) {
+        return {error: instructions.complete ? 'Applicable repository instructions are new or changed. Read the returned root-to-directory AGENTS.md rules, then retry this action.' : 'Applicable repository instructions are incomplete. Resolve the reported issues before editing or running commands.',
+          error_code: instructions.complete ? 'instructions_changed' : 'instructions_incomplete', executed: false, repository_instructions: instructions};
+      }
+      if (action === 'instructions') return {repository_instructions: instructions};
+      let currentInstructions = instructions;
+      try {
+        const result = await this.operate(inner, async (command, directory) => {
+          if (!await approve(command, directory)) return false;
+          // Approval can be open while the user edits AGENTS.md. Recheck
+          // before starting a process, including when a saved rule matched.
+          currentInstructions = await loadInstructions();
+          if (!currentInstructions.complete || currentInstructions.digest !== instructions.digest) throw new Error('Repository instructions changed while awaiting command approval. Read the updated rules and retry.');
+          return true;
+        }, signal);
+        return {...result, repository_instructions: instructions};
+      } catch (error) {
+        const instructionChanged = currentInstructions.digest !== instructions.digest;
+        return {error: (error as Error).message, repository_instructions: currentInstructions,
+          ...(instructionChanged ? {error_code: 'instructions_changed', executed: false}
+            : ['command', 'command_in_directory'].includes(action) ? {execution_unknown: true} : {})};
+      }
+    }
     if (body.operation === "initialize") return this.initialize();
     if (body.operation === "review") return this.review();
     if (body.operation === 'tooling') {
@@ -186,9 +230,10 @@ export class LocalFiles {
       await commandDirectory(this.root, cwd);
       return toolingFiles(cwd, name => this.resolve(name), name => this.readFile(name), new Set(await this.names()));
     }
-    if (body.operation === "list") {
-      const names = await this.names();
-      return {files: names.slice(0, 1000), truncated: names.length > 1000};
+    if (body.operation === 'list' || body.operation === 'search') {
+      const scope = scopedPath(body.path);
+      await commandDirectory(this.root, scope);
+      return discover(body, await this.names(), async name => fs.stat(await this.resolve(name)), name => this.readFile(name));
     }
     if (body.operation === "read") {
       const name = body.path || '';
@@ -207,22 +252,6 @@ export class LocalFiles {
       const start = Math.max(1, body.start_line || 1), count = Math.min(500, Math.max(1, body.line_count || 200));
       const selected = lines.slice(start - 1, start - 1 + count).map((line, i) => `${start + i}: ${line}`).join("\n");
       return {content: selected.slice(0, LIMIT), sha256: hash(raw), total_lines: lines.length, truncated: selected.length > LIMIT};
-    }
-    if (body.operation === "search") {
-      if (!body.query || body.query.length > 300) throw new Error("Supply a search query up to 300 characters.");
-      const matches: {path: string; line: number; text: string}[] = [];
-      for (const name of await this.names()) {
-        const raw = await this.readFile(name).catch(error => {
-          if ((error as NodeJS.ErrnoException).code === "ENOENT") return Buffer.alloc(0);
-          throw error;
-        });
-        if (raw.includes(0)) continue;
-        for (const [i, line] of raw.toString("utf8").split("\n").entries()) {
-          if (line.toLowerCase().includes(body.query.toLowerCase())) matches.push({path: name, line: i + 1, text: line.slice(0, 500)});
-          if (matches.length >= 100) return {matches, truncated: true};
-        }
-      }
-      return {matches, truncated: false};
     }
     if (['create', 'patch', 'write', 'delete'].includes(body.operation)) {
       const name = body.path || "";

@@ -9,7 +9,7 @@
     "build": "electron-vite build",
     "preview": "unset ELECTRON_RUN_AS_NODE && electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test:local": "tsc src/main/local-files.ts src/main/command-approvals.ts --outDir .test-build --target ES2022 --module commonjs --moduleResolution node --esModuleInterop --skipLibCheck && node --test tests/local-files.cjs tests/command-approvals.cjs tests/tooling.cjs",
+    "test:local": "tsc src/main/local-files.ts src/main/command-approvals.ts --outDir .test-build --target ES2022 --module commonjs --moduleResolution node --esModuleInterop --skipLibCheck && node --test tests/local-files.cjs tests/command-approvals.cjs tests/tooling.cjs tests/discovery.cjs",
     "test:ipc": "electron-vite build --outDir .test-build/runtime && node --test tests/local-ipc.cjs",
     "package": "electron-vite build && electron-builder"
   },

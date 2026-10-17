@@ -614,6 +614,9 @@
     "activitySummary": "{{count}} actions · {{failed}} en échec",
     "activityBlockedCount": "{{count}} non exécutées",
     "activityNotExecuted": "Cette action a été bloquée avant son exécution.",
+    "activityGlob": "Filtre de fichiers",
+    "activityInstructions": "Instructions du dépôt chargées",
+    "activityInstructionsIncomplete": "Les instructions du dépôt sont incomplètes. Les modifications et commandes sont bloquées.",
     "activityExit": "Code de sortie {{code}}",
     "activityCommand": "Commande",
     "activityOutput": "Résultat",
@@ -629,6 +632,7 @@
       "interrupted": "Interrompu"
     },
     "operation": {
+      "instructions": "Lire les instructions du dépôt",
       "list": "Lister les fichiers",
       "search": "Rechercher du code",
       "read": "Lire un fichier",

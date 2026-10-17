@@ -45,6 +45,12 @@ export default function CodingActivity({ steps, streaming, stopped = false }: {
               {entry.cwd && <p className="m-0 break-all text-xs">{t('coding.approvalDirectory')}: <code>{entry.cwd}</code></p>}
               {entry.approval_source && <p className="m-0 text-xs">{t(`coding.approvalSource.${entry.approval_source}`)}</p>}
               {entry.query && <p className="m-0 break-words">{entry.query}</p>}
+              {entry.glob && <p className="m-0 break-all text-xs">{t('coding.activityGlob')}: <code>{entry.glob}</code></p>}
+              {entry.instructions && entry.instructions.length > 0 && <div className="text-xs">
+                <p className="m-0 font-medium">{t('coding.activityInstructions')}</p>
+                <ul className="mt-1 list-inside list-disc">{entry.instructions.map(file => <li key={file.path} className="break-all"><code>{file.path}</code> <span className="text-secondary">{file.sha256.slice(0, 8)}</span></li>)}</ul>
+              </div>}
+              {entry.instructions_complete === false && <p className="m-0 text-xs text-danger">{t('coding.activityInstructionsIncomplete')}</p>}
               {entry.total_lines !== undefined && <p className="m-0">{t('coding.activityLines', { count: entry.total_lines })}</p>}
               {!!entry.files?.length && <ul className="list-none space-y-1 p-0">{entry.files.map(file => <li key={file.path} className="break-all font-mono text-xs">{file.status} · {file.path}</li>)}</ul>}
               {entry.output ? <pre tabIndex={0} aria-label={t('coding.activityOutput')} className="m-0 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md bg-canvas p-2 font-mono text-xs text-primary">{entry.output}</pre> : <p className="m-0 text-xs">{t(status === 'running' ? 'coding.activityWaiting' : status === 'interrupted' ? 'coding.activityInterrupted' : 'coding.noOutput')}</p>}

@@ -640,8 +640,12 @@ def _build_standard_agent_node(
             }
 
         try:
+            model_history = state['messages']
+            if agent_type == 'coding':
+                from app.domains.coding.instructions import instruction_model_history
+                model_history = instruction_model_history(model_history)
             trimmed_history = trim_history(
-                state["messages"], history_budget, effective_llm, active_budget=active_budget,
+                model_history, history_budget, effective_llm, active_budget=active_budget,
             )
         except HistoryBudgetError as exc:
             return context_failure(exc)
@@ -1749,6 +1753,8 @@ def make_tools_node(
             if handler == 'coding_workspace'
         }
         recovery = CodingRecovery.from_messages(state.get('messages') or [], coding_names)
+        from app.domains.coding.instructions import instruction_history, known_instructions
+        instruction_digests = instruction_history(state.get('messages') or [])
 
         async def _dispatch(tc: dict) -> dict:
             """Run one tool call in isolation and return its contribution
@@ -1817,13 +1823,20 @@ def make_tools_node(
                                 except Exception:
                                     logger.debug("Failed to dispatch coding start", exc_info=True)
                                 try:
-                                    outcome["result"] = str(await TOOL_REGISTRY["coding_workspace"].ainvoke(args))
+                                    instruction_token = known_instructions.set(instruction_digests)
+                                    try:
+                                        outcome["result"] = str(await TOOL_REGISTRY["coding_workspace"].ainvoke(args))
+                                    finally:
+                                        known_instructions.reset(instruction_token)
                                 except Exception as exc:
                                     logger.exception('Coding workspace call failed (id=%s)', tc.get('id'))
                                     outcome['result'] = json.dumps({'error': 'Workspace tool failed: ' + str(exc)[:1000],
                                                                    'execution_unknown': args.get('operation') == 'command'})
                                 data = result_object(outcome['result'])
-                                if 'error' in data or data.get('exit_code', 0) != 0:
+                                if data.get('error_code') in {'instructions_changed', 'instructions_incomplete'} and data.get('executed') is False:
+                                    outcome['coding_not_executed'] = True
+                                    tool_status = 'blocked'
+                                elif 'error' in data or data.get('exit_code', 0) != 0:
                                     tool_status = 'error'
                             if args.get("operation") == "command":
                                 from app.domains.coding.evidence import command_result_reference
@@ -1919,7 +1932,7 @@ def make_tools_node(
                     try:
                         await adispatch_custom_event("coding_activity", coding_activity(
                             tc["id"], args, outcome["result"], round((time.monotonic() - started) * 1000),
-                            executed=False if outcome.get('coding_dispatched') is False else None,
+                            executed=False if outcome.get('coding_dispatched') is False or outcome.get('coding_not_executed') else None,
                         ))
                     except Exception:
                         logger.debug("Failed to dispatch coding result", exc_info=True)

@@ -36,14 +36,14 @@ def test_legacy_command_path_is_not_silently_ignored_and_conflicts_are_rejected(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('location', [{'cwd': 'frontend'}, {'path': 'frontend'}])
-async def test_actual_coding_tool_routes_directory_and_records_logical_command(client, auth_headers, coding_env, location):
+async def test_actual_coding_tool_routes_directory_and_records_logical_command(client, auth_headers, coding_env, location, repo_result):
     from app.domains.agents.tools.coding import coding_workspace
     user, cid, connector, agent, executor = coding_env
     setup = await client.put(f'/api/coding/conversations/{cid}/workspace', headers=auth_headers,
                              json={'agent_slug': agent.slug, 'connector_id': str(connector.id)})
     assert setup.status_code == 200
     executor.reset_mock()
-    executor.return_value = {'exit_code': 0, 'stdout': 'ok', 'cwd': 'frontend'}
+    executor.return_value = repo_result({'exit_code': 0, 'stdout': 'ok', 'cwd': 'frontend'}, 'frontend')
     token = set_execution_context(ExecutionContext(user_id=str(user.id), tenant_id=str(user.tenant_id),
                                                   conversation_id=str(cid), agent_slug=agent.slug))
     try:
@@ -53,7 +53,7 @@ async def test_actual_coding_tool_routes_directory_and_records_logical_command(c
         }))
         assert result['exit_code'] == 0 and result['cwd'] == 'frontend'
         body = executor.call_args.args[2]
-        assert body['operation'] == 'command_in_directory' and body['cwd'] == 'frontend' and body['path'] == ''
+        assert body['operation'] == 'repository_v1' and body['action'] == 'command_in_directory' and body['cwd'] == 'frontend' and body['path'] == ''
         history = (await client.get(f'/api/coding/conversations/{cid}/workspace', headers=auth_headers)).json()
         assert history['operations'][0]['operation'] == 'command'
     finally:
@@ -61,14 +61,14 @@ async def test_actual_coding_tool_routes_directory_and_records_logical_command(c
 
 
 @pytest.mark.asyncio
-async def test_tool_exposes_create_without_a_prior_hash_and_exact_patch(client, auth_headers, coding_env):
+async def test_tool_exposes_create_without_a_prior_hash_and_exact_patch(client, auth_headers, coding_env, repo_result):
     from app.domains.agents.tools.coding import coding_workspace
     user, cid, connector, agent, executor = coding_env
     setup = await client.put(f'/api/coding/conversations/{cid}/workspace', headers=auth_headers,
                              json={'agent_slug': agent.slug, 'connector_id': str(connector.id)})
     assert setup.status_code == 200
     executor.reset_mock()
-    executor.return_value = {'path': 'frontend/src/validator.spec.ts', 'status': 'create', 'sha256': 'hash'}
+    executor.return_value = repo_result({'path': 'frontend/src/validator.spec.ts', 'status': 'create', 'sha256': 'hash'}, 'frontend/src')
     token = set_execution_context(ExecutionContext(user_id=str(user.id), tenant_id=str(user.tenant_id),
                                                   conversation_id=str(cid), agent_slug=agent.slug))
     try:
@@ -77,8 +77,8 @@ async def test_tool_exposes_create_without_a_prior_hash_and_exact_patch(client, 
         }))
         assert result['status'] == 'create'
         body = executor.call_args.args[2]
-        assert body['operation'] == 'create' and body['expected_sha256'] == ''
-        executor.return_value = {'path': result['path'], 'status': 'patch', 'sha256': 'new-hash'}
+        assert body['operation'] == 'repository_v1' and body['action'] == 'create' and body['expected_sha256'] == ''
+        executor.return_value = repo_result({'path': result['path'], 'status': 'patch', 'sha256': 'new-hash'}, 'frontend/src')
         patched = json.loads(await coding_workspace.ainvoke({
             'operation': 'patch', 'path': result['path'], 'expected_sha256': result['sha256'],
             'old_text': 'test content', 'new_text': 'updated content',

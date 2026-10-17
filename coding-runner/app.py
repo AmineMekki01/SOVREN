@@ -45,6 +45,11 @@ class Provision(BaseModel):
 
 class Operation(BaseModel):
     operation: str
+    action: str = ''
+    instruction_digest: str | None = Field(default=None, max_length=64)
+    glob: str = Field(default='', max_length=200)
+    cursor: str = Field(default='', max_length=2000)
+    page_size: int = Field(default=100, ge=1, le=200)
     path: str = Field(default='', max_length=1000)
     content: str = Field(default='', max_length=256_000)
     expected_sha256: str = Field(default='', max_length=64)

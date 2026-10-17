@@ -127,13 +127,13 @@ async def test_project_repository_connections_are_owned_and_do_not_grant_access(
     assert len(rows) == 1 and rows[0]['repository'] == 'qa/repo'
 
 
-async def test_coding_tool_dispatch_uses_routed_agent_identity(client, auth_headers, coding_env):
+async def test_coding_tool_dispatch_uses_routed_agent_identity(client, auth_headers, coding_env, repo_result):
     from app.core.execution_context import ExecutionContext, set_execution_context, reset_execution_context
     from app.domains.agents.graph.builder import make_tools_node
     from langchain_core.messages import AIMessage
     user, cid, _, agent, execute = coding_env
     await start(client, auth_headers, coding_env)
-    execute.return_value = {'files': ['calc.py']}
+    execute.return_value = repo_result({'files': ['calc.py']})
     # Entry actor is the general router; dispatch must bind the actual
     # permitted coding agent rather than impersonate a model-supplied slug.
     context = ExecutionContext(tenant_id=str(user.tenant_id), user_id=str(user.id), conversation_id=str(cid), agent_slug='chat')

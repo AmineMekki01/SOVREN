@@ -48,6 +48,8 @@ def coding_activity(call_id: str, args: dict, result: str | None = None, duratio
     for key, limit in (('reason', 600), ('path', 1000), ('command', 2000), ('query', 300)):
         if args.get(key):
             payload[key] = public_text(args[key], limit)
+    if operation in {'list', 'search'} and args.get('glob'):
+        payload['glob'] = public_text(args['glob'], 200)
     if operation in {'command', 'tooling'}:
         payload['cwd'] = public_text(args.get('cwd') or args.get('path') or '.', 1000)
         payload.pop('path', None)
@@ -82,6 +84,13 @@ def coding_activity(call_id: str, args: dict, result: str | None = None, duratio
     elif operation == 'tooling':
         payload['cwd'] = public_text(data.get('cwd') or payload.get('cwd') or '.', 1000)
         payload['output'] = public_text(json.dumps(data, ensure_ascii=False), 4000)
+    elif operation == 'instructions':
+        payload['output'] = public_text(json.dumps(data.get('repository_instructions', {}).get('issues', [])), 2000)
+    instructions = data.get('repository_instructions')
+    if isinstance(instructions, dict):
+        payload['instructions'] = [{'path': public_text(file.get('path'), 1000), 'sha256': public_text(file.get('sha256'), 64)}
+                                   for file in instructions.get('files', [])[:33] if isinstance(file, dict)]
+        payload['instructions_complete'] = instructions.get('complete') is True
     if data.get('approval_source') in {'once', 'saved_rule', 'denied'}:
         payload['approval_source'] = data['approval_source']
     if 'exit_code' in data:
@@ -91,5 +100,5 @@ def coding_activity(call_id: str, args: dict, result: str | None = None, duratio
             {'path': public_text(f.get('path'), 1000), 'status': public_text(f.get('status'), 30)}
             for f in data.get('files', [])[:100] if isinstance(f, dict)
         ]
-    payload['truncated'] = bool(data.get('truncated') or data.get('output_truncated'))
+    payload['truncated'] = bool(data.get('truncated') or data.get('output_truncated') or (operation == 'list' and len(data.get('files', [])) > 100))
     return payload
