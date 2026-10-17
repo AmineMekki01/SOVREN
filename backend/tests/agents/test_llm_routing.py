@@ -262,6 +262,74 @@ def test_get_num_tokens_never_raises_on_an_unknown_tokenizer():
     assert wrapper.get_num_tokens("x" * 400) > 0
 
 
+@pytest.mark.asyncio
+async def test_structured_calls_preserve_concurrency_limit():
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock
+
+    from app.domains.agents.runtime.llm import _ConcurrencyLimitedChatModel
+
+    semaphore = asyncio.Semaphore(1)
+
+    async def invoke(*args, **kwargs):
+        assert semaphore.locked()
+        return "parsed"
+
+    inner = MagicMock()
+    inner.with_structured_output.return_value = SimpleNamespace(ainvoke=AsyncMock(side_effect=invoke))
+    bound = _ConcurrencyLimitedChatModel(inner, semaphore, "test").with_structured_output(dict, include_raw=True)
+    assert await bound.ainvoke([]) == "parsed"
+    assert not semaphore.locked()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("model_id,limit_key", [
+    ("scaleway/deepseek-v4-flash-0731", "max_tokens"),
+    ("openai/gpt-5.6-luna", "max_completion_tokens"),
+])
+async def test_structured_schema_and_output_cap_reach_http_body_without_network(monkeypatch, model_id, limit_key):
+    import asyncio
+    import json
+
+    import httpx
+    from langchain_core.messages import HumanMessage
+    from langchain_litellm import ChatLiteLLM
+    from pydantic import BaseModel, Field
+    from app.domains.agents.runtime.llm import _ConcurrencyLimitedChatModel
+
+    class Answer(BaseModel):
+        currency: str | None = Field(description="Null when currency is not supplied.")
+
+    bodies = []
+
+    async def send(self, request, *args, **kwargs):
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, request=request, json={
+            "id": "offline", "object": "chat.completion", "created": 1,
+            "model": "deepseek-v4-flash-0731", "choices": [{
+                "index": 0, "message": {"role": "assistant", "content": '{"currency": null}'},
+                "finish_reason": "stop",
+            }], "usage": {"prompt_tokens": 10, "completion_tokens": 4, "total_tokens": 14},
+        })
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", send)
+    raw = ChatLiteLLM(model=model_id, api_key="offline-test", max_retries=0)
+    model = _ConcurrencyLimitedChatModel(raw, asyncio.Semaphore(1))
+    response = await model.with_structured_output(Answer, include_raw=True).ainvoke(
+        [HumanMessage(content="Currency is not specified.")], **{limit_key: 1234}
+    )
+    assert response["parsed"].currency is None
+    assert len(bodies) == 1
+    assert bodies[0].get("max_tokens", bodies[0].get("max_completion_tokens")) == 1234
+    schema = bodies[0]["response_format"]
+    assert schema["type"] == "json_schema" and schema["json_schema"]["strict"]
+    definition = schema["json_schema"]["schema"]
+    assert definition["required"] == ["currency"]
+    assert definition["properties"]["currency"]["description"] == "Null when currency is not supplied."
+    assert raw.max_tokens is None and "max_tokens" not in raw.model_kwargs
+
+
 def test_openai_models_disable_reasoning_effort_so_tools_still_work():
     """OpenAI's classic /v1/chat/completions endpoint rejects function tools
     combined with reasoning_effort on some models (verified live against

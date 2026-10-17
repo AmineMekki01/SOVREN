@@ -38,7 +38,7 @@ async def test_generate_title_with_llm(monkeypatch):
     monkeypatch.setattr("app.domains.chat.services.titles.is_available", lambda entry: True)
 
     class FakeLLM:
-        async def ainvoke(self, messages):
+        async def ainvoke(self, messages, **kwargs):
             class Resp:
                 content = "Vacation Policy Inquiry"
             return Resp()
@@ -52,7 +52,7 @@ async def test_generate_title_llm_failure(monkeypatch):
     monkeypatch.setattr("app.domains.chat.services.titles.is_available", lambda entry: True)
 
     class FakeLLM:
-        async def ainvoke(self, messages):
+        async def ainvoke(self, messages, **kwargs):
             raise RuntimeError("LLM error")
 
     monkeypatch.setattr("app.domains.chat.services.titles.get_chat_model", lambda model, **kw: FakeLLM())

@@ -10,6 +10,7 @@ from app.domains.agents.background import spawn_background
 from app.domains.agents.runtime.catalogue import get_entry, is_available
 from app.domains.agents.graph.content import as_text
 from app.domains.agents.runtime.llm import get_chat_model, resolve_internal_model
+from app.domains.agents.runtime.requests import require_complete_response, stage_request_options
 from app.core.execution_context import (
     CancelToken,
     UsageAccumulator,
@@ -62,10 +63,11 @@ async def generate_title(first_message: str) -> str:
 
     try:
         llm = get_chat_model(model_id, temperature=0.2)
-        response = await llm.ainvoke(
-            [SystemMessage(content=_TITLE_PROMPT), HumanMessage(content=first_message[:2000])]
-        )
+        messages = [SystemMessage(content=_TITLE_PROMPT), HumanMessage(content=first_message[:2000])]
+        options = await stage_request_options(model_id, llm, messages, stage="conversation_title", output_limit=2048)
+        response = await llm.ainvoke(messages, **options)
         record_usage_from_context(response, model_id, operation="conversation_title")
+        require_complete_response(response)
         title = as_text(response.content).strip().strip('"').strip()
         return _truncate(title) if title else _truncate(first_message)
     except Exception:

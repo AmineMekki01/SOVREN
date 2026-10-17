@@ -8,10 +8,13 @@ from fastapi import APIRouter, HTTPException, Request, Response, status
 from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
 from sqlalchemy import func, select, update
+from sqlalchemy.orm import defer
 from sse_starlette.sse import EventSourceResponse
 
 from app.domains.agents.memory_context import format_user_profile
+from app.domains.agents.services.analysis_results import restore_results
 from app.domains.chat.services.projects import build_project_context, ProjectTurnContext
+from app.domains.chat.services.file_context import active_files, conversation_files, file_manifest
 from app.domains.agents.citations import unmatched_citation_ranks
 from app.domains.agents.graph.content import as_text
 from app.domains.agents.runtime.catalogue import DEFAULT_MODEL, get_entry
@@ -57,6 +60,7 @@ from app.core.execution_context import (
 )
 from app.core.rate_limit import limiter
 from app.core.tracing import new_langfuse_handler, trace_config, trace_url_from_id
+from app.domains.chat.services.history_summary import invalidate_history_summary
 from app.domains.chat.services.titles import ensure_conversation_title, start_title_generation
 from app.core.tenant_context import get_current_tenant
 
@@ -91,8 +95,10 @@ def _spreadsheet_refs(attachments) -> list[dict]:
     return [
         {"id": str(att.id), "filename": att.filename, "s3_bucket": att.s3_bucket, "s3_key": att.s3_key}
         for att in attachments
-        if (att.mime_type or "").lower() in _SPREADSHEET_MIMES
-        or att.filename.lower().endswith((".csv", ".xlsx", ".xls"))
+        if att.extraction_status in (None, "ready") and (
+            (att.mime_type or "").lower() in _SPREADSHEET_MIMES
+            or att.filename.lower().endswith((".csv", ".xlsx", ".xls"))
+        )
     ]
 
 
@@ -288,6 +294,7 @@ def _make_stream_response(
     pending_contract_review: dict | None = None,
     user_profile_context: str = "",
     project_turn: ProjectTurnContext | None = None,
+    file_attachments: list | None = None,
 ) -> EventSourceResponse:
     """Build an SSE EventSourceResponse for agent streaming.
 
@@ -298,11 +305,14 @@ def _make_stream_response(
 
     # Reference ranks are stable for the entire turn, including routed agents.
     all_sources = list(all_sources)
-    for attachment in project_turn.attachments if project_turn else []:
+    turn_files = list(file_attachments or []) + list(project_turn.attachments if project_turn else [])
+    for attachment in turn_files:
+        if any(source.get("id") == str(attachment.id) for source in all_sources):
+            continue
         all_sources.append({
             "rank": len(all_sources) + 1, "title": attachment.filename,
             "id": str(attachment.id), "url": None,
-            "download_url": f"/api/projects/{attachment.project_id}/files/{attachment.id}/download",
+            "download_url": f"/api/projects/{attachment.project_id}/files/{attachment.id}/download" if attachment.project_id else None,
         })
 
     async def event_generator():
@@ -313,6 +323,7 @@ def _make_stream_response(
         routed_agent = agent
         completed_analysis_text = ""
         charts: dict = {}
+        analysis_results: dict = {}
         sources: list[dict] = []
         tool_calls_log: list[dict] = []
         try:
@@ -336,6 +347,12 @@ def _make_stream_response(
 
             input_state = {
                 "messages": input_messages if input_messages is not None else [HumanMessage(content=llm_content)],
+                "user_request": llm_content,
+                "file_manifest": file_manifest(turn_files),
+                "_file_tools_enabled": False,
+                "_analysis_results_enabled": False,
+                "analysis_results": {},
+                "new_analysis_results": {},
                 "current_agent": agent,
                 "orchestrator_agent": entry_agent,
                 "orchestrator_history": [],
@@ -344,8 +361,12 @@ def _make_stream_response(
                 "mode": mode,
                 "effective_mode": None,
                 "_mode_resolution_logged": False,
+                "_history_recall_enabled": False,
+                "_context_error": None,
                 "step_count": 0,
                 "_execute_code_calls": 0,
+                "_answer_validation_attempts": 0,
+                "_answer_needs_repair": False,
                 "_analysis_completion_attempts": 0,
                 "_analysis_needs_completion": False,
                 "reflection_done": False,
@@ -358,6 +379,7 @@ def _make_stream_response(
                 "memory_pipeline_enabled": False,
                 "memory_disabled": bool(project_turn and project_turn.context),
                 "project_context": project_turn.context if project_turn else "",
+                "_project_scope": project_turn.project_id if project_turn else None,
                 "project_file_context": project_turn.file_context if project_turn else "",
                 "user_profile_context": user_profile_context,
                 "sources": all_sources,
@@ -376,6 +398,7 @@ def _make_stream_response(
                 "pending_charts": None,
                 "pending_workflow_runs": None,
             }
+            input_state["analysis_results"] = await restore_results(input_state)
             if input_messages is not None:
                 input_state["routing_agent"] = None
                 input_state["routing_entry_agent"] = None
@@ -493,6 +516,8 @@ def _make_stream_response(
                             sources = output["sources"]
                         if output.get("pending_charts"):
                             charts = output["pending_charts"]
+                        if output.get("new_analysis_results"):
+                            analysis_results = output["new_analysis_results"]
                         if output.get("pending_workflow_runs"):
                             workflow_runs = output["pending_workflow_runs"]
                         if output.get("pending_new_question"):
@@ -620,6 +645,7 @@ def _make_stream_response(
                                 workflow_runs=workflow_runs if workflow_runs else None,
                                 trace_url=trace_url,
                                 chart_data=charts if charts else None,
+                                analysis_results=analysis_results or None,
                                 contract_review=contract_review_result if contract_review_result else None,
                             )
                         )
@@ -679,6 +705,7 @@ def _make_stream_response(
                             trace_url=trace_url,
                             citations=sources if partial_text else None,
                             chart_data=charts if charts else None,
+                            analysis_results=analysis_results or None,
                             tool_calls_log=tool_calls_log if tool_calls_log else None,
                         )
                     )
@@ -802,7 +829,9 @@ async def chat_stream(
                     ChatAttachment.id.in_(body.attachment_ids),
                     ChatAttachment.conversation_id == conversation.id,
                     ChatAttachment.user_id == user.id,
-                )
+                    ChatAttachment.tenant_id == conversation.tenant_id,
+                    active_files(),
+                ).options(defer(ChatAttachment.extracted_text))
             )
         ).scalars().all()
         if len(referenced) != len(set(body.attachment_ids)):
@@ -853,51 +882,22 @@ async def chat_stream(
         )
         await db.commit()
 
-    all_attachments_result = await db.execute(
-        select(ChatAttachment).where(
-            ChatAttachment.conversation_id == conversation.id
-        ).order_by(ChatAttachment.created_at.asc())
-    )
-    all_attachments = all_attachments_result.scalars().all()
-
+    all_attachments = await conversation_files(db, conversation)
     all_sources: list[dict] = []
-    for i, att in enumerate(all_attachments, start=1):
-        all_sources.append({
-            "rank": i,
-            "title": att.filename,
-            "id": str(att.id),
-            "url": None,
-        })
-
     llm_content = body.content
     pending_attachments = _spreadsheet_refs(all_attachments)
     pending_contract_review: dict | None = None
-    is_data_analysis_agent = agent_row is not None and agent_row.agent_type == "data_analysis"
-    is_legal_agent = agent_row is not None and agent_row.agent_type == "legal"
-    if body.attachment_ids:
-        new_attachments = [att for att in all_attachments if att.id in body.attachment_ids]
-        if is_legal_agent and new_attachments:
-            first = new_attachments[0]
-            pending_contract_review = {"filename": first.filename, "extracted_text": first.extracted_text or ""}
-        file_blocks = []
-        for i, att in enumerate(new_attachments, start=1):
-            if is_data_analysis_agent and any(p["id"] == str(att.id) for p in pending_attachments):
-                continue
-            if pending_contract_review is not None and att.id == new_attachments[0].id:
-                continue
-            header = f"[{i}] {att.filename}"
-            if att.extracted_text:
-                file_blocks.append(f"{header}\n{att.extracted_text}")
-            else:
-                file_blocks.append(f"{header}\n(No text extracted)")
-        if file_blocks:
-            docs_section = "\n\n---\n\n".join(file_blocks)
-            llm_content = (
-                f"The user uploaded the following document(s).\n\n"
-                f"{docs_section}\n\n"
-                f"---\n\n"
-                f"User question: {body.content}"
-            )
+    if body.attachment_ids and agent_row is not None and agent_row.agent_type == "legal":
+        # The dedicated legal pipeline still accepts a full contract, separately
+        # from the user's request. Standard agents read bounded file sections.
+        first = next((att for att in referenced if att.id in body.attachment_ids), None)
+        if first:
+            contract_text = await db.scalar(select(ChatAttachment.extracted_text).where(
+                ChatAttachment.id == first.id, ChatAttachment.user_id == user.id,
+                ChatAttachment.conversation_id == conversation.id,
+                ChatAttachment.tenant_id == conversation.tenant_id, active_files(),
+            ))
+            pending_contract_review = {"filename": first.filename, "extracted_text": contract_text or ""}
 
     logger.warning(
         "Chat request payload conv=%s agent=%s mode=%s content_len=%d",
@@ -932,6 +932,7 @@ async def chat_stream(
         user_message_id=str(msg.id),
         pending_attachments=pending_attachments,
         pending_contract_review=pending_contract_review,
+        file_attachments=all_attachments,
     )
 
 
@@ -1143,10 +1144,10 @@ async def regenerate_response(
     last_user_msg = all_messages[last_user_idx]
 
     msgs_to_delete = all_messages[last_user_idx + 1:]
-    if msgs_to_delete:
-        for m in msgs_to_delete:
-            await db.delete(m)
-        await db.commit()
+    for m in msgs_to_delete:
+        await db.delete(m)
+    await invalidate_history_summary(db, conversation.id)
+    await db.commit()
 
     agent_registry, tenant_graph = await runtime.for_tenant()
     registry_keys = list(agent_registry.keys())
@@ -1194,11 +1195,8 @@ async def regenerate_response(
         elif m.role == "assistant" and m.status == "success":
             history_messages.append(AIMessage(content=m.content))
 
-    pending_attachments = _spreadsheet_refs((await db.execute(
-        select(ChatAttachment)
-        .where(ChatAttachment.conversation_id == conversation.id)
-        .order_by(ChatAttachment.created_at.asc())
-    )).scalars().all())
+    all_attachments = await conversation_files(db, conversation)
+    pending_attachments = _spreadsheet_refs(all_attachments)
 
     project_turn = await build_project_context(db, conversation, last_user_msg.content)
     await db.commit()
@@ -1223,6 +1221,7 @@ async def regenerate_response(
         title_content=last_user_msg.content,
         input_messages=history_messages,
         pending_attachments=pending_attachments,
+        file_attachments=all_attachments,
     )
 
 
@@ -1272,7 +1271,7 @@ async def edit_message(
         )
 
     target_msg.content = body.content
-    await db.commit()
+    await db.flush()
 
     msgs_result = await db.scalars(
         select(Message)
@@ -1288,10 +1287,10 @@ async def edit_message(
             break
 
     msgs_to_delete = all_messages[target_idx + 1:] if target_idx is not None else []
-    if msgs_to_delete:
-        for m in msgs_to_delete:
-            await db.delete(m)
-        await db.commit()
+    for m in msgs_to_delete:
+        await db.delete(m)
+    await invalidate_history_summary(db, conversation.id)
+    await db.commit()
 
     agent_registry, tenant_graph = await runtime.for_tenant()
     registry_keys = list(agent_registry.keys())
@@ -1339,11 +1338,8 @@ async def edit_message(
         elif m.role == "assistant" and m.status == "success":
             history_messages.append(AIMessage(content=m.content))
 
-    pending_attachments = _spreadsheet_refs((await db.execute(
-        select(ChatAttachment)
-        .where(ChatAttachment.conversation_id == conversation.id)
-        .order_by(ChatAttachment.created_at.asc())
-    )).scalars().all())
+    all_attachments = await conversation_files(db, conversation)
+    pending_attachments = _spreadsheet_refs(all_attachments)
 
     project_turn = await build_project_context(db, conversation, body.content)
     await db.commit()
@@ -1368,6 +1364,7 @@ async def edit_message(
         title_content=body.content,
         input_messages=history_messages,
         pending_attachments=pending_attachments,
+        file_attachments=all_attachments,
     )
 
 

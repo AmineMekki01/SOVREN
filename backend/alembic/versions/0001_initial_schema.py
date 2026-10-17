@@ -90,6 +90,9 @@ def upgrade() -> None:
         sa.Column("history_summary", sa.Text(), nullable=True),
         sa.Column("history_summary_message_count", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("history_summary_fold_count", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("history_summary_source_hash", sa.String(64), nullable=True),
+        sa.Column("history_summary_partial_chars", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("history_summary_revision", sa.Integer(), nullable=False, server_default="0"),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
@@ -150,6 +153,7 @@ def upgrade() -> None:
         sa.Column("workflow_runs", sa.JSON(), nullable=True),
         sa.Column("trace_url", sa.String(length=500), nullable=True),
         sa.Column("chart_data", sa.JSON(), nullable=True),
+        sa.Column("analysis_results", sa.JSON(), nullable=True),
         sa.Column("pending_question", sa.JSON(), nullable=True),
         sa.Column("contract_review", sa.JSON(), nullable=True),
         sa.Column(

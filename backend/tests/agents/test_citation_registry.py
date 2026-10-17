@@ -187,7 +187,7 @@ async def test_web_search_sources_join_the_registry(monkeypatch):
     monkeypatch.setitem(tool_registry_module.TOOL_REGISTRY, "web_search", fake_web)
 
     node = graph_module.make_tools_node(
-        agent_settings={"general": {"connected_sources": ["ks-1"]}}
+        agent_settings={"general": {"selected_tools": ["web_search"], "connected_sources": ["ks-1"]}}
     )
 
     def _state(registry, sources, tool_call):

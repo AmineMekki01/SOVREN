@@ -142,7 +142,7 @@ async def test_execute_code_limit_uses_agent_type_budget(monkeypatch):
 
     monkeypatch.setattr(graph_module, "run_execute_code", fake_run_execute_code)
 
-    node = graph_module.make_tools_node(agent_settings={"general": {}})
+    node = graph_module.make_tools_node(agent_settings={"general": {"selected_tools": ["execute_code"]}})
     state = _tools_state(
         _calling_ai(("execute_code", {"code": "print(1)"})),
         agent_type="data_analysis",
@@ -187,7 +187,7 @@ async def test_execute_code_batch_counts_every_call_and_rejects_overflow(monkeyp
 
     over = 3
     batch = [("execute_code", {"code": f"print({i})"}) for i in range(MAX_EXECUTE_CALLS_PER_TURN + over)]
-    node = graph_module.make_tools_node(agent_settings={"general": {}})
+    node = graph_module.make_tools_node(agent_settings={"general": {"selected_tools": ["execute_code"]}})
     result = await node(_tools_state(_calling_ai(*batch)))
 
     assert len(launched) == MAX_EXECUTE_CALLS_PER_TURN
@@ -207,7 +207,7 @@ async def test_execute_code_limit_carries_across_steps(monkeypatch):
 
     monkeypatch.setattr(graph_module, "run_execute_code", fake_run_execute_code)
 
-    node = graph_module.make_tools_node(agent_settings={"general": {}})
+    node = graph_module.make_tools_node(agent_settings={"general": {"selected_tools": ["execute_code"]}})
     state = _tools_state(
         _calling_ai(("execute_code", {"code": "print(1)"}), ("execute_code", {"code": "print(2)"})),
         _execute_code_calls=MAX_EXECUTE_CALLS_PER_TURN - 1,
@@ -236,7 +236,7 @@ async def test_cancelled_context_blocks_tool_side_effects(monkeypatch):
     token = set_execution_context(ctx)
     try:
         ctx.cancel.cancel()
-        node = graph_module.make_tools_node(agent_settings={"general": {}})
+        node = graph_module.make_tools_node(agent_settings={"general": {"selected_tools": ["execute_code"]}})
         result = await node(_tools_state(_calling_ai(("execute_code", {"code": "print(1)"}))))
     finally:
         reset_execution_context(token)

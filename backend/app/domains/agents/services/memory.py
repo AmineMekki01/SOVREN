@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.knowledge.services.embeddings import EMBED_DIM, EMBED_MODEL, ScalewayEmbeddings
 from app.domains.agents.runtime.llm import get_chat_model, resolve_internal_model
+from app.domains.agents.runtime.requests import require_complete_response, stage_request_options
 from app.core.config import settings
 from app.core.execution_context import record_usage_from_context
 from app.core.tracing import llm_callbacks
@@ -342,17 +343,20 @@ async def _same_underlying_memory(existing_content: str, new_content: str) -> bo
         "event about a user, even if worded very differently or one adds detail? "
         "Say 'same' only if a person would consider the second a restatement of the "
         "first, not new information.\n\n"
-        f"Statement A: {existing_content[:300]}\n"
-        f"Statement B: {new_content[:300]}\n\n"
+        f"Statement A: {existing_content}\n"
+        f"Statement B: {new_content}\n\n"
         "Return ONLY one word: same or different."
     )
     try:
         internal_model = await resolve_internal_model()
         llm = get_chat_model(internal_model, temperature=0.0)
-        response = await llm.ainvoke(
-            [SystemMessage(content=prompt)], config={"callbacks": llm_callbacks()}
+        messages = [SystemMessage(content=prompt)]
+        options = await stage_request_options(
+            internal_model, llm, messages, stage="memory_merge_check", output_limit=2048,
         )
+        response = await llm.ainvoke(messages, config={"callbacks": llm_callbacks()}, **options)
         record_usage_from_context(response, internal_model, operation="memory_merge_check")
+        require_complete_response(response)
         text = as_text(getattr(response, "content", response)).strip().lower()
         return text.startswith("same")
     except Exception:
@@ -703,14 +707,19 @@ async def is_recall_query(user_message: str, *, allow_model: bool = True) -> boo
         "exchange or resolved issue (e.g. 'do you remember when we...', "
         "'what did we do about...', 'how did we fix...')? Not a general "
         "question, an actual look-back.\n\n"
-        f"Message: {user_message[:800]}\n\n"
+        f"Message: {user_message}\n\n"
         'Return ONLY JSON: {"is_recall_query": false}'
     )
     try:
         internal_model = await resolve_internal_model()
         llm = get_chat_model(internal_model, temperature=0.0)
-        response = await llm.ainvoke([SystemMessage(content=prompt)])
+        messages = [SystemMessage(content=prompt)]
+        options = await stage_request_options(
+            internal_model, llm, messages, stage="memory_recall_detect", output_limit=2048,
+        )
+        response = await llm.ainvoke(messages, **options)
         record_usage_from_context(response, internal_model, operation="memory_recall_detect")
+        require_complete_response(response)
         text = as_text(getattr(response, "content", response)).strip()
         parsed = json.loads(strip_json_fence(text))
         return bool(parsed.get("is_recall_query", False))
@@ -751,8 +760,8 @@ async def extract_memories(
         "Content should state exactly what was promised, importance >= 0.7.\n\n"
         f"Existing memories (id in brackets - avoid duplicates):\n{existing_text}\n\n"
         f"Open commitments the assistant previously made (id in brackets):\n{commitments_text}\n\n"
-        f"User message: {user_message[:500]}\n"
-        f"Assistant response: {agent_response[:500]}\n\n"
+        f"User message: {user_message}\n"
+        f"Assistant response: {agent_response}\n\n"
         "Extract only NEW, durable information. Ignore transient details.\n\n"
         "For each new memory, also check: does it CORRECT or REPLACE one of the existing "
         "memories above about the same specific thing (e.g. a changed employer, a changed "
@@ -770,10 +779,13 @@ async def extract_memories(
     try:
         internal_model = await resolve_internal_model()
         llm = get_chat_model(internal_model, temperature=0.1)
-        response = await llm.ainvoke(
-            [SystemMessage(content=prompt)], config={"callbacks": llm_callbacks()}
+        messages = [SystemMessage(content=prompt)]
+        options = await stage_request_options(
+            internal_model, llm, messages, stage="memory_extraction", output_limit=4096,
         )
+        response = await llm.ainvoke(messages, config={"callbacks": llm_callbacks()}, **options)
         record_usage_from_context(response, internal_model, operation="memory_extraction")
+        require_complete_response(response)
         text = as_text(getattr(response, "content", response)).strip()
         parsed = json.loads(strip_json_fence(text))
         if not isinstance(parsed, dict):

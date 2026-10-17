@@ -10,6 +10,9 @@ from app.models import Connector, ToolDefinition
 router = APIRouter(tags=["admin"])
 
 REGISTERED_HANDLERS = {
+    "read_analysis_result": ("Read saved computation", "Read a bounded computation result from the current owned conversation.", "Analysis", True),
+    "search_files": ("Search uploaded files", "Search files authorized by the current chat/project turn manifest.", "Files", True),
+    "read_file_section": ("Read uploaded file section", "Read a bounded section from the current chat/project turn manifest.", "Files", True),
     "web_search": ("Web search", "Search the web for current public information.", "General", True),
     "create_jira_ticket": ("Create Jira ticket", "Create a Jira ticket for a reported issue.", "Jira", False),
     "get_my_jira_tickets": ("List my Jira tickets", "List the current user's Jira tickets.", "Jira", True),

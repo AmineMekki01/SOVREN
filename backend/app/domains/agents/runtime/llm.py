@@ -52,7 +52,8 @@ class _TenantLocalChatModel:
         return _TenantLocalChatModel(self._model_id, self._temperature, self._tools, (schema, kwargs))
 
     def get_num_tokens(self, text: str) -> int:
-        return max(1, len(text) // 3)
+        # No tokenizer contract is available for arbitrary customer models.
+        return len(text.encode("utf-8"))
 
     def _apply_bindings(self, model: Any) -> Any:
         if self._tools:
@@ -149,8 +150,8 @@ class _TenantLocalChatModel:
             request_timeout=settings.llm_timeout,
             max_retries=settings.llm_max_retries,
         )
-        model = self._apply_bindings(model)
-        return _ConcurrencyLimitedChatModel(model, _api_semaphore, self._model_id), openai_client
+        model = _ConcurrencyLimitedChatModel(model, _api_semaphore, self._model_id)
+        return self._apply_bindings(model), openai_client
 
     async def ainvoke(self, messages: Any, **kwargs: Any) -> Any:
         model, client = await self._build()
@@ -200,10 +201,12 @@ class _ConcurrencyLimitedChatModel:
         model: BaseChatModel,
         semaphore: asyncio.Semaphore,
         model_id: str | None = None,
+        structured: tuple | None = None,
     ) -> None:
         self._model = model
         self._semaphore = semaphore
         self._model_id = model_id or getattr(model, "model", "")
+        self._structured = structured
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._model, name)
@@ -215,11 +218,26 @@ class _ConcurrencyLimitedChatModel:
         try:
             return litellm.token_counter(model=self._model_id, text=text)
         except Exception:
-            return len(text) // 4
+            return len(text.encode("utf-8"))
 
     async def ainvoke(self, messages: Any, **kwargs: Any) -> Any:
         async with self._semaphore:
+            if self._structured:
+                model, kwargs = self._structured_model(kwargs)
+                return await model.ainvoke(messages, **kwargs)
             return await self._model.ainvoke(messages, **kwargs)
+
+    def _structured_model(self, kwargs: dict) -> tuple[Any, dict]:
+        # include_raw builds a RunnableParallel which drops invocation kwargs.
+        # Put output caps on a private model copy before constructing that chain.
+        # Keep config/callback arguments on the invocation itself.
+        kwargs = dict(kwargs)
+        limits = {key: kwargs.pop(key) for key in ("max_tokens", "max_completion_tokens") if key in kwargs}
+        model = self._model
+        if limits:
+            model = model.model_copy(update={"model_kwargs": {**model.model_kwargs, **limits}})
+        schema, options = self._structured
+        return model.with_structured_output(schema, **options), kwargs
 
     def _streaming_model(self) -> Any:
         """ChatLiteLLM ships `streaming: bool = False` as an explicitly-set
@@ -243,7 +261,11 @@ class _ConcurrencyLimitedChatModel:
 
     async def astream(self, messages: Any, **kwargs: Any) -> AsyncIterator[Any]:
         async with self._semaphore:
-            async for chunk in self._streaming_model().astream(messages, **kwargs):
+            if self._structured:
+                model, kwargs = self._structured_model(kwargs)
+            else:
+                model = self._streaming_model()
+            async for chunk in model.astream(messages, **kwargs):
                 yield chunk
 
     def bind_tools(self, tools: Any, **kwargs: Any) -> "_ConcurrencyLimitedChatModel":
@@ -252,6 +274,25 @@ class _ConcurrencyLimitedChatModel:
             self._semaphore,
             self._model_id,
         )
+
+    def with_structured_output(self, schema: Any, **kwargs: Any) -> "_ConcurrencyLimitedChatModel":
+        return _ConcurrencyLimitedChatModel(
+            self._model,
+            self._semaphore,
+            self._model_id,
+            structured=(schema, kwargs),
+        )
+
+
+def output_token_kwargs(model: str, limit: int) -> dict[str, int]:
+    """LiteLLM bridges max_tokens for Anthropic/Mistral/Scaleway/local APIs.
+
+    Catalogue OpenAI reasoning models use max_completion_tokens, which also
+    includes reasoning. Do not send both parameters or silently drop limits.
+    """
+    entry = get_entry(model)
+    key = "max_completion_tokens" if entry and entry.litellm_model.startswith("openai/") else "max_tokens"
+    return {key: limit}
 
 
 def get_chat_model(

@@ -42,6 +42,7 @@ class Message(Base):
     workflow_runs: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
     trace_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     chart_data: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    analysis_results: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True), nullable=True, deferred=True)
     pending_question: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     contract_review: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(

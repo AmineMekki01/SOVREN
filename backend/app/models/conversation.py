@@ -48,6 +48,13 @@ class Conversation(Base):
     history_summary_fold_count: Mapped[int] = mapped_column(
         Integer(), nullable=False, server_default="0"
     )
+    history_summary_source_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    history_summary_partial_chars: Mapped[int] = mapped_column(
+        Integer(), nullable=False, server_default="0"
+    )
+    history_summary_revision: Mapped[int] = mapped_column(
+        Integer(), nullable=False, server_default="0"
+    )
     shared_from_conversation_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("conversations.id", ondelete="SET NULL"), nullable=True, index=True
     )

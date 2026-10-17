@@ -36,6 +36,24 @@ _TID = uuid.UUID("00000000-0000-0000-0000-0000000000aa")
 pytestmark = pytest.mark.asyncio
 
 
+@pytest.mark.parametrize("live,draft", [(False, True), (True, False)])
+async def test_upload_permission_survives_live_draft_and_snapshot_compilation(session_factory, live, draft):
+    from app.domains.agents.runtime.loader import compile_graph_config, load_graph_config_data
+    from app.models import AgentSettings
+
+    async with session_factory() as session:
+        session.add(AgentSettings(slug="uploads-test", allow_uploads=live, draft_config={"allow_uploads": draft}))
+        await session.commit()
+        live_data = await load_graph_config_data(session)
+        draft_data = await load_graph_config_data(session, slug="uploads-test")
+    assert compile_graph_config(live_data)[1]["uploads-test"]["allow_uploads"] is live
+    assert compile_graph_config(draft_data)[1]["uploads-test"]["allow_uploads"] is draft
+    assert compile_graph_config(live_data)[1]["chat"]["allow_uploads"] is False
+    for row in live_data["agents"]:
+        row.pop("allow_uploads", None)
+    assert compile_graph_config(live_data)[1]["uploads-test"]["allow_uploads"] is True
+
+
 def _mock_redis(runtime: AgentRuntime, *, get_return: str | None = None, incr_return: int = 1) -> MagicMock:
     fake_redis = MagicMock()
     fake_redis.get = AsyncMock(return_value=get_return)
@@ -151,7 +169,8 @@ async def test_normalize_sources_batches_slug_lookup_in_a_single_query(session_f
 
     assert call_count == 1
     assert result is not None
-    assert set(result) == {str(ks1.id), str(ks2.id), real_uuid}
+    assert set(result) == {str(ks1.id), str(ks2.id)}
+    assert real_uuid not in result, "A dangling UUID is not an existing source grant"
 
 
 @pytest.mark.asyncio

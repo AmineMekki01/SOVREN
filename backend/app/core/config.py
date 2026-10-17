@@ -51,6 +51,8 @@ class Settings(BaseSettings):
     qdrant_url: str = "http://localhost:6333"
     sandbox_runner_url: str = "http://sandbox-runner:8100"
     sandbox_token: str = ""
+    # Bump when sandbox parsing options, dependencies or resource limits change.
+    sandbox_profile_revision: str = "1"
     redis_url: str = "redis://localhost:6379/0"
     sso_state_ttl_seconds: int = 600
 

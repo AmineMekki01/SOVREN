@@ -39,13 +39,16 @@ def dataframe_internal_ids(attachments: list[dict]) -> list[str]:
     return [f"df_{index}" for index, _ in enumerate(attachments, start=1)]
 
 
-async def call_sandbox(code: str, dataframe_refs: list[dict], timeout_seconds: int = 30) -> dict:
+async def call_sandbox(code: str, dataframe_refs: list[dict], timeout_seconds: int = 30, *, saved_results: dict | None = None) -> dict:
     """Returns {"stdout": str, "error": str | None, "charts": dict,
     "row_counts": dict, "truncated": dict}."""
     async with httpx.AsyncClient(timeout=timeout_seconds + 15) as client:
+        payload = {"code": code, "dataframe_refs": dataframe_refs, "timeout_seconds": timeout_seconds}
+        if saved_results:
+            payload["saved_results"] = saved_results
         resp = await client.post(
             f"{settings.sandbox_runner_url}/execute",
-            json={"code": code, "dataframe_refs": dataframe_refs, "timeout_seconds": timeout_seconds},
+            json=payload,
             headers={"X-Sandbox-Token": settings.sandbox_token},
         )
         from app.domains.usage.services.token_tracker import record_unpriced_operation

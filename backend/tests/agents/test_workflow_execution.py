@@ -968,7 +968,7 @@ async def test_execute_workflow_summarize_node_calls_the_internal_model():
     fake_final_state = {"response_text": "step one result"}
     fake_summary_response = AsyncMock(return_value=type("R", (), {"content": "a tidy summary"})())
     with patch("app.domains.agents.graph.builder.build_graph") as mock_build, \
-         patch("app.domains.agents.workflows.engine.resolve_internal_model", new=AsyncMock(return_value="test-model")), \
+         patch("app.domains.agents.workflows.engine.resolve_internal_model", new=AsyncMock(return_value="gpt-5.6-luna")), \
          patch("app.domains.agents.workflows.engine.get_chat_model") as mock_get_chat_model:
         mock_graph = AsyncMock()
         mock_graph.ainvoke.return_value = fake_final_state
@@ -1009,7 +1009,7 @@ async def test_execute_workflow_summarize_node_failure_is_isolated():
 
     fake_final_state = {"response_text": "step one result"}
     with patch("app.domains.agents.graph.builder.build_graph") as mock_build, \
-         patch("app.domains.agents.workflows.engine.resolve_internal_model", new=AsyncMock(return_value="test-model")), \
+         patch("app.domains.agents.workflows.engine.resolve_internal_model", new=AsyncMock(return_value="gpt-5.6-luna")), \
          patch("app.domains.agents.workflows.engine.get_chat_model") as mock_get_chat_model:
         mock_graph = AsyncMock()
         mock_graph.ainvoke.return_value = fake_final_state
@@ -1050,7 +1050,7 @@ async def test_execute_summarize_step_records_token_usage_when_a_workflow_is_run
         content="a tidy summary", usage_metadata={"input_tokens": 40, "output_tokens": 8},
     ))
     record_usage = AsyncMock()
-    with patch("app.domains.agents.workflows.engine.resolve_internal_model", new=AsyncMock(return_value="test-model")), \
+    with patch("app.domains.agents.workflows.engine.resolve_internal_model", new=AsyncMock(return_value="gpt-5.6-luna")), \
          patch("app.domains.agents.workflows.engine.get_chat_model", return_value=mock_llm), \
          patch("app.domains.usage.services.token_tracker.record_usage", record_usage):
         token = set_execution_context(ExecutionContext(user_id="user-1", conversation_id="conv-1", agent_slug="hr"))
@@ -1061,7 +1061,7 @@ async def test_execute_summarize_step_records_token_usage_when_a_workflow_is_run
         await asyncio.sleep(0)
 
     record_usage.assert_called_once_with(
-        user_id="user-1", agent_slug="hr", model="test-model",
+        user_id="user-1", agent_slug="hr", model="gpt-5.6-luna",
         input_tokens=40, output_tokens=8, conversation_id="conv-1", operation="llm_call",
     )
 

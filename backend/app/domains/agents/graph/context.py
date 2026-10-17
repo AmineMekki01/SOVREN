@@ -2,9 +2,12 @@
 """
 
 from dataclasses import dataclass
+import json
 from typing import Literal
 
-from langchain_core.messages import BaseMessage, trim_messages
+from langchain_core.messages import BaseMessage
+from langchain_core.utils.function_calling import convert_to_openai_tool
+from langchain_litellm.chat_models.litellm import _convert_message_to_dict
 
 from app.domains.agents.runtime.catalogue import MODEL_CONTEXT_WINDOWS, get_entry
 
@@ -346,24 +349,129 @@ def clamp_retrieval_context(raw_context: str, retrieval_budget: int) -> str:
     return "\n\n---\n\n".join(kept) + "\n\n[Additional sources omitted]"
 
 
+class HistoryBudgetError(ValueError):
+    """The active request cannot be sent safely within its history budget."""
+
+
+def _message_tokens(message: BaseMessage, llm) -> int:
+    # Use the adapter's wire serializer, including tool arguments, legacy
+    # calls and provider reasoning fields. Counting content alone misses these.
+    payload = json.dumps(_convert_message_to_dict(message), ensure_ascii=False, default=str)
+    return llm.get_num_tokens(payload) + 8
+
+
+def request_tokens(messages: list[BaseMessage], tools: list, llm) -> int:
+    """Conservative wire-format estimate using the effective model's tokenizer.
+
+    Provider framing is not exactly reproducible offline. JSON scaffolding,
+    per-message overhead and the separate safety allowance err toward room.
+    Never fetch images or remote data while estimating a request.
+    """
+    schema = [convert_to_openai_tool(tool) for tool in tools]
+    return sum(_message_tokens(message, llm) for message in messages) + (
+        llm.get_num_tokens(json.dumps(schema, ensure_ascii=False, default=str)) + 16 if schema else 0
+    ) + 3
+
+
+@dataclass(frozen=True)
+class RequestBudget:
+    """One allowance shared by history selection and the final request guard."""
+
+    window: int
+    output: int
+    safety: int
+
+    @classmethod
+    def for_model(cls, model: str, window: int, mode: str, agent_type: str):
+        entry = get_entry(model)
+        # Reasoning and visible answer tokens share the provider output limit.
+        reasoning = bool(entry and (entry.supports_reasoning_effort or entry.emits_reasoning))
+        target = {"quick": 4096, "mid": 8192, "deep": 16384}.get(mode, 8192)
+        if agent_type in {"data_analysis", "legal"}:
+            target *= 2
+        if reasoning:
+            target *= 2
+        reserve = get_mode_profile(mode).effective_limits(window)["response"]
+        output = max(1, min(target, reserve, entry.max_output_tokens if entry and entry.max_output_tokens else target))
+        return cls(window, output, min(4096, max(256, window // 100)))
+
+    def history_allowance(self, system: BaseMessage, tools: list, llm, profile: BudgetProfile) -> tuple[int, int]:
+        overhead = request_tokens([system], tools, llm) + self.safety
+        active = max(0, self.window - self.output - overhead)
+        preferred = profile.history_budget_after(self.window, overhead, 0)
+        return min(preferred, active), active
+
+    def check(self, messages: list[BaseMessage], tools: list, llm) -> int:
+        used = request_tokens(messages, tools, llm)
+        if used + self.output + self.safety > self.window:
+            raise HistoryBudgetError(
+                "The complete request exceeds this model's context capacity. "
+                "Shorten the request or read smaller file sections before retrying. "
+                "Existing charts may be partial results."
+            )
+        return used
+
+
+def _valid_tool_exchanges(messages: list[BaseMessage]) -> bool:
+    pending: set[str] = set()
+    for message in messages:
+        kind = getattr(message, "type", None)
+        if kind == "tool":
+            call_id = getattr(message, "tool_call_id", None)
+            if call_id not in pending:
+                return False
+            pending.remove(call_id)
+        else:
+            if pending:
+                return False
+            calls = getattr(message, "tool_calls", None) or []
+            ids = [call.get("id") for call in calls]
+            if any(not call_id for call_id in ids) or len(set(ids)) != len(ids):
+                return False
+            pending.update(ids)
+    return not pending
+
+
 def trim_history(
     history: list[BaseMessage],
     history_budget: int,
     llm,
+    *,
+    active_budget: int | None = None,
 ) -> list[BaseMessage]:
-    """Keep the most recent complete turns that fit the budget."""
-    if history_budget <= 0:
-        for m in reversed(history):
-            if getattr(m, "type", None) == "human":
-                return [m]
-        return []
+    """Keep a contiguous tail of complete turns, pinning the active request.
 
-    return trim_messages(
-        history,
-        max_tokens=history_budget,
-        strategy="last",
-        token_counter=lambda msgs: sum(
-            llm.get_num_tokens(m.content or "") for m in msgs
-        ),
-        allow_partial=False,
-    )
+    Never separate a model tool call from its results or silently discard the
+    current question. An active turn that cannot fit is a controlled failure;
+    the caller must avoid a provider request and explain the limit.
+    """
+    if not history:
+        return []
+    starts = [i for i, message in enumerate(history) if message.type == "human"]
+    if not starts:
+        raise HistoryBudgetError("The current question is missing from the conversation context.")
+    active = history[starts[-1]:]
+    if not _valid_tool_exchanges(active):
+        raise HistoryBudgetError("The current tool exchange is incomplete. Retry the request before continuing.")
+    used = sum(_message_tokens(message, llm) for message in active)
+    # The current task may use remaining capacity beyond the preferred
+    # history allowance. Never sacrifice a valid active request just to hit
+    # a cheap-history target; older turns still obey the smaller allowance.
+    capacity = history_budget if active_budget is None else active_budget
+    if used > capacity:
+        raise HistoryBudgetError(
+            "This request and its tool results exceed the available context budget. "
+            "The answer could not be completed. Shorten the request or use smaller file sections; "
+            "any existing charts are partial results."
+        )
+    kept_start = starts[-1]
+    for index in range(len(starts) - 2, -1, -1):
+        turn = history[starts[index]:starts[index + 1]]
+        if not _valid_tool_exchanges(turn):
+            break  # retain a contiguous suffix for summary prefix accounting
+        tokens = sum(_message_tokens(message, llm) for message in turn)
+        if used + tokens > history_budget:
+            break
+        used += tokens
+        kept_start = starts[index]
+    return history[kept_start:]

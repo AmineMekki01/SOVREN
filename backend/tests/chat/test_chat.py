@@ -27,7 +27,8 @@ async def test_switching_from_deep_to_quick_resets_checkpointed_mode(
     from itertools import cycle
 
     def fake_chat_model(model, temperature=0.3, reasoning_effort=None):
-        return GenericFakeChatModel(messages=cycle([AIMessage(content=FAKE_REPLY)]))
+        reply = "SATISFACTORY" if temperature == 0.1 else FAKE_REPLY
+        return GenericFakeChatModel(messages=cycle([AIMessage(content=reply)]))
 
     monkeypatch.setattr(graph_module, "get_chat_model", fake_chat_model)
     registry, _ = await chat_env.for_tenant()

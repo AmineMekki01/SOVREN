@@ -110,5 +110,5 @@ def test_trim_history_fits():
 def test_trim_history_trims():
     from langchain_core.messages import HumanMessage, AIMessage
     history = [HumanMessage(content="msg"), AIMessage(content="reply")] * 50
-    result = trim_history(history, 10, type("FakeLLM", (), {"get_num_tokens": lambda self, s: 1})())
+    result = trim_history(history, 25, type("FakeLLM", (), {"get_num_tokens": lambda self, s: 1})())
     assert len(result) <= 10

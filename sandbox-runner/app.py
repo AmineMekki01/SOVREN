@@ -20,6 +20,7 @@ import uuid
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 import docker
@@ -56,6 +57,7 @@ MAX_TOTAL_CHART_BYTES = int(os.environ.get("SANDBOX_MAX_TOTAL_CHART_BYTES", str(
 ROW_CEILING = int(os.environ.get("SANDBOX_MAX_ROWS", "200000"))
 CSV_CHUNK_ROWS = 10_000
 _IDENTIFIER = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
+_RESULT_IDENTIFIER = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
 
 ALLOWED_PRIVATE_FETCH_HOSTS = {
     host.strip().rstrip(".").lower()
@@ -108,6 +110,14 @@ class ExecuteRequest(BaseModel):
     code: str = Field(min_length=1, max_length=100_000)
     timeout_seconds: int = Field(default=30, ge=1, le=MAX_TIMEOUT_SECONDS)
     dataframe_refs: list[DataframeRef] = Field(default_factory=list, max_length=25)
+    saved_results: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("saved_results")
+    @classmethod
+    def _bounded_results(cls, value):
+        if len(value) > 10 or len(json.dumps(value, allow_nan=False).encode()) > 512 * 1024:
+            raise ValueError("saved results exceed the input limit")
+        return value
 
 
 class ExecuteResponse(BaseModel):
@@ -117,6 +127,7 @@ class ExecuteResponse(BaseModel):
     row_counts: dict[str, int] = Field(default_factory=dict)
     truncated: dict[str, bool] = Field(default_factory=dict)
     charts: dict[str, dict] = Field(default_factory=dict)
+    results: dict[str, dict] = Field(default_factory=dict)
 
 
 async def require_token(x_sandbox_token: str = Header(default="")) -> None:
@@ -381,6 +392,40 @@ def _make_workdir() -> tuple[Path, str]:
     return container_path, f"{HOST_WORKDIR_ROOT}/{name}"
 
 
+def _reject_json_constant(value):
+    raise ValueError("Non-finite JSON is not supported")
+
+
+def _collect_results(workdir: Path) -> tuple[dict, list[str]]:
+    directory = workdir / "output" / "results"
+    if not directory.exists():
+        return {}, []
+    if directory.is_symlink() or directory.parent.is_symlink() or not directory.resolve().is_relative_to(workdir.resolve()):
+        return {}, ["saved results dropped: invalid output directory"]
+    results, notes, total = {}, [], 0
+    for path in sorted(directory.glob("*.json")):
+        if len(results) >= 10:
+            notes.append("additional saved results dropped: limit is 10 per execution")
+            break
+        if path.is_symlink() or not path.is_file() or not _RESULT_IDENTIFIER.fullmatch(path.stem):
+            notes.append("saved result dropped: invalid output file")
+            continue
+        size = path.stat().st_size
+        if size > 128 * 1024 or total + size > 512 * 1024:
+            notes.append("saved result dropped: JSON size limit exceeded")
+            continue
+        try:
+            value = json.loads(path.read_text(), parse_constant=_reject_json_constant)
+            if not isinstance(value, dict) or value.get("kind") not in {"json", "table"} or "data" not in value:
+                raise ValueError("invalid saved result")
+            json.dumps(value, allow_nan=False)
+            results[path.stem] = {"kind": value["kind"], "description": str(value.get("description", ""))[:500], "data": value["data"]}
+            total += size
+        except (ValueError, OSError, RecursionError):
+            notes.append("malformed saved result dropped")
+    return results, notes
+
+
 def _read_limited_logs(container, *, stdout: bool, limit: int) -> tuple[str, bool]:
     chunks: list[bytes] = []; total = 0
     stream = container.logs(stdout=stdout, stderr=not stdout, stream=True)
@@ -461,12 +506,19 @@ async def _execute(body: ExecuteRequest) -> ExecuteResponse:
         row_counts: dict[str, int] = {}; truncated: dict[str, bool] = {}
         if body.dataframe_refs:
             row_counts, truncated = await asyncio.to_thread(_resolve_dataframes, [ref.model_dump() for ref in body.dataframe_refs], container_workdir)
+        if body.saved_results:
+            data_dir = container_workdir / "data"
+            data_dir.mkdir(exist_ok=True)
+            (data_dir / "results.json").write_text(json.dumps(body.saved_results, allow_nan=False), encoding="utf-8")
+            _assert_workdir_quota(container_workdir)
         result = await asyncio.to_thread(_run_in_container, host_workdir, container_workdir, body.timeout_seconds)
         if result.error: return ExecuteResponse(stdout=result.stdout, error=result.error, error_detail=result.detail, row_counts=row_counts, truncated=truncated)
         charts, chart_notes = await asyncio.to_thread(_collect_charts, container_workdir)
+        results, result_notes = await asyncio.to_thread(_collect_results, container_workdir)
+        chart_notes.extend(result_notes)
         stdout = result.stdout
         if chart_notes: stdout = (stdout + "\n" if stdout else "") + "".join(f"[sandbox] {note}\n" for note in chart_notes)
-        return ExecuteResponse(stdout=stdout, row_counts=row_counts, truncated=truncated, charts=charts)
+        return ExecuteResponse(stdout=stdout, row_counts=row_counts, truncated=truncated, charts=charts, results=results)
     except Exception as exc:
         return _error_response(exc)
     finally:

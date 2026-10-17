@@ -36,6 +36,7 @@ from app.domains.agents.background import spawn_background
 from app.domains.agents.graph.content import as_text, strip_json_fence
 from app.domains.agents.runtime.llm import get_chat_model, resolve_internal_model
 from app.domains.agents.runtime.registry import AgentSpec
+from app.domains.agents.runtime.requests import require_complete_response, stage_request_options
 from app.domains.agents.tools.registry import TOOL_REGISTRY
 from app.core.execution_context import current_context, record_usage_from_context
 
@@ -582,8 +583,11 @@ async def _execute_summarize_step(node_def: dict, variables: dict) -> dict:
     rendered = _render_template(config.get("instructions", ""), variables)
     resolved_model = await resolve_internal_model()
     llm = get_chat_model(resolved_model, temperature=0.3)
-    response = await llm.ainvoke([HumanMessage(content=rendered)], config={"callbacks": llm_callbacks()})
+    messages = [HumanMessage(content=rendered)]
+    options = await stage_request_options(resolved_model, llm, messages, stage="compression", output_limit=4096)
+    response = await llm.ainvoke(messages, config={"callbacks": llm_callbacks()}, **options)
     record_usage_from_context(response, resolved_model)
+    require_complete_response(response)
     return {"output": as_text(getattr(response, "content", response))}
 def _jinja_template_to_jmespath(template: str) -> str | None:
     """Convert a Jinja template string to a JMESPath expression."""
@@ -752,6 +756,13 @@ async def _execute_single_step(
 ) -> tuple[str, dict]:
     """Dispatch a workflow node to its type-specific executor and return
     (step_id, step_values). step_graph is only used by the agent path."""
+    ctx = current_context()
+    if ctx and ctx.agent_slug in settings_map:
+        from app.domains.agents.services.live_access import require_live_access
+        await require_live_access(
+            {"user_id": ctx.user_id, "conversation_id": ctx.conversation_id},
+            ctx.agent_slug, settings_map[ctx.agent_slug],
+        )
     node_type = node_def.get("type", "agent")
     if node_type == "http":
         step_values = await _execute_http_step(node_def, variables)

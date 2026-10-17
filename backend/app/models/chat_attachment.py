@@ -16,7 +16,7 @@ class ChatAttachment(Base):
     A file uploaded inside a chat conversation.
 
     Stores metadata and S3 location. The raw file lives in S3;
-    extracted text is inlined into the message content.
+    extracted text is read through scoped, bounded file tools.
     """
     __tablename__ = "chat_attachments"
     __table_args__ = (CheckConstraint(

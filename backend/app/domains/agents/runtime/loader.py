@@ -1,4 +1,5 @@
 import asyncio
+from dataclasses import replace
 import logging
 import uuid
 from typing import Annotated
@@ -7,7 +8,7 @@ from fastapi import Depends, HTTPException, Request, status
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from app.domains.agents.runtime.catalogue import DEFAULT_MODEL
 from app.domains.agents.graph.builder import build_graph, get_builtin_chat_spec, CHAT_AGENT_SLUG
@@ -84,21 +85,18 @@ class AgentRuntime:
         if not sources:
             return []
 
+        sources = [s for s in sources if isinstance(s, str)]
         slugs = [s for s in sources if not _is_uuid(s)]
-        slug_to_id: dict[str, str] = {}
-        if slugs:
-            result = await session.scalars(
-                select(KnowledgeSource).where(KnowledgeSource.slug.in_(slugs))
-            )
-            slug_to_id = {ks.slug: str(ks.id) for ks in result.all()}
-
-        normalized: list[str] = []
-        for s in sources:
-            if _is_uuid(s):
-                normalized.append(s)
-            elif s in slug_to_id:
-                normalized.append(slug_to_id[s])
-        return normalized
+        ids = [uuid.UUID(s) for s in sources if _is_uuid(s)]
+        result = await session.scalars(select(KnowledgeSource).where(
+            KnowledgeSource.tenant_id == get_current_tenant(),
+            or_(KnowledgeSource.slug.in_(slugs), KnowledgeSource.id.in_(ids)),
+        ))
+        found = result.all()
+        slug_to_id = {source.slug: str(source.id) for source in found}
+        live_ids = {str(source.id) for source in found}
+        return [s if _is_uuid(s) else slug_to_id[s] for s in sources
+                if (s in live_ids if _is_uuid(s) else s in slug_to_id)]
 
     async def _load_agent_registry(self, session) -> dict[str, AgentSpec]:
         """Build the agent registry from DB settings."""
@@ -382,6 +380,7 @@ async def load_graph_config_data(
         for assigned_slug in wf.assigned_agent_slugs or []:
             workflows.setdefault(assigned_slug, []).append(base_workflow)
 
+    all_tool_definitions = (await session.scalars(select(ToolDefinition))).all()
     tool_definitions = {
         tool.slug: {
             "name": tool.name,
@@ -393,7 +392,7 @@ async def load_graph_config_data(
             "category": tool.category,
             "read_only": tool.read_only,
         }
-        for tool in (await session.scalars(select(ToolDefinition).where(ToolDefinition.is_enabled))).all()
+        for tool in all_tool_definitions if tool.is_enabled
     }
 
     agents: list[dict] = []
@@ -415,6 +414,7 @@ async def load_graph_config_data(
         "skills_map": skills_map,
         "workflows": workflows,
         "tool_definitions": tool_definitions,
+        "disabled_tool_slugs": [tool.slug for tool in all_tool_definitions if not tool.is_enabled],
     }
     return json.loads(json.dumps(data, default=str))
 
@@ -444,7 +444,7 @@ def compile_graph_config(
         description = _val("description", row["description"] or "")
         system_prompt = _val("system_prompt", row["system_prompt"])
         model_name = _val("llm_model", row["llm_model"])
-        tools = _val("tools", row["tools"])
+        tools = [tool for tool in (_val("tools", row["tools"]) or []) if tool not in data.get("disabled_tool_slugs", [])]
         is_orchestrator = _val("is_orchestrator", row["is_orchestrator"])
         is_router = _val("is_router", row["is_router"])
         routes_to = _val("routes_to", row["routes_to"])
@@ -490,6 +490,7 @@ def compile_graph_config(
             "legal_config": legal_config,
             "skills": skills_map.get(row["slug"], []),
             "memory_enabled": bool(memory_enabled),
+            "allow_uploads": bool(_val("allow_uploads", row.get("allow_uploads", True))),
             "memory_verification_policy": _val("memory_verification_policy", row.get("memory_verification_policy", "always")) or "always",
         }
 
@@ -498,9 +499,11 @@ def compile_graph_config(
 
     if CHAT_AGENT_SLUG not in registry:
         chat_spec = get_builtin_chat_spec()
+        chat_spec = replace(chat_spec, tools=[tool for tool in chat_spec.tools if tool not in data.get("disabled_tool_slugs", [])])
         registry[CHAT_AGENT_SLUG] = chat_spec
         settings_map[CHAT_AGENT_SLUG] = {
             "model": chat_spec.default_model,
+            "selected_tools": chat_spec.tools,
             "system_prompt": chat_spec.system_prompt,
             "retrieval_top_k": 5,
             "web_search_max_results": 5,
@@ -513,6 +516,7 @@ def compile_graph_config(
             "legal_config": None,
             "skills": [],
             "memory_enabled": True,
+            "allow_uploads": False,
             "memory_verification_policy": "always",
         }
         logger.info("compile_graph_config: injected built-in chat agent fallback")
@@ -531,7 +535,26 @@ async def build_graph_config(
     several assigned), each exposed as a callable tool rather than a single
     hijacking definition.
     """
-    return compile_graph_config(await load_graph_config_data(session, slug))
+    from app.domains.agents.services.live_access import fingerprint, snapshot
+
+    data = await load_graph_config_data(session, slug)
+    registry, settings_map, workflows = compile_graph_config(data)
+    source_policies = {
+        str(row.id): fingerprint({"config": row.config, "connector_id": row.connector_id})
+        for row in await session.execute(select(KnowledgeSource.id, KnowledgeSource.config, KnowledgeSource.connector_id).where(KnowledgeSource.tenant_id == get_current_tenant()))
+    }
+    for row in data["agents"]:
+        cfg = settings_map[row["slug"]]
+        cfg["_live_access"] = snapshot(row, cfg, workflows.get(row["slug"], []))
+        cfg["_live_access"]["sources"] = {id: source_policies[id] for id in cfg["connected_sources"] if id in source_policies}
+    if CHAT_AGENT_SLUG not in {row["slug"] for row in data["agents"]}:
+        cfg = settings_map[CHAT_AGENT_SLUG]
+        cfg["_live_access"] = {
+            "draft": False, "agent": None,
+            "tools": {name: cfg["tool_definitions"].get(name) for name in cfg.get("selected_tools", [])},
+            "skills": [], "workflows": {wf["slug"]: wf["definition"] for wf in workflows.get(CHAT_AGENT_SLUG, [])},
+        }
+    return registry, settings_map, workflows
 
 
 async def get_runtime(request: Request) -> AgentRuntime:

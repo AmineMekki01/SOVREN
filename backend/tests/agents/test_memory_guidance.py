@@ -87,14 +87,15 @@ async def test_router_gets_profile_without_widening_allowed_agents(monkeypatch, 
 
 
 @pytest.mark.asyncio
-async def test_rewrite_includes_bounded_guidance(monkeypatch):
+async def test_rewrite_keeps_guidance_within_checked_request(monkeypatch):
     llm = MagicMock(ainvoke=AsyncMock(return_value=SimpleNamespace(content="deployment Python 3.12")))
     monkeypatch.setattr(builder, "get_chat_model", MagicMock(return_value=llm))
     await builder._expand_query("Help fix my deployment", model="mistral-small-2603", memory_context="Uses Python 3.12\n" + "x" * 5000)
     prompt = llm.ainvoke.call_args.args[0][0].content
     assert "Uses Python 3.12" in prompt
     assert "current request wins" in prompt
-    assert "x" * 2500 not in prompt
+    assert "x" * 5000 in prompt
+    assert 0 < llm.ainvoke.call_args.kwargs["max_tokens"] <= 2048
 
 
 @pytest.mark.asyncio
@@ -260,8 +261,11 @@ async def test_research_planning_receives_scoped_background(monkeypatch, resume)
     graph = SimpleNamespace(astream_events=events, aget_state=AsyncMock(return_value=SimpleNamespace(values={})))
     monkeypatch.setattr(research, "build_deep_research_graph", lambda *args, **kwargs: graph)
     monkeypatch.setattr(research, "_stream_final_report", report)
-    structured = SimpleNamespace(ainvoke=AsyncMock(return_value=SimpleNamespace(need_clarification=False, verification="Proceed")))
-    model = SimpleNamespace(with_structured_output=lambda *args: structured)
+    structured = SimpleNamespace(ainvoke=AsyncMock(return_value={
+        "raw": AIMessage(content="{}"), "parsing_error": None,
+        "parsed": SimpleNamespace(need_clarification=False, verification="Proceed"),
+    }))
+    model = SimpleNamespace(with_structured_output=lambda *args, **kwargs: structured)
     monkeypatch.setattr(research, "get_chat_model", lambda *args, **kwargs: model)
     result = [event async for event in research.run_deep_research(
         "Research deployment options", research.DeepResearchConfig(), "research-guidance",

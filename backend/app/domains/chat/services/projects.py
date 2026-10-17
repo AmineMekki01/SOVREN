@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from fastapi import HTTPException
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import lazyload
 
 from app.models import ChatAttachment, Conversation, ConversationFolder, Message, ProjectMemory
@@ -54,14 +54,23 @@ def excerpt(content: str, query: str = "", limit: int = 1200) -> str:
     if len(content) <= limit:
         return content
     words = terms(query)
-    lines = content.splitlines()
     if words:
-        best = max(
-            range(len(lines)), key=lambda i: sum(word in lines[i].casefold() for word in words)
-        )
-        start = max(0, best - 2)
-        selected = "\n".join(lines[start:])
-        return ("…\n" if start else "") + selected[:limit] + "…"
+        lower = content.casefold()
+        positions = []
+        for word in words:
+            start = 0
+            for _ in range(4):
+                position = lower.find(word, start)
+                if position < 0:
+                    break
+                positions.append(position)
+                start = position + len(word)
+        if positions:
+            starts = {max(0, position - limit // 4) for position in positions}
+            start = max(starts, key=lambda pos: (
+                sum(word in lower[pos:pos+limit] for word in words), -pos,
+            ))
+            return ("…\n" if start else "") + content[start:start+limit] + "…"
     return content[:limit] + "…"
 
 
@@ -76,11 +85,22 @@ async def list_project_memories(db, project, *, query="", exclude_conversation_i
     ]
     if exclude_conversation_id:
         conditions.append(Conversation.id != exclude_conversation_id)
+    words = terms(query)
+    content_start = 1
+    score = 0
+    if words:
+        # Select a bounded window around a match even when it is beyond the
+        # first 16k characters. Keep SQLite unit and Postgres runtime parity.
+        position_fn = func.instr if db.get_bind().dialect.name == "sqlite" else func.strpos
+        anchors = [position_fn(func.lower(Message.content), word) for word in sorted(words, key=len, reverse=True)]
+        position = case(*[(anchor > 0, anchor) for anchor in anchors], else_=1)
+        content_start = case((position > 800, position - 800), else_=1)
+        score = sum(case((or_(Message.content.ilike(f"%{word}%"), Conversation.title.ilike(f"%{word}%")), 1), else_=0) for word in words)
     stmt = (
         select(
             Message.id,
             Message.conversation_id,
-            func.substr(Message.content, 1, 16000).label("content"),
+            func.substr(Message.content, content_start, 16000).label("content"),
             Message.created_at,
             Conversation.title,
         )
@@ -88,7 +108,6 @@ async def list_project_memories(db, project, *, query="", exclude_conversation_i
         .where(*conditions)
         .order_by(Message.created_at.desc(), Message.id.desc())
     )
-    words = terms(query)
     # Prefer matching older work as well as recent work; never load entire histories.
     matching = []
     if words:
@@ -105,7 +124,7 @@ async def list_project_memories(db, project, *, query="", exclude_conversation_i
                                 for word in words
                             ]
                         )
-                    ).limit(64)
+                    ).order_by(None).order_by(score.desc(), Message.created_at.desc(), Message.id.desc()).limit(64)
                 )
             ).all()
         )
@@ -157,9 +176,10 @@ async def list_project_memories(db, project, *, query="", exclude_conversation_i
 
     def relevance(item):
         text = (item.content + " " + (item.source_title or "")).casefold()
-        return sum(text.count(word) for word in words)
+        return sum(word in text for word in words)
 
-    curated.sort(key=lambda item: (relevance(item), item.created_at), reverse=True)
+    updated = {item.id: item.updated_at for item in overrides}
+    curated.sort(key=lambda item: (relevance(item), updated.get(item.id, item.created_at)), reverse=True)
     inferred.sort(key=lambda item: (relevance(item), item.created_at), reverse=True)
     return (curated + inferred)[:limit]
 
@@ -192,6 +212,7 @@ async def resolve_memory(db, project, memory_id):
 
 @dataclass
 class ProjectTurnContext:
+    project_id: str | None = None
     context: str = ""
     file_context: str = ""
     attachments: list = field(default_factory=list)
@@ -230,7 +251,7 @@ async def build_project_context(db, conversation, query: str) -> ProjectTurnCont
             provenance = (
                 f"Prior chat: {memory.source_title or 'Conversation'}; source: /{memory.source_conversation_id}"
                 if memory.source_conversation_id
-                else "Curated project fact"
+                else f"Curated project fact; id: {memory.id}"
             )
             block = f"<project_memory>\n{provenance}\n{memory.content}\n</project_memory>"
             if len(block) <= remaining:
@@ -247,6 +268,7 @@ async def build_project_context(db, conversation, query: str) -> ProjectTurnCont
                     ChatAttachment.s3_bucket,
                     ChatAttachment.s3_key,
                     ChatAttachment.extraction_status,
+                    ChatAttachment.file_size,
                     func.substr(ChatAttachment.extracted_text, 1, 20000).label("extracted_text"),
                 )
                 .where(
@@ -266,24 +288,23 @@ async def build_project_context(db, conversation, query: str) -> ProjectTurnCont
     file_blocks = []
     remaining = PROJECT_FILE_BUDGET
     words = terms(query)
+    excerpts = {item.id: excerpt(item.extracted_text or "", query, limit=2200) for item in files}
     ranked = sorted(
         files,
-        key=lambda item: sum(
-            word in (item.filename + " " + (item.extracted_text or "")[:20000]).casefold()
-            for word in words
-        ),
+        key=lambda item: sum(word in (item.filename + " " + excerpts[item.id]).casefold() for word in words),
         reverse=True,
     )
     for attachment in ranked:
         block = (
             f"Project file: {attachment.filename} (id: {attachment.id}, extraction: {attachment.extraction_status})\n"
-            + excerpt(attachment.extracted_text or "", query, limit=min(2200, remaining))
+            + excerpts[attachment.id][:max(0, remaining)]
         )
         if len(block) <= remaining:
             file_blocks.append(block)
             remaining -= len(block) + 2
     return ProjectTurnContext(
-        context="\n\n".join(blocks)[:PROJECT_CONTEXT_BUDGET],
+        project_id=str(project.id),
+        context="\n\n".join(blocks),
         file_context="\n\n".join(file_blocks),
         attachments=[item for item in files if item.extraction_status == "ready"],
     )

@@ -74,6 +74,7 @@ async def test_legal_agent_routes_to_review_pipeline_when_contract_pending():
         agent_slug="legal",
         user_id=None,
         conversation_id=None,
+        project_context="",
     )
     assert result["contract_review"] == review.model_dump()
     assert "1 critical" in result["response_text"]

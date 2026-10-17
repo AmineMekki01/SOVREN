@@ -183,7 +183,7 @@ async def test_check_response_consistency_handles_markdown_fenced_response(monke
     mock_llm = AsyncMock()
     mock_llm.ainvoke = AsyncMock(return_value=mock_response)
     monkeypatch.setattr("app.domains.agents.graph.memory_nodes.get_chat_model", lambda *a, **kw: mock_llm)
-    monkeypatch.setattr("app.domains.agents.graph.memory_nodes.resolve_internal_model", AsyncMock(return_value="test-model"))
+    monkeypatch.setattr("app.domains.agents.graph.memory_nodes.resolve_internal_model", AsyncMock(return_value="gpt-5.6-luna"))
 
     conflict, reason = await _check_response_consistency(
         "what's my name?", "Hi Bob!", "User's name is Amine.", "",
@@ -426,7 +426,7 @@ async def test_post_processing_attaches_background_llm_calls_to_conversation_tra
     memory_response = MagicMock()
     memory_response.content = '{"memories": [], "resolved_commitment_ids": []}'
 
-    async def fake_ainvoke(messages, config=None):
+    async def fake_ainvoke(messages, config=None, **kwargs):
         captured_callbacks.append((config or {}).get("callbacks"))
         return memory_response
 
