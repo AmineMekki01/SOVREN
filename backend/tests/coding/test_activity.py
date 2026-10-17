@@ -57,13 +57,18 @@ async def test_tool_dispatch_streams_real_results_with_matching_ids(monkeypatch)
     token = set_execution_context(ctx)
     try:
         node = builder.make_tools_node(agent_settings={'coder': {'selected_tools': ['coding_workspace']}})
-        await node({'messages': [AIMessage(content='', tool_calls=[{'id': 'actual-id', 'name': 'coding_workspace', 'args': {'operation': 'command', 'command': 'pytest -q'}}])], 'current_agent': 'coder', 'sources': [], 'trace_id': None})
+        result = await node({'messages': [AIMessage(content='', tool_calls=[{'id': 'actual-id', 'name': 'coding_workspace', 'args': {'operation': 'command', 'command': 'pytest -q'}}])], 'current_agent': 'coder', 'sources': [], 'trace_id': None})
     finally:
         reset_execution_context(token)
     activity = [payload for name, payload in events if name == 'coding_activity']
     assert [row['id'] for row in activity] == ['actual-id', 'actual-id']
     assert [row['status'] for row in activity] == ['running', 'completed']
     assert activity[-1]['output'] == '3 passed' and activity[-1]['exit_code'] == 0
+    # The reference must be visible in plain content even if a provider does
+    # not expose ToolMessage.tool_call_id to the model.
+    content = json.loads(result['messages'][0].content)
+    assert content['verification_call_id'] == 'actual-id'
+    assert content['stdout'] == '3 passed' and content['exit_code'] == 0
 
 
 @pytest.mark.parametrize('text', [
@@ -86,10 +91,12 @@ def test_concrete_blockers_and_completed_reports_do_not_force_actions():
 def test_finish_requires_review_in_this_turn_and_reports_concrete_unfinished_work():
     from langchain_core.messages import HumanMessage, ToolMessage
     from app.domains.agents.specialties.coding import finish_result
-    final = {'outcome': 'completed', 'summary': 'Updated the message UI. The focused tests passed.'}
+    final = {'outcome': 'completed', 'summary': 'Updated the message UI.', 'review_revision': 'reviewed'}
+    write = AIMessage(content='', tool_calls=[{'id': 'w', 'name': 'coding_workspace', 'args': {'operation': 'write'}}])
     review = AIMessage(content='', tool_calls=[{'id': 'r', 'name': 'coding_workspace', 'args': {'operation': 'review'}}])
-    evidence = [HumanMessage(content='Fix the message UI'), review, ToolMessage(tool_call_id='r', content=json.dumps({'files': [{'path': 'MessagesPanel.tsx'}], 'diff': '-old\n+new'}))]
-    assert finish_result({'messages': evidence}, final) == (final['summary'], None)
+    evidence = [HumanMessage(content='Fix the message UI'), write, ToolMessage(tool_call_id='w', content='{"status":"write"}'), review, ToolMessage(tool_call_id='r', content=json.dumps({'revision': 'reviewed', 'files': [{'path': 'MessagesPanel.tsx'}], 'diff': '-old\n+new'}))]
+    result, issue = finish_result({'messages': evidence}, final)
+    assert issue is None and result.startswith(final['summary']) and 'Checks not run' in result
     assert finish_result({'messages': evidence + [HumanMessage(content='Make another change')]}, final)[1]
     assert finish_result({'messages': []}, final)[1]
     assert finish_result({'messages': []}, {'outcome': 'blocked', 'summary': 'The tests require unavailable dependencies.'})[1]

@@ -1773,11 +1773,11 @@ def make_tools_node(
             started = time.monotonic()
             try:
                 if handler_name == "finish_coding_task":
-                    from app.domains.agents.specialties.coding import finish_result
+                    from app.domains.agents.specialties.coding import finish_coding_run
                     if len(tool_calls) != 1:
                         outcome["result"] = "Finish must be called alone, after pending workspace actions have completed."
                     else:
-                        final, issue = finish_result(state, args)
+                        final, issue = await finish_coding_run(state, args, current_agent)
                         if issue:
                             outcome["result"] = issue
                         else:
@@ -1797,6 +1797,9 @@ def make_tools_node(
                             except Exception:
                                 logger.debug("Failed to dispatch coding start", exc_info=True)
                             outcome["result"] = str(await TOOL_REGISTRY["coding_workspace"].ainvoke(args))
+                            if args.get("operation") == "command":
+                                from app.domains.coding.evidence import command_result_reference
+                                outcome["result"] = command_result_reference(tc["id"], outcome["result"])
                     finally:
                         reset_execution_context(token)
                     return outcome

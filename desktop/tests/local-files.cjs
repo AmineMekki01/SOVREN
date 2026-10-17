@@ -39,9 +39,79 @@ test("actual local bug fix: failing test, hash-checked edit, passing test and re
   assert.equal(passed.exit_code, 0);
   assert.equal(approvals, 2);
   const review = await files.review();
+  assert.equal(passed.revision_before, review.revision);
+  assert.equal(passed.revision_after, review.revision);
+  assert.notEqual(failed.revision_after, review.revision);
   assert.deepEqual(review.files.map(row => row.path), ["calc.cjs"]);
   assert.match(review.diff, /a \+ b/);
   assert.equal(await fs.readFile(path.join(root, "notes.txt"), "utf8"), "user's uncommitted work\n");
+});
+
+test("review shows contextual hunks for a small change in a large file and cleans private snapshots", async t => {
+  const {root, temporary, files} = await fixture(t);
+  const name = "large $& file.txt";
+  const lines = Array.from({length: 10000}, (_, i) => `original line ${i + 1}`);
+  await fs.writeFile(path.join(root, name), lines.join("\n") + "\n");
+  const baseline = new LocalFiles(root, path.join(temporary, "large-cache", "baseline.json"));
+  await baseline.initialize();
+  const read = await baseline.operate({operation: "read", path: name}, async () => true);
+  lines[5000] = "changed line 5001";
+  await baseline.operate({operation: "write", path: name, expected_sha256: read.sha256, content: lines.join("\n") + "\n"}, async () => true);
+  const review = await baseline.review();
+  assert.match(review.diff, /@@ -4998,7 \+4998,7 @@/);
+  assert.ok(review.diff.includes('--- "a/large $& file.txt"'));
+  assert.ok(review.diff.includes('-original line 5001\n+changed line 5001'));
+  assert.ok(!review.diff.includes('original line 1\n'));
+  assert.ok(review.diff.length < 1000);
+  assert.equal(review.truncated, false);
+  assert.deepEqual((await fs.readdir(path.join(temporary, "large-cache"))).sort(), ['baseline.json', 'baseline.json.touched']);
+  assert.equal((await files.review()).files.length, 1);
+});
+
+test("review represents additions, deletions, modes and missing final newlines", async t => {
+  const {root, files} = await fixture(t);
+  await files.operate({operation: 'write', path: 'new.txt', expected_sha256: 'new', content: 'new content'}, async () => true);
+  const old = await files.operate({operation: 'read', path: 'calc.cjs'}, async () => true);
+  await files.operate({operation: 'delete', path: 'calc.cjs', expected_sha256: old.sha256}, async () => true);
+  await fs.chmod(path.join(root, 'test.cjs'), 0o755);
+  const review = await files.review();
+  assert.ok(review.diff.includes('--- /dev/null\n+++ b/new.txt'));
+  assert.ok(review.diff.includes('--- a/calc.cjs\n+++ /dev/null'));
+  assert.ok(review.diff.includes('\\ No newline at end of file'));
+  assert.ok(review.diff.includes('old mode 100644\nnew mode 100755'));
+  assert.deepEqual(review.files.map(file => [file.path, file.status]), [['calc.cjs', 'deleted'], ['new.txt', 'added'], ['test.cjs', 'modified']]);
+});
+
+test("revision captures command edits after approval and supports a later check", async t => {
+  const {root, files} = await fixture(t);
+  const modified = await files.operate({operation: 'command', command: 'node -e "require(\'node:fs\').writeFileSync(\'calc.cjs\',\'exports.add = (a, b) => a + b;\\n\')"'}, async () => {
+    await fs.writeFile(path.join(root, 'notes.txt'), 'user edited while reviewing approval\n');
+    return true;
+  });
+  assert.equal(modified.exit_code, 0);
+  assert.notEqual(modified.revision_before, modified.revision_after);
+  const checked = await files.operate({operation: 'command', command: 'node test.cjs'}, async () => true);
+  const reviewed = await files.review();
+  assert.equal(checked.revision_before, reviewed.revision);
+  assert.equal(checked.revision_after, reviewed.revision);
+  assert.equal(await fs.readFile(path.join(root, 'notes.txt'), 'utf8'), 'user edited while reviewing approval\n');
+});
+
+test("truncated review still reports later files and the complete revision", async t => {
+  const {root, temporary} = await fixture(t);
+  await fs.writeFile(path.join(root, 'aaa-large.txt'), 'a'.repeat(240000));
+  const files = new LocalFiles(root, path.join(temporary, 'bounded-cache', 'baseline.json'));
+  await files.initialize();
+  for (const [name, content] of [['aaa-large.txt', 'b'.repeat(240000)], ['zzz-later.txt', 'small later change\n']]) {
+    const expected = name === 'aaa-large.txt' ? (await files.operate({operation: 'read', path: name}, async () => true)).sha256 : 'new';
+    await files.operate({operation: 'write', path: name, expected_sha256: expected, content}, async () => true);
+  }
+  const reviewed = await files.review();
+  assert.equal(reviewed.truncated, true);
+  assert.ok(reviewed.diff.length <= 128000);
+  assert.deepEqual(reviewed.files.map(file => file.path), ['aaa-large.txt', 'zzz-later.txt']);
+  assert.equal((await files.review(false)).revision, reviewed.revision);
+  assert.ok(!(await fs.readdir(path.join(temporary, 'bounded-cache'))).some(name => name.startsWith('.review-')));
 });
 
 test("rejects traversal, private files, symlinks and hard links", async t => {

@@ -4,6 +4,7 @@ import uuid
 from fastapi import HTTPException
 from app.db.session import tenant_scoped_session
 from app.domains.coding.service import describe, workspace_access
+from app.domains.coding.evidence import command_evidence_context, turn_evidence, verification_receipt
 from app.models import User
 from sqlalchemy import select
 import json
@@ -28,19 +29,38 @@ async def coding_context(state, slug):
             if metadata.get('execution_kind') == 'local' else
             'Commands run in isolated server containers with no network or provider credentials. '
         )
+        evidence = turn_evidence(state.get('messages') or [])
+        progress = (
+            'This user request is already in progress. Do not repeat your initial plan or re-announce inspection. '
+            'Give a progress update only for a new finding, edit, check result, blocker or lengthy command. '
+            if evidence.actions else
+            'At the start of this user request, briefly state your approach before using tools. '
+        )
         return ('\n\n## Authorized coding workspace\n' + json.dumps(metadata) +
                 '\nUse coding_workspace to inspect, edit and verify this repository. Read AGENTS.md and applicable repository instructions first. '
                 'Do not claim changes or tests without actual tool evidence. ' + execution +
-                'Keep the user informed in public assistant text: briefly state your initial approach before tools, '
-                'then give concise progress updates after meaningful discoveries, edits or checks, and before lengthy commands. '
+                'Keep the user informed with concise public work summaries. ' + progress +
                 'Include a short task description with each tool call. For commands, also supply reason: why this exact command is needed. State the effect and purpose plainly before approval. These are user-facing work summaries, never private reasoning. '
                 'After an error, inspect the cause and change your approach; do not repeat the same failing operation unchanged. ' +
+                'For a bug reproduction or regression check, execute the actual production function/module or real application path. '
+                'Source-string assertions and a separately copied simulation of the logic are static checks, not a behavioral reproduction or regression test. '
+                'A successful build establishes build success, not that the specific bug is fixed. '
+                'Where appropriate, keep a focused regression test that fails before the fix and passes afterward. '
+                'If a runtime reproduction is unavailable, say so instead of overstating static evidence. '
                 'Read files before overwriting them and use their returned SHA256. Preserve unrelated work. '
                 'Keep working until the requested outcome is achieved or a concrete blocker requires the user. '
                 'Public progress text does not finish the run. Use finish_coding_task ALONE to finish, with the final answer in summary. '
-                'For completed work, call review first and report changed files, actual checks/exit codes and limitations. '
+                'For completed work, review AFTER the last write/delete/command and pass its exact review_revision to finish. '
+                'One such review is sufficient; do not repeat it unless the workspace changes or completion validation requests a fresh review. '
+                'Use task_kind=inspect for explanations, reviews or verification-only work without new modifications; use change for implementation. '
+                'Copy verification_call_id from command result JSON or the recorded command evidence index into verification_call_ids. '
+                'The host exposes these IDs in content; do not claim metadata is missing or guess an ID. Set verification_status honestly. '
+                'Passed verification requires successful checks whose revision_before and revision_after both equal the reviewed revision. '
+                'If a check changes tracked files, inspect the changes and rerun the relevant check before claiming it passed on the final code. '
+                'If checks are blocked or not applicable, explain why in verification_note; never invent passing results. '
                 'For partial, blocked or needs_input outcomes, state concrete remaining work or a necessary question. '
-                'Never publish, push, merge or deploy through commands. Remote publication is a separate user review action.\n')
+                'Never publish, push, merge or deploy through commands. Remote publication is a separate user review action.\n'
+                + command_evidence_context(evidence))
     except (HTTPException, ValueError, KeyError) as exc:
         detail = str(getattr(exc, 'detail', exc))
         raise CodingSetupRequired('Coding workspace unavailable: ' + detail + ' Use the coding workspace panel to check or retry setup before continuing.') from exc
@@ -74,23 +94,43 @@ def finish_result(state: dict, args: dict) -> tuple[str | None, str | None]:
         return None, 'An unfinished outcome requires concrete remaining_work or the necessary user question.'
     if coding_progress_only(summary):
         return None, 'This is a progress announcement. Continue the work; finish needs actual results, a blocker or a user question.'
+    evidence = turn_evidence(state.get('messages') or [])
+    task_kind = args.get('task_kind', 'change')
+    if not isinstance(task_kind, str) or task_kind not in {'change', 'inspect'}:
+        return None, 'Use task_kind=change for implementation or inspect for explanation/review/verification without new modifications.'
     if outcome == 'completed':
-        calls = {}
-        reviewed = False
-        for message in state.get('messages') or []:
-            if getattr(message, 'type', None) == 'human':
-                calls, reviewed = {}, False
-            for call in getattr(message, 'tool_calls', None) or []:
-                calls[call['id']] = call
-            if getattr(message, 'type', None) == 'tool':
-                call = calls.get(message.tool_call_id, {})
-                if call.get('name') == 'coding_workspace' and call.get('args', {}).get('operation') == 'review':
-                    try:
-                        result = json.loads(message.content)
-                        reviewed = isinstance(result, dict) and not result.get('error') and isinstance(result.get('files'), list) and isinstance(result.get('diff'), str)
-                    except (ValueError, TypeError):
-                        pass
-        if not reviewed:
-            return None, 'Before reporting completed work, call coding_workspace review in this turn and inspect the actual diff. Then finish with the changes, checks and limitations.'
+        if evidence.review is None:
+            return None, 'Before reporting completed work, call coding_workspace review after the last write/delete/command in this turn.'
+        if args.get('review_revision') != evidence.review['revision']:
+            return None, 'Supply the exact review_revision from your latest successful workspace review.'
+        if task_kind == 'change' and (not evidence.mutated or not evidence.review['files']):
+            return None, 'No implementation change is evidenced in this turn. Continue the requested work or report it incomplete; use inspect only for explanation/review/verification without new modifications.'
+        if task_kind == 'inspect' and evidence.mutated:
+            return None, 'This turn modified repository files. Report it as task_kind=change and review the actual changes.'
+    receipt, issue = verification_receipt(evidence, args)
+    if issue:
+        return None, issue
     final = summary if outcome == 'completed' else '**' + outcome.replace('_', ' ').capitalize() + '.**\n\n' + summary + '\n\n' + remaining
+    return final + '\n\n' + receipt, None
+
+
+async def finish_coding_run(state: dict, args: dict, agent_slug: str) -> tuple[str | None, str | None]:
+    """Recheck actual disk state and live access before accepting completion."""
+    final, issue = finish_result(state, args)
+    if issue or args.get('outcome') != 'completed':
+        return final, issue
+    from app.core.execution_context import current_context
+    from app.domains.coding.service import operate
+    ctx = current_context()
+    if ctx is None:
+        return None, 'Coding completion requires an authenticated execution context.'
+    try:
+        result = await operate(uuid.UUID(ctx.user_id), uuid.UUID(ctx.tenant_id), uuid.UUID(ctx.conversation_id),
+                               agent_slug, {'operation': 'review'})
+    except Exception:
+        return None, 'The final workspace review could not be verified. Check workspace access and retry review before completing.'
+    if (not isinstance(result, dict) or result.get('error')
+            or not isinstance(result.get('files'), list) or not isinstance(result.get('diff'), str)
+            or result.get('revision') != args['review_revision']):
+        return None, 'The workspace changed after your review. Inspect the current diff and refresh any stale checks before completing.'
     return final, None

@@ -1,10 +1,10 @@
-/** Local repository operations. Shell commands always need native user approval. */
 import { constants } from "node:fs";
 import * as fs from "node:fs/promises";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
+import { contextualDiff } from './review-diff';
 
 const exec = promisify(execFile);
 const LIMIT = 128_000;
@@ -110,13 +110,14 @@ export class LocalFiles {
     return {status: "ready", ...metadata};
   }
 
-  async review() {
+  async review(includeDiff = true) {
     const before: Snapshot = JSON.parse(await fs.readFile(this.baselineFile, "utf8"));
     const touched: string[] = JSON.parse(await fs.readFile(this.baselineFile + ".touched", "utf8").catch(() => "[]"));
     const after = await this.snapshot([...Object.keys(before), ...touched]);
     const files: {path: string; status: string; binary: boolean; mode: string}[] = [];
     const digest = createHash("sha256");
     let diff = "";
+    let truncated = false;
     for (const name of [...new Set([...Object.keys(before), ...Object.keys(after)])].sort()) {
       const old = before[name], current = after[name];
       if (old?.content === current?.content && old?.mode === current?.mode) continue;
@@ -124,13 +125,17 @@ export class LocalFiles {
       const binary = a.includes(0) || b.includes(0);
       files.push({path: name, status: !old ? "added" : !current ? "deleted" : "modified", binary, mode: current?.mode || old.mode});
       digest.update(name + "\0" + (current?.mode || "deleted") + "\0" + (current?.content || ""));
-      if (!binary && diff.length < LIMIT) {
-        const removed = a.toString("utf8").split("\n"), added = b.toString("utf8").split("\n");
-        diff += `--- a/${name}\n+++ b/${name}\n@@ -1,${removed.length} +1,${added.length} @@\n`;
-        diff += removed.map(line => "-" + line + "\n").join("") + added.map(line => "+" + line + "\n").join("");
+      if (includeDiff && !binary) {
+        if (diff.length >= LIMIT) truncated = true;
+        else {
+          const patch = await contextualDiff(path.dirname(this.baselineFile), name, old ? a : null, current ? b : null,
+            old?.mode || '100644', current?.mode || '100644', LIMIT - diff.length);
+          diff += patch.diff;
+          truncated ||= patch.truncated;
+        }
       }
     }
-    return {revision: digest.digest("hex"), files, diff: diff.slice(0, LIMIT), truncated: diff.length > LIMIT};
+    return {revision: digest.digest("hex"), files, diff: diff.slice(0, LIMIT), truncated};
   }
 
   async operate(body: Operation, approve: (command: string) => Promise<boolean>, signal?: AbortSignal): Promise<Record<string, unknown>> {
@@ -186,7 +191,22 @@ export class LocalFiles {
       await fs.writeFile(this.baselineFile + ".touched", JSON.stringify([...new Set([...touched, name])]), {mode: 0o600});
       return {path: name, status: body.operation, sha256: body.operation === "write" ? hash(body.content || "") : null};
     }
-    if (body.operation === "command") return runCommand(this.root, body, approve, signal);
+    if (body.operation === "command") {
+      let before: string | undefined;
+      const revision = async () => {
+        // Unsupported deliverables must not prevent a corrective command,
+        // but missing evidence can never substantiate passed verification.
+        try { return (await this.review(false)).revision; } catch { return undefined; }
+      };
+      const result = await runCommand(this.root, body, async command => {
+        if (!await approve(command)) return false;
+        before = await revision(); // after approval: disk may change while waiting
+        return true;
+      }, signal);
+      const after = before === undefined && result.exit_code === 126 ? undefined : await revision();
+      return {...result, ...(before ? {revision_before: before} : {}), ...(after ? {revision_after: after} : {}),
+        ...(!before || !after ? {revision_error: 'Workspace revision unavailable; do not claim verification on the final code.'} : {})};
+    }
     throw new Error("Unsupported local workspace operation.");
   }
 }

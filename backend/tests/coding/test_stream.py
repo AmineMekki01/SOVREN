@@ -86,3 +86,81 @@ def test_real_gpt_adapter_preserves_valid_required_tool_choice():
     # Inspect the actual RunnableBinding that supplies kwargs to ChatLiteLLM.
     assert bound._model.kwargs['tool_choice'] == 'required'
     assert len(bound._model.kwargs['tools']) == 1
+
+
+@pytest.mark.asyncio
+async def test_false_finish_recovers_to_edit_check_and_fresh_verified_delivery(client, auth_headers, coding_env, session_factory, monkeypatch):
+    """Scripted model, actual graph/auth/ledger/SSE/message persistence."""
+    from unittest.mock import AsyncMock
+    _, cid, connector, agent, executor = coding_env
+    monkeypatch.setattr(chat, 'start_title_generation', lambda *a: None)
+    monkeypatch.setattr(chat, 'ensure_conversation_title', AsyncMock(return_value='Verified coding'))
+    setup = await client.put(f'/api/coding/conversations/{cid}/workspace', headers=auth_headers,
+                             json={'agent_slug': agent.slug, 'connector_id': str(connector.id)})
+    assert setup.status_code == 200
+    changed = False
+    executor.reset_mock()  # Provisioning is not a repository operation.
+
+    async def execute(method, path, body):
+        nonlocal changed
+        if body['operation'] == 'write':
+            changed = True
+            return {'path': 'app.py', 'status': 'write', 'sha256': 'hash'}
+        if body['operation'] == 'command':
+            return {'stdout': '1 passed', 'exit_code': 0, 'revision_before': 'final', 'revision_after': 'final'}
+        return {'revision': 'final' if changed else 'base', 'files': [{'path': 'app.py'}] if changed else [],
+                'diff': '-old\n+new' if changed else '', 'truncated': False}
+
+    executor.side_effect = execute
+    def action(call_id, name='coding_workspace', **args):
+        return AIMessage(content='', tool_calls=[{'id': call_id, 'name': name, 'args': args}])
+    class ContentOnlyEvidenceModel(_ScriptedChatModel):
+        async def _agenerate(self, messages, stop=None, run_manager=None, **kwargs):
+            result = await super()._agenerate(messages, stop=stop, run_manager=run_manager, **kwargs)
+            response = result.generations[0].message
+            if response.tool_calls and response.tool_calls[0]['id'] == 'finish':
+                # Deliberately read ONLY content, never tool_call_id metadata.
+                recorded = []
+                for message in messages:
+                    if getattr(message, 'type', None) != 'tool':
+                        continue
+                    try:
+                        payload = json.loads(message.content)
+                    except (TypeError, ValueError):
+                        continue
+                    if isinstance(payload, dict) and payload.get('verification_call_id'):
+                        recorded.append(payload['verification_call_id'])
+                assert recorded == ['check']
+                assert 'Recorded command evidence for this user turn' in messages[0].content
+                assert 'Do not repeat your initial plan' in messages[0].content
+                response.tool_calls[0]['args']['verification_call_ids'] = recorded
+            return result
+
+    model = ContentOnlyEvidenceModel(responses=[
+        action('initial-review', operation='review'),
+        action('false-finish', 'finish_coding_task', outcome='completed', summary='All tests passed.', review_revision='base'),
+        action('edit', operation='write', path='app.py', expected_sha256='new', content='fixed'),
+        action('check', operation='command', command='pytest -q', task='Run regression', reason='Check the fix'),
+        action('review', operation='review'),
+        action('finish', 'finish_coding_task', outcome='completed', summary='Fixed app.py.', review_revision='final',
+               verification_status='passed', verification_call_ids=[]),
+    ])
+    monkeypatch.setattr(builder, 'get_chat_model', lambda *a, **kw: model)
+    monkeypatch.setattr(llm, 'get_chat_model', lambda *a, **kw: model)
+    monkeypatch.setattr(BaseLanguageModel, 'get_num_tokens', lambda self, text: len(text.split()))
+    monkeypatch.setattr(chat, 'tenant_scoped_session', session_factory)
+    specs = {agent.slug: AgentSpec(slug=agent.slug, name='Coding', description='test',
+                                 default_model='gpt-5.6-luna', tools=['coding_workspace'], agent_type='coding')}
+    settings = {agent.slug: {'agent_type': 'coding', 'selected_tools': ['coding_workspace'], 'memory_enabled': False}}
+    runtime = AgentRuntime()
+    seed_runtime(runtime, specs, builder.build_graph(MemorySaver(), agent_registry=specs, agent_settings=settings))
+    monkeypatch.setattr(app.state, 'runtime', runtime, raising=False)
+    response = await client.post(f'/api/chat/{cid}/stream', headers=auth_headers,
+                                json={'content': 'Fix app.py', 'agent': agent.slug, 'mode': 'quick'})
+    assert response.status_code == 200 and 'event: error' not in response.text
+    saved = (await client.get(f'/api/conversations/{cid}', headers=auth_headers)).json()['messages'][-1]
+    assert 'Fixed app.py.' in saved['content'] and 'Selected checks succeeded' in saved['content']
+    assert '`pytest -q` — exit 0.' in saved['content']
+    assert 'All tests passed.' not in saved['content']
+    operations = [call.args[2]['operation'] for call in executor.await_args_list]
+    assert operations == ['review', 'write', 'command', 'review', 'review']  # final host recheck

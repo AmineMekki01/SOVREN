@@ -67,6 +67,8 @@ try:
     passed = op(operation='command', command='pytest -q')
     check('independent regression test passes', passed.get('exit_code') == 0 and '1 passed' in passed['stdout'], passed)
     result = op(operation='review')
+    check('passing checks identify the reviewed code revision', passed.get('revision_before') == result['revision'] == passed.get('revision_after'), passed)
+    check('earlier failure identifies an older code revision', failed.get('revision_after') != result['revision'], failed)
     check('review records actual diff', [file['path'] for file in result['files']] == ['calc.py'] and '+    return a + b' in result['diff'], result)
     notes = op(operation='read', path='notes.txt')
     check('preserves unrelated user file', notes['sha256'] == hashlib.sha256(source['notes.txt'].encode()).hexdigest(), notes)

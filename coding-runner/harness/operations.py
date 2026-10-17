@@ -43,7 +43,7 @@ def files(root):
     return result
 
 
-def review():
+def review(include_diff=True):
     before, after = files(BASE), files(ROOT)
     changes, patch = [], []
     digest = hashlib.sha256()
@@ -57,7 +57,7 @@ def review():
         kind = 'added' if old is None else 'deleted' if new is None else 'modified'
         binary = b'\0' in (old or b'') or b'\0' in (new or b'')
         changes.append({'path': name, 'status': kind, 'binary': binary, 'mode': new_mode})
-        if not binary:
+        if include_diff and not binary:
             patch.extend(difflib.unified_diff((old or b'').decode('utf-8', errors='replace').splitlines(True), (new or b'').decode('utf-8', errors='replace').splitlines(True), fromfile=f'a/{name}', tofile=f'b/{name}'))
     text = ''.join(patch)
     return {'revision': digest.hexdigest(), 'files': changes, 'diff': text[:LIMIT], 'truncated': len(text) > LIMIT}
@@ -138,8 +138,20 @@ def operate(body):
         if not command or len(command) > 8000:
             raise ValueError('Command must be between 1 and 8000 characters.')
         # The parent enforces timeout/resource/disk/output limits and network=none.
+        def revision():
+            try:
+                return review(include_diff=False)['revision']
+            except (OSError, ValueError):
+                # Still allow a corrective command (e.g. removing a symlink).
+                # A check without both revisions cannot certify the final code.
+                return None
+        before = revision()
         result = subprocess.run(['/bin/sh', '-c', command], cwd=ROOT, check=False)
-        return {'exit_code': result.returncode, 'command': command}
+        after = revision()
+        return {'exit_code': result.returncode, 'command': command,
+                'revision_before': before, 'revision_after': after,
+                **({'revision_error': 'Workspace revision unavailable; do not claim verification on the final code.'}
+                   if not before or not after else {})}
     raise ValueError('Unsupported workspace operation.')
 
 
