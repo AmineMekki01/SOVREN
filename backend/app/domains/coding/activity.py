@@ -25,7 +25,7 @@ def coding_activity(call_id: str, args: dict, result: str | None = None, duratio
     for key, limit in (('reason', 600), ('path', 1000), ('command', 2000), ('query', 300)):
         if args.get(key):
             payload[key] = public_text(args[key], limit)
-    if operation == 'command':
+    if operation in {'command', 'tooling'}:
         payload['cwd'] = public_text(args.get('cwd') or args.get('path') or '.', 1000)
         payload.pop('path', None)
     if result is None:
@@ -54,6 +54,9 @@ def coding_activity(call_id: str, args: dict, result: str | None = None, duratio
         payload['output'] = public_text(data.get('content') or '')
         if isinstance(data.get('total_lines'), int):
             payload['total_lines'] = data['total_lines']
+    elif operation == 'tooling':
+        payload['cwd'] = public_text(data.get('cwd') or payload.get('cwd') or '.', 1000)
+        payload['output'] = public_text(json.dumps(data, ensure_ascii=False), 4000)
     if data.get('approval_source') in {'once', 'saved_rule', 'denied'}:
         payload['approval_source'] = data['approval_source']
     if 'exit_code' in data:

@@ -175,6 +175,14 @@ test("compiled startup registers all local IPC handlers before opening a window"
   assert.equal(requests.at(-1).body.result.status, 'patch');
   assert.equal(await fs.readFile(path.join(commandDirectory, 'src/regression.spec.ts'), 'utf8'), 'export const fixture = false;\n');
 
+  await fs.writeFile(path.join(commandDirectory, 'package.json'), '{"scripts":{"test":"node --test"}}');
+  job = {...job, request: {operation: 'tooling', cwd: 'frontend'}};
+  await handlers.get('local-coding-process')(event, {token: 'test-auth-token', operation_id: '00000000-0000-4000-8000-000000000009'});
+  const inventory = requests.at(-1).body.result;
+  assert.equal(inventory.error, undefined);
+  assert.equal(inventory.cwd, 'frontend');
+  assert.equal(JSON.parse(inventory.files.find(file => file.path === 'frontend/package.json').content).scripts.test, 'node --test');
+
 
   await assert.rejects(
     handlers.get("local-coding-info")({sender: contents, senderFrame: {...contents.mainFrame, routingId: 2}}),

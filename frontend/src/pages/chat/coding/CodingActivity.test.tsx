@@ -30,7 +30,7 @@ describe('inline coding work', () => {
     expect(screen.getByText('coding.activityStatus.interrupted')).toBeInTheDocument();
     expect(screen.queryByText('coding.activityStatus.completed')).not.toBeInTheDocument();
   });
-  it.each(['create', 'patch'])('shows an explicit %s action without exposing its file body', operation => {
+  it.each(['create', 'patch', 'tooling'])('shows an explicit %s action without exposing its file body', operation => {
     render(<CodingActivity streaming={false} steps={[
       { step: 'coding_activity', id: 'new-file', operation, path: 'src/validator.spec.ts', status: 'completed' },
     ]} />);

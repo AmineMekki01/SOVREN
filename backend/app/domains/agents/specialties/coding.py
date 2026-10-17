@@ -44,6 +44,13 @@ async def coding_context(state, slug):
                 'For commands in a subproject, set cwd to its existing repository-relative directory (for example jarvis-ui). '
                 'Use cwd=. for the repository root. path is for file operations. Each command starts in its own cwd; prior commands do not change it. '
                 'After an error, inspect the cause and change your approach; do not repeat the same failing operation unchanged. ' +
+                'Before adding or changing dependencies, call tooling for the project cwd (reuse a current inventory if already obtained), then inspect the relevant manifest/lockfile and repository setup instructions. '
+                'Reuse existing test scripts/runners and the declared package manager. Resolve incomplete metadata or manager conflicts before installing; ancestor manifests do not by themselves prove workspace membership. '
+                'Inventory facts are declarations, not proof that dependencies are installed or that a candidate version is compatible. '
+                'If an addition is necessary, explain why existing tooling is insufficient; check actual runtime and candidate engine/peer requirements using the project package manager before modifying the manifest or lockfile. '
+                'For npm, inspect versioned metadata (npm view package@candidate peerDependencies engines --json), then check resolution with npm install --dry-run --ignore-scripts --engine-strict and explicit compatible package versions. '
+                'These checks may require approved network access; server commands have no network. When resolution is unavailable, report compatibility unverified rather than inventing a version. '
+                'Do not use force/legacy-peer-deps, switch managers, upgrade the main toolchain or regenerate unrelated lockfiles merely to bypass a dependency conflict. '
                 'For a bug reproduction or regression check, execute the actual production function/module or real application path. '
                 'Source-string assertions and a separately copied simulation of the logic are static checks, not a behavioral reproduction or regression test. '
                 'A successful build establishes build success, not that the specific bug is fixed. '

@@ -83,6 +83,10 @@ try:
     for cwd in ['../outside', '/tmp', '.git', 'missing', 'calc.py']:
         check('rejects unsafe or nonexistent command directory', 'error' in op(operation='command_in_directory', cwd=cwd, command='touch unsafe-marker'))
     check('invalid directory commands did not execute', 'error' in op(operation='read', path='unsafe-marker'))
+    tooling = op(operation='tooling', cwd='frontend')
+    metadata = {item['path']: item for item in tooling.get('files', [])}
+    check('tooling reads actual project metadata in the requested directory', tooling.get('cwd') == 'frontend' and json.loads(metadata.get('frontend/package.json', {}).get('content', '{}')).get('scripts', {}).get('test'), tooling)
+    check('tooling does not modify the workspace', op(operation='review')['revision'] == root['revision_after'])
     absent = op(operation='read', path='frontend/src/validator.spec.ts')
     check('missing read is distinct from ignore or hash errors', absent.get('error_code') == 'file_not_found' and absent.get('next_operation') == 'create', absent)
     created = op(operation='create', path='frontend/src/validator.spec.ts', content='export const fixture = true;\n')

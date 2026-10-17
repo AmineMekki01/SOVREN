@@ -5,6 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { contextualDiff } from './review-diff';
+import { toolingFiles } from './tooling-files';
 
 const exec = promisify(execFile);
 const LIMIT = 128_000;
@@ -180,6 +181,11 @@ export class LocalFiles {
   async operate(body: Operation, approve: ApproveCommand, signal?: AbortSignal): Promise<Record<string, unknown>> {
     if (body.operation === "initialize") return this.initialize();
     if (body.operation === "review") return this.review();
+    if (body.operation === 'tooling') {
+      const cwd = commandCwd(body);
+      await commandDirectory(this.root, cwd);
+      return toolingFiles(cwd, name => this.resolve(name), name => this.readFile(name), new Set(await this.names()));
+    }
     if (body.operation === "list") {
       const names = await this.names();
       return {files: names.slice(0, 1000), truncated: names.length > 1000};

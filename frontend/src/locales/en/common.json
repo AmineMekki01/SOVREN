@@ -632,6 +632,7 @@
       "write": "Write file",
       "create": "Create file",
       "patch": "Edit file",
+      "tooling": "Inspect project tooling",
       "delete": "Delete file",
       "command": "Run command",
       "review": "Review changes"

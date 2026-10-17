@@ -65,6 +65,45 @@ def command_directory(body):
     return directory, cwd
 
 
+def tooling_files(body):
+    _, cwd = command_directory(body)
+    parts = [] if cwd == '.' else cwd.split('/')
+    if len(parts) > 16:
+        raise ValueError('Inspect tooling from a project directory within 16 levels of the repository root.')
+    contents = ['package.json', 'pyproject.toml', '.nvmrc', '.node-version', '.python-version']
+    markers = ['package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb',
+               'uv.lock', 'poetry.lock', 'Pipfile.lock', 'requirements.txt', 'pytest.ini', 'tox.ini', 'pnpm-workspace.yaml']
+    result, issues, total = [], [], 0
+    for depth in range(len(parts), -1, -1):
+        for name in contents + markers:
+            relative = '/'.join(parts[:depth] + [name])
+            try:
+                path = path_for(relative)
+                stat = path.stat()
+                if not path.is_file():
+                    issues.append({'path': relative, 'code': 'not_a_file'})
+                    continue
+                if name not in contents:
+                    result.append({'path': relative})
+                    continue
+                if stat.st_size > 64_000 or total + stat.st_size > 128_000:
+                    issues.append({'path': relative, 'code': 'metadata_limit'})
+                    continue
+                with path.open('rb') as stream:
+                    raw = stream.read(64_001)
+                if len(raw) > 64_000 or total + len(raw) > 128_000:
+                    issues.append({'path': relative, 'code': 'metadata_limit'})
+                    continue
+                total += len(raw)
+                result.append({'path': relative, 'content': raw.decode('utf-8'), 'sha256': hashlib.sha256(raw).hexdigest()})
+            except FileNotFoundError:
+                pass
+            except (OSError, ValueError, UnicodeError):
+                issues.append({'path': relative, 'code': 'metadata_unavailable'})
+    return {'cwd': cwd, 'files': result, 'issues': issues,
+            'truncated': any(issue['code'] == 'metadata_limit' for issue in issues)}
+
+
 def files(root):
     result = {}
     for directory, dirs, names in os.walk(root, followlinks=False):
@@ -130,6 +169,8 @@ def operate(body):
         return result
     if operation == 'review':
         return review()
+    if operation == 'tooling':
+        return tooling_files(body)
     if operation == 'list':
         all_files = files(ROOT)
         return {'files': list(all_files)[:1000], 'truncated': len(all_files) > 1000}

@@ -1,5 +1,6 @@
 """Execute the production harness against temporary files, without a model."""
 import importlib.util
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -116,6 +117,40 @@ class FileOperationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'NUL'):
             operations.operate({'operation': 'patch', 'path': target.name, 'expected_sha256': read['sha256'], 'old_text': 'a', 'new_text': 'b'})
         self.assertEqual(target.read_bytes(), b'a\0b')
+
+    def test_tooling_metadata_matches_the_shared_native_fixture_without_script_execution(self):
+        project = json.loads((Path(__file__).parent / 'fixtures/tooling-project.json').read_text())
+        for name, content in project.items():
+            target = self.root / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content)
+        (self.root / 'frontend/.npmrc').write_text('//registry.example/:_authToken=private')
+        result = operations.operate({'operation': 'tooling', 'cwd': 'frontend'})
+        inventory = {item['path']: item for item in result['files']}
+        self.assertEqual(result['cwd'], 'frontend')
+        self.assertEqual(result['issues'], [])
+        self.assertEqual(inventory['frontend/package.json']['content'], project['frontend/package.json'])
+        self.assertEqual(len(inventory['frontend/package.json']['sha256']), 64)
+        self.assertEqual(inventory['package.json']['content'], project['package.json'])
+        self.assertEqual(inventory['pyproject.toml']['content'], project['pyproject.toml'])
+        self.assertNotIn('content', inventory['frontend/package-lock.json'])
+        self.assertNotIn('frontend/.npmrc', inventory)
+        self.assertFalse((self.root / 'frontend/should-not-exist').exists())
+
+    def test_tooling_refuses_unsafe_directories_and_bounds_unavailable_metadata(self):
+        (self.root / 'frontend').mkdir()
+        for cwd in ['../outside', '/tmp', '.git', 'missing']:
+            with self.assertRaises(ValueError):
+                operations.operate({'operation': 'tooling', 'cwd': cwd})
+        (self.root / 'package.json').write_text('{}')
+        (self.root / 'frontend/package.json').symlink_to(self.root / 'package.json')
+        result = operations.operate({'operation': 'tooling', 'cwd': 'frontend'})
+        self.assertIn({'path': 'frontend/package.json', 'code': 'metadata_unavailable'}, result['issues'])
+        (self.root / 'frontend/package.json').unlink()
+        (self.root / 'frontend/package.json').write_text('x' * 64001)
+        result = operations.operate({'operation': 'tooling', 'cwd': 'frontend'})
+        self.assertTrue(result['truncated'])
+        self.assertIn({'path': 'frontend/package.json', 'code': 'metadata_limit'}, result['issues'])
 
 
 if __name__ == '__main__':

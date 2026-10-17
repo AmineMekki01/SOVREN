@@ -8,11 +8,12 @@ from langchain_core.tools import tool
 from app.core.execution_context import current_context
 from app.domains.coding.service import operate
 from app.domains.coding.paths import command_cwd
+from app.domains.coding.tooling import summarize_tooling
 
 
 @tool
 async def coding_workspace(
-    operation: Literal['list', 'search', 'read', 'create', 'patch', 'write', 'delete', 'command', 'review'],
+    operation: Literal['list', 'search', 'read', 'tooling', 'create', 'patch', 'write', 'delete', 'command', 'review'],
     path: str = '', query: str = '', content: str = '', expected_sha256: str = '',
     command: str = '', start_line: int = 1, line_count: int = 200, timeout_seconds: int = 60,
     task: str = '', reason: str = '',
@@ -23,6 +24,12 @@ async def coding_workspace(
 
     list/search/read inspect actual files. Search is literal. read returns a
     SHA256 required by write/delete for existing files.
+    tooling inventories existing Node/Python manifests, scripts, dependency
+    declarations, lockfiles and runtime constraints in cwd and its ancestors.
+    Use it before adding dependencies; reuse existing test tools and manager.
+    It runs no project code and does NOT establish installed versions or
+    compatibility. Inspect candidate peer/engine requirements and use the
+    project's resolver before installation; never assume latest is compatible.
     create adds a new UTF-8 file without a prior read or hash and NEVER
     overwrites an existing file. Missing parent directories are created.
     write replaces one complete UTF-8 file; preserve unrelated work.
@@ -57,7 +64,7 @@ async def coding_workspace(
     try:
         if operation == 'command' and (not task.strip() or not reason.strip()):
             raise ValueError("Before requesting command approval, provide task (what it does) and reason (why it is needed).")
-        if operation == 'command':
+        if operation in {'command', 'tooling'}:
             cwd = command_cwd(cwd, path)
             path = ''
         # Bound before persistence/transport, even when the model emits an
@@ -74,7 +81,7 @@ async def coding_workspace(
             'start_line': max(1, start_line), 'line_count': min(500, max(1, line_count)),
             'timeout_seconds': min(120, max(1, timeout_seconds)), 'task': task[:240], 'reason': reason[:600],
         })
-        return json.dumps(result, ensure_ascii=False)
+        return json.dumps(summarize_tooling(result) if operation == 'tooling' else result, ensure_ascii=False)
     except Exception as exc:
         return json.dumps({'error': str(getattr(exc, 'detail', exc))[:1000]})
 

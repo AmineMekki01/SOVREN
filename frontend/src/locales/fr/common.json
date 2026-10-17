@@ -632,6 +632,7 @@
       "write": "Écrire un fichier",
       "create": "Créer un fichier",
       "patch": "Modifier un fichier",
+      "tooling": "Examiner les outils du projet",
       "delete": "Supprimer un fichier",
       "command": "Exécuter une commande",
       "review": "Vérifier les modifications"
