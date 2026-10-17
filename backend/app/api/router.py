@@ -1,6 +1,5 @@
-from app.domains.coding.routers import router as coding_router
-from app.domains.coding.local import router as local_coding_router
 """Single assembly point for every API router. main.py mounts this at /api."""
+
 from fastapi import APIRouter
 
 from app.api.health import router as health_router
@@ -50,6 +49,8 @@ from app.domains.integrations.routers.slack import router as slack_integration_r
 from app.domains.gateway.routers.gateway import router as gateway_router
 from app.domains.gateway.routers.mcp import router as gateway_mcp_router
 from app.domains.gateway.routers.admin import router as gateway_admin_router
+from app.domains.coding.routers import router as coding_router
+from app.domains.coding.local import router as local_coding_router
 
 api_router = APIRouter()
 for _r in (
