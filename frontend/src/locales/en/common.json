@@ -612,6 +612,8 @@
     "activity": "Coding activity",
     "activityWorking": "Working on your repository",
     "activitySummary": "{{count}} actions · {{failed}} failed",
+    "activityBlockedCount": "{{count}} not executed",
+    "activityNotExecuted": "This action was blocked before execution.",
     "activityExit": "Exit {{code}}",
     "activityCommand": "Command",
     "activityOutput": "Result",
@@ -623,6 +625,7 @@
       "running": "In progress",
       "completed": "Completed",
       "failed": "Failed",
+      "blocked": "Not executed",
       "interrupted": "Interrupted"
     },
     "operation": {

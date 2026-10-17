@@ -11,24 +11,27 @@ export default function CodingActivity({ steps, streaming, stopped = false }: {
   if (!activity.length && !streaming) return null;
   const actions = activity.filter(step => step.step === 'coding_activity');
   const failed = actions.filter(step => step.status === 'failed').length;
+  const blocked = actions.filter(step => step.status === 'blocked').length;
   const current = activity.at(-1);
   return <section aria-label={t('coding.activity')} className="not-prose mb-5 space-y-3 text-sm">
     <div role="status" aria-live="polite" aria-atomic="true" className="flex items-center gap-2 text-xs text-secondary">
       {streaming ? <Loader2 aria-hidden="true" className="h-3.5 w-3.5 motion-safe:animate-spin" /> : <Code2 aria-hidden="true" className="h-3.5 w-3.5" />}
       {streaming ? t('coding.activityWorking') : t('coding.activitySummary', { count: actions.length, failed })}
+      {blocked > 0 && <span>· {t('coding.activityBlockedCount', { count: blocked })}</span>}
       <span className="sr-only">{streaming && current ? current.detail || current.path || current.operation : stopped ? t('coding.activityInterrupted') : ''}</span>
     </div>
     <ol className="list-none space-y-3 p-0">
       {activity.map((entry, index) => {
         if (entry.step === 'coding_progress') return <li key={entry.id ?? index} className="whitespace-pre-wrap break-words py-1 leading-relaxed text-primary">{entry.detail}</li>;
         const status = entry.status === 'running' && !streaming ? 'interrupted' : entry.status || 'running';
-        const Icon = status === 'failed' || status === 'interrupted' ? CircleAlert : status === 'completed' ? Check : Loader2;
+        const needsAttention = status === 'failed' || status === 'blocked';
+        const Icon = needsAttention || status === 'interrupted' ? CircleAlert : status === 'completed' ? Check : Loader2;
         return <li key={entry.id ?? index}>
-          <details className="group overflow-hidden rounded-xl border border-line bg-card" open={status === 'failed' ? true : undefined}>
+          <details className="group overflow-hidden rounded-xl border border-line bg-card" open={needsAttention ? true : undefined}>
             <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 px-3 py-2.5 text-primary marker:hidden focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand">
               {entry.operation === 'command' ? <Terminal aria-hidden="true" className="h-4 w-4 shrink-0 text-secondary" /> : <FileText aria-hidden="true" className="h-4 w-4 shrink-0 text-secondary" />}
               <span className="min-w-0 flex-1 break-words font-medium">{t(`coding.operation.${entry.operation}`, { defaultValue: entry.operation })}{entry.path ? ` · ${entry.path}` : entry.detail ? ` · ${entry.detail}` : ''}</span>
-              <span className={`flex items-center gap-1.5 text-xs ${status === 'failed' ? 'text-danger' : 'text-secondary'}`}><Icon aria-hidden="true" className={`h-3.5 w-3.5 ${status === 'running' ? 'motion-safe:animate-spin' : ''}`} />{t(`coding.activityStatus.${status}`)}</span>
+              <span className={`flex items-center gap-1.5 text-xs ${needsAttention ? 'text-danger' : 'text-secondary'}`}><Icon aria-hidden="true" className={`h-3.5 w-3.5 ${status === 'running' ? 'motion-safe:animate-spin' : ''}`} />{t(`coding.activityStatus.${status}`)}</span>
               {entry.exit_code !== undefined && <span className="text-xs text-secondary">{t('coding.activityExit', { code: entry.exit_code })}</span>}
               {entry.duration_ms !== undefined && <span className="text-xs tabular-nums text-secondary">{(entry.duration_ms / 1000).toFixed(1)}s</span>}
               <span aria-hidden="true" className="text-secondary group-open:rotate-90">›</span>
@@ -38,6 +41,7 @@ export default function CodingActivity({ steps, streaming, stopped = false }: {
             <div className="space-y-2 border-t border-line px-3 py-2 text-secondary">
               {entry.detail && <p className="m-0 break-words">{entry.detail}</p>}
               {entry.reason && <p className="m-0 break-words">{entry.reason}</p>}
+              {entry.executed === false && <p className="m-0 text-xs font-medium">{t('coding.activityNotExecuted')}</p>}
               {entry.cwd && <p className="m-0 break-all text-xs">{t('coding.approvalDirectory')}: <code>{entry.cwd}</code></p>}
               {entry.approval_source && <p className="m-0 text-xs">{t(`coding.approvalSource.${entry.approval_source}`)}</p>}
               {entry.query && <p className="m-0 break-words">{entry.query}</p>}

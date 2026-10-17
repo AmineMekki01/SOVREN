@@ -759,8 +759,8 @@ def _build_standard_agent_node(
                 coding_finalizing = True
         if agent_type == "coding" and (getattr(response, "tool_calls", None) or coding_needs_completion):
             # Only the public assistant text block, never reasoning metadata.
-            from app.domains.coding.activity import public_text
-            progress = public_text(as_text(response.content), 2000).strip()
+            from app.domains.coding.activity import coding_progress
+            progress = coding_progress(as_text(response.content), state.get('messages') or [])
             if progress:
                 try:
                     await adispatch_custom_event("coding_progress", {"detail": progress})
@@ -1743,6 +1743,12 @@ def make_tools_node(
         }
 
         coding_lock = asyncio.Lock()
+        from app.domains.coding.recovery import CodingRecovery, result_object
+        coding_names = {'coding_workspace'} | {
+            name for name, handler in (tool_handler_lookup or {}).get(current_agent, {}).items()
+            if handler == 'coding_workspace'
+        }
+        recovery = CodingRecovery.from_messages(state.get('messages') or [], coding_names)
 
         async def _dispatch(tc: dict) -> dict:
             """Run one tool call in isolation and return its contribution
@@ -1800,14 +1806,29 @@ def make_tools_node(
                     try:
                         async with coding_lock:
                             from app.domains.coding.activity import coding_activity
-                            try:
-                                await adispatch_custom_event("coding_activity", coding_activity(tc["id"], args))
-                            except Exception:
-                                logger.debug("Failed to dispatch coding start", exc_info=True)
-                            outcome["result"] = str(await TOOL_REGISTRY["coding_workspace"].ainvoke(args))
+                            blocked = recovery.check(args)
+                            outcome['coding_dispatched'] = blocked is None
+                            if blocked:
+                                outcome['result'] = json.dumps(blocked)
+                                tool_status = 'blocked'
+                            else:
+                                try:
+                                    await adispatch_custom_event("coding_activity", coding_activity(tc["id"], args))
+                                except Exception:
+                                    logger.debug("Failed to dispatch coding start", exc_info=True)
+                                try:
+                                    outcome["result"] = str(await TOOL_REGISTRY["coding_workspace"].ainvoke(args))
+                                except Exception as exc:
+                                    logger.exception('Coding workspace call failed (id=%s)', tc.get('id'))
+                                    outcome['result'] = json.dumps({'error': 'Workspace tool failed: ' + str(exc)[:1000],
+                                                                   'execution_unknown': args.get('operation') == 'command'})
+                                data = result_object(outcome['result'])
+                                if 'error' in data or data.get('exit_code', 0) != 0:
+                                    tool_status = 'error'
                             if args.get("operation") == "command":
                                 from app.domains.coding.evidence import command_result_reference
                                 outcome["result"] = command_result_reference(tc["id"], outcome["result"])
+                            recovery.observe(tc['id'], args, outcome['result'], dispatched=outcome['coding_dispatched'])
                     finally:
                         reset_execution_context(token)
                     return outcome
@@ -1898,6 +1919,7 @@ def make_tools_node(
                     try:
                         await adispatch_custom_event("coding_activity", coding_activity(
                             tc["id"], args, outcome["result"], round((time.monotonic() - started) * 1000),
+                            executed=False if outcome.get('coding_dispatched') is False else None,
                         ))
                     except Exception:
                         logger.debug("Failed to dispatch coding result", exc_info=True)
@@ -1931,6 +1953,7 @@ def make_tools_node(
                 content=str(outcome["result"]),
                 tool_call_id=tc["id"],
                 name=tc["name"],
+                additional_kwargs=({'coding_dispatched': outcome['coding_dispatched']} if 'coding_dispatched' in outcome else {}),
             ))
             new_sources.extend(outcome["sources"])
             new_charts.update(outcome["chart_updates"])
@@ -1950,6 +1973,8 @@ def make_tools_node(
                 deduped.append(s)
 
         final = next((outcome["coding_final"] for outcome in outcomes if outcome.get("coding_final")), None)
+        if not final and recovery.stalled and any('coding_dispatched' in outcome for outcome in outcomes):
+            final = recovery.incomplete_report()
         if final:
             tool_messages.append(AIMessage(content=final))
         return {

@@ -15,7 +15,30 @@ def public_text(value: object, limit: int = 8000) -> str:
     return text if len(text) <= limit else text[:limit] + '\n… [truncated]'
 
 
-def coding_activity(call_id: str, args: dict, result: str | None = None, duration_ms: int = 0) -> dict:
+def coding_progress(text: str, messages) -> str:
+    """Suppress an exact repetition of the current public progress note.
+
+    Retain the model message and every tool action/result. No fuzzy matching:
+    changed paths, numbers, diagnoses and wording must remain visible.
+    """
+    candidate = public_text(text, 2000).strip()
+    if not candidate:
+        return ''
+    # A common truncated prefix does not establish identical full messages.
+    if len(text) > 2000:
+        return candidate
+    for message in reversed(messages):
+        if getattr(message, 'type', None) == 'human':
+            break
+        content = getattr(message, 'content', None)
+        if getattr(message, 'type', None) == 'ai' and content:
+            if isinstance(content, str) and len(content) <= 2000 and public_text(content, 2000).strip() == candidate:
+                return ''
+            break  # A distinct update starts a new phase; do not hide an older note reused later.
+    return candidate
+
+
+def coding_activity(call_id: str, args: dict, result: str | None = None, duration_ms: int = 0, *, executed: bool | None = None) -> dict:
     """Allowlist metadata. In particular, never copy write content into events."""
     operation = str(args.get('operation') or 'operation')
     payload = {
@@ -37,7 +60,9 @@ def coding_activity(call_id: str, args: dict, result: str | None = None, duratio
     except (ValueError, TypeError):
         data = {'error': result}
     payload['duration_ms'] = duration_ms
-    payload['status'] = 'failed' if 'error' in data or data.get('exit_code', 0) != 0 else 'completed'
+    payload['status'] = 'blocked' if executed is False else 'failed' if 'error' in data or data.get('exit_code', 0) != 0 else 'completed'
+    if executed is not None:
+        payload['executed'] = executed
     if data.get('error'):
         payload['output'] = public_text(data['error'])
     elif operation == 'command':

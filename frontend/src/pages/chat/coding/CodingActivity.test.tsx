@@ -37,4 +37,17 @@ describe('inline coding work', () => {
     expect(screen.getByText(`coding.operation.${operation} · src/validator.spec.ts`)).toBeInTheDocument();
     expect(screen.getByText('coding.activityStatus.completed')).toBeInTheDocument();
   });
+  it('keeps the original failure visible and identifies a blocked retry as not executed', async () => {
+    const { container } = render(<CodingActivity streaming={false} steps={[
+      { step: 'coding_activity', id: 'failed', operation: 'command', command: 'npm test', status: 'failed', exit_code: 1, output: 'Original test failure' },
+      { step: 'coding_activity', id: 'blocked', operation: 'command', command: 'npm test', status: 'blocked', executed: false, output: 'Inspect the original failure before retrying.' },
+    ]} />);
+    expect(screen.getByText('Original test failure')).toBeInTheDocument();
+    expect(screen.getByText('Inspect the original failure before retrying.')).toBeInTheDocument();
+    expect(screen.getByText('coding.activityStatus.failed')).toBeInTheDocument();
+    expect(screen.getByText('coding.activityStatus.blocked')).toBeInTheDocument();
+    expect(screen.getByText('coding.activityNotExecuted')).toBeInTheDocument();
+    expect(screen.queryByText('coding.activityStatus.completed')).not.toBeInTheDocument();
+    await expectAccessible(container);
+  });
 });

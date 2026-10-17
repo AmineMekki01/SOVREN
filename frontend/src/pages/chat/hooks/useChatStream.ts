@@ -23,7 +23,8 @@ export interface StepPayload {
   query?: string;
   reason?: string;
   approval_source?: "once" | "saved_rule" | "denied";
-  status?: "running" | "completed" | "failed";
+  status?: "running" | "completed" | "failed" | "blocked";
+  executed?: boolean;
   output?: string;
   duration_ms?: number;
   exit_code?: number;

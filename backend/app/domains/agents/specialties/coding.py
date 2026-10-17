@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from app.db.session import tenant_scoped_session
 from app.domains.coding.service import describe, workspace_access
 from app.domains.coding.evidence import command_evidence_context, turn_evidence, verification_receipt
+from app.domains.coding.recovery import CodingRecovery
 from app.models import User
 from sqlalchemy import select
 import json
@@ -44,6 +45,8 @@ async def coding_context(state, slug):
                 'For commands in a subproject, set cwd to its existing repository-relative directory (for example jarvis-ui). '
                 'Use cwd=. for the repository root. path is for file operations. Each command starts in its own cwd; prior commands do not change it. '
                 'After an error, inspect the cause and change your approach; do not repeat the same failing operation unchanged. ' +
+                'Use changed file contents, a new diagnostic result or a corrected action to recover; changing only task/reason or rereading identical evidence does not reset retries. '
+                'After a skipped/blocked action, follow its recovery requirement. Never claim that a blocked action executed. '
                 'Before adding or changing dependencies, call tooling for the project cwd (reuse a current inventory if already obtained), then inspect the relevant manifest/lockfile and repository setup instructions. '
                 'Reuse existing test scripts/runners and the declared package manager. Resolve incomplete metadata or manager conflicts before installing; ancestor manifests do not by themselves prove workspace membership. '
                 'Inventory facts are declarations, not proof that dependencies are installed or that a candidate version is compatible. '
@@ -73,7 +76,7 @@ async def coding_context(state, slug):
                 'If checks are blocked or not applicable, explain why in verification_note; never invent passing results. '
                 'For partial, blocked or needs_input outcomes, state concrete remaining work or a necessary question. '
                 'Never publish, push, merge or deploy through commands. Remote publication is a separate user review action.\n'
-                + command_evidence_context(evidence))
+                + command_evidence_context(evidence) + CodingRecovery.from_messages(state.get('messages') or []).context())
     except (HTTPException, ValueError, KeyError) as exc:
         detail = str(getattr(exc, 'detail', exc))
         raise CodingSetupRequired('Coding workspace unavailable: ' + detail + ' Use the coding workspace panel to check or retry setup before continuing.') from exc

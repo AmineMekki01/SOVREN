@@ -612,6 +612,8 @@
     "activity": "Activité de développement",
     "activityWorking": "Travail sur votre dépôt",
     "activitySummary": "{{count}} actions · {{failed}} en échec",
+    "activityBlockedCount": "{{count}} non exécutées",
+    "activityNotExecuted": "Cette action a été bloquée avant son exécution.",
     "activityExit": "Code de sortie {{code}}",
     "activityCommand": "Commande",
     "activityOutput": "Résultat",
@@ -623,6 +625,7 @@
       "running": "En cours",
       "completed": "Terminé",
       "failed": "Échec",
+      "blocked": "Non exécutée",
       "interrupted": "Interrompu"
     },
     "operation": {
