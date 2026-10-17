@@ -1,4 +1,4 @@
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -6,6 +6,11 @@ MIN_JWT_SECRET_LENGTH = 32
 
 
 class Settings(BaseSettings):
+    coding_runner_url: str = "http://coding-runner:8200"
+    coding_token: str = ""
+    coding_max_rounds: int = Field(default=120, ge=1, le=1000)
+    coding_max_operations: int = Field(default=240, ge=1, le=2000)
+
     """
     Application configuration loaded from environment variables.
     

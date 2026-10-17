@@ -1,0 +1,116 @@
+"""Evidence-based activity stream and coding task allowance regressions."""
+import json
+from unittest.mock import AsyncMock
+
+import pytest
+from langchain_core.messages import AIMessage
+
+from app.core.config import settings
+from app.core.execution_context import ExecutionContext, set_execution_context, reset_execution_context
+from app.domains.agents.graph import builder
+from app.domains.agents.graph.budgets import loop_budget, graph_recursion_limit
+from app.domains.coding.activity import coding_activity, public_text
+from app.domains.chat.routers.chat import _step_payload_for
+
+
+def test_coding_continues_beyond_chat_cap_and_recursion_supports_all_rounds(monkeypatch):
+    monkeypatch.setattr(settings, 'coding_max_rounds', 120)
+    for mode in ('auto', 'quick', 'mid', 'deep'):
+        assert loop_budget('coding', mode).steps == 120
+        state = {'agent_type': 'coding', 'effective_mode': mode, 'step_count': 40,
+                 'messages': [AIMessage(content='', tool_calls=[{'id': 'x', 'name': 'coding_workspace', 'args': {'operation': 'review'}}])]}
+        assert builder._route_from_agent(state) == 'tools'
+        assert graph_recursion_limit(mode) >= 2 * (120 + 1) + 20
+        assert builder._route_from_agent({**state, 'step_count': 121}) == 'turn_end'
+    assert loop_budget('standard', 'quick').steps == 5
+
+
+def test_activity_uses_real_failure_and_never_includes_write_content():
+    args = {'operation': 'write', 'path': 'main.py', 'content': 'SECRET FILE CONTENT', 'task': 'Fix parser'}
+    start = coding_activity('call-1', args)
+    end = coding_activity('call-1', args, json.dumps({'error': 'Hash mismatch'}), 12)
+    assert start['status'] == 'running'
+    assert end['status'] == 'failed' and end['output'] == 'Hash mismatch'
+    assert 'SECRET FILE CONTENT' not in json.dumps([start, end])
+    result = coding_activity('call-2', {'operation': 'command', 'command': 'pytest -q'}, json.dumps({'stdout': '1 failed', 'exit_code': 1}))
+    assert result['status'] == 'failed' and result['exit_code'] == 1
+    assert _step_payload_for({'event': 'on_custom_event', 'name': 'coding_activity', 'data': result}, set(), {}) == result
+
+
+def test_activity_redacts_common_credentials_and_bounds_output():
+    text = public_text('TOKEN=abc Authorization: Bearer super-secret https://user:password@example.com sk-12345678901234567890')
+    for secret in ('abc', 'super-secret', 'user:password', 'sk-12345678901234567890'):
+        assert secret not in text
+    assert len(public_text('x' * 100000)) < 8100
+
+
+@pytest.mark.asyncio
+async def test_tool_dispatch_streams_real_results_with_matching_ids(monkeypatch):
+    events = []
+    async def emit(name, payload):
+        events.append((name, payload))
+    monkeypatch.setattr(builder, 'adispatch_custom_event', emit)
+    tool = AsyncMock()
+    tool.ainvoke.return_value = json.dumps({'stdout': '3 passed', 'exit_code': 0})
+    monkeypatch.setitem(builder.TOOL_REGISTRY, 'coding_workspace', tool)
+    ctx = ExecutionContext()
+    token = set_execution_context(ctx)
+    try:
+        node = builder.make_tools_node(agent_settings={'coder': {'selected_tools': ['coding_workspace']}})
+        await node({'messages': [AIMessage(content='', tool_calls=[{'id': 'actual-id', 'name': 'coding_workspace', 'args': {'operation': 'command', 'command': 'pytest -q'}}])], 'current_agent': 'coder', 'sources': [], 'trace_id': None})
+    finally:
+        reset_execution_context(token)
+    activity = [payload for name, payload in events if name == 'coding_activity']
+    assert [row['id'] for row in activity] == ['actual-id', 'actual-id']
+    assert [row['status'] for row in activity] == ['running', 'completed']
+    assert activity[-1]['output'] == '3 passed' and activity[-1]['exit_code'] == 0
+
+
+@pytest.mark.parametrize('text', [
+    'I’ll inspect the app structure and existing message-rendering styles first, then make a focused UI pass.',
+    'I’ll focus specifically on the message list/bubbles: first I’ll locate the relevant UI files.',
+    '1. I’ll inspect the repository instructions and the current chat/message UI, then make a focused visual improvement.',
+])
+def test_screenshot_plan_only_responses_are_progress_not_completion(text):
+    from app.domains.agents.specialties.coding import coding_progress_only
+    assert coding_progress_only(text)
+
+
+def test_concrete_blockers_and_completed_reports_do_not_force_actions():
+    from app.domains.agents.specialties.coding import coding_progress_only
+    assert not coding_progress_only('Which part of the message display should change?')
+    assert not coding_progress_only('I cannot run the checks because the user declined this command.')
+    assert not coding_progress_only('Updated MessageList.tsx and verified with 12 passing tests.')
+
+
+def test_finish_requires_review_in_this_turn_and_reports_concrete_unfinished_work():
+    from langchain_core.messages import HumanMessage, ToolMessage
+    from app.domains.agents.specialties.coding import finish_result
+    final = {'outcome': 'completed', 'summary': 'Updated the message UI. The focused tests passed.'}
+    review = AIMessage(content='', tool_calls=[{'id': 'r', 'name': 'coding_workspace', 'args': {'operation': 'review'}}])
+    evidence = [HumanMessage(content='Fix the message UI'), review, ToolMessage(tool_call_id='r', content=json.dumps({'files': [{'path': 'MessagesPanel.tsx'}], 'diff': '-old\n+new'}))]
+    assert finish_result({'messages': evidence}, final) == (final['summary'], None)
+    assert finish_result({'messages': evidence + [HumanMessage(content='Make another change')]}, final)[1]
+    assert finish_result({'messages': []}, final)[1]
+    assert finish_result({'messages': []}, {'outcome': 'blocked', 'summary': 'The tests require unavailable dependencies.'})[1]
+    text, issue = finish_result({'messages': []}, {'outcome': 'blocked', 'summary': 'The required environment is unavailable.', 'remaining_work': 'Install the dependencies before checking the change.'})
+    assert issue is None and text.startswith('**Blocked.')
+
+
+@pytest.mark.asyncio
+async def test_commands_require_effect_and_purpose_before_execution(monkeypatch):
+    import uuid
+    from app.domains.agents.tools import coding
+    operation = AsyncMock(return_value={'stdout': 'passed', 'exit_code': 0})
+    monkeypatch.setattr(coding, 'operate', operation)
+    ctx = ExecutionContext(user_id=str(uuid.uuid4()), tenant_id=str(uuid.uuid4()), conversation_id=str(uuid.uuid4()), agent_slug='coder')
+    token = set_execution_context(ctx)
+    try:
+        missing = json.loads(await coding.coding_workspace.ainvoke({'operation': 'command', 'command': 'npm run build'}))
+        assert 'provide task' in missing['error']
+        operation.assert_not_awaited()
+        result = json.loads(await coding.coding_workspace.ainvoke({'operation': 'command', 'command': 'npm run build', 'task': 'Compile the frontend', 'reason': 'Verify that the updated message component typechecks'}))
+        assert result['exit_code'] == 0
+        assert operation.await_args.args[-1]['reason'] == 'Verify that the updated message component typechecks'
+    finally:
+        reset_execution_context(token)

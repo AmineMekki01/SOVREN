@@ -1,5 +1,7 @@
 node_modules/
 out/
+.test-build/
+.dev-out/
 dist/
 *.log
 .DS_Store

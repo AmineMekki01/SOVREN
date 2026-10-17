@@ -5,10 +5,12 @@
   "private": true,
   "main": "out/main/index.js",
   "scripts": {
-    "dev": "unset ELECTRON_RUN_AS_NODE && electron-vite dev",
+    "dev": "unset ELECTRON_RUN_AS_NODE && electron-vite dev --watch --outDir .dev-out --entry .dev-out/main/index.js",
     "build": "electron-vite build",
     "preview": "unset ELECTRON_RUN_AS_NODE && electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test:local": "tsc src/main/local-files.ts src/main/command-approvals.ts --outDir .test-build --target ES2022 --module commonjs --moduleResolution node --esModuleInterop --skipLibCheck && node --test tests/local-files.cjs tests/command-approvals.cjs",
+    "test:ipc": "electron-vite build --outDir .test-build/runtime && node --test tests/local-ipc.cjs",
     "package": "electron-vite build && electron-builder"
   },
   "dependencies": {

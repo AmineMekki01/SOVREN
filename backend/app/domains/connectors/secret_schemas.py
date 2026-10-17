@@ -12,6 +12,7 @@ class SecretField:
 
 
 SECRET_TYPE_SCHEMAS: dict[str, list[SecretField]] = {
+    "git": [SecretField("token", "Git access token (optional for public repositories)", sensitive=True, required=False)],
     "jira": [
         SecretField("base_url", "Base URL", sensitive=False),
         SecretField("email", "Account Email", sensitive=False),

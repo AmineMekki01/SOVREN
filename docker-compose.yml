@@ -288,6 +288,8 @@ services:
       AWS_ENDPOINT_URL: ${AWS_ENDPOINT_URL:-}
       SEED_USER_EMAIL: ${SEED_USER_EMAIL:-}
       SANDBOX_TOKEN: "${SANDBOX_TOKEN:?Set SANDBOX_TOKEN in .env (generate with: openssl rand -hex 32)}"
+      CODING_TOKEN: "${SANDBOX_TOKEN}"
+      CODING_RUNNER_URL: http://coding-runner:8200
       SANDBOX_PROFILE_REVISION: ${SANDBOX_PROFILE_REVISION:-1}
       LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
       LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
@@ -366,6 +368,21 @@ services:
     depends_on:
       backend:
         condition: service_started
+
+  coding-harness:
+    image: sovren-coding-harness:latest
+    build: ./coding-runner/harness
+    profiles: ["tools"]
+
+  coding-runner:
+    build: ./coding-runner
+    environment:
+      CODING_TOKEN: "${SANDBOX_TOKEN}"
+      HOST_WORKSPACE_ROOT: "${PROJECT_ROOT}/coding-runner/.workspaces"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./coding-runner/.workspaces:/workspaces
+    restart: unless-stopped
 
   celery-beat:
     build: ./backend

@@ -23,6 +23,7 @@ import { downloadReportAsDocx, downloadReportAsHtml, openReportForPrint, buildEx
 import AskUserCard from "./AskUserCard";
 import ContractReviewReport from "./ContractReviewReport";
 import FeedbackModal from "./FeedbackModal";
+import CodingActivity from "../coding/CodingActivity";
 
 export type { SourceInfo };
 
@@ -63,6 +64,8 @@ interface MessageListProps {
   messages: DisplayMessage[];
   agents: Agent[];
   emptyState: React.ReactNode;
+  pendingAction?: React.ReactNode;
+  pendingActionKey?: string;
   renderAction?: (message: DisplayMessage) => React.ReactNode;
   conversationId?: string;
   feedbackMap?: Record<string, { thumbs_up: boolean }>;
@@ -388,7 +391,9 @@ function AssistantMessage({
           : "prose-chat text-sm leading-relaxed text-primary"
       }
     >
-      {((m.stepsHistory?.length ?? 0) > 0 || (m.streaming && m.step)) && (
+      {(m.agent_type === "coding" || agents.some(agent => agent.slug === m.agent_id && agent.agent_type === "coding") || m.stepsHistory?.some(step => step.step.startsWith("coding_"))) ? (
+        <CodingActivity steps={m.stepsHistory ?? []} streaming={!!m.streaming} stopped={!!m.stopped || m.status === "error"} />
+      ) : ((m.stepsHistory?.length ?? 0) > 0 || (m.streaming && m.step)) && (
         <ReasoningTrace
           steps={m.stepsHistory?.length ? m.stepsHistory : [{ step: m.step!, tool: m.stepTool, detail: m.stepDetail }]}
           t={t}
@@ -720,6 +725,8 @@ export default function MessageList({
   messages,
   agents,
   emptyState,
+  pendingAction,
+  pendingActionKey,
   renderAction,
   conversationId,
   feedbackMap,
@@ -757,10 +764,14 @@ export default function MessageList({
     wasStreamingRef.current = isStreaming;
   }, [messages]);
 
+  useEffect(() => {
+    if (pendingActionKey) bottomRef.current?.scrollIntoView({behavior: "auto", block: "end"});
+  }, [pendingActionKey]);
+
   if (messages.length === 0) {
     return (
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-[940px] px-5 py-8 sm:px-8">{emptyState}</div>
+        <div className="mx-auto max-w-[940px] px-5 py-8 sm:px-8">{emptyState}{pendingAction}</div>
       </div>
     );
   }
@@ -960,6 +971,7 @@ export default function MessageList({
             </div>
           );
         })}
+        {pendingAction}
         <div ref={bottomRef} />
       </div>
     </div>

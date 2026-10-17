@@ -48,6 +48,7 @@ from app.domains.agents.graph.memory_nodes import (
 from app.domains.agents.runtime.registry import AgentSpec
 from app.domains.agents.tools.source_policy import resolve_allowed_source_ids
 from app.domains.agents.graph.state import AgentState
+from app.core.config import settings
 from app.domains.agents.graph.budgets import loop_budget
 from app.domains.agents.services.sandbox_client import (
     build_dataframe_refs,
@@ -354,6 +355,9 @@ def _build_agent_tools(
     agent_tools.extend(workflow_tools or [])
     agent_tools.extend(snowflake_tools or [])
     agent_tools.extend(connector_tools or [])
+    if ((settings_map or {}).get(spec.slug, {}).get("agent_type") or spec.agent_type) == "coding":
+        from app.domains.agents.tools.coding import finish_coding_task
+        agent_tools.append(finish_coding_task)
     return agent_tools
 
 
@@ -409,7 +413,7 @@ def _build_standard_agent_node(
         (configured_tools.get(t) or {}).get("handler_key") == "mcp_tool"
         for t in (spec.tools or [])
     )
-    if _tool_names & {"retrieve", "web_search"} or _mcp_bound:
+    if _tool_names & {"retrieve", "web_search", "coding_workspace"} or _mcp_bound:
         prompt = prompt + _TOOL_CONTENT_GUARD
     if any(name.startswith("snowflake_") for name in _tool_names):
         prompt = prompt + _SNOWFLAKE_USAGE_GUARD
@@ -431,9 +435,21 @@ def _build_standard_agent_node(
         profile = get_mode_profile(effective_mode)
 
         dynamic_prompt = prompt
+        if agent_type == "coding":
+            from app.domains.agents.specialties.coding import CodingSetupRequired, coding_context
+            try:
+                dynamic_prompt += await coding_context(state, spec.slug)
+            except CodingSetupRequired as exc:
+                return {"_context_error": str(exc), "agent_type": "coding"}
+            ctx = current_context()
+            if ctx is not None:
+                ctx.budget.limits.setdefault("coding_operations", settings.coding_max_operations)
         uploads_allowed = (settings_map or {}).get(spec.slug, {}).get("allow_uploads", True)
         file_tools_enabled = bool(uploads_allowed and state.get("file_manifest"))
         request_tools = list(agent_tools)
+        if agent_type == "coding" and not any(tool.name == "finish_coding_task" for tool in request_tools):
+            from app.domains.agents.tools.coding import finish_coding_task
+            request_tools.append(finish_coding_task)
         results_enabled = bool(uploads_allowed and state.get("analysis_results"))
         if results_enabled:
             if not any(tool.name == "read_analysis_result" for tool in request_tools):
@@ -689,7 +705,59 @@ def _build_standard_agent_node(
 
         output_kwargs = output_token_kwargs(effective_model_name, request_budget.output)
         await require_live_access(state, spec.slug, (settings_map or {}).get(spec.slug, {}))
+        coding_finalizing = False
+        coding_attempts = 0
+        if agent_type == "coding":
+            previous = state["messages"][-1] if state.get("messages") else None
+            retrying = isinstance(previous, AIMessage) and state.get("_coding_needs_completion")
+            coding_attempts = (state.get("_coding_completion_attempts") or 0) if retrying else 0
+            ctx = current_context()
+            remaining = ctx.budget.remaining("coding_operations") if ctx else None
+            if (state.get("step_count") or 0) >= loop_budget("coding", effective_mode).steps or remaining == 0:
+                coding_finalizing = True
+                messages.append(SystemMessage(content=(
+                    "The coding task allowance is exhausted. Finish now without tools. "
+                    "Summarize actual changes, check results and remaining work from tool evidence. "
+                    "Clearly mark incomplete work. Never imply that unrun checks passed."
+                )))
+                request_budget.check(messages, [], effective_llm)
+                effective_tools_llm = effective_llm
+            else:
+                if retrying:
+                    messages.append(SystemMessage(content=(
+                        "Your last text reply was a progress update, not the end of this coding task. "
+                        "Continue the authorized work with workspace tools. Only finish_coding_task ends the run; "
+                        "use it for the actual final report, a concrete blocker or a necessary user question."
+                    )))
+                tools = budget_tools if folded_count else request_tools
+                request_budget.check(messages, tools, effective_llm)
+                # Required applies to EVERY coding round. A text-only paragraph
+                # is never an implicit completion signal, regardless of wording.
+                effective_tools_llm = effective_llm.bind_tools(tools, tool_choice="required")
         response = await effective_tools_llm.ainvoke(messages, **output_kwargs)
+        coding_needs_completion = False
+        if agent_type == "coding" and not getattr(response, "tool_calls", None):
+            if coding_finalizing:
+                response = AIMessage(content="**Incomplete — coding task allowance reached.**\n\n" + as_text(response.content))
+            elif coding_attempts < 2:
+                # Defensive recovery for adapters/models ignoring required.
+                coding_needs_completion = True
+                coding_attempts += 1
+            else:
+                response = AIMessage(content=(
+                    "Coding is incomplete: the model repeatedly returned text instead of the required workspace or finish action. "
+                    "Inspect the recorded actions and workspace diff before retrying."
+                ))
+                coding_finalizing = True
+        if agent_type == "coding" and (getattr(response, "tool_calls", None) or coding_needs_completion):
+            # Only the public assistant text block, never reasoning metadata.
+            from app.domains.coding.activity import public_text
+            progress = public_text(as_text(response.content), 2000).strip()
+            if progress:
+                try:
+                    await adispatch_custom_event("coding_progress", {"detail": progress})
+                except Exception:
+                    logger.debug("Failed to dispatch coding progress", exc_info=True)
         _extract_and_record_tokens(response, spec.slug, effective_model_name, state)
         await require_live_access(state, spec.slug, (settings_map or {}).get(spec.slug, {}))
 
@@ -767,6 +835,9 @@ def _build_standard_agent_node(
             "response_text": clean_citations(raw_text),
             "sources": state.get("sources"),
             "step_count": (state.get("step_count") or 0) + 1 + finalization_steps,
+            "_coding_finished": coding_finalizing,
+            "_coding_needs_completion": coding_needs_completion,
+            "_coding_completion_attempts": coding_attempts,
             "_analysis_completion_attempts": completion_attempts,
             "_analysis_needs_completion": needs_completion,
             "_answer_validation_attempts": validation_attempts,
@@ -1663,6 +1734,8 @@ def make_tools_node(
             "search_history": _handle_search_history,
         }
 
+        coding_lock = asyncio.Lock()
+
         async def _dispatch(tc: dict) -> dict:
             """Run one tool call in isolation and return its contribution
             rather than mutating shared state, so the calls in a turn can
@@ -1699,6 +1772,34 @@ def make_tools_node(
             tool_status = "ok"
             started = time.monotonic()
             try:
+                if handler_name == "finish_coding_task":
+                    from app.domains.agents.specialties.coding import finish_result
+                    if len(tool_calls) != 1:
+                        outcome["result"] = "Finish must be called alone, after pending workspace actions have completed."
+                    else:
+                        final, issue = finish_result(state, args)
+                        if issue:
+                            outcome["result"] = issue
+                        else:
+                            outcome["coding_final"] = final
+                            outcome["result"] = "Coding run finished with outcome: " + args["outcome"]
+                    return outcome
+                if handler_name == "coding_workspace":
+                    if current_context() is None:
+                        outcome["result"] = "Coding requires an authenticated execution context."
+                        return outcome
+                    token = set_execution_context(derive_context(agent_slug=current_agent))
+                    try:
+                        async with coding_lock:
+                            from app.domains.coding.activity import coding_activity
+                            try:
+                                await adispatch_custom_event("coding_activity", coding_activity(tc["id"], args))
+                            except Exception:
+                                logger.debug("Failed to dispatch coding start", exc_info=True)
+                            outcome["result"] = str(await TOOL_REGISTRY["coding_workspace"].ainvoke(args))
+                    finally:
+                        reset_execution_context(token)
+                    return outcome
                 if handler_name == "execute_code":
                     await _handle_execute_code(args, outcome, exec_positions.get(tc.get("id")))
                     return outcome
@@ -1781,6 +1882,14 @@ def make_tools_node(
                 logger.exception("Tool call %s (id=%s) failed", name, tc.get("id"))
                 outcome["result"] = f"Error executing tool '{name}': {exc}"
             finally:
+                if handler_name == "coding_workspace":
+                    from app.domains.coding.activity import coding_activity
+                    try:
+                        await adispatch_custom_event("coding_activity", coding_activity(
+                            tc["id"], args, outcome["result"], round((time.monotonic() - started) * 1000),
+                        ))
+                    except Exception:
+                        logger.debug("Failed to dispatch coding result", exc_info=True)
                 record_tool_call(
                     trace_id, tool=handler_name, status=tool_status,
                     duration_ms=round((time.monotonic() - started) * 1000),
@@ -1829,8 +1938,13 @@ def make_tools_node(
                 seen.add(key)
                 deduped.append(s)
 
+        final = next((outcome["coding_final"] for outcome in outcomes if outcome.get("coding_final")), None)
+        if final:
+            tool_messages.append(AIMessage(content=final))
         return {
             "messages": tool_messages,
+            "_coding_finished": bool(final),
+            **({"response_text": final} if final else {}),
             "sources": deduped,
             "pending_charts": new_charts,
             "analysis_results": analysis_results,
@@ -1955,10 +2069,12 @@ def _route_from_agent(state: AgentState) -> str:
         logger.warning("Max steps reached, ending turn")
         return "turn_end" if _has_tool_calls(state) or state.get("agent_type") == "data_analysis" else END
 
+    if state.get("agent_type") == "coding" and state.get("_coding_finished"):
+        return END
     if _has_tool_calls(state):
         return "tools"
 
-    if state.get("_analysis_needs_completion") or state.get("_answer_needs_repair"):
+    if (state.get("agent_type") == "coding" and state.get("_coding_needs_completion")) or state.get("_analysis_needs_completion") or state.get("_answer_needs_repair"):
         return "complete"
 
     if mode == "deep" and not state.get("reflection_done"):
@@ -2179,6 +2295,8 @@ def build_graph(
         return state.get("current_agent", default_agent)
 
     def _dispatch_after_tools(state: AgentState) -> str:
+        if state.get("_coding_finished"):
+            return END
         if state.get("pending_new_question"):
             return END
         return _dispatch_to_current_agent(state)

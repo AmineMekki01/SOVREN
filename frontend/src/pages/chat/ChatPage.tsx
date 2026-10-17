@@ -1,3 +1,6 @@
+import CommandApprovalCard from "./coding/CommandApprovalCard";
+import CodingWorkspacePanel from "./coding/CodingWorkspacePanel";
+import { useLocalCodingBridge } from "./coding/useLocalCodingBridge";
 import { ProjectFolderEditor } from "./projects/ProjectOrganization";
 import ProjectEditor from "./projects/ProjectEditor";
 import ProjectWorkspace from "./projects/ProjectWorkspace";
@@ -30,7 +33,11 @@ import { useAuth } from "@/stores/auth";
  * overwriting it, so the UI can show a running list of what the agent has
  * done, not just the latest step. */
 function appendStep(m: DisplayMessage, s: StepPayload): DisplayMessage {
-  return { ...m, step: s.step, stepTool: s.tool, stepDetail: s.detail, stepsHistory: [...(m.stepsHistory ?? []), s] };
+  const history = [...(m.stepsHistory ?? [])];
+  const index = s.id ? history.findIndex(entry => entry.id === s.id) : -1;
+  if (index >= 0) history[index] = s;
+  else history.push(s);
+  return { ...m, step: s.step, stepTool: s.tool, stepDetail: s.detail, stepsHistory: history };
 }
 
 function localizedError(error: PublicErrorPayload): string {
@@ -66,6 +73,7 @@ function placeholderStreamHandlers(
 }
 
 export default function ChatPage() {
+  const localCoding = useLocalCodingBridge();
   const { t } = useTranslation();
   const { conversationId: urlConversationId } = useParams();
   const navigate = useNavigate();
@@ -187,7 +195,8 @@ export default function ChatPage() {
           didInitAgentRef.current = true;
           const preset = presetRef.current;
           presetRef.current = null;
-          const presetAgent = preset?.presetAgentSlug
+          const codingSlug = new URLSearchParams(location.search).get("coding");
+          const presetAgent = codingSlug ? loaded.find(a => a.slug === codingSlug && a.agent_type === "coding") : preset?.presetAgentSlug
             ? loaded.find((a) => a.slug === preset.presetAgentSlug)
             : undefined;
           if (presetAgent) {
@@ -204,6 +213,11 @@ export default function ChatPage() {
       .catch(() => {})
       .finally(() => setHasLoaded(true));
   }, [loadConversations, loadFolders]);
+
+  useEffect(() => {
+    const slug = new URLSearchParams(location.search).get("coding");
+    if (slug && agents.some(a => a.slug === slug && a.agent_type === "coding")) setSelectedAgent(slug);
+  }, [location.search, agents]);
 
   // Electron desktop shell: listen for navigation requests from the tray
   // menu and overlay wheel (e.g. "New Chat" clears to "/").
@@ -235,6 +249,7 @@ export default function ChatPage() {
             content: m.content,
             agent_id: m.agent_id,
             agent_type: m.agent_type,
+            stepsHistory: m.tool_calls_log?.flatMap(row => row.activity ? [row.activity] : []),
             has_trace: m.has_trace,
             status: m.status,
             error_category: m.error_category,
@@ -329,6 +344,7 @@ export default function ChatPage() {
   }
 
   async function handleDelete(id: string) {
+    if (id === activeId) { stop(); dr.stop(); }
     await api.deleteConversation(id);
     setConversations((cs) => cs.filter((c) => c.id !== id));
     if (id === activeId) newChat();
@@ -932,6 +948,8 @@ export default function ChatPage() {
             </header>}
 
             {projectError && <p role="alert" className="px-4 py-2 text-sm text-danger">{projectError}</p>}
+            {localCoding.approvals.some(request => request.conversation_id !== activeId) && <div role="status" className="border-b border-line bg-card px-4 py-2 text-sm">{t("coding.approvalOtherChat")} <button className="text-brand underline" onClick={() => navigate(`/${localCoding.approvals.find(request => request.conversation_id !== activeId)!.conversation_id}`)}>{t("coding.openApprovalChat")}</button></div>}
+            {localCoding.error && <p role="alert" className="px-4 py-2 text-sm text-danger">{t("coding.localBridgeError")} {localCoding.error}</p>}
             {activeProject && !projectOverview && <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2 text-xs text-secondary">
               <button className="min-w-0 break-words text-brand underline" onClick={() => { newChat(); navigate(`/?project=${activeProject.id}`); }}>{activeProject.name}</button>
               {activeId && <label className="flex items-center gap-2"><input type="checkbox" checked={conversationMemoryEnabled} disabled={isBusy} onChange={async e => {
@@ -970,8 +988,11 @@ export default function ChatPage() {
               </div>
             ) : (
               <>
+            {agents.find(a => a.slug === selectedAgent)?.agent_type === "coding" && <CodingWorkspacePanel key={selectedAgent} conversationId={activeId} agentSlug={selectedAgent} ensureConversation={ensureConversation} busy={isBusy} activityVersion={messages.length} preferredRepository={new URLSearchParams(location.search).get("repository")} />}
             <MessageList
               messages={messages}
+              pendingActionKey={localCoding.approvals.filter(request => request.conversation_id === activeId).map(request => request.id).join(',')}
+              pendingAction={localCoding.approvals.filter(request => request.conversation_id === activeId).map(request => <CommandApprovalCard key={request.id} request={request} deciding={localCoding.deciding === request.id} onDecision={(row, decision) => { void localCoding.decide(row, decision); }} />)}
               agents={agents}
               conversationId={activeId ?? undefined}
               feedbackMap={feedbackMap}

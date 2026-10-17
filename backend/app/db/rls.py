@@ -2,6 +2,7 @@
 from collections.abc import Callable
 
 RLS_TABLES = [
+    "coding_workspaces", "coding_operations", "coding_project_repositories", "personal_coding_repositories",
     "users", "agent_settings", "agent_versions", "agent_workflows", "agent_workflow_versions", "agent_skills",
     "skills", "agent_memories",
     "agent_eval_tests", "agent_eval_test_sets", "agent_eval_runs", "agent_eval_results",

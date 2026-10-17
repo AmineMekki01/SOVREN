@@ -1,0 +1,32 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { expectAccessible } from '@/test/axe';
+import CodingActivity from './CodingActivity';
+
+describe('inline coding work', () => {
+  it('shows public progress and actual failed checks, with keyboard-accessible output', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<CodingActivity streaming={false} steps={[
+      { step: 'thinking', detail: 'Coding Agent' },
+      { step: 'coding_progress', id: 'note', detail: 'The parser fix is in place. Checking edge cases now.' },
+      { step: 'coding_activity', id: 'command', operation: 'command', detail: 'Test the parser', command: 'pytest tests/parser.py', status: 'failed', exit_code: 1, output: '1 failed', duration_ms: 1200 },
+    ]} />);
+    expect(screen.getByText('The parser fix is in place. Checking edge cases now.')).toBeInTheDocument();
+    expect(screen.getByText('coding.activityStatus.failed')).toBeInTheDocument();
+    expect(screen.getByLabelText('coding.activityOutput')).toHaveTextContent('1 failed');
+    expect(screen.queryByText('Coding Agent')).not.toBeInTheDocument();
+    const summary = container.querySelector('summary')!;
+    summary.focus();
+    await user.keyboard('{Enter}');
+    expect(summary).toHaveFocus();
+    await expectAccessible(container);
+  });
+  it('marks an unfinished operation interrupted after stop instead of claiming success', () => {
+    render(<CodingActivity streaming={false} stopped steps={[
+      { step: 'coding_activity', id: 'pending', operation: 'write', path: 'main.py', status: 'running' },
+    ]} />);
+    expect(screen.getByText('coding.activityStatus.interrupted')).toBeInTheDocument();
+    expect(screen.queryByText('coding.activityStatus.completed')).not.toBeInTheDocument();
+  });
+});

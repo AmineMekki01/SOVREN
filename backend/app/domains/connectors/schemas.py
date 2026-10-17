@@ -63,6 +63,9 @@ def normalize_mcp_connector_config(config: dict[str, Any] | None) -> dict[str, A
 
 
 def _validate_connector_config(connector_type: str, config: dict[str, Any] | None) -> dict[str, Any] | None:
+    if connector_type == "git":
+        from app.domains.coding.git_provider import normalize_git_config
+        return normalize_git_config(config)
     if connector_type == "mcp":
         return normalize_mcp_connector_config(config)
     for key in _CONNECTOR_CONFIG_STRING_KEYS.get(connector_type, ()):

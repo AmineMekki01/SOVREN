@@ -1,3 +1,5 @@
+from app.domains.coding.routers import router as coding_router
+from app.domains.coding.local import router as local_coding_router
 """Single assembly point for every API router. main.py mounts this at /api."""
 from fastapi import APIRouter
 
@@ -68,3 +70,6 @@ for _r in (
     gateway_router, gateway_mcp_router, gateway_admin_router,
 ):
     api_router.include_router(_r)
+
+api_router.include_router(coding_router)
+api_router.include_router(local_coding_router)

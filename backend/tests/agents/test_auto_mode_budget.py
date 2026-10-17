@@ -442,3 +442,46 @@ async def test_research_file_scope_uses_clean_request_and_preserves_upload_polic
     await node(_state("old reference data", "quick", user_request="Compare findings", file_manifest=manifest))
     assert calls[0]["user_message"] == "Compare findings"
     assert bool(calls[0]["config"].file_scope) is uploads_allowed
+
+
+@pytest.mark.parametrize('exhausted', ['rounds', 'operations'])
+async def test_coding_reserves_a_tool_free_delivery_pass(monkeypatch, captured, exhausted):
+    from unittest.mock import AsyncMock
+    from app.core.config import settings
+    from app.core.execution_context import ExecutionContext, set_execution_context, reset_execution_context
+    from app.domains.agents.specialties import coding
+    monkeypatch.setattr(coding, 'coding_context', AsyncMock(return_value='Authorized test workspace.'))
+    monkeypatch.setattr(settings, 'coding_max_rounds', 120)
+    original = _FakeChat.ainvoke
+    async def invoke(self, messages, **kwargs):
+        captured['delivery_bound'] = getattr(self, '_bound', False)
+        return await original(self, messages, **kwargs)
+    def bind(self, tools, **kwargs):
+        bound = _FakeChat(captured)
+        bound._bound = True
+        return bound
+    monkeypatch.setattr(_FakeChat, 'bind_tools', bind)
+    monkeypatch.setattr(_FakeChat, 'ainvoke', invoke)
+    ctx = ExecutionContext()
+    ctx.budget.limits['coding_operations'] = 1
+    ctx.budget.used['coding_operations'] = 1 if exhausted == 'operations' else 0
+    token = set_execution_context(ctx)
+    try:
+        node = make_agent_node(replace(_spec(), tools=['coding_workspace']), registry={}, agent_type='coding')
+        result = await node(_state('Finish the code change', 'mid', step_count=120 if exhausted == 'rounds' else 4))
+    finally:
+        reset_execution_context(token)
+    assert captured['delivery_bound'] is False
+    assert 'Finish now without tools' in captured['invocations'][-1][-1].content
+    assert result['response_text'].endswith('done')
+    assert 'Incomplete' in result['response_text']
+
+
+async def test_unavailable_coding_workspace_stops_before_model_call(monkeypatch, captured):
+    from unittest.mock import AsyncMock
+    from app.domains.agents.specialties import coding
+    monkeypatch.setattr(coding, 'coding_context', AsyncMock(side_effect=coding.CodingSetupRequired('Workspace was deleted.')))
+    result = await make_agent_node(_spec(), registry={}, agent_type='coding')(_state('Continue', 'mid'))
+    assert result['_context_error'] == 'Workspace was deleted.'
+    assert captured['invocations'] == []
+    assert _route_from_agent(result) == 'turn_end'

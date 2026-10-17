@@ -743,5 +743,12 @@
     "announceSuccess": "Envoyé à {{count}} utilisateur",
     "announceSuccess_other": "Envoyé à {{count}} utilisateurs",
     "announceFailed": "Échec de l'envoi de l'annonce"
+  },
+  "coding": {
+    "provider": "Fournisseur Git",
+    "base_url": "URL de l’hôte Git",
+    "repository": "Dépôt espace/nom",
+    "default_branch": "Branche de départ",
+    "enabled": "Connexion activée"
   }
 }

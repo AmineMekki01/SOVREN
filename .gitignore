@@ -3,6 +3,9 @@ __pycache__/
 *.py[codz]
 *$py.class
 /docs/*
+/desktop/.dev-out/
+/desktop/**/.test-build/
+/coding-runner/.workspaces/
 
 sandbox-runner/.workdirs/
 /ollama-bridge/

@@ -1,0 +1,251 @@
+/** Local repository operations. Shell commands always need native user approval. */
+import { constants } from "node:fs";
+import * as fs from "node:fs/promises";
+import path from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+import { execFile, spawn } from "node:child_process";
+import { promisify } from "node:util";
+
+const exec = promisify(execFile);
+const LIMIT = 128_000;
+const MAX_FILE = 5_000_000;
+const ignored = new Set([".git", "node_modules", ".venv", "__pycache__", ".pytest_cache", "dist", "build", ".ssh", ".aws"]);
+const hash = (value: Buffer | string) => createHash("sha256").update(value).digest("hex");
+export type Operation = {
+  operation: string; task?: string; reason?: string; path?: string; query?: string; content?: string;
+  expected_sha256?: string; command?: string; start_line?: number;
+  line_count?: number; timeout_seconds?: number;
+};
+type Snapshot = Record<string, { content: string; mode: string }>;
+
+export function allowedName(name: string): boolean {
+  const parts = name.split(/[\\/]/);
+  return !!name && !path.isAbsolute(name) && !parts.some(p =>
+    p === ".." || ignored.has(p) || p === ".env" || (p.startsWith(".env.") && ![".env.example", ".env.sample", ".env.template"].includes(p))
+    || /^id_(rsa|ed25519)(\.pub)?$/.test(p) || /\.(pem|key)$/i.test(p));
+}
+
+export async function git(root: string, args: string[]) {
+  const result = await exec("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-C", root, ...args], {
+    timeout: 10_000, maxBuffer: 4_000_000, env: {...process.env, GIT_TERMINAL_PROMPT: "0"},
+  });
+  return result.stdout;
+}
+
+export async function repositoryMetadata(root: string) {
+  const top = (await git(root, ["rev-parse", "--show-toplevel"])).trim();
+  if (await fs.realpath(top) !== await fs.realpath(root)) throw new Error("Choose the root folder of the Git repository.");
+  const commit = (await git(root, ["rev-parse", "HEAD"])).trim();
+  if (!/^[a-f\d]{40,64}$/i.test(commit)) throw new Error("The repository needs an initial commit.");
+  const branch = (await git(root, ["rev-parse", "--abbrev-ref", "HEAD"])).trim();
+  return {name: path.basename(root), branch, commit};
+}
+
+export class LocalFiles {
+  constructor(readonly root: string, readonly baselineFile: string) {}
+
+  async resolve(name: string, creating = false): Promise<string> {
+    if (!allowedName(name)) throw new Error("Path is unavailable or outside the authorized repository.");
+    if (await fs.realpath(this.root) !== this.root || (await fs.lstat(this.root)).isSymbolicLink()) throw new Error("Repository folder changed. Reconnect it.");
+    const pieces = name.split(/[\\/]/).filter(p => p && p !== ".");
+    let current = this.root;
+    for (let index = 0; index < pieces.length; index++) {
+      current = path.join(current, pieces[index]);
+      try {
+        const stat = await fs.lstat(current);
+        if (stat.isSymbolicLink() || (stat.isFile() && stat.nlink > 1)) throw new Error("Symlinks and hard-linked files are unavailable.");
+        if (!stat.isFile() && !stat.isDirectory()) throw new Error("Special files are unavailable.");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        if (!creating) throw error;
+        if (index < pieces.length - 1) await fs.mkdir(current);
+      }
+    }
+    if (!current.startsWith(this.root + path.sep)) throw new Error("Select a file inside the repository.");
+    return current;
+  }
+
+  async readFile(name: string): Promise<Buffer> {
+    const target = await this.resolve(name);
+    const handle = await fs.open(target, constants.O_RDONLY | constants.O_NOFOLLOW);
+    try {
+      const stat = await handle.stat();
+      if (!stat.isFile() || stat.nlink > 1 || stat.size > MAX_FILE) throw new Error("File is unavailable or exceeds 5 MB.");
+      return await handle.readFile();
+    } finally { await handle.close(); }
+  }
+
+  async names() {
+    const names = (await git(this.root, ["ls-files", "--cached", "--others", "--exclude-standard", "-z"])).split("\0").filter(allowedName);
+    if (names.length > 10_000) throw new Error("Repository exceeds the 10,000-file local workspace limit.");
+    return [...new Set(names)].sort();
+  }
+
+  async snapshot(extra: string[] = []): Promise<Snapshot> {
+  const result: Snapshot = Object.create(null);
+    let bytes = 0;
+    for (const name of [...new Set([...(await this.names()), ...extra])].sort()) {
+      if (!allowedName(name)) continue;
+      try {
+        const content = await this.readFile(name);
+        bytes += content.length;
+        if (bytes > 64_000_000) throw new Error("Repository exceeds the 64 MB local review limit.");
+        const stat = await fs.stat(await this.resolve(name));
+        result[name] = {content: content.toString("base64"), mode: stat.mode & 0o111 ? "100755" : "100644"};
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+    }
+    return result;
+  }
+
+  async initialize() {
+    const metadata = await repositoryMetadata(this.root);
+    await fs.mkdir(path.dirname(this.baselineFile), {recursive: true, mode: 0o700});
+    try {
+      await fs.access(this.baselineFile);
+    } catch {
+      await fs.writeFile(this.baselineFile, JSON.stringify(await this.snapshot()), {mode: 0o600, flag: "wx"});
+    }
+    return {status: "ready", ...metadata};
+  }
+
+  async review() {
+    const before: Snapshot = JSON.parse(await fs.readFile(this.baselineFile, "utf8"));
+    const touched: string[] = JSON.parse(await fs.readFile(this.baselineFile + ".touched", "utf8").catch(() => "[]"));
+    const after = await this.snapshot([...Object.keys(before), ...touched]);
+    const files: {path: string; status: string; binary: boolean; mode: string}[] = [];
+    const digest = createHash("sha256");
+    let diff = "";
+    for (const name of [...new Set([...Object.keys(before), ...Object.keys(after)])].sort()) {
+      const old = before[name], current = after[name];
+      if (old?.content === current?.content && old?.mode === current?.mode) continue;
+      const a = Buffer.from(old?.content || "", "base64"), b = Buffer.from(current?.content || "", "base64");
+      const binary = a.includes(0) || b.includes(0);
+      files.push({path: name, status: !old ? "added" : !current ? "deleted" : "modified", binary, mode: current?.mode || old.mode});
+      digest.update(name + "\0" + (current?.mode || "deleted") + "\0" + (current?.content || ""));
+      if (!binary && diff.length < LIMIT) {
+        const removed = a.toString("utf8").split("\n"), added = b.toString("utf8").split("\n");
+        diff += `--- a/${name}\n+++ b/${name}\n@@ -1,${removed.length} +1,${added.length} @@\n`;
+        diff += removed.map(line => "-" + line + "\n").join("") + added.map(line => "+" + line + "\n").join("");
+      }
+    }
+    return {revision: digest.digest("hex"), files, diff: diff.slice(0, LIMIT), truncated: diff.length > LIMIT};
+  }
+
+  async operate(body: Operation, approve: (command: string) => Promise<boolean>, signal?: AbortSignal): Promise<Record<string, unknown>> {
+    if (body.operation === "initialize") return this.initialize();
+    if (body.operation === "review") return this.review();
+    if (body.operation === "list") {
+      const names = await this.names();
+      return {files: names.slice(0, 1000), truncated: names.length > 1000};
+    }
+    if (body.operation === "read") {
+      if (!(await this.names()).includes((body.path || "").replaceAll("\\", "/"))) throw new Error("File is ignored or unavailable in this repository.");
+      const raw = await this.readFile(body.path || "");
+      const lines = new TextDecoder("utf-8", {fatal: true}).decode(raw).split("\n");
+      const start = Math.max(1, body.start_line || 1), count = Math.min(500, Math.max(1, body.line_count || 200));
+      const selected = lines.slice(start - 1, start - 1 + count).map((line, i) => `${start + i}: ${line}`).join("\n");
+      return {content: selected.slice(0, LIMIT), sha256: hash(raw), total_lines: lines.length, truncated: selected.length > LIMIT};
+    }
+    if (body.operation === "search") {
+      if (!body.query || body.query.length > 300) throw new Error("Supply a search query up to 300 characters.");
+      const matches: {path: string; line: number; text: string}[] = [];
+      for (const name of await this.names()) {
+        const raw = await this.readFile(name).catch(error => {
+          if ((error as NodeJS.ErrnoException).code === "ENOENT") return Buffer.alloc(0);
+          throw error;
+        });
+        if (raw.includes(0)) continue;
+        for (const [i, line] of raw.toString("utf8").split("\n").entries()) {
+          if (line.toLowerCase().includes(body.query.toLowerCase())) matches.push({path: name, line: i + 1, text: line.slice(0, 500)});
+          if (matches.length >= 100) return {matches, truncated: true};
+        }
+      }
+      return {matches, truncated: false};
+    }
+    if (body.operation === "write" || body.operation === "delete") {
+      const name = body.path || "";
+      const target = await this.resolve(name, body.operation === "write");
+      let original: Buffer | null = null;
+      try { original = await this.readFile(name); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+      if ((original ? hash(original) : "new") !== body.expected_sha256) throw new Error("File changed or was not read first. Read its current hash before editing.");
+      if (body.operation === "write") {
+        const content = Buffer.from(body.content || "");
+        if (content.length > 256_000) throw new Error("Edit exceeds 256 KB.");
+        const temporary = path.join(path.dirname(target), ".sovren-" + randomUUID());
+        try {
+          const mode = original ? (await fs.stat(target)).mode & 0o777 : 0o644;
+          await fs.writeFile(temporary, content, {flag: "wx", mode});
+          await this.resolve(name, true);
+          await fs.rename(temporary, target);
+        } finally { await fs.unlink(temporary).catch(() => {}); }
+      } else await fs.unlink(target);
+      const touched = JSON.parse(await fs.readFile(this.baselineFile + ".touched", "utf8").catch(() => "[]")) as string[];
+      await fs.writeFile(this.baselineFile + ".touched", JSON.stringify([...new Set([...touched, name])]), {mode: 0o600});
+      return {path: name, status: body.operation, sha256: body.operation === "write" ? hash(body.content || "") : null};
+    }
+    if (body.operation === "command") return runCommand(this.root, body, approve, signal);
+    throw new Error("Unsupported local workspace operation.");
+  }
+}
+
+export async function runCommand(root: string, body: Operation, approve: (command: string) => Promise<boolean>, signal?: AbortSignal): Promise<Record<string, unknown>> {
+  const command = body.command || "";
+  if (!command || command.length > 8000) throw new Error("Command must contain 1–8000 characters.");
+  if (process.platform === "win32") throw new Error("Local terminal execution currently supports macOS and Linux.");
+  if (!(await approve(command))) return {error: "This local command was not approved. Do not retry it without a new user request.", exit_code: 126};
+  if (signal?.aborted) return {error: "Local operation interrupted before execution.", exit_code: 130};
+  if (await fs.realpath(root) !== root || (await fs.lstat(root)).isSymbolicLink()) throw new Error("Repository folder changed. Reconnect it.");
+  return new Promise((resolve, reject) => {
+    // An independent supervisor enforces timeout and stops the command group
+    // when the desktop's stdin pipe closes, including an unexpected app exit.
+    const supervisor = `
+      const {spawn} = require("node:child_process");
+      const input = JSON.parse(process.argv[1]);
+      const env = {...process.env}; delete env.ELECTRON_RUN_AS_NODE;
+      const command = spawn("/bin/sh", ["-c", input.command], {env, detached:true, stdio:["ignore","pipe","pipe"]});
+      let stopped=false, force;
+      const stop=()=>{if(stopped)return; stopped=true;
+        if(command.pid){try{process.kill(-command.pid,"SIGTERM")}catch{}
+          force=setTimeout(()=>{try{process.kill(-command.pid,"SIGKILL")}catch{}},1000);}};
+      process.stdin.resume(); process.stdin.on("end",stop);
+      process.stdout.on("error",stop); process.stderr.on("error",stop);
+      command.stdout.pipe(process.stdout); command.stderr.pipe(process.stderr);
+      const timer=setTimeout(stop,input.timeout);
+      command.on("error",()=>{clearTimeout(timer);process.exit(1)});
+      command.on("close",code=>{clearTimeout(timer);if(force)clearTimeout(force);process.exit(stopped?130:code??1)});
+    `;
+    const child = spawn(process.execPath, ["-e", supervisor, JSON.stringify({command, timeout: Math.min(120, Math.max(1, body.timeout_seconds || 120)) * 1000})], {
+      cwd: root, env: {...process.env, ELECTRON_RUN_AS_NODE: "1"}, detached: true, stdio: ["pipe", "pipe", "pipe"],
+    });
+    let output = Buffer.alloc(0), truncated = false, stopped = false;
+    let force: ReturnType<typeof setTimeout> | undefined;
+    const collect = (data: Buffer) => {
+      if (output.length + data.length > LIMIT) truncated = true;
+      output = Buffer.concat([output, data.subarray(0, Math.max(0, LIMIT - output.length))]);
+    };
+    child.stdout.on("data", collect);
+    child.stderr.on("data", collect);
+    child.stdin.on("error", () => {});
+    const stop = () => {
+      if (stopped) return;
+      stopped = true;
+      child.stdin.end();
+      if (child.pid) {
+        force = setTimeout(() => { try { process.kill(-child.pid!, "SIGKILL"); } catch {} }, 3000);
+        force.unref();
+      }
+    };
+    const timer = setTimeout(stop, Math.min(120, Math.max(1, body.timeout_seconds || 120)) * 1000);
+    signal?.addEventListener("abort", stop, {once: true});
+    const cleanup = () => { clearTimeout(timer); if (force) clearTimeout(force); signal?.removeEventListener("abort", stop); };
+    child.once("error", error => {cleanup(); reject(error);});
+    child.once("close", code => {
+      cleanup();
+      resolve({stdout: output.toString("utf8"), exit_code: stopped ? 130 : code ?? 1,
+        output_truncated: truncated, ...(stopped ? {error: "Local command stopped or timed out. Inspect local changes before retrying."} : {})});
+    });
+  });
+}

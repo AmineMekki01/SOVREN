@@ -15,6 +15,20 @@ export interface StepPayload {
   step: string;
   tool?: string;
   detail?: string | null;
+  id?: string;
+  operation?: string;
+  path?: string;
+  command?: string;
+  query?: string;
+  reason?: string;
+  approval_source?: "once" | "saved_rule" | "denied";
+  status?: "running" | "completed" | "failed";
+  output?: string;
+  duration_ms?: number;
+  exit_code?: number;
+  total_lines?: number;
+  files?: { path: string; status: string }[];
+  truncated?: boolean;
 }
 
 export interface StreamCallbacks {

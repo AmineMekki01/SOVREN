@@ -1,0 +1,88 @@
+"""Synthetic models, real graph/SSE/persistence: a plan must lead to actions."""
+import json
+
+import pytest
+from langchain_core.messages import AIMessage
+from langchain_core.language_models.base import BaseLanguageModel
+from langgraph.checkpoint.memory import MemorySaver
+
+from app.domains.agents.graph import builder
+from app.domains.agents.runtime import llm
+from app.domains.agents.runtime.loader import AgentRuntime
+from app.domains.agents.runtime.registry import AgentSpec
+from app.domains.chat.routers import chat
+from app.main import app
+from tests.conftest import seed_runtime
+from tests.chat.test_streaming_steps import _ScriptedChatModel
+
+
+@pytest.mark.asyncio
+async def test_plan_only_reply_continues_to_actions_and_persisted_final_report(client, auth_headers, coding_env, session_factory, monkeypatch):
+    _, cid, connector, agent, executor = coding_env
+    from unittest.mock import AsyncMock
+    monkeypatch.setattr(chat, 'start_title_generation', lambda *a: None)
+    monkeypatch.setattr(chat, 'ensure_conversation_title', AsyncMock(return_value='Coding test'))
+    setup = await client.put(f'/api/coding/conversations/{cid}/workspace', headers=auth_headers,
+                             json={'agent_slug': agent.slug, 'connector_id': str(connector.id)})
+    assert setup.status_code == 200
+    executor.return_value = {'files': [], 'diff': '', 'revision': 'actual-review', 'truncated': False}
+    # Deliberately exceed the former quick/deep coding caps, after an initial
+    # text-only announcement. This is a scripted harness, not a live model eval.
+    responses = [AIMessage(content='I’ll inspect the repository and then fix the message styles.')]
+    responses.extend(AIMessage(content=f'Checking repository evidence, action {i + 1}.', tool_calls=[{
+        'name': 'coding_workspace', 'id': f'call-{i}', 'args': {'operation': 'review', 'task': f'Inspect actual diff {i + 1}'},
+    }]) for i in range(26))
+    responses.insert(2, AIMessage(content='The message UI is concentrated in MessagesPanel.tsx. I’m reading those files plus the package scripts and current diff.'))
+    responses.append(AIMessage(content='', tool_calls=[{
+        'name': 'finish_coding_task', 'id': 'finish', 'args': {
+            'outcome': 'partial', 'summary': 'The repository was inspected. The diff contains no changes; the requested styling work is incomplete.',
+            'remaining_work': 'Implement the requested message styling and run the relevant checks.',
+        },
+    }]))
+    model = _ScriptedChatModel(responses=responses)
+    choices = []
+    original_bind = _ScriptedChatModel.bind_tools
+    def bind(self, tools, **kwargs):
+        if 'tool_choice' in kwargs:
+            choices.append(kwargs['tool_choice'])
+            assert kwargs['tool_choice'] == 'required'
+        return original_bind(self, tools, **kwargs)
+    monkeypatch.setattr(_ScriptedChatModel, 'bind_tools', bind)
+    monkeypatch.setattr(builder, 'get_chat_model', lambda *a, **kw: model)
+    monkeypatch.setattr(llm, 'get_chat_model', lambda *a, **kw: model)
+    monkeypatch.setattr(BaseLanguageModel, 'get_num_tokens', lambda self, text: len(text.split()))
+    monkeypatch.setattr(chat, 'tenant_scoped_session', session_factory)
+    specs = {agent.slug: AgentSpec(slug=agent.slug, name='Coding', description='test',
+                                 default_model='gpt-5.6-luna', tools=['coding_workspace'], agent_type='coding')}
+    settings = {agent.slug: {'agent_type': 'coding', 'selected_tools': ['coding_workspace'], 'memory_enabled': False}}
+    runtime = AgentRuntime()
+    seed_runtime(runtime, specs, builder.build_graph(MemorySaver(), agent_registry=specs, agent_settings=settings))
+    monkeypatch.setattr(app.state, 'runtime', runtime, raising=False)
+    response = await client.post(f'/api/chat/{cid}/stream', headers=auth_headers,
+                                json={'content': 'Fix the message UI', 'agent': agent.slug, 'mode': 'quick'})
+    assert response.status_code == 200
+    assert 'event: error' not in response.text, response.text[-2000:]
+    assert 'event: done' in response.text
+    assert 'requested styling work is incomplete' in response.text
+    assert choices == ['required'] * 29
+    steps = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith('data: {') and '"step"' in line]
+    actions = [row for row in steps if row['step'] == 'coding_activity']
+    assert len(actions) == 52
+    assert [row['status'] for row in actions[:2]] == ['running', 'completed']
+    assert actions[0]['id'] == actions[1]['id']
+    saved = (await client.get(f'/api/conversations/{cid}', headers=auth_headers)).json()['messages'][-1]
+    assert saved['agent_type'] == 'coding'
+    activity = [row['activity'] for row in saved['tool_calls_log'] if 'activity' in row]
+    assert len([row for row in activity if row['step'] == 'coding_activity']) == 26
+    assert all(row['status'] == 'completed' for row in activity if row['step'] == 'coding_activity')
+    assert activity[0]['step'] == 'coding_progress'
+    tool_rows = [row for row in saved['tool_calls_log'] if 'tool_call_id' in row]
+    assert len([row for row in tool_rows if row['tool'] == 'coding_workspace']) == 26  # no quadratic duplication of past batches
+
+
+def test_real_gpt_adapter_preserves_valid_required_tool_choice():
+    from app.domains.agents.tools.coding import coding_workspace
+    bound = llm.get_chat_model('gpt-5.6-luna').bind_tools([coding_workspace], tool_choice='required')
+    # Inspect the actual RunnableBinding that supplies kwargs to ChatLiteLLM.
+    assert bound._model.kwargs['tool_choice'] == 'required'
+    assert len(bound._model.kwargs['tools']) == 1

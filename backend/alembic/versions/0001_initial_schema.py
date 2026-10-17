@@ -273,7 +273,7 @@ def upgrade() -> None:
         sa.Column("id", sa.Uuid(), primary_key=True, nullable=False),
         sa.Column("slug", sa.String(length=50), nullable=False, unique=True),
         sa.Column("name", sa.String(length=200), nullable=False),
-        sa.Column("secret_type", sa.Enum("s3", "gdrive", "notion", "jira", "custom", "slack", "snowflake", "smtp", "mcp", name="secret_type"), nullable=False),
+        sa.Column("secret_type", sa.Enum("s3", "gdrive", "notion", "jira", "custom", "slack", "snowflake", "smtp", "mcp", "git", name="secret_type"), nullable=False),
         sa.Column("credentials_encrypted", sa.Text(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
@@ -285,7 +285,7 @@ def upgrade() -> None:
         sa.Column("id", sa.Uuid(), primary_key=True, nullable=False),
         sa.Column("slug", sa.String(length=50), nullable=False, unique=True),
         sa.Column("name", sa.String(length=200), nullable=False),
-        sa.Column("connector_type", sa.Enum("notion", "s3", "jira", "gdrive", "slack", "snowflake", "smtp", "mcp", name="connector_type"), nullable=False),
+        sa.Column("connector_type", sa.Enum("notion", "s3", "jira", "gdrive", "slack", "snowflake", "smtp", "mcp", "git", name="connector_type"), nullable=False),
         sa.Column("secret_id", sa.Uuid(), nullable=True),
         sa.Column("config", sa.JSON(), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
@@ -1379,6 +1379,13 @@ def upgrade() -> None:
     op.create_index("ix_project_memories_tenant_id", "project_memories", ["tenant_id"])
 
     # ===== Row-Level Security =====
+    # Persistent coding sessions; execution data stays tenant/owner scoped.
+    from app.models.coding_workspace import CodingWorkspace, CodingOperation, CodingProjectRepository, PersonalCodingRepository
+    PersonalCodingRepository.__table__.create(bind=op.get_bind(), checkfirst=True)
+    CodingWorkspace.__table__.create(bind=op.get_bind(), checkfirst=True)
+    CodingOperation.__table__.create(bind=op.get_bind(), checkfirst=True)
+    CodingProjectRepository.__table__.create(bind=op.get_bind(), checkfirst=True)
+
     apply_rls(op.execute)
 
     # ===== per-tenant tracing_mode =====
@@ -1397,6 +1404,10 @@ def downgrade() -> None:
 
     # ===== undo Row-Level Security =====
     remove_rls(op.execute)
+    op.drop_table("coding_project_repositories")
+    op.drop_table("coding_operations")
+    op.drop_table("coding_workspaces")
+    op.drop_table("personal_coding_repositories")
 
     op.drop_table("project_memories")
     op.drop_constraint("ck_attachment_single_scope", "chat_attachments", type_="check")

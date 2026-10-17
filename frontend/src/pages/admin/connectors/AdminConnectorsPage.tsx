@@ -49,6 +49,7 @@ export default function AdminConnectors() {
   const [slackTeamId, setSlackTeamId] = useState("");
   const [snowflakeConfig, setSnowflakeConfig] = useState({ role: "", warehouse: "", database: "", schema: "", allowedSchemas: "", allowedTables: "", maxRows: "1000", timeout: "30" });
   const [s3Config, setS3Config] = useState({ bucket: "", allowedPrefixes: "" });
+  const [gitConfig, setGitConfig] = useState({ provider: "gitlab", base_url: "https://gitlab.com", repository: "", default_branch: "main", enabled: true });
   const [mcpConfig, setMcpConfig] = useState<{ url: string; enabled: boolean; auth_type: "bearer" | "none" }>({ url: "", enabled: true, auth_type: "bearer" });
   const [mcpDiscoverTarget, setMcpDiscoverTarget] = useState<Connector | null>(null);
   const [testStates, setTestStates] = useState<
@@ -93,6 +94,7 @@ export default function AdminConnectors() {
     setSnowflakeConfig({ role: "", warehouse: "", database: "", schema: "", allowedSchemas: "", allowedTables: "", maxRows: "1000", timeout: "30" });
     setS3Config({ bucket: "", allowedPrefixes: "" });
     setMcpConfig({ url: "", enabled: true, auth_type: "bearer" });
+    setGitConfig({ provider: "gitlab", base_url: "https://gitlab.com", repository: "", default_branch: "main", enabled: true });
   };
 
   const closeForm = () => {
@@ -105,6 +107,7 @@ export default function AdminConnectors() {
     const config = connector.config || {};
     setEditingSlug(connector.slug);
     setForm({ slug: connector.slug, name: connector.name, connector_type: connector.connector_type, secret_id: connector.secret_id || "" });
+    setGitConfig({ provider: String(config.provider || "gitlab"), base_url: String(config.base_url || "https://gitlab.com"), repository: String(config.repository || ""), default_branch: String(config.default_branch || "main"), enabled: config.enabled !== false });
     setProjectKey(String(config.project_key || ""));
     setSlackTeamId(String(config.team_id || ""));
     setSnowflakeConfig({
@@ -153,6 +156,7 @@ export default function AdminConnectors() {
           allowed_prefixes: s3Config.allowedPrefixes.split(",").map((v) => v.trim()).filter(Boolean),
         };
       }
+      if (form.connector_type === "git") body.config = { ...gitConfig };
       if (form.connector_type === "mcp") {
         body.config = { url: mcpConfig.url.trim(), enabled: mcpConfig.enabled, auth_type: mcpConfig.auth_type };
         if (mcpConfig.auth_type === "none") body.secret_id = null;
@@ -258,8 +262,14 @@ export default function AdminConnectors() {
             <option value="snowflake">Snowflake</option>
             <option value="smtp">SMTP Email</option>
             <option value="mcp">MCP Server</option>
+            <option value="git">Git repository (GitHub / GitLab)</option>
           </Select>
 
+          {form.connector_type === "git" && <div className="space-y-3">
+            <label className="block text-sm">{t("coding.provider")}<Select value={gitConfig.provider} onChange={e => setGitConfig({...gitConfig, provider: e.target.value, base_url: e.target.value === "github" ? "https://github.com" : "https://gitlab.com"})}><option value="gitlab">GitLab</option><option value="github">GitHub</option></Select></label>
+            {(["base_url", "repository", "default_branch"] as const).map(key => <label key={key} className="block text-sm">{t(`coding.${key}`)}<Input value={gitConfig[key]} onChange={e => setGitConfig({...gitConfig, [key]: e.target.value})} required /></label>)}
+            <label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" checked={gitConfig.enabled} onChange={e => setGitConfig({...gitConfig, enabled: e.target.checked})} />{t("coding.enabled")}</label>
+          </div>}
           {form.connector_type === "mcp" && (
             <div>
               <label htmlFor="mcp-auth-type" className="block text-sm font-medium text-secondary">

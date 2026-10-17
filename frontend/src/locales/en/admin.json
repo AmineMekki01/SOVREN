@@ -743,5 +743,12 @@
     "announceSuccess": "Sent to {{count}} user",
     "announceSuccess_other": "Sent to {{count}} users",
     "announceFailed": "Failed to send announcement"
+  },
+  "coding": {
+    "provider": "Git provider",
+    "base_url": "Git host URL",
+    "repository": "Repository namespace/name",
+    "default_branch": "Starting branch",
+    "enabled": "Connection enabled"
   }
 }

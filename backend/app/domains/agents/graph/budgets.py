@@ -38,6 +38,11 @@ def loop_budget(agent_type: str | None, effective_mode: str | None) -> LoopBudge
     ``effective_mode`` is resolved before the agent node runs, so "auto"
     callers already carry the concrete mode here.
     """
+    if agent_type == "coding":
+        # Coding tasks have their own allowance; mode controls model effort,
+        # not whether a repository task can finish after a handful of calls.
+        from app.core.config import settings
+        return LoopBudget(steps=settings.coding_max_rounds, execute_calls=0)
     if effective_mode == "quick":
         return QUICK_BUDGET
     if effective_mode == "deep":
@@ -55,5 +60,5 @@ def graph_recursion_limit(effective_mode: str | None) -> int:
     The additional 20 steps cover three supervisor returns, memory wrappers,
     reflection, a memory revision and a controlled terminal node.
     """
-    steps = max(loop_budget(kind, effective_mode).steps for kind in ("standard", "data_analysis"))
+    steps = max(loop_budget(kind, effective_mode).steps for kind in ("standard", "data_analysis", "coding"))
     return 2 * (steps + 1) + 20

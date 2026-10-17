@@ -220,6 +220,8 @@ def _describe_tool_call(tool_name: str, args: dict) -> str | None:
     """
     if not isinstance(args, dict):
         return None
+    if tool_name == "coding_workspace":
+        return ("Workspace: " + str(args.get("operation", "operation")) + (" · " + str(args["path"]) if args.get("path") else ""))[:_MAX_STEP_DETAIL_LEN]
     if tool_name.endswith("_describe_table"):
         schema, table = args.get("schema_name"), args.get("table")
         if not isinstance(schema, str) or not isinstance(table, str) or not schema.strip() or not table.strip():
@@ -258,6 +260,10 @@ def _step_payload_for(event: dict, agent_slugs: set[str], draft_registry: dict) 
         return {"step": "thinking", "detail": spec.name if spec else None}
     if kind == "on_custom_event":
         data = event.get("data") or {}
+        if name == "coding_activity":
+            return data
+        if name == "coding_progress":
+            return {"step": "coding_progress", "id": str(event.get("run_id") or uuid.uuid4()), "detail": data.get("detail")}
         if name == "progress":
             return {"step": data.get("step"), "detail": data.get("detail")}
         if name == "tool_call":
@@ -465,7 +471,7 @@ def _make_stream_response(
 
             def _step_event(payload: dict) -> dict | None:
                 nonlocal last_step_key
-                key = (payload.get("step"), payload.get("tool"), payload.get("detail"))
+                key = (payload.get("step"), payload.get("tool"), payload.get("detail"), payload.get("id"), payload.get("status"))
                 if key == last_step_key:
                     return None
                 last_step_key = key
@@ -479,12 +485,20 @@ def _make_stream_response(
                 if step_payload:
                     step_event = _step_event(step_payload)
                     if step_event:
+                        if step_payload.get("step") in {"coding_activity", "coding_progress"}:
+                            previous = next((row for row in tool_calls_log if row.get("activity", {}).get("id") == step_payload.get("id")), None)
+                            if previous is not None:
+                                previous["activity"] = step_payload
+                            else:
+                                tool_calls_log.append({"activity": step_payload})
                         yield step_event
 
                 if kind == "on_chain_start" and name == "tools":
                     tool_input = event.get("data", {}).get("input", {})
                     state_tools = tool_input.get("messages", []) if isinstance(tool_input, dict) else []
-                    for msg in state_tools:
+                    # The tools node executes only the last AI batch, not all
+                    # historical calls (which would grow quadratically).
+                    for msg in state_tools[-1:]:
                         tc = getattr(msg, "tool_calls", None) if not isinstance(msg, dict) else msg.get("tool_calls")
                         if tc:
                             for t in tc:

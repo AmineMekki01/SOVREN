@@ -1,0 +1,244 @@
+/** Narrow IPC bridge; directory grants originate in a native folder picker. */
+import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from "electron";
+import * as fs from "node:fs/promises";
+import path from "node:path";
+import { randomBytes, randomUUID } from "node:crypto";
+import { CommandApprovals, type CommandDecision, type CommandRule } from "./command-approvals.js";
+import { LocalFiles, repositoryMetadata, type Operation } from "./local-files.js";
+
+type Grant = {root: string; origin: string; user_id: string};
+type State = {
+  device_id: string; device_key: string; grants: Record<string, Grant>; command_rules?: CommandRule[];
+  workspaces: Record<string, {grant_id: string}>;
+};
+const uuid = /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i;
+
+export function registerLocalCoding(getWindow: () => BrowserWindow | null, serverUrl: string) {
+  const server = new URL(serverUrl);
+  if (server.protocol !== "https:" && !(server.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(server.hostname))) {
+    throw new Error("Desktop coding requires HTTPS or a loopback development server.");
+  }
+  const stateFile = path.join(app.getPath("userData"), "local-coding", "state.json");
+  let statePromise: Promise<State> | undefined;
+  let processing = false;
+  const controllers = new Set<AbortController>();
+  const state = () => statePromise ||= (async () => {
+    try { return JSON.parse(await fs.readFile(stateFile, "utf8")) as State; }
+    catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+      return {device_id: randomUUID(), device_key: randomBytes(32).toString("hex"), grants: {}, workspaces: {}};
+    }
+  })();
+  async function save(value: State) {
+    await fs.mkdir(path.dirname(stateFile), {recursive: true, mode: 0o700});
+    const temporary = stateFile + "." + randomUUID();
+    await fs.writeFile(temporary, JSON.stringify(value), {mode: 0o600, flag: "wx"});
+    await fs.rename(temporary, stateFile);
+  }
+  const approvals = new CommandApprovals(
+    () => cachedRules,
+    async rule => { const current = await state(); current.command_rules = [...(current.command_rules || []).filter(existing => !(existing.grant_id === rule.grant_id && existing.user_id === rule.user_id && existing.kind === rule.kind && JSON.stringify(existing.value) === JSON.stringify(rule.value))), rule]; cachedRules = current.command_rules; await save(current); },
+    () => getWindow()?.webContents.send("local-coding-approvals-changed"),
+  );
+  let cachedRules: CommandRule[] = [];
+
+  function trusted(event: IpcMainInvokeEvent) {
+    const win = getWindow();
+    const frame = event.senderFrame;
+    if (!win || !frame || event.sender.id !== win.webContents.id
+        || frame.routingId !== event.sender.mainFrame.routingId || frame.processId !== event.sender.mainFrame.processId
+        || new URL(frame.url).origin !== server.origin) throw new Error("Untrusted desktop coding request.");
+    return win;
+  }
+  async function remote(token: string, route: string, body?: unknown) {
+    if (typeof token !== "string" || !token || token.length > 4000) throw new Error("Sign in again before using a local folder.");
+    const response = await fetch(server.origin + "/api" + route, {
+      method: body === undefined ? "GET" : "POST", redirect: "error",
+      headers: {"Authorization": "Bearer " + token, "Content-Type": "application/json"},
+      ...(body === undefined ? {} : {body: JSON.stringify(body)}),
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!response.ok) throw new Error(`Desktop connection request failed (HTTP ${response.status}). Check your account and connection; do not blindly retry a command.`);
+    return response.json();
+  }
+
+  async function reconcileSessions(token: string, userId: string, current: State) {
+    const ids = Object.entries(current.workspaces).filter(([, workspace]) => {
+      const grant = current.grants[workspace.grant_id];
+      return grant?.origin === server.origin && grant.user_id === userId;
+    }).map(([id]) => id);
+    if (!ids.length) return;
+    const response = await remote(token, "/coding/local/sessions/reconcile", {
+      device_id: current.device_id, device_key: current.device_key, workspace_ids: ids,
+    });
+    if (!Array.isArray(response.active_workspace_ids)) throw new Error("Invalid local session reconciliation response.");
+    const active = new Set(response.active_workspace_ids);
+    let changed = false;
+    for (const id of ids) {
+      if (!active.has(id)) { delete current.workspaces[id]; changed = true; }
+    }
+    // Release only capabilities/leases. Never remove the user's checkout or
+    // generated changes as a side effect of deleting a conversation.
+    if (changed) await save(current);
+  }
+
+  ipcMain.handle("local-coding-info", async (event, args?: {token?: string}) => {
+    trusted(event);
+    const current = await state();
+    if (args?.token) {
+      const user = await remote(args.token, "/auth/me");
+      if (!processing) {
+        processing = true;
+        try { await reconcileSessions(args.token, user.id, current); }
+        finally { processing = false; }
+      }
+      return {device_id: current.device_id, command_approval_ui: true, approvals: approvals.list(user.id)};
+    }
+    return {device_id: current.device_id};
+  });
+  ipcMain.handle("local-coding-command-decision", async (event, args: {token: string; request_id: string; decision: CommandDecision}) => {
+    trusted(event);
+    const user = await remote(args.token, "/auth/me");
+    const request = approvals.get(args.request_id, user.id);
+    const current = await state();
+    const status = await remote(args.token, `/coding/local/operations/${request.operation_id}/status`, {device_id: current.device_id, device_key: current.device_key});
+    if (status.status !== "running") throw new Error("This operation is no longer waiting for approval.");
+    await approvals.decide(args.request_id, user.id, args.decision);
+    return {accepted: true};
+  });
+  ipcMain.handle("local-coding-clear-command-rules", async (event, args: {token: string; workspace_id: string}) => {
+    trusted(event);
+    const user = await remote(args.token, "/auth/me");
+    const current = await state();
+    const workspace = current.workspaces[args.workspace_id];
+    const grant = workspace && current.grants[workspace.grant_id];
+    if (!grant || grant.user_id !== user.id || grant.origin !== server.origin) throw new Error("Local session is not authorized.");
+    current.command_rules = (current.command_rules || []).filter(rule => rule.grant_id !== workspace.grant_id || rule.user_id !== user.id);
+    cachedRules = current.command_rules;
+    await save(current);
+    return {cleared: true};
+  });
+  ipcMain.handle("local-coding-cancel", event => {
+    trusted(event);
+    for (const controller of controllers) controller.abort();
+  });
+  ipcMain.handle("local-coding-connect", async (event, args: {token: string; project_id: string; agent_slug: string}) => {
+    const win = trusted(event);
+    if (processing) throw new Error("Finish or stop the active local operation before connecting another folder.");
+    if (!uuid.test(args.project_id) || typeof args.agent_slug !== "string" || args.agent_slug.length > 100) throw new Error("Invalid project or Coding Agent.");
+    processing = true;
+    try {
+      const user = await remote(args.token, "/auth/me");
+      const picked = await dialog.showOpenDialog(win, {title: "Connect local Git repository", properties: ["openDirectory"]});
+      if (picked.canceled || !picked.filePaths[0]) return null;
+      const root = await fs.realpath(picked.filePaths[0]);
+      const metadata = await repositoryMetadata(root);
+      const consent = await dialog.showMessageBox(win, {
+        type: "question", title: "Allow local repository access?",
+        message: "Allow Sovren to read and edit this checkout?",
+        detail: root + "\n\nEdits happen directly in this folder, including uncommitted files. Requested code and tool output are sent to your Sovren server and configured model. Terminal commands use the approvals shown in chat; saved permissions can allow matching commands. Commands run with your computer account permissions. This replaces earlier Sovren local connections for this folder.",
+        buttons: ["Cancel", "Allow folder"], defaultId: 0, cancelId: 0, noLink: true,
+      });
+      if (consent.response !== 1) return null;
+      const current = await state();
+      const grantId = randomUUID();
+      const result = await remote(args.token, `/coding/projects/${args.project_id}/local-repositories`, {
+        agent_slug: args.agent_slug, ...metadata, grant_id: grantId,
+        device_id: current.device_id, device_key: current.device_key,
+      });
+      // Reconnecting an existing checkout revokes its old local capability.
+      for (const [id, grant] of Object.entries(current.grants)) {
+        if (grant.root === root) {
+          delete current.grants[id];
+          for (const [workspaceId, workspace] of Object.entries(current.workspaces)) {
+            if (workspace.grant_id === id) delete current.workspaces[workspaceId];
+          }
+        }
+      }
+      current.grants[grantId] = {root, origin: server.origin, user_id: user.id};
+      await save(current);
+      return result;
+    } finally { processing = false; }
+  });
+
+  ipcMain.handle("local-coding-process", async (event, args: {token: string; operation_id: string}) => {
+    const win = trusted(event);
+    if (!uuid.test(args.operation_id)) throw new Error("Invalid local operation.");
+    if (processing) return {busy: true};
+    processing = true;
+    const controller = new AbortController();
+    controllers.add(controller);
+    let monitor: NodeJS.Timeout | undefined;
+    try {
+      const user = await remote(args.token, "/auth/me");
+      const current = await state();
+      cachedRules = current.command_rules || [];
+      await reconcileSessions(args.token, user.id, current);
+      const proof = {device_id: current.device_id, device_key: current.device_key};
+      const job = await remote(args.token, `/coding/local/operations/${args.operation_id}/claim`, proof);
+      const grant = current.grants[job.grant_id];
+      let result: Record<string, unknown>;
+      if (!grant || grant.origin !== server.origin || grant.user_id !== user.id || !uuid.test(job.workspace_id)) {
+        result = {error: "This local folder is not authorized for the current desktop account. Reconnect it using Add repository."};
+      } else {
+        let checking = false;
+        monitor = setInterval(() => {
+          if (checking) return;
+          checking = true;
+          void remote(args.token, `/coding/local/operations/${args.operation_id}/status`, proof)
+            .then(status => { if (status.status !== "running") controller.abort(); })
+            .catch(() => controller.abort()).finally(() => {checking = false;});
+        }, 1000);
+        try {
+          const operation = job.request as Operation;
+          if (operation.operation === "initialize") {
+            const conflict = Object.entries(current.workspaces).some(([id, workspace]) =>
+              id !== job.workspace_id && current.grants[workspace.grant_id]?.root === grant.root);
+            if (conflict) throw new Error("This checkout already has an active coding session. Close it before starting another.");
+          } else if (current.workspaces[job.workspace_id]?.grant_id !== job.grant_id) {
+            throw new Error("Local session is not initialized. Start a new coding session.");
+          }
+          if (operation.operation === "close") {
+            delete current.workspaces[job.workspace_id];
+            await save(current);
+            result = {status: "closed", local_files_retained: true};
+          } else {
+            const files = new LocalFiles(grant.root, path.join(path.dirname(stateFile), "workspaces", job.workspace_id, "baseline.json"));
+            let approvalSource = "";
+            result = await files.operate(operation, async command => {
+              const decision = await approvals.request({
+                user_id: user.id, grant_id: job.grant_id, workspace_id: job.workspace_id,
+                conversation_id: job.conversation_id, operation_id: args.operation_id,
+                command, directory: grant.root, task: operation.task || "Run terminal command",
+                reason: operation.reason || "No explanation was supplied for this older request.",
+              }, controller.signal);
+              approvalSource = decision.source;
+              return decision.approved;
+            }, controller.signal);
+            if (operation.operation === "command") result.approval_source = approvalSource;
+            if (operation.operation === "initialize") {
+              current.workspaces[job.workspace_id] = {grant_id: job.grant_id};
+              await save(current);
+            }
+          }
+        } catch (e) {
+          result = {error: (e as Error).message.replaceAll(grant.root, "[repository]").slice(0, 1000)};
+        }
+      }
+      if (monitor) clearInterval(monitor);
+      if (Buffer.byteLength(JSON.stringify(result)) > 550_000) {
+        result = {error: "Local result exceeds the response limit. Inspect fewer files or narrower output before continuing."};
+      }
+      if (controller.signal.aborted) return {cancelled: true};
+      const completion = {...proof, claim_token: job.claim_token, result};
+      try { await remote(args.token, `/coding/local/operations/${args.operation_id}/complete`, completion); }
+      catch { await remote(args.token, `/coding/local/operations/${args.operation_id}/complete`, completion); }
+      return {completed: true};
+    } finally {
+      if (monitor) clearInterval(monitor);
+      controllers.delete(controller);
+      processing = false;
+    }
+  });
+  app.on("before-quit", () => { for (const controller of controllers) controller.abort(); });
+}

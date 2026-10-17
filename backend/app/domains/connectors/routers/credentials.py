@@ -281,6 +281,10 @@ async def _run_connector_test(conn: Connector) -> ConnectorTestResult:
             from app.domains.connectors.services.snowflake import test_connection
 
             await test_connection(conn.slug)
+        elif conn.connector_type == "git":
+            from app.domains.coding.git_provider import GitProvider
+            provider = GitProvider(conn.config, credentials)
+            await provider.request("GET", provider.api)
         elif conn.connector_type == "mcp":
             # One initialize + tools/list round trip; never a tools/call.
             credentials = mcp_service.mcp_connector_credentials(conn)

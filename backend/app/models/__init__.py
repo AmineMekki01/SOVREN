@@ -1,3 +1,4 @@
+from app.models.coding_workspace import CodingWorkspace, CodingOperation, CodingProjectRepository, PersonalCodingRepository
 from app.models.access_request import AccessRequest
 from app.models.audit_log import AuditLog
 from app.models.agent_api_key import AgentApiKey
@@ -40,6 +41,7 @@ from app.models.user import User, UserRole
 from app.models.workflow_paused_run import WorkflowPausedRun
 
 __all__ = [
+    "CodingWorkspace", "CodingOperation", "CodingProjectRepository", "PersonalCodingRepository",
     "AccessRequest",
     "AgentApiKey",
     "AuditLog",

@@ -1,0 +1,82 @@
+import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '@/lib/api-client';
+import CodingWorkspacePanel from './CodingWorkspacePanel';
+import { codingApi, type CodingWorkspace } from './api';
+vi.mock('./api', () => ({ codingApi: { repositories: vi.fn(), workspace: vi.fn(), start: vi.fn(), review: vi.fn(), publish: vi.fn(), close: vi.fn() } }));
+const repository = { id: 'repo', name: 'Portal', repository: 'team/portal', default_branch: 'main', provider: 'gitlab', agent_slug: 'coder', agent_name: 'Coding Agent' };
+const workspace: CodingWorkspace = { id: 'ws', conversation_id: 'conversation', repository: 'team/portal', base_branch: 'main', base_commit: 'a'.repeat(40), working_branch: 'sovren/task', agent_slug: 'coder', status: 'ready', operations: [{ id: 'op', operation: 'command', detail: 'pytest -q', status: 'failed', result: {exit_code: 1, stdout: '1 failed'}, created_at: '' }] };
+beforeEach(() => { vi.clearAllMocks(); vi.mocked(codingApi.repositories).mockResolvedValue([repository]); vi.mocked(codingApi.workspace).mockResolvedValue(workspace); vi.mocked(codingApi.review).mockResolvedValue({revision: 'reviewed-revision', files: [{path: 'auth.py', status: 'modified', binary: false}], diff: '-old\n+new', truncated: false}); });
+describe('coding workspace controls', () => {
+  it('provisions only after a deliberate setup action', async () => {
+    const user = userEvent.setup();
+    const ensure = vi.fn().mockResolvedValue('conversation');
+    vi.mocked(codingApi.start).mockResolvedValue(workspace);
+    render(<CodingWorkspacePanel conversationId={null} agentSlug="coder" ensureConversation={ensure} busy={false} activityVersion={0} />);
+    await screen.findByRole('option', {name: 'Portal · main'});
+    expect(codingApi.start).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', {name: 'coding.start'}));
+    await waitFor(() => expect(codingApi.start).toHaveBeenCalledWith('conversation', 'coder', 'repo'));
+    expect(ensure).toHaveBeenCalledOnce();
+  });
+  it('shows actual failed checks and requires an explicit publication confirmation', async () => {
+    const user = userEvent.setup();
+    vi.mocked(codingApi.publish).mockResolvedValue({url: 'https://gitlab.com/team/portal/-/merge_requests/1'});
+    render(<CodingWorkspacePanel conversationId="conversation" agentSlug="coder" ensureConversation={vi.fn()} busy={false} activityVersion={1} />);
+    await user.click(await screen.findByRole('button', {name: 'coding.review'}));
+    expect(await screen.findByText('pytest -q · failed · exit 1')).toBeInTheDocument();
+    expect(screen.getByLabelText('coding.diff')).toHaveTextContent('-old +new');
+    await user.click(screen.getByRole('button', {name: 'coding.publish'}));
+    expect(codingApi.publish).not.toHaveBeenCalled();
+    await user.type(screen.getByLabelText('coding.title'), 'Fix login');
+    await user.click(screen.getByRole('button', {name: 'coding.confirmPublish'}));
+    await waitFor(() => expect(codingApi.publish).toHaveBeenCalledWith('conversation', 'reviewed-revision', 'Fix login', ''));
+    expect(await screen.findByRole('link', {name: 'coding.openReview'})).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+  it('surfaces revoked access instead of treating it as an empty workspace', async () => {
+    vi.mocked(codingApi.workspace).mockRejectedValue(new ApiError(403, 'Repository access revoked'));
+    render(<CodingWorkspacePanel conversationId="conversation" agentSlug="coder" ensureConversation={vi.fn()} busy={false} activityVersion={0} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Repository access revoked');
+  });
+  it('keeps local edits when closing and does not offer remote publication', async () => {
+    const user = userEvent.setup();
+    vi.mocked(codingApi.workspace).mockResolvedValue({...workspace, execution_kind: 'local'});
+    vi.mocked(codingApi.close).mockResolvedValue(undefined);
+    render(<CodingWorkspacePanel conversationId="conversation" agentSlug="coder" ensureConversation={vi.fn()} busy={false} activityVersion={0} />);
+    await user.click(await screen.findByRole('button', {name: 'coding.review'}));
+    expect(await screen.findByText('coding.localReviewHint')).toBeInTheDocument();
+    expect(screen.queryByRole('button', {name: 'coding.publish'})).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', {name: 'coding.close'}));
+    expect(screen.getByText('coding.localCloseHint')).toBeInTheDocument();
+    expect(codingApi.close).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', {name: 'coding.localConfirmClose'}));
+    await waitFor(() => expect(codingApi.close).toHaveBeenCalledWith('conversation'));
+  });
+});
+
+
+it('shows preparation as status and ignores an older failed refresh after ready metadata arrives', async () => {
+  const pending: { resolve: (value: CodingWorkspace) => void; reject: (reason: Error) => void }[] = [];
+  vi.mocked(codingApi.workspace).mockImplementation(() => new Promise((resolve, reject) => pending.push({resolve, reject})));
+  const props = { conversationId: 'conversation', agentSlug: 'coder', ensureConversation: vi.fn(), busy: false, activityVersion: 0 };
+  const { rerender } = render(<CodingWorkspacePanel {...props} />);
+  await waitFor(() => expect(pending.length).toBeGreaterThan(0));
+  await act(async () => pending.at(-1)!.resolve({...workspace, status: 'provisioning'}));
+  expect(screen.getByRole('status')).toHaveTextContent('coding.preparing');
+  expect(screen.getByRole('button', {name: 'coding.review'})).toBeDisabled();
+  rerender(<CodingWorkspacePanel {...props} activityVersion={1} />);
+  await act(async () => pending.at(-1)!.resolve(workspace));
+  expect(screen.getByRole('button', {name: 'coding.review'})).toBeEnabled();
+  await act(async () => pending[0].reject(new ApiError(409, 'Workspace is provisioning.')));
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.queryByText('coding.preparing')).not.toBeInTheDocument();
+});
+
+it('offers an explicit retry for failed setup in the same conversation', async () => {
+  const user = userEvent.setup();
+  vi.mocked(codingApi.workspace).mockResolvedValue({...workspace, status: 'failed', personal_repository_id: 'local-repo'});
+  render(<CodingWorkspacePanel conversationId="conversation" agentSlug="coder" ensureConversation={vi.fn()} busy={false} activityVersion={0} />);
+  await user.click(await screen.findByRole('button', {name: 'coding.retrySetup'}));
+  await waitFor(() => expect(codingApi.start).toHaveBeenCalledWith('conversation', 'coder', 'local-repo', 'personal'));
+});

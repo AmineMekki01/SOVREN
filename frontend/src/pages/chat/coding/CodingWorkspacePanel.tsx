@@ -1,0 +1,120 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Code2, GitBranch, RefreshCw } from 'lucide-react';
+import { getToken } from "@/lib/api-client";
+import { ApiError } from '@/lib/api-client';
+import Button from '@/components/ui/Button';
+import Modal from '@/components/ui/Modal';
+import Input from '@/components/ui/Input';
+import Textarea from '@/components/ui/Textarea';
+import { codingApi, type CodingRepository, type CodingReview, type CodingWorkspace } from './api';
+
+export default function CodingWorkspacePanel({ conversationId, agentSlug, ensureConversation, busy, activityVersion, preferredRepository }: {
+  conversationId: string | null; agentSlug: string; ensureConversation: () => Promise<string>; busy: boolean; activityVersion: number; preferredRepository?: string | null;
+}) {
+  const { t } = useTranslation();
+  const [repositories, setRepositories] = useState<CodingRepository[]>([]);
+  const [connector, setConnector] = useState('');
+  const [workspace, setWorkspace] = useState<CodingWorkspace | null>(null);
+  const [review, setReview] = useState<CodingReview | null>(null);
+  const [error, setError] = useState('');
+  const [working, setWorking] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const loadVersion = useRef(0);
+  const load = useCallback(async () => {
+    const version = ++loadVersion.current;
+    if (!conversationId) { setWorkspace(null); return; }
+    try {
+      const row = await codingApi.workspace(conversationId);
+      if (version !== loadVersion.current) return;
+      setWorkspace(row.status === 'closed' ? null : row); setError('');
+    } catch (e) {
+      if (version !== loadVersion.current) return;
+      if (e instanceof ApiError && e.status === 404) { setWorkspace(null); setError(''); }
+      else setError((e as Error).message);
+    }
+  }, [conversationId]);
+  useEffect(() => {
+    let active = true;
+    codingApi.repositories().then(rows => {
+      if (!active) return;
+      const available = rows.filter(r => r.agent_slug === agentSlug);
+      setRepositories(available); setConnector(current => available.some(r => r.id === current) ? current : available.find(r => r.id === preferredRepository)?.id || available[0]?.id || '');
+    }).catch(e => { if (active) setError(e.message); });
+    return () => { active = false; };
+  }, [agentSlug, preferredRepository]);
+  useEffect(() => { setReview(null); setWorkspace(null); setError(''); void load(); return () => { loadVersion.current++; }; }, [load]);
+  useEffect(() => { if (!busy) void load(); }, [busy, activityVersion, load]);
+  useEffect(() => {
+    if (workspace?.status !== 'provisioning' || working) return;
+    const timer = window.setInterval(() => { void load(); }, 2000);
+    return () => window.clearInterval(timer);
+  }, [workspace?.status, working, load]);
+  async function act(action: () => Promise<void>) {
+    setWorking(true); setError('');
+    try { await action(); } catch (e) { setError((e as Error).message); } finally { setWorking(false); }
+  }
+  return <section aria-label={t('coding.workspace')} className="shrink-0 border-b border-line bg-card px-3 py-2 sm:px-5">
+    <div className="flex flex-wrap items-center gap-2 text-xs">
+      <Code2 aria-hidden="true" className="h-4 w-4 shrink-0 text-brand" />
+      {workspace ? <>
+        <span className="min-w-0 flex-1 break-words font-medium">{workspace.repository}</span>
+        <span className="flex min-w-0 items-center gap-1 break-all text-secondary"><GitBranch aria-hidden="true" className="h-3 w-3 shrink-0" />{workspace.working_branch}</span>
+        {workspace.status === 'failed' && <Button size="sm" disabled={working || busy} onClick={() => act(async () => {
+          const repositoryId = workspace.personal_repository_id || workspace.connector_id;
+          if (!repositoryId) throw new Error(t('coding.noRepositories'));
+          await codingApi.start(conversationId!, agentSlug, repositoryId, workspace.personal_repository_id ? 'personal' : 'organization');
+          await load();
+        })}>{working ? t('coding.preparing') : t('coding.retrySetup')}</Button>}
+        <Button size="sm" variant="secondary" disabled={working || busy || workspace.status !== 'ready'} onClick={() => act(async () => { const result = await codingApi.review(conversationId!); if (result.error) throw new Error(result.error); setReview(result); setOpen(true); await load(); })}>{t('coding.review')}</Button>
+      </> : <>
+        <label className="sr-only" htmlFor="coding-repository">{t('coding.repository')}</label>
+        <select id="coding-repository" className="min-w-0 max-w-full flex-1 rounded-lg border border-line bg-canvas p-2 text-primary" value={connector} onChange={e => setConnector(e.target.value)}>
+          {!repositories.length && <option value="">{t('coding.noRepositories')}</option>}
+          {repositories.map(r => <option key={r.id} value={r.id}>{r.name} · {r.default_branch}</option>)}
+        </select>
+        <Button size="sm" disabled={!connector || working || busy} onClick={() => act(async () => { const id = await ensureConversation(); const row = repositories.find(r => r.id === connector); if (row?.connection_type === 'personal' || row?.connection_type === 'local') await codingApi.start(id, agentSlug, connector, row.connection_type); else await codingApi.start(id, agentSlug, connector); const ready = await codingApi.workspace(id); loadVersion.current++; setWorkspace(ready); setError(''); })}>{working ? t('coding.preparing') : t('coding.start')}</Button>
+      </>}
+    </div>
+    <p className="mt-1 text-xs text-secondary">{workspace ? t(workspace.execution_kind === 'local' ? 'coding.localEnvironment' : 'coding.environment') : t(repositories.find(r => r.id === connector)?.connection_type === 'local' ? 'coding.localSetupHint' : 'coding.setupHint')}</p>
+    {workspace?.execution_kind === 'local' && <button type="button" disabled={working || busy} className="mt-1 text-xs text-secondary underline disabled:opacity-50" onClick={() => act(async () => { const bridge = window.electronAPI?.localCoding; const token = getToken(); if (!bridge?.clearCommandRules || !token) throw new Error(t('coding.localRestartRequired')); await bridge.clearCommandRules({token, workspace_id: workspace.id}); })}>{t('coding.resetCommandRules')}</button>}
+    {workspace?.status === 'provisioning' && <p role="status" aria-live="polite" className="mt-1 text-xs text-secondary">{t('coding.preparing')}</p>}
+    {workspace?.status === 'failed' && <p role="alert" className="mt-1 text-sm text-danger">{workspace.operations.find(op => op.operation === 'initialize' && op.result.error)?.result.error || t('coding.workspaceFailed')}</p>}
+    {error && <p role="alert" className="mt-2 break-words text-sm text-danger">{error}</p>}
+    <Modal open={open} onClose={() => { setOpen(false); setPublishing(false); setClosing(false); }} title={t('coding.review')} className="max-w-4xl">
+      <div className="space-y-4 p-4">
+        <p className="break-all text-xs text-secondary">{workspace?.repository} · {workspace?.base_branch} · {workspace?.base_commit.slice(0, 12)}</p>
+        <h3 className="font-medium">{t('coding.changes', { count: review?.files.length || 0 })}</h3>
+        <ul className="max-h-32 overflow-y-auto text-sm">{review?.files.map(f => <li key={f.path} className="break-all">{f.status} · {f.path}{f.binary ? ' (binary)' : ''}</li>)}</ul>
+        <pre tabIndex={0} aria-label={t('coding.diff')} className="max-h-80 overflow-auto rounded-lg border border-line bg-canvas p-3 text-xs">{review?.diff || t('coding.noChanges')}</pre>
+        {review?.truncated && <p role="status" className="text-sm text-warning">{t('coding.truncated')}</p>}
+        <h3 className="font-medium">{t('coding.commands')}</h3>
+        <div className="max-h-64 space-y-2 overflow-y-auto">{workspace?.operations.filter(op => op.operation === 'command').map(op => <details key={op.id} className="rounded-lg border border-line p-2 text-xs">
+          <summary className="cursor-pointer break-words">{op.detail} · {op.status}{op.result.exit_code !== undefined ? ` · exit ${op.result.exit_code}` : ''}</summary>
+          <pre tabIndex={0} className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words">{op.result.error || op.result.stdout || t('coding.noOutput')}</pre>
+          {op.result.output_truncated && <p>{t('coding.truncated')}</p>}
+        </details>)}</div>
+        {workspace?.review_url && <a href={workspace.review_url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" className="text-sm text-brand underline">{t('coding.openReview')}</a>}
+        {publishing ? <form onSubmit={e => { e.preventDefault(); void act(async () => { const result = await codingApi.publish(conversationId!, review!.revision, title, description); setWorkspace(w => w ? {...w, review_url: result.url} : w); setPublishing(false); }); }} className="space-y-3 rounded-lg border border-line p-3">
+          <p className="text-sm">{t('coding.publishHint', { branch: workspace?.working_branch })}</p>
+          <label className="block text-sm">{t('coding.title')}<Input value={title} maxLength={200} onChange={e => setTitle(e.target.value)} required /></label>
+          <label className="block text-sm">{t('coding.description')}<Textarea value={description} maxLength={12000} onChange={e => setDescription(e.target.value)} /></label>
+          <Button type="submit" disabled={working || !title.trim()}>{t('coding.confirmPublish')}</Button>
+          <Button type="button" variant="ghost" onClick={() => setPublishing(false)}>{t('coding.cancel')}</Button>
+        </form> : <div className="flex flex-wrap gap-2">
+          {workspace?.execution_kind !== 'local' && <Button disabled={working || !review?.files.length || !!workspace?.review_url} onClick={() => { setPublishing(true); setTitle(''); }}>{t('coding.publish')}</Button>}
+          <Button variant="secondary" disabled={working} onClick={() => act(async () => { setReview(await codingApi.review(conversationId!)); await load(); })}><RefreshCw aria-hidden="true" className="mr-1 h-3 w-3" />{t('coding.refresh')}</Button>
+          <Button variant="ghost" disabled={working} onClick={() => setClosing(true)}>{t('coding.close')}</Button>
+        </div>}
+        {workspace?.execution_kind === 'local' && <p className="text-xs text-secondary">{t('coding.localReviewHint')}</p>}
+        {closing && <div role="group" aria-label={t('coding.close')} className="space-y-2 rounded-lg border border-danger p-3 text-sm"><p>{t(workspace?.execution_kind === 'local' ? 'coding.localCloseHint' : 'coding.closeHint')}</p><Button disabled={working} onClick={() => act(async () => { await codingApi.close(conversationId!); setWorkspace(null); setReview(null); setClosing(false); setOpen(false); })}>{t(workspace?.execution_kind === 'local' ? 'coding.localConfirmClose' : 'coding.confirmClose')}</Button><Button variant="ghost" onClick={() => setClosing(false)}>{t('coding.cancel')}</Button></div>}
+        <p role="status" aria-live="polite" className="text-xs text-secondary">{working ? t('coding.working') : ''}</p>
+        {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+      </div>
+    </Modal>
+  </section>;
+}

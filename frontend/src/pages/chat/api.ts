@@ -152,6 +152,7 @@ export interface Message {
   content: string;
   agent_id: string | null;
   agent_type?: string | null;
+  tool_calls_log?: { activity?: import("./hooks/useChatStream").StepPayload }[] | null;
   citations: unknown[] | null;
   chart_data?: Record<string, unknown> | null;
   workflow_runs?: WorkflowRunTrace[] | null;

@@ -1,3 +1,4 @@
+import ProjectCodingCard from "../coding/ProjectCodingCard";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -619,6 +620,7 @@ export default function ProjectWorkspace({
             aria-label={t("projects.resources")}
             className="min-w-0 space-y-5 xl:col-start-2 xl:row-start-1 xl:row-span-2"
           >
+            <ProjectCodingCard key={project.id} projectId={project.id} />
             <section className="min-w-0 rounded-xl border border-line bg-card">
               <PanelHeading
                 action={

@@ -19,6 +19,60 @@ from app.domains.agents.runtime.catalogue import CATALOGUE, FRONTIER, cheapest_m
 logger = logging.getLogger(__name__)
 
 
+class _ResponsesCompatibleChatLiteLLM(ChatLiteLLM):
+    """Keep public commentary and tool calls in the same assistant turn.
+
+    LiteLLM's Responses bridge emits output messages as choices, then appends
+    one more choice containing function calls. These are parts of ONE response,
+    not alternate candidates. BaseChatModel.ainvoke selects generation zero,
+    silently dropping the later calls unless they are combined here.
+    """
+
+    def _create_chat_result(self, response):
+        result = super()._create_chat_result(response)
+        generations = result.generations
+        # Our catalogue OpenAI models use the Responses bridge with n=1.
+        # Leave genuine multi-candidate and non-OpenAI results untouched.
+        if (not str(self.model).startswith("openai/") or self.model_kwargs.get("n", 1) != 1
+                or len(generations) < 2):
+            return result
+        from langchain_core.messages import AIMessage
+        from langchain_core.outputs import ChatGeneration
+        if not all(isinstance(gen.message, AIMessage) for gen in generations):
+            return result
+        tool_generations = [gen for gen in generations if gen.message.tool_calls or gen.message.invalid_tool_calls]
+        if len(tool_generations) != 1 or tool_generations[0] is not generations[-1]:
+            return result
+        if any(gen.message.tool_calls or gen.message.invalid_tool_calls
+               or (gen.generation_info or {}).get("finish_reason") != "stop" for gen in generations[:-1]):
+            return result
+        parts = []
+        additional = {}
+        reasoning_items = []
+        for gen in generations:
+            content = gen.message.content
+            if isinstance(content, str):
+                if content:
+                    parts.append(content)
+            else:
+                parts.extend(content)
+            additional.update(gen.message.additional_kwargs)
+            reasoning_items.extend(gen.message.additional_kwargs.get("reasoning_items") or [])
+        if reasoning_items:
+            additional["reasoning_items"] = reasoning_items
+        tool_message = tool_generations[0].message
+        # Usage belongs to the response once; never sum identical usage from
+        # the bridge's synthetic choices. Reasoning remains metadata.
+        merged = tool_message.model_copy(update={
+            "content": "\n\n".join(parts) if all(isinstance(part, str) for part in parts) else parts,
+            "additional_kwargs": additional,
+        })
+        logger.info("Combined Responses commentary and tool calls: parts=%d calls=%d", len(generations), len(merged.tool_calls))
+        return result.model_copy(update={"generations": [ChatGeneration(
+            message=merged, generation_info={**(tool_generations[0].generation_info or {}), "finish_reason": "tool_calls"},
+        )]})
+
+
 class _CustomerChatLiteLLM(ChatLiteLLM):
     """Keep the secured client out of serializable model parameters and traces."""
 
@@ -346,7 +400,7 @@ def get_chat_model(
     elif reasoning_engaged:
         effective_temperature = 1
 
-    raw = ChatLiteLLM(
+    raw = _ResponsesCompatibleChatLiteLLM(
         model=entry.litellm_model,
         temperature=effective_temperature,
         api_key=getattr(settings, entry.api_key_setting, "") or None,

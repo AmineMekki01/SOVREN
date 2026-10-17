@@ -36,7 +36,7 @@ class Connector(Base):
     slug: Mapped[str] = mapped_column(String(50), nullable=False)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     connector_type: Mapped[str] = mapped_column(
-        Enum("notion", "s3", "jira", "gdrive", "slack", "snowflake", "smtp", "mcp", name="connector_type"),
+        Enum("notion", "s3", "jira", "gdrive", "slack", "snowflake", "smtp", "mcp", "git", name="connector_type"),
         nullable=False,
     )
     secret_id: Mapped[uuid.UUID | None] = mapped_column(

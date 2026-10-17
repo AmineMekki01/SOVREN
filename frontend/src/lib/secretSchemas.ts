@@ -5,7 +5,7 @@ export interface SecretField {
   required: boolean;
 }
 
-export const SECRET_TYPES = ["jira", "s3", "notion", "gdrive", "slack", "snowflake", "smtp", "mcp", "custom"] as const;
+export const SECRET_TYPES = ["jira", "s3", "notion", "gdrive", "slack", "snowflake", "smtp", "mcp", "git", "custom"] as const;
 export type SecretType = (typeof SECRET_TYPES)[number];
 
 export const SECRET_TYPE_LABELS: Record<SecretType, string> = {
@@ -17,10 +17,12 @@ export const SECRET_TYPE_LABELS: Record<SecretType, string> = {
   snowflake: "Snowflake",
   smtp: "SMTP Email",
   mcp: "MCP Server",
+  git: "Git repository",
   custom: "Custom",
 };
 
 export const SECRET_TYPE_SCHEMAS: Partial<Record<SecretType, SecretField[]>> = {
+  git: [{ key: "token", label: "Git access token (optional for public repositories)", sensitive: true, required: false }],
   jira: [
     { key: "base_url", label: "Base URL", sensitive: false, required: true },
     { key: "email", label: "Account Email", sensitive: false, required: true },
