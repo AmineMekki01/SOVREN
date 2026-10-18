@@ -328,6 +328,22 @@ test("denied or cancelled commands never execute", async t => {
   await assert.rejects(fs.access(path.join(root, "should-not-exist")));
 });
 
+test('cancellation during final directory validation cannot start a process', async t => {
+  const {root} = await fixture(t);
+  const cancel = new AbortController(), original = fs.lstat;
+  let rootChecks = 0;
+  fs.lstat = async (target, ...args) => {
+    const stat = await original(target, ...args);
+    if (target === root && ++rootChecks === 2) cancel.abort();
+    return stat;
+  };
+  try {
+    const result = await runCommand(root, {operation: 'command', command: 'touch cancelled-marker'}, async () => true, cancel.signal);
+    assert.equal(result.exit_code, 130);
+    await assert.rejects(fs.access(path.join(root, 'cancelled-marker')));
+  } finally { fs.lstat = original; }
+});
+
 test("bounds command output and terminates timed-out process groups", async t => {
   const {root} = await fixture(t);
   const output = await runCommand(root, {operation: "command", command: "node -e \"process.stdout.write('x'.repeat(150000))\""}, async () => true);
@@ -339,11 +355,11 @@ test("bounds command output and terminates timed-out process groups", async t =>
   assert.match(timeout.error, /stopped or timed out/);
 });
 
-test("requires the selected Git root and detects replaced roots", async t => {
+test("a selected subfolder stays in folder mode without inheriting parent Git access, and replaced roots are rejected", async t => {
   const {root, temporary, files} = await fixture(t);
   const subfolder = path.join(root, "sub");
   await fs.mkdir(subfolder);
-  await assert.rejects(repositoryMetadata(subfolder), /root folder/);
+  assert.deepEqual(await repositoryMetadata(subfolder), {name: 'sub', git_status: 'none', branch: '', commit: ''});
   await fs.rename(root, path.join(temporary, "previous"));
   await fs.symlink(path.join(temporary, "previous"), root);
   await assert.rejects(files.operate({operation: "read", path: "calc.cjs"}, async () => true), /folder changed/);

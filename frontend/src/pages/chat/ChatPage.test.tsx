@@ -831,7 +831,10 @@ describe("ChatPage", () => {
     vi.mocked(api.getConversation).mockResolvedValue({
       ...makeConversation(), messages: [{
         id: "coding-answer", role: "assistant", content: "The focused check failed.", agent_id: "chat", agent_type: "coding", has_trace: false, citations: null, attachments: [], created_at: "2026-01-01",
-        tool_calls_log: [{activity: {step: "coding_activity", id: "check", operation: "command", command: "pytest tests/messages.py", status: "failed", exit_code: 1, output: "1 failed"}}],
+        tool_calls_log: [
+          {activity: {step: "coding_activity", id: "check", operation: "command", command: "pytest tests/messages.py", status: "failed", exit_code: 1, output: "1 failed"}},
+          {activity: {step: 'coding_plan', id: 'coding-plan', tasks: [{ id: 'messages', title: 'Fix message validation', requirement: 'Reject unsupported roles', acceptance: 'Production validator rejects malformed messages.', kind: 'change', verification: 'command', status: 'blocked', paths: ['messages.ts'], evidence_call_ids: ['edit'], verification_call_ids: [], note: 'Regression check still fails.' }]}},
+        ],
       }],
     } as ConversationDetail);
     renderAt("/conv-1");
@@ -839,6 +842,8 @@ describe("ChatPage", () => {
     expect(screen.getByText("pytest tests/messages.py", {selector: "code"})).toBeInTheDocument();
     expect(screen.getByLabelText("coding.activityOutput")).toHaveTextContent("1 failed");
     expect(screen.getByText("coding.activityStatus.failed")).toBeInTheDocument();
+    expect(screen.getByText('Fix message validation')).toBeInTheDocument();
+    expect(screen.getByText('coding.plan.status.blocked')).toBeInTheDocument();
     expect(screen.queryByText("chat.messages.thoughtFor")).not.toBeInTheDocument();
   });
 
@@ -859,6 +864,27 @@ describe("ChatPage", () => {
     expect(container.querySelectorAll("summary")).toHaveLength(1);
     expect(screen.getByText("coding.activityStatus.completed")).toBeInTheDocument();
     expect(screen.queryByText("coding.activityStatus.running")).not.toBeInTheDocument();
+  });
+
+  it('updates the live task plan in place instead of duplicating checklists', async () => {
+    const user = userEvent.setup();
+    const task = { id: 'validation', title: 'Validate message roles', requirement: 'Reject unsupported roles', acceptance: 'Exercise the production validator.', kind: 'change' as const, verification: 'command' as const, paths: ['validator.ts'], evidence_call_ids: ['edit'], verification_call_ids: ['check'], note: '' };
+    const send = vi.fn().mockImplementation(async (_id, _content, _agent, _forced, _mode, callbacks: StreamCallbacks) => {
+      callbacks.onAgent?.('coding-agent');
+      callbacks.onStep?.({ step: 'coding_plan', id: 'coding-plan', tasks: [{ ...task, status: 'in_progress' }] });
+      callbacks.onStep?.({ step: 'coding_plan', id: 'coding-plan', tasks: [{ ...task, status: 'completed' }] });
+      callbacks.onToken('Validation is implemented and checked.');
+      callbacks.onDone?.({ message_id: 'saved', title: 'Validation' });
+    });
+    vi.mocked(useChatStream).mockReturnValue({ send, stop: vi.fn(), streaming: false, regenerate: vi.fn(), editMessage: vi.fn(), answerPendingQuestion: vi.fn() });
+    vi.mocked(api.createConversation).mockResolvedValue(makeConversation());
+    renderAt('/');
+    await user.type(await screen.findByPlaceholderText('chat.composer.messagePlaceholder'), 'Fix role validation');
+    await user.click(screen.getByRole('button', { name: 'chat.composer.sendMessage' }));
+    await screen.findByText('Validation is implemented and checked.');
+    expect(screen.getAllByText('Validate message roles')).toHaveLength(1);
+    expect(screen.getByText('coding.plan.status.completed')).toBeInTheDocument();
+    expect(screen.queryByText('coding.plan.status.in_progress')).not.toBeInTheDocument();
   });
 
   it("only shows the test-draft toggle for admins", async () => {

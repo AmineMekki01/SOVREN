@@ -30,6 +30,9 @@ test("compiled startup registers all local IPC handlers before opening a window"
   let userId = "owner";
   let job;
   let activeWorkspaceIds = [];
+  let statusFailure = 0;
+  let completionFailure = 0;
+  const monitorCallbacks = [];
   for (const args of [["init", "-b", "main"], ["add", "."], ["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "core.hooksPath=/dev/null", "commit", "-m", "fixture"]]) await exec("git", ["-C", checkout, ...args]);
   const handlers = new Map(), order = [], windows = [];
   const app = new EventEmitter();
@@ -86,13 +89,19 @@ test("compiled startup registers all local IPC handlers before opening a window"
     console, URL, Buffer, TextDecoder, TextEncoder, AbortController, AbortSignal,
     fetch: async (url, options) => {
       requests.push({url, body: options.body ? JSON.parse(options.body) : null});
+      if (statusFailure && url.endsWith('/status')) return {ok: false, status: statusFailure};
+      if (completionFailure && url.endsWith('/complete')) return {ok: false, status: completionFailure};
       let value = {status: "running"};
       if (url.endsWith("/auth/me")) value = {id: userId};
       else if (url.endsWith("/sessions/reconcile")) value = {active_workspace_ids: activeWorkspaceIds};
       else if (url.endsWith("/claim")) value = job;
+      else if (url.endsWith('/local-repositories')) value = {id: 'folder-connection', provider: 'local', git_status: 'none', default_branch: ''};
       return {ok: true, json: async () => value};
     },
-    setTimeout, clearTimeout, setInterval, clearInterval,
+    setTimeout, clearTimeout, setInterval: (callback, delay) => {
+      monitorCallbacks.push(callback);
+      return setInterval(callback, delay);
+    }, clearInterval,
   }, {filename: file});
   await new Promise(resolve => setImmediate(resolve));
   for (const name of ["local-coding-info", "local-coding-connect", "local-coding-process", "local-coding-cancel", "local-coding-command-decision", "local-coding-clear-command-rules"]) {
@@ -204,4 +213,56 @@ test("compiled startup registers all local IPC handlers before opening a window"
     handlers.get("local-coding-info")({sender: contents, senderFrame: {...contents.mainFrame, url: "https://other.example/"}}),
     /Untrusted/,
   );
+
+  // Stub picker/consent responses; exercise compiled connection and setup
+  // without launching or automating any native UI.
+  const plain = path.join(temporary, 'ordinary-project');
+  await fs.mkdir(plain); await fs.writeFile(path.join(plain, 'notes.txt'), 'keep ordinary files');
+  electron.dialog.showOpenDialog = async () => ({canceled: false, filePaths: [plain]});
+  electron.dialog.showMessageBox = async () => ({response: 1});
+  await handlers.get('local-coding-connect')(event, {token: 'test-auth-token', project_id: '00000000-0000-4000-8000-000000000020', agent_slug: 'coder'});
+  const connection = requests.at(-1).body;
+  assert.equal(connection.git_status, 'none'); assert.equal(connection.commit, ''); assert.equal(connection.branch, '');
+  await assert.rejects(fs.access(path.join(plain, '.git')));
+  const plainWorkspace = '00000000-0000-4000-8000-000000000021';
+  activeWorkspaceIds = [workspaceId, plainWorkspace];
+  job = {workspace_id: plainWorkspace, conversation_id: 'plain-chat', grant_id: connection.grant_id, claim_token: 'plain-claim', request: {operation: 'initialize'}};
+  await handlers.get('local-coding-process')(event, {token: 'test-auth-token', operation_id: '00000000-0000-4000-8000-000000000022'});
+  assert.equal(requests.at(-1).body.result.status, 'ready');
+  assert.equal(requests.at(-1).body.result.git_status, 'none');
+  assert.equal(await fs.readFile(path.join(plain, 'notes.txt'), 'utf8'), 'keep ordinary files');
+  await assert.rejects(fs.access(path.join(plain, '.git')));
+  job = {...job, request: {operation: 'repository_v1', action: 'search', instruction_digest: '', path: 'notes.txt', query: 'keep'}};
+  await handlers.get('local-coding-process')(event, {token: 'test-auth-token', operation_id: '00000000-0000-4000-8000-000000000023'});
+  assert.equal(requests.at(-1).body.result.error_code, 'invalid_scope', JSON.stringify(requests.at(-1).body.result));
+  assert.equal(requests.at(-1).body.result.executed, false);
+  assert.equal(requests.at(-1).body.result.repository_instructions, undefined);
+  job = {...job, request: {operation: 'command', command: 'printf fixture > relay-auth-marker.txt',
+    task: 'Exercise relay interruption', reason: 'Verify a failed connection cannot execute an unapproved command'}};
+  const interrupted = handlers.get('local-coding-process')(event, {token: 'test-auth-token', operation_id: '00000000-0000-4000-8000-000000000024'});
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if ((await handlers.get('local-coding-info')(event, {token: 'test-auth-token'})).approvals?.length) break;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  statusFailure = 503;
+  monitorCallbacks.at(-1)();
+  await assert.rejects(interrupted, /HTTP 503/);
+  statusFailure = 0;
+  assert.ok(requests.at(-1).url.endsWith('/complete'));
+  assert.equal(requests.at(-1).body.result.execution_unknown, true);
+  assert.match(requests.at(-1).body.result.error, /HTTP 503/);
+  await assert.rejects(fs.access(path.join(plain, 'relay-auth-marker.txt')));
+  const deniedOperation = '00000000-0000-4000-8000-000000000025';
+  const unauthorized = handlers.get('local-coding-process')(event, {token: 'test-auth-token', operation_id: deniedOperation});
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if ((await handlers.get('local-coding-info')(event, {token: 'test-auth-token'})).approvals?.length) break;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  statusFailure = completionFailure = 401;
+  monitorCallbacks.at(-1)();
+  await assert.rejects(unauthorized, /HTTP 401/);
+  statusFailure = completionFailure = 0;
+  assert.equal(requests.filter(row => row.url.endsWith(`/${deniedOperation}/claim`)).length, 1);
+  assert.equal(requests.filter(row => row.url.endsWith(`/${deniedOperation}/complete`)).length, 2);
+  await assert.rejects(fs.access(path.join(plain, 'relay-auth-marker.txt')));
 });

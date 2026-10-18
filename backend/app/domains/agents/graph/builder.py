@@ -356,8 +356,8 @@ def _build_agent_tools(
     agent_tools.extend(snowflake_tools or [])
     agent_tools.extend(connector_tools or [])
     if ((settings_map or {}).get(spec.slug, {}).get("agent_type") or spec.agent_type) == "coding":
-        from app.domains.agents.tools.coding import finish_coding_task
-        agent_tools.append(finish_coding_task)
+        from app.domains.agents.tools.coding import finish_coding_task, update_coding_plan
+        agent_tools.extend([finish_coding_task, update_coding_plan])
     return agent_tools
 
 
@@ -447,9 +447,11 @@ def _build_standard_agent_node(
         uploads_allowed = (settings_map or {}).get(spec.slug, {}).get("allow_uploads", True)
         file_tools_enabled = bool(uploads_allowed and state.get("file_manifest"))
         request_tools = list(agent_tools)
-        if agent_type == "coding" and not any(tool.name == "finish_coding_task" for tool in request_tools):
-            from app.domains.agents.tools.coding import finish_coding_task
-            request_tools.append(finish_coding_task)
+        if agent_type == "coding":
+            from app.domains.agents.tools.coding import finish_coding_task, update_coding_plan
+            for builtin in (finish_coding_task, update_coding_plan):
+                if not any(tool.name == builtin.name for tool in request_tools):
+                    request_tools.append(builtin)
         results_enabled = bool(uploads_allowed and state.get("analysis_results"))
         if results_enabled:
             if not any(tool.name == "read_analysis_result" for tool in request_tools):
@@ -1792,6 +1794,18 @@ def make_tools_node(
             tool_status = "ok"
             started = time.monotonic()
             try:
+                if handler_name == "update_coding_plan":
+                    from app.domains.coding.plan import update_plan
+                    if len(tool_calls) != 1:
+                        outcome["result"] = "Update the plan alone, after pending workspace actions have completed."
+                    else:
+                        plan, issue = update_plan(state, args.get('tasks'))
+                        if issue:
+                            outcome["result"] = issue
+                        else:
+                            outcome["coding_plan"] = plan
+                            outcome["result"] = json.dumps({'plan_saved': True, 'tasks': plan['tasks']}, ensure_ascii=False)
+                    return outcome
                 if handler_name == "finish_coding_task":
                     from app.domains.agents.specialties.coding import finish_coding_run
                     if len(tool_calls) != 1:
@@ -1833,14 +1847,18 @@ def make_tools_node(
                                     outcome['result'] = json.dumps({'error': 'Workspace tool failed: ' + str(exc)[:1000],
                                                                    'execution_unknown': args.get('operation') == 'command'})
                                 data = result_object(outcome['result'])
-                                if data.get('error_code') in {'instructions_changed', 'instructions_incomplete'} and data.get('executed') is False:
+                                if data.get('error_code') in {'invalid_arguments', 'invalid_scope', 'instructions_changed', 'instructions_incomplete'} and data.get('executed') is False:
                                     outcome['coding_not_executed'] = True
+                                    if data.get('error_code') in {'invalid_arguments', 'invalid_scope'}:
+                                        outcome['coding_dispatched'] = False
                                     tool_status = 'blocked'
                                 elif 'error' in data or data.get('exit_code', 0) != 0:
                                     tool_status = 'error'
                             if args.get("operation") == "command":
                                 from app.domains.coding.evidence import command_result_reference
                                 outcome["result"] = command_result_reference(tc["id"], outcome["result"])
+                            data = result_object(outcome['result'])
+                            outcome['result'] = json.dumps({**data, 'evidence_call_id': tc['id']}, ensure_ascii=False)
                             recovery.observe(tc['id'], args, outcome['result'], dispatched=outcome['coding_dispatched'])
                     finally:
                         reset_execution_context(token)
@@ -1990,8 +2008,17 @@ def make_tools_node(
             final = recovery.incomplete_report()
         if final:
             tool_messages.append(AIMessage(content=final))
+        plan = next((outcome["coding_plan"] for outcome in outcomes if outcome.get("coding_plan")), state.get('_coding_plan'))
+        if plan:
+            from app.domains.coding.plan import plan_snapshot
+            snapshot = plan_snapshot({**state, '_coding_plan': plan, 'messages': [*state['messages'], *tool_messages]})
+            try:
+                await adispatch_custom_event('coding_plan', snapshot)
+            except Exception:
+                logger.debug('Failed to dispatch coding plan', exc_info=True)
         return {
             "messages": tool_messages,
+            **({'_coding_plan': plan} if plan else {}),
             "_coding_finished": bool(final),
             **({"response_text": final} if final else {}),
             "sources": deduped,

@@ -3,10 +3,11 @@ import re
 import uuid
 from fastapi import HTTPException
 from app.db.session import tenant_scoped_session
-from app.domains.coding.service import describe, workspace_access
+from app.domains.coding.service import describe, workspace_access, local_git_state
 from app.domains.coding.evidence import command_evidence_context, turn_evidence, verification_receipt
 from app.domains.coding.recovery import CodingRecovery
 from app.domains.coding.instructions import latest_instructions
+from app.domains.coding.plan import coverage_issue, current_request, plan_context, plan_evidence, remaining_tasks, stop_issue
 from app.models import User
 from sqlalchemy import select
 import json
@@ -17,17 +18,24 @@ class CodingSetupRequired(Exception):
 
 
 async def coding_context(state, slug):
+    """Build authorized workspace context and evidence-aware delivery guidance."""
     try:
         async with tenant_scoped_session() as db:
             user = await db.scalar(select(User).where(User.id == uuid.UUID(state['user_id'])))
             if user is None:
                 raise HTTPException(403, 'User unavailable.')
             workspace, _ = await workspace_access(db, user, uuid.UUID(state['conversation_id']), slug)
-            metadata = describe(workspace)
+            metadata = {**describe(workspace), **await local_git_state(db, workspace)}
         execution = (
             'This workspace edits a selected local checkout directly, including its existing uncommitted files. '
             'Local terminal commands require approval in chat or a matching user-saved command permission and are not sandboxed. '
             'Never retry a declined command without a new user request. The desktop must remain connected. '
+            'Git is optional for local file work. If git_status=none, this is a plain folder: explain that briefly when relevant, then continue reading, editing and testing normally. '
+            'If git_status=unborn, Git exists but there are no commits yet. Never invent a commit or branch. '
+            'If git_status=unknown, the latest Git observation failed; inspect the folder before Git operations and never reuse an old branch or commit as current. '
+            'Do not initialize Git merely because a folder was connected or the user requested coding. When the user needs version control, explain that git init creates local .git metadata only, and ask for explicit authorization before running it. '
+            'No initial commit, Git identity, remote or push is implied by permission to initialize Git. Local command approval still applies, and local remote publication is not supported by this workspace. '
+            'For explicitly authorized Git-only setup without source edits, use task_kind=inspect after a fresh review and report the actual returned Git state. Do not create source files or commits merely to satisfy completion checks. '
             if metadata.get('execution_kind') == 'local' else
             'Commands run in isolated server containers with no network or provider credentials. '
         )
@@ -35,7 +43,7 @@ async def coding_context(state, slug):
         progress = (
             'This user request is already in progress. Do not repeat your initial plan or re-announce inspection. '
             'Give a progress update only for a new finding, edit, check result, blocker or lengthy command. '
-            if evidence.actions else
+            if evidence.actions or (state.get('_coding_plan') or {}).get('request_id') == current_request(state)['id'] else
             'At the start of this user request, briefly state your approach before using tools. '
         )
         instructions = latest_instructions(state.get('messages') or [])
@@ -48,6 +56,11 @@ async def coding_context(state, slug):
                 'Scope list/search with directory path and a filename glob where useful. Follow next_cursor with the same arguments to discover later pages; truncated results are not the complete repository. '
                 'Do not claim changes or tests without actual tool evidence. ' + execution +
                 'Keep the user informed with concise public work summaries. ' + progress +
+                'For app or MVP requests, state a short acceptance checklist before editing: requested platform/stack, working user flows, data persistence, integrations, and how each will be checked. '
+                'Respect the requested platform and stack; a lookalike mockup is not an implementation in that stack. Ask only when a material platform choice is unresolved. '
+                'Visible controls, hardcoded statistics and in-memory state are not working navigation, measured metrics or persistence. Implement promised flows or label them missing/simulated. '
+                'When user reviews or external research are requested, use permitted research tools and cite actual sources; if unavailable, explain the limitation rather than inventing findings. Repository commands do not grant network permission. '
+                'Deliver a working vertical slice before adding decorative screens. Do not call a scaffold a working MVP. Report each acceptance item as implemented and checked, unverified, missing or blocked. '
                 'Include a short task description with each tool call. For commands, also supply reason: why this exact command is needed. State the effect and purpose plainly before approval. These are user-facing work summaries, never private reasoning. '
                 'For commands in a subproject, set cwd to its existing repository-relative directory (for example jarvis-ui). '
                 'Use cwd=. for the repository root. path is for file operations. Each command starts in its own cwd; prior commands do not change it. '
@@ -67,6 +80,8 @@ async def coding_context(state, slug):
                 'A successful build establishes build success, not that the specific bug is fixed. '
                 'Where appropriate, keep a focused regression test that fails before the fix and passes afterward. '
                 'If a runtime reproduction is unavailable, say so instead of overstating static evidence. '
+                'A missing test script or package manifest is not by itself a reason to skip all checks; use an available syntax/parser, focused executable check or relevant build without installing unrelated tooling. '
+                'After a relay deadline, command execution is unknown, not proof that the process ran or that installation timed out; reconcile before retrying and distinguish this from an actual process timeout. '
                 'Read files before overwriting them and use their returned SHA256. Preserve unrelated work. '
                 'For a new file, use operation=create with path and content; no prior read or hash is needed. '
                 'Create refuses to overwrite existing files. file_not_found means missing, not ignored; do not repeatedly read it or change ignore rules. '
@@ -84,7 +99,7 @@ async def coding_context(state, slug):
                 'If checks are blocked or not applicable, explain why in verification_note; never invent passing results. '
                 'For partial, blocked or needs_input outcomes, state concrete remaining work or a necessary question. '
                 'Never publish, push, merge or deploy through commands. Remote publication is a separate user review action.\n'
-                + command_evidence_context(evidence) + CodingRecovery.from_messages(state.get('messages') or []).context() + instruction_text)
+                + plan_context(state) + command_evidence_context(evidence) + CodingRecovery.from_messages(state.get('messages') or []).context() + instruction_text)
     except (HTTPException, ValueError, KeyError) as exc:
         detail = str(getattr(exc, 'detail', exc))
         raise CodingSetupRequired('Coding workspace unavailable: ' + detail + ' Use the coding workspace panel to check or retry setup before continuing.') from exc
@@ -131,11 +146,29 @@ def finish_result(state: dict, args: dict) -> tuple[str | None, str | None]:
             return None, 'No implementation change is evidenced in this turn. Continue the requested work or report it incomplete; use inspect only for explanation/review/verification without new modifications.'
         if task_kind == 'inspect' and evidence.mutated:
             return None, 'This turn modified repository files. Report it as task_kind=change and review the actual changes.'
+    plan = state.get('_coding_plan') or {}
+    planned_checks = {ref for task in plan.get('tasks', []) for ref in task.get('verification_call_ids', [])}
+    if plan.get('request_id') == current_request(state)['id']:
+        # A continuation may reuse checks explicitly retained in its plan.
+        # They still have to match this turn's fresh review; arbitrary older
+        # command IDs remain unavailable to the finish receipt.
+        history = plan_evidence(state)
+        evidence.commands.update({ref: history.commands[ref] for ref in planned_checks if ref in history.commands})
     receipt, issue = verification_receipt(evidence, args)
     if issue:
         return None, issue
+    if outcome == 'completed':
+        issue = coverage_issue(state, task_kind)
+        if issue:
+            return None, issue
+        if planned_checks and (args.get('verification_status') != 'passed' or not planned_checks.issubset(set(args.get('verification_call_ids') or []))):
+            return None, 'Full completion must report the passing verification_call_ids retained for every required task. Reuse these recorded IDs: ' + ', '.join(sorted(planned_checks))
+    else:
+        issue = stop_issue(state, outcome)
+        if issue:
+            return None, issue
     final = summary if outcome == 'completed' else '**' + outcome.replace('_', ' ').capitalize() + '.**\n\n' + summary + '\n\n' + remaining
-    return final + '\n\n' + receipt, None
+    return final + '\n\n' + receipt + (remaining_tasks(state) if outcome != 'completed' else ''), None
 
 
 async def finish_coding_run(state: dict, args: dict, agent_slug: str) -> tuple[str | None, str | None]:

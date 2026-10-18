@@ -5,6 +5,50 @@ import { expectAccessible } from '@/test/axe';
 import CodingActivity from './CodingActivity';
 
 describe('inline coding work', () => {
+  it('shows the scope of an external blocker and the actual prerequisite task', () => {
+    render(<CodingActivity streaming={false} steps={[{
+      step: 'coding_plan', id: 'coding-plan', tasks: [
+        { id: 'storage', title: 'Working storage', requirement: 'notes', acceptance: 'Persist notes.', kind: 'change', verification: 'command', status: 'completed', paths: ['storage.py'], evidence_call_ids: ['edit'], verification_call_ids: ['check'], note: '' },
+        { id: 'visual', title: 'Device walkthrough', requirement: 'notes', acceptance: 'Confirm the layout on a device.', kind: 'inspect', verification: 'manual', status: 'blocked', paths: [], evidence_call_ids: [], verification_call_ids: [], note: 'The user tests the device.', depends_on: ['storage'], blocker: 'manual_verification' },
+      ],
+    }]} />);
+    expect(screen.getByText('coding.plan.blockerType.manual_verification')).toBeInTheDocument();
+    expect(screen.getByText('coding.plan.dependsOn')).toBeInTheDocument();
+    expect(screen.getAllByText('Working storage')).toHaveLength(2);
+    expect(screen.getByText('coding.plan.status.blocked')).toBeInTheDocument();
+  });
+  it('renders a saved plan without actions, exposes criteria by keyboard, and keeps unresolved work visible', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<CodingActivity streaming={false} steps={[{
+      step: 'coding_plan', id: 'coding-plan', tasks: [
+        { id: 'storage', title: 'Persist notes', requirement: 'persistent storage', acceptance: 'Saved notes survive restart.', kind: 'change', verification: 'command', status: 'completed', paths: ['storage.py'], evidence_call_ids: ['edit-1'], verification_call_ids: ['check-1'], note: '' },
+        { id: 'search', title: 'Search notes', requirement: 'working search', acceptance: 'Find matching saved notes.', kind: 'change', verification: 'command', status: 'in_progress', paths: ['search.py'], evidence_call_ids: [], verification_call_ids: [], note: 'Search still needs a behavioral check.' },
+        { id: 'tags', title: 'Tag notes', requirement: 'tagging', acceptance: 'Filter by tag.', kind: 'change', verification: 'manual', status: 'needs_verification', paths: [], evidence_call_ids: [], verification_call_ids: [], note: '' },
+      ],
+    }]} />);
+    expect(screen.getByRole('region', { name: 'coding.plan.title' })).toBeInTheDocument();
+    expect(screen.getByText('coding.plan.status.completed')).toBeInTheDocument();
+    expect(screen.getByText('coding.plan.status.paused')).toBeInTheDocument();
+    expect(screen.getByText('coding.plan.status.needs_verification')).toBeInTheDocument();
+    const summary = screen.getByText('Persist notes').closest('summary')!;
+    summary.focus();
+    await user.keyboard('{Enter}');
+    expect(summary).toHaveFocus();
+    expect(screen.getByText('Saved notes survive restart.')).toBeInTheDocument();
+    expect(screen.getByText('edit-1, check-1')).toBeInTheDocument();
+    expect(screen.getByText('Search still needs a behavioral check.')).toBeInTheDocument();
+    await expectAccessible(container);
+  });
+  it('distinguishes empty discovery and absent instructions from missing output', () => {
+    render(<CodingActivity streaming={false} steps={[
+      {step: 'coding_activity', id: 'files', operation: 'list', status: 'completed', output: ''},
+      {step: 'coding_activity', id: 'rules', operation: 'instructions', status: 'completed',
+        output: '', instructions: [], instructions_complete: true},
+    ]} />);
+    expect(screen.getByText('coding.activityEmptyList')).toBeInTheDocument();
+    expect(screen.getByText('coding.activityNoInstructions')).toBeInTheDocument();
+    expect(screen.queryByText('coding.noOutput')).not.toBeInTheDocument();
+  });
   it('shows public progress and actual failed checks, with keyboard-accessible output', async () => {
     const user = userEvent.setup();
     const { container } = render(<CodingActivity streaming={false} steps={[

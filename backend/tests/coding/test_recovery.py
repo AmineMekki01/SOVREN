@@ -43,11 +43,11 @@ def test_identical_observations_and_range_argument_changes_do_not_manufacture_re
     read = {'operation': 'read', 'path': 'frontend/test.ts'}
     data = {'sha256': 'file-hash', 'content': '1: actual source'}
     guard.observe('read', read, data)
-    guard.observe('review', {'operation': 'review'}, REVIEW)
+    guard.observe('review', {'operation': 'review'}, {**REVIEW, 'evidence_call_id': 'review'})
     guard.observe('first', COMMAND, FAIL)
     guard.observe('second', COMMAND, FAIL)
     guard.observe('repeat-read', {**read, 'line_count': 500}, data)
-    guard.observe('repeat-review', {'operation': 'review'}, REVIEW)
+    guard.observe('repeat-review', {'operation': 'review'}, {**REVIEW, 'evidence_call_id': 'repeat-review'})
     assert guard.check(COMMAND)['error_code'] == 'repeated_failure'
     guard.observe('new-slice', {**read, 'start_line': 200}, {**data, 'content': '200: another actual source section'})
     assert guard.check(COMMAND) is None
@@ -63,11 +63,11 @@ def test_changed_code_and_new_diagnostics_allow_a_legitimate_retry():
     assert guard.check(COMMAND) is None
     guard.observe('third', COMMAND, FAIL)
     guard.observe('fourth', COMMAND, FAIL)
-    guard.observe('diagnose', {'operation': 'command', 'command': 'node --version'}, {'exit_code': 0, 'stdout': 'v22.0.0', 'verification_call_id': 'first-id'})
+    guard.observe('diagnose', {'operation': 'command', 'command': 'node --version'}, {'exit_code': 0, 'stdout': 'v22.0.0', 'verification_call_id': 'first-id', 'evidence_call_id': 'first-id'})
     assert guard.check(COMMAND) is None
     guard.observe('fifth', COMMAND, FAIL)
     guard.observe('sixth', COMMAND, FAIL)
-    guard.observe('same-diagnostic', {'operation': 'command', 'command': 'node --version'}, {'exit_code': 0, 'stdout': 'v22.0.0', 'verification_call_id': 'changed-id'})
+    guard.observe('same-diagnostic', {'operation': 'command', 'command': 'node --version'}, {'exit_code': 0, 'stdout': 'v22.0.0', 'verification_call_id': 'changed-id', 'evidence_call_id': 'changed-id'})
     assert guard.check(COMMAND)['error_code'] == 'repeated_failure'
 
 

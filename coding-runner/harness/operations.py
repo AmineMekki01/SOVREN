@@ -158,6 +158,10 @@ def operate(body):
             scope = scoped_path(body.get('path', ''))
             if action in {'read', 'create', 'patch', 'write', 'delete'}:
                 scope = str(Path(scope).parent)
+        if action in {'list', 'search', 'instructions'} and not path_for(scope).is_dir():
+            return {'error': 'Discovery path must be an existing directory without symlinks, not a file. To search one file, use its parent directory as path and its filename as glob.',
+                    'error_code': 'invalid_scope', 'executed': False, 'path': scope,
+                    'suggested_arguments': {'path': str(Path(scope).parent), 'glob': Path(scope).name}}
         instructions = repository_instructions(ROOT, scope, path_for)
         if action in {'create', 'patch', 'write', 'delete', 'command', 'command_in_directory'} and (
             not instructions['complete'] or (instructions['digest'] != body['instruction_digest'] and (instructions['files'] or body['instruction_digest']))

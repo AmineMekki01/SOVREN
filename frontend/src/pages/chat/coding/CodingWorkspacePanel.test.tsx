@@ -9,6 +9,49 @@ const repository = { id: 'repo', name: 'Portal', repository: 'team/portal', defa
 const workspace: CodingWorkspace = { id: 'ws', conversation_id: 'conversation', repository: 'team/portal', base_branch: 'main', base_commit: 'a'.repeat(40), working_branch: 'sovren/task', agent_slug: 'coder', status: 'ready', operations: [{ id: 'op', operation: 'command', detail: 'pytest -q', status: 'failed', result: {exit_code: 1, stdout: '1 failed'}, created_at: '' }] };
 beforeEach(() => { vi.clearAllMocks(); vi.mocked(codingApi.repositories).mockResolvedValue([repository]); vi.mocked(codingApi.workspace).mockResolvedValue(workspace); vi.mocked(codingApi.review).mockResolvedValue({revision: 'reviewed-revision', files: [{path: 'auth.py', status: 'modified', binary: false}], diff: '-old\n+new', truncated: false}); });
 describe('coding workspace controls', () => {
+  it.each(['none', 'unborn'] as const)('does not show a starting commit as the current commit after Git becomes %s', async git_status => {
+    vi.mocked(codingApi.workspace).mockResolvedValue({...workspace, execution_kind: 'local', git_status,
+      git_branch: git_status === 'unborn' ? 'new-branch' : '', git_commit: ''});
+    const user = userEvent.setup();
+    render(<CodingWorkspacePanel conversationId="conversation" agentSlug="coder" ensureConversation={vi.fn()} busy={false} activityVersion={0} />);
+    await user.click(await screen.findByRole('button', {name: 'coding.review'}));
+    await screen.findByRole('dialog');
+    expect(screen.queryByText(new RegExp(workspace.base_commit.slice(0, 12)))).not.toBeInTheDocument();
+    expect(screen.queryByText(/sovren\/task/)).not.toBeInTheDocument();
+  });
+  it('reports unavailable Git metadata without presenting the old branch or commit as current', async () => {
+    vi.mocked(codingApi.workspace).mockResolvedValue({...workspace, execution_kind: 'local',
+      git_status: 'unknown', git_branch: '', git_commit: '',
+      git_metadata_error: 'Git status could not be refreshed.'});
+    const user = userEvent.setup();
+    render(<CodingWorkspacePanel conversationId="conversation" agentSlug="coder" ensureConversation={vi.fn()} busy={false} activityVersion={0} />);
+    expect(await screen.findByText('coding.gitStatusUnknown')).toBeInTheDocument();
+    expect(screen.getByText('coding.gitStatusUnknownHint')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', {name: 'coding.review'}));
+    await screen.findByRole('dialog');
+    expect(screen.queryByText(new RegExp(workspace.base_commit.slice(0, 12)))).not.toBeInTheDocument();
+    expect(screen.queryByText(/sovren\/task/)).not.toBeInTheDocument();
+  });
+  it('allows reviewing a folder without Git and makes initialization optional rather than blocking coding', async () => {
+    vi.mocked(codingApi.workspace).mockResolvedValue({...workspace, execution_kind: 'local', git_status: 'none', git_branch: '', git_commit: '', base_branch: '', base_commit: '', working_branch: ''});
+    render(<CodingWorkspacePanel conversationId="conversation" agentSlug="coder" ensureConversation={vi.fn()} busy={false} activityVersion={0} />);
+    expect(await screen.findByText('coding.gitNotInitialized')).toBeInTheDocument();
+    expect(screen.getByText('coding.gitOptionalHint')).toBeInTheDocument();
+    expect(screen.getByRole('button', {name: 'coding.review'})).toBeEnabled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(codingApi.start).not.toHaveBeenCalled();
+    expect(codingApi.publish).not.toHaveBeenCalled();
+  });
+  it('updates Git status after an explicitly approved initialization without inventing a first commit', async () => {
+    vi.mocked(codingApi.workspace).mockResolvedValue({...workspace, execution_kind: 'local', git_status: 'none', base_commit: '', working_branch: ''});
+    const props = {conversationId: 'conversation', agentSlug: 'coder', ensureConversation: vi.fn(), busy: false, activityVersion: 0};
+    const {rerender} = render(<CodingWorkspacePanel {...props} />);
+    await screen.findByText('coding.gitNotInitialized');
+    vi.mocked(codingApi.workspace).mockResolvedValue({...workspace, execution_kind: 'local', git_status: 'unborn', git_branch: 'main', git_commit: '', base_commit: '', working_branch: ''});
+    rerender(<CodingWorkspacePanel {...props} activityVersion={1} />);
+    expect(await screen.findByText('main · coding.gitNoCommits')).toBeInTheDocument();
+    expect(screen.queryByText('coding.gitOptionalHint')).not.toBeInTheDocument();
+  });
   it('provisions only after a deliberate setup action', async () => {
     const user = userEvent.setup();
     const ensure = vi.fn().mockResolvedValue('conversation');

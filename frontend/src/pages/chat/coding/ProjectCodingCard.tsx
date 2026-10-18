@@ -79,7 +79,7 @@ export default function ProjectCodingCard({ projectId }: { projectId: string }) 
         <li key={`${row.agent_slug}:${row.id}`} className="rounded-lg border border-line">
           <Link className="block min-h-10 p-2 text-sm text-brand hover:bg-hover" to={`/?project=${encodeURIComponent(projectId)}&chat=1&coding=${encodeURIComponent(row.agent_slug)}&repository=${encodeURIComponent(row.id)}`}>
             <span className="block break-all">{row.repository}</span>
-            <span className="text-xs text-secondary">{row.agent_name} · {row.default_branch}</span>
+            <span className="text-xs text-secondary">{row.agent_name} · {row.default_branch || t('coding.localProjectFolder')}</span>
           </Link>
           {(row.connection_type === "personal" || row.connection_type === "local") && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-2 py-1">
             <span className="text-xs text-secondary">{t(row.connection_type === "local" ? "coding.localConnection" : "coding.privateConnection")}</span>

@@ -58,12 +58,15 @@ export default function CodingWorkspacePanel({ conversationId, agentSlug, ensure
     setWorking(true); setError('');
     try { await action(); } catch (e) { setError((e as Error).message); } finally { setWorking(false); }
   }
+  const gitLabel = workspace?.git_status === 'none' ? t('coding.gitNotInitialized')
+    : workspace?.git_status === 'unknown' ? t('coding.gitStatusUnknown') : null;
+  const gitCommit = workspace?.git_status && workspace.git_status !== 'ready' ? '' : workspace?.git_commit ?? workspace?.base_commit;
   return <section aria-label={t('coding.workspace')} className="shrink-0 border-b border-line bg-card px-3 py-2 sm:px-5">
     <div className="flex flex-wrap items-center gap-2 text-xs">
       <Code2 aria-hidden="true" className="h-4 w-4 shrink-0 text-brand" />
       {workspace ? <>
         <span className="min-w-0 flex-1 break-words font-medium">{workspace.repository}</span>
-        <span className="flex min-w-0 items-center gap-1 break-all text-secondary"><GitBranch aria-hidden="true" className="h-3 w-3 shrink-0" />{workspace.working_branch}</span>
+        <span className="flex min-w-0 items-center gap-1 break-all text-secondary"><GitBranch aria-hidden="true" className="h-3 w-3 shrink-0" />{gitLabel ?? workspace.git_branch ?? workspace.working_branch}{workspace.git_status === 'unborn' ? ` · ${t('coding.gitNoCommits')}` : ''}</span>
         {workspace.status === 'failed' && <Button size="sm" disabled={working || busy} onClick={() => act(async () => {
           const repositoryId = workspace.personal_repository_id || workspace.connector_id;
           if (!repositoryId) throw new Error(t('coding.noRepositories'));
@@ -75,19 +78,21 @@ export default function CodingWorkspacePanel({ conversationId, agentSlug, ensure
         <label className="sr-only" htmlFor="coding-repository">{t('coding.repository')}</label>
         <select id="coding-repository" className="min-w-0 max-w-full flex-1 rounded-lg border border-line bg-canvas p-2 text-primary" value={connector} onChange={e => setConnector(e.target.value)}>
           {!repositories.length && <option value="">{t('coding.noRepositories')}</option>}
-          {repositories.map(r => <option key={r.id} value={r.id}>{r.name} · {r.default_branch}</option>)}
+          {repositories.map(r => <option key={r.id} value={r.id}>{r.name} · {r.default_branch || t('coding.localProjectFolder')}</option>)}
         </select>
         <Button size="sm" disabled={!connector || working || busy} onClick={() => act(async () => { const id = await ensureConversation(); const row = repositories.find(r => r.id === connector); if (row?.connection_type === 'personal' || row?.connection_type === 'local') await codingApi.start(id, agentSlug, connector, row.connection_type); else await codingApi.start(id, agentSlug, connector); const ready = await codingApi.workspace(id); loadVersion.current++; setWorkspace(ready); setError(''); })}>{working ? t('coding.preparing') : t('coding.start')}</Button>
       </>}
     </div>
     <p className="mt-1 text-xs text-secondary">{workspace ? t(workspace.execution_kind === 'local' ? 'coding.localEnvironment' : 'coding.environment') : t(repositories.find(r => r.id === connector)?.connection_type === 'local' ? 'coding.localSetupHint' : 'coding.setupHint')}</p>
+    {workspace?.execution_kind === 'local' && workspace.git_status === 'none' && <p className="mt-1 text-xs text-secondary">{t('coding.gitOptionalHint')}</p>}
+    {workspace?.execution_kind === 'local' && workspace.git_status === 'unknown' && <p role="status" className="mt-1 text-xs text-secondary">{t('coding.gitStatusUnknownHint')}</p>}
     {workspace?.execution_kind === 'local' && <button type="button" disabled={working || busy} className="mt-1 text-xs text-secondary underline disabled:opacity-50" onClick={() => act(async () => { const bridge = window.electronAPI?.localCoding; const token = getToken(); if (!bridge?.clearCommandRules || !token) throw new Error(t('coding.localRestartRequired')); await bridge.clearCommandRules({token, workspace_id: workspace.id}); })}>{t('coding.resetCommandRules')}</button>}
     {workspace?.status === 'provisioning' && <p role="status" aria-live="polite" className="mt-1 text-xs text-secondary">{t('coding.preparing')}</p>}
     {workspace?.status === 'failed' && <p role="alert" className="mt-1 text-sm text-danger">{workspace.operations.find(op => op.operation === 'initialize' && op.result.error)?.result.error || t('coding.workspaceFailed')}</p>}
     {error && <p role="alert" className="mt-2 break-words text-sm text-danger">{error}</p>}
     <Modal open={open} onClose={() => { setOpen(false); setPublishing(false); setClosing(false); }} title={t('coding.review')} className="max-w-4xl">
       <div className="space-y-4 p-4">
-        <p className="break-all text-xs text-secondary">{workspace?.repository} · {workspace?.base_branch} · {workspace?.base_commit.slice(0, 12)}</p>
+        <p className="break-all text-xs text-secondary">{workspace?.repository} · {gitLabel ?? workspace?.git_branch ?? workspace?.base_branch}{gitCommit ? ` · ${gitCommit.slice(0, 12)}` : ''}</p>
         <h3 className="font-medium">{t('coding.changes', { count: review?.files.length || 0 })}</h3>
         <ul className="max-h-32 overflow-y-auto text-sm">{review?.files.map(f => <li key={f.path} className="break-all">{f.status} · {f.path}{f.binary ? ' (binary)' : ''}</li>)}</ul>
         <pre tabIndex={0} aria-label={t('coding.diff')} className="max-h-80 overflow-auto rounded-lg border border-line bg-canvas p-3 text-xs">{review?.diff || t('coding.noChanges')}</pre>

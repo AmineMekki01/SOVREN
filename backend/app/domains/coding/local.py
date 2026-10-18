@@ -24,6 +24,7 @@ def digest(value):
 
 
 async def dispatch(db, workspace, body):
+    """Wait for a single desktop result, preserving uncertain outcomes on interruption."""
     operation = CodingOperation(
         tenant_id=workspace.tenant_id, workspace_id=workspace.id,
         operation=body['operation'], detail=(body.get('command') or body.get('path') or body.get('query') or '')[:8000],
@@ -44,11 +45,15 @@ async def dispatch(db, workspace, body):
             if operation.status == 'pending' and time.monotonic() - began > 10:
                 raise HTTPException(503, 'The desktop is busy, offline or disconnected. Finish the current local operation and keep Sovren desktop open on the computer where you selected the folder.')
             await asyncio.sleep(0.5)
-        raise HTTPException(504, 'Local operation timed out. Inspect local files before retrying; it will not be replayed automatically.')
-    except BaseException:
+        raise HTTPException(504, 'The desktop did not report a result before the relay deadline; the execution outcome is unknown. This is not a command runtime timeout. Check desktop approvals and inspect local files before retrying; the operation will not be replayed automatically.')
+    except BaseException as exc:
         # A stopped chat or crashed desktop must not replay an edit/command.
         operation.status = 'interrupted'
-        operation.result = {'error': 'Local operation interrupted; outcome may be unknown. Inspect local changes before retrying.'}
+        operation.result = {
+            'error': exc.detail if isinstance(exc, HTTPException) and exc.status_code == 504 else
+            'Local operation interrupted; outcome may be unknown. Inspect local changes before retrying.',
+            'execution_unknown': body.get('operation') == 'command',
+        }
         await db.commit()
         raise
 

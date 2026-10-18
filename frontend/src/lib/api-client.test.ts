@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, request, setSessionExpiredHandler, setToken, streamRequest } from "./api-client";
+import { ApiError, getFreshToken, request, setSessionExpiredHandler, setToken, streamRequest } from "./api-client";
 
 function mockResponse(overrides: Partial<Response> & { jsonBody?: unknown } = {}): Response {
   const { jsonBody, ...rest } = overrides;
@@ -152,6 +152,37 @@ describe("request", () => {
   it("keeps the access token out of localStorage", async () => {
     setToken("in-memory-only");
     expect(localStorage.getItem("token")).toBeNull();
+  });
+
+  it("refreshes a token that is valid now but too short-lived for a desktop operation", async () => {
+    const jwt = (seconds: number) => `header.${btoa(JSON.stringify({exp: Date.now() / 1000 + seconds}))}.signature`;
+    setToken(jwt(35));
+    const fresh = jwt(900);
+    vi.mocked(fetch).mockResolvedValue(mockResponse({jsonBody: {access_token: fresh}}));
+    expect(await getFreshToken(420)).toBe(fresh);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(vi.mocked(fetch).mock.calls[0][0]).toBe('/api/auth/refresh');
+    expect(await getFreshToken(420)).toBe(fresh);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("does not hand an operation an old token when refresh fails", async () => {
+    setToken(`header.${btoa(JSON.stringify({exp: Date.now() / 1000 + 20}))}.signature`);
+    vi.mocked(fetch).mockRejectedValue(new Error('offline'));
+    expect(await getFreshToken(420)).toBeNull();
+  });
+
+  it("coalesces preflight refreshes instead of rotating the cookie twice", async () => {
+    setToken(`header.${btoa(JSON.stringify({exp: Date.now() / 1000 + 20}))}.signature`);
+    const fresh = `header.${btoa(JSON.stringify({exp: Date.now() / 1000 + 900}))}.signature`;
+    vi.mocked(fetch).mockResolvedValue(mockResponse({jsonBody: {access_token: fresh}}));
+    expect(await Promise.all([getFreshToken(420), getFreshToken(420)])).toEqual([fresh, fresh]);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("does not create a session when there is no signed-in token", async () => {
+    expect(await getFreshToken(420)).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("refreshes once and retries when a request 401s", async () => {

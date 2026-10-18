@@ -6,7 +6,7 @@ import re
 
 import httpx
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from app.core.config import settings
 from app.db.session import tenant_scoped_session
@@ -86,7 +86,39 @@ def describe_repository(row, agent):
         'default_branch': config['default_branch'], 'provider': config['provider'],
         'agent_slug': agent.slug, 'agent_name': agent.name,
         'connection_type': 'local' if local else 'personal' if isinstance(row, PersonalCodingRepository) else 'organization',
+        **({'git_status': config.get('git_status', 'ready')} if local else {}),
     }
+
+
+def local_git_metadata(value):
+    """Do not invent branch/commit values for folder or unborn-repo mode."""
+    status, branch, commit = value.get('git_status', 'ready'), value.get('branch'), value.get('commit')
+    if not isinstance(branch, str) or len(branch) > 200 or not isinstance(commit, str):
+        return None
+    valid = (status == 'none' and not branch and not commit
+             or status == 'unborn' and bool(branch.strip()) and not commit
+             or status == 'ready' and bool(branch.strip()) and re.fullmatch(r'[a-fA-F0-9]{40,64}', commit))
+    return {'git_status': status, 'git_branch': branch, 'git_commit': commit} if valid else None
+
+
+async def local_git_state(db, workspace):
+    """Return the latest observed Git state without reviving stale metadata."""
+    if workspace.execution_kind != 'local':
+        return {}
+    result = CodingOperation.result
+    row = (await db.execute(select(result['git_status'].as_string(), result['branch'].as_string(),
+                                   result['commit'].as_string(), result['git_metadata_error'].as_string()).where(
+        CodingOperation.workspace_id == workspace.id, CodingOperation.tenant_id == workspace.tenant_id,
+        or_(result['git_status'].as_string().is_not(None), result['git_metadata_error'].as_string().is_not(None)),
+    ).order_by(CodingOperation.created_at.desc()).limit(1))).first()
+    if row:
+        metadata = local_git_metadata(dict(zip(['git_status', 'branch', 'commit'], row[:3])))
+        if metadata and not row[3]:
+            return metadata
+        return {'git_status': 'unknown', 'git_branch': '', 'git_commit': '',
+                'git_metadata_error': 'Git status could not be refreshed. Inspect the folder before using version-control commands.'}
+    return {'git_status': 'ready' if workspace.base_commit else 'unborn' if workspace.working_branch else 'none',
+            'git_branch': workspace.working_branch, 'git_commit': workspace.base_commit}
 
 
 async def owned_conversation(db, user, conversation_id):
@@ -131,7 +163,7 @@ async def create_workspace(db, user, conversation_id, agent_slug, connector_id=N
         if existing.connector_id != connector_id or existing.personal_repository_id != personal_repository_id or existing.agent_slug != agent_slug:
             raise HTTPException(409, 'This session already has a workspace. Create a new session for another repository.')
         if existing.status == 'ready':
-            return describe(existing)
+            return {**describe(existing), **await local_git_state(db, existing)}
         if existing.status != 'failed':
             raise HTTPException(409, 'This workspace is closed or still preparing. Start a new coding conversation.')
         # Explicit setup retry. Initialization cannot contain model edits, and
@@ -166,8 +198,7 @@ async def create_workspace(db, user, conversation_id, agent_slug, connector_id=N
             result = await dispatch(db, workspace, {'operation': 'initialize'})
             if result.get('error'):
                 raise HTTPException(422, result['error'])
-            if (not isinstance(result.get('commit'), str) or not re.fullmatch(r'[a-fA-F0-9]{40,64}', result['commit'])
-                    or not isinstance(result.get('branch'), str) or not 1 <= len(result['branch']) <= 200):
+            if not local_git_metadata(result):
                 raise HTTPException(422, 'The desktop did not return verified repository metadata.')
             workspace.base_commit = result['commit']
             workspace.base_branch = workspace.working_branch = result['branch']
@@ -179,7 +210,7 @@ async def create_workspace(db, user, conversation_id, agent_slug, connector_id=N
         await db.commit()
         raise
     await db.commit()
-    return describe(workspace)
+    return {**describe(workspace), **await local_git_state(db, workspace)}
 
 
 async def operate(user_id, tenant_id, conversation_id, agent_slug, body):

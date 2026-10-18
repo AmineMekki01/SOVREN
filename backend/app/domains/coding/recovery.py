@@ -173,7 +173,7 @@ class CodingRecovery:
         elif operation in {'review', 'list', 'search', 'tooling', 'command'}:
             # Exclude host IDs and timing: new references are not new findings.
             resource = (operation, key)
-            value = _digest({name: item for name, item in result.items() if name not in {'verification_call_id', 'duration_ms', 'approval_source'}})
+            value = _digest({name: item for name, item in result.items() if name not in {'verification_call_id', 'evidence_call_id', 'duration_ms', 'approval_source'}})
         else:
             return
         if self.observations.get(resource) != value:

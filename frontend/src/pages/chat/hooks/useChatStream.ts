@@ -34,6 +34,24 @@ export interface StepPayload {
   total_lines?: number;
   files?: { path: string; status: string }[];
   truncated?: boolean;
+  tasks?: CodingPlanTask[];
+}
+
+export interface CodingPlanTask {
+  id: string;
+  title: string;
+  requirement: string;
+  acceptance: string;
+  kind: 'change' | 'inspect';
+  verification: 'command' | 'inspection' | 'manual';
+  status: 'pending' | 'in_progress' | 'completed' | 'blocked' | 'needs_verification';
+  paths: string[];
+  evidence_call_ids: string[];
+  verification_call_ids: string[];
+  note: string;
+  depends_on?: string[];
+  blocker?: '' | 'manual_verification' | 'approval' | 'environment' | 'user_input';
+  blocker_call_ids?: string[];
 }
 
 export interface StreamCallbacks {

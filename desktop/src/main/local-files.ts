@@ -75,13 +75,30 @@ export async function git(root: string, args: string[]) {
   return result.stdout;
 }
 
+/** Read selected-root Git state without initialization or parent-repository discovery. */
 export async function repositoryMetadata(root: string) {
-  const top = (await git(root, ["rev-parse", "--show-toplevel"])).trim();
-  if (await fs.realpath(top) !== await fs.realpath(root)) throw new Error("Choose the root folder of the Git repository.");
-  const commit = (await git(root, ["rev-parse", "HEAD"])).trim();
-  if (!/^[a-f\d]{40,64}$/i.test(commit)) throw new Error("The repository needs an initial commit.");
-  const branch = (await git(root, ["rev-parse", "--abbrev-ref", "HEAD"])).trim();
-  return {name: path.basename(root), branch, commit};
+  if (await fs.realpath(root) !== root || !(await fs.lstat(root)).isDirectory()) throw new Error('Project folder changed. Choose the folder again.');
+  // Do not discover or grant an enclosing repository when the user selected
+  // an ordinary subfolder. The selected folder remains the access boundary.
+  try { await fs.lstat(path.join(root, '.git')); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error('Cannot inspect this folder’s Git metadata. Check its permissions.');
+    return {name: path.basename(root), git_status: 'none' as const, branch: '', commit: ''};
+  }
+  try {
+    const top = (await git(root, ['rev-parse', '--show-toplevel'])).trim();
+    if (await fs.realpath(top) !== root) throw new Error('Git metadata points to another project folder.');
+    let commit = '', branch = '';
+    try { commit = (await git(root, ['rev-parse', '--verify', '--quiet', 'HEAD'])).trim(); }
+    catch (error) { if ((error as {code?: number}).code !== 1) throw error; }
+    if (commit && !/^[a-f\d]{40,64}$/i.test(commit)) throw new Error('Invalid Git revision.');
+    try { branch = (await git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'])).trim(); }
+    catch (error) { if ((error as {code?: number}).code !== 1 || !commit) throw error; branch = 'HEAD'; }
+    if (!branch || branch.length > 200) throw new Error('Invalid Git branch.');
+    return {name: path.basename(root), git_status: commit ? 'ready' as const : 'unborn' as const, branch, commit};
+  } catch {
+    throw new Error('This folder contains Git metadata that could not be read. Check its permissions or repair the repository, then reconnect. Existing files have not been changed.');
+  }
 }
 
 export class LocalFiles {
@@ -119,7 +136,18 @@ export class LocalFiles {
   }
 
   async names() {
-    const names = (await git(this.root, ["ls-files", "--cached", "--others", "--exclude-standard", "-z"])).split("\0").filter(allowedName);
+    const metadata = await repositoryMetadata(this.root);
+    let location: string[] = [];
+    if (metadata.git_status === 'none') {
+      // Reuse Git's ignore semantics without creating .git in the selected
+      // folder. This private, empty index tracks nothing and makes no commits.
+      const visibility = path.join(path.dirname(this.baselineFile), 'visibility.git');
+      await fs.mkdir(path.dirname(visibility), {recursive: true, mode: 0o700});
+      try { await fs.access(path.join(visibility, 'HEAD')); }
+      catch { await git(this.root, ['init', '--bare', '--template=', visibility]); }
+      location = ['--git-dir=' + visibility, '--work-tree=' + this.root];
+    }
+    const names = (await git(this.root, [...location, "ls-files", "--cached", "--others", "--exclude-standard", "-z"])).split("\0").filter(allowedName);
     if (names.length > 10_000) throw new Error("Repository exceeds the 10,000-file local workspace limit.");
     return [...new Set(names)].sort();
   }
@@ -182,6 +210,12 @@ export class LocalFiles {
   }
 
   async operate(body: Operation, approve: ApproveCommand, signal?: AbortSignal): Promise<Record<string, unknown>> {
+    const result = await this.perform(body, approve, signal);
+    try { return {...result, ...await repositoryMetadata(this.root)}; }
+    catch { return {...result, git_metadata_error: 'Git status could not be refreshed. Inspect the folder before using version-control commands.'}; }
+  }
+
+  private async perform(body: Operation, approve: ApproveCommand, signal?: AbortSignal): Promise<Record<string, unknown>> {
     if (body.operation === 'repository_v1') {
       const action = body.action;
       if (!action || !['list', 'search', 'read', 'instructions', 'tooling', 'create', 'patch', 'write', 'delete', 'command', 'command_in_directory'].includes(action)
@@ -189,6 +223,14 @@ export class LocalFiles {
       const inner = {...body, operation: action};
       const scope = ['command', 'command_in_directory', 'tooling'].includes(action) ? commandCwd(inner)
         : ['read', 'create', 'patch', 'write', 'delete'].includes(action) ? path.posix.dirname(scopedPath(body.path)) : scopedPath(body.path);
+      if (['list', 'search', 'instructions'].includes(action)) {
+        try { await commandDirectory(this.root, scope); }
+        catch {
+          return {error: 'Discovery path must be an existing directory without symlinks, not a file. To search one file, use its parent directory as path and its filename as glob.',
+            error_code: 'invalid_scope', executed: false, path: scope,
+            suggested_arguments: {path: path.posix.dirname(scope), glob: path.posix.basename(scope)}};
+        }
+      }
       const visible = new Set(await this.names());
       const loadInstructions = () => repositoryInstructions(scope, async name => {
         try {
@@ -207,7 +249,7 @@ export class LocalFiles {
       if (action === 'instructions') return {repository_instructions: instructions};
       let currentInstructions = instructions;
       try {
-        const result = await this.operate(inner, async (command, directory) => {
+        const result = await this.perform(inner, async (command, directory) => {
           if (!await approve(command, directory)) return false;
           // Approval can be open while the user edits AGENTS.md. Recheck
           // before starting a process, including when a saved rule matched.
@@ -341,6 +383,7 @@ export async function runCommand(root: string, body: Operation, approve: Approve
   if (!(await approve(command, directory))) return {error: "This local command was not approved. Do not retry it without a new user request.", exit_code: 126, cwd};
   if (signal?.aborted) return {error: "Local operation interrupted before execution.", exit_code: 130};
   await commandDirectory(root, cwd); // revalidate after the approval wait
+  if (signal?.aborted) return {error: "Local operation interrupted before execution.", exit_code: 130};
   return new Promise((resolve, reject) => {
     // An independent supervisor enforces timeout and stops the command group
     // when the desktop's stdin pipe closes, including an unexpected app exit.

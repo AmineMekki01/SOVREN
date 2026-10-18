@@ -60,6 +60,25 @@ async function tryRefresh(): Promise<boolean> {
   return refreshInFlight;
 }
 
+/** Refresh before bounded work if the bearer will expire too soon.
+ * The unsigned expiry is only a scheduling hint; the server still authorizes every request.
+ */
+export async function getFreshToken(minLifetimeSeconds: number): Promise<string | null> {
+  const hasLifetime = (token: string) => {
+    try {
+      const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+      return typeof payload.exp === "number" && Number.isFinite(payload.exp)
+        && payload.exp * 1000 - Date.now() > minLifetimeSeconds * 1000;
+    } catch { return false; }
+  };
+  const token = getToken();
+  if (!token) return null;
+  if (hasLifetime(token)) return token;
+  if (!await tryRefresh()) return null;
+  const fresh = getToken();
+  return fresh && hasLifetime(fresh) ? fresh : null;
+}
+
 interface FastApiValidationIssue {
   loc?: Array<string | number>;
   msg?: string;

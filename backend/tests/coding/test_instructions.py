@@ -98,6 +98,35 @@ def test_activity_exposes_sources_and_glob_without_instruction_body():
 
 
 @pytest.mark.asyncio
+async def test_invalid_discovery_scope_survives_tool_dispatch_without_false_instruction_warnings(monkeypatch):
+    from app.domains.agents.graph import builder
+    from app.domains.agents.tools import coding
+    error = {'error': 'Use a directory path and filename glob.', 'error_code': 'invalid_scope',
+             'executed': False, 'suggested_arguments': {'path': '.', 'glob': 'app.py'}}
+    monkeypatch.setattr(coding, 'operate', AsyncMock(return_value=error))
+    monkeypatch.setitem(builder.TOOL_REGISTRY, 'coding_workspace', coding.coding_workspace)
+    events = []
+    async def emit(name, payload):
+        events.append((name, payload))
+    monkeypatch.setattr(builder, 'adispatch_custom_event', emit)
+    token = set_execution_context(ExecutionContext(user_id=str(uuid.uuid4()), tenant_id=str(uuid.uuid4()),
+                                                   conversation_id=str(uuid.uuid4()), agent_slug='coder'))
+    try:
+        node = builder.make_tools_node(agent_settings={'coder': {'selected_tools': ['coding_workspace']}})
+        result = await node({'current_agent': 'coder', 'messages': [AIMessage(content='', tool_calls=[{
+            'id': 'search', 'name': 'coding_workspace', 'args': {'operation': 'search', 'path': 'app.py', 'query': 'function'},
+        }])]})
+        value = json.loads(result['messages'][0].content)
+        assert value == {**error, 'evidence_call_id': 'search'}
+        assert result['messages'][0].additional_kwargs['coding_dispatched'] is False
+        activity = [payload for name, payload in events if name == 'coding_activity'][-1]
+        assert activity['status'] == 'blocked' and activity['executed'] is False
+        assert 'instructions_complete' not in activity
+    finally:
+        reset_execution_context(token)
+
+
+@pytest.mark.asyncio
 async def test_parallel_batch_cannot_acknowledge_instructions_before_next_model_round(monkeypatch):
     from app.domains.agents.graph import builder
     value, observed = bundle(), []

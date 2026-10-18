@@ -43,7 +43,7 @@ export default function PersonalRepositoryDialog({ projectId, agents, onClose, o
     return () => { active = false; };
   }, [bridge, i18n.language]);
   return (
-    <Modal open title={t("coding.addPersonal")} onClose={() => { if (!busy) onClose(); }}>
+    <Modal open title={t(provider === 'local' ? 'coding.connectLocalFolder' : 'coding.addPersonal')} onClose={() => { if (!busy) onClose(); }}>
       <form className="space-y-4 p-5" onSubmit={async e => {
         e.preventDefault();
         if (busy) return;

@@ -260,7 +260,7 @@ def _step_payload_for(event: dict, agent_slugs: set[str], draft_registry: dict) 
         return {"step": "thinking", "detail": spec.name if spec else None}
     if kind == "on_custom_event":
         data = event.get("data") or {}
-        if name == "coding_activity":
+        if name in {"coding_activity", "coding_plan"}:
             return data
         if name == "coding_progress":
             return {"step": "coding_progress", "id": str(event.get("run_id") or uuid.uuid4()), "detail": data.get("detail")}
@@ -347,7 +347,7 @@ def _make_stream_response(
 
             if input_messages is not None:
                 try:
-                    await graph.aupdate_state(config, {"messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES)]})
+                    await graph.aupdate_state(config, {"messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES)], "_coding_plan": None})
                 except Exception:
                     logger.warning("Failed to reset checkpoint for conv=%s", conversation_id)
 
@@ -408,6 +408,7 @@ def _make_stream_response(
             if input_messages is not None:
                 input_state["routing_agent"] = None
                 input_state["routing_entry_agent"] = None
+                input_state["_coding_plan"] = None
             if force_agent:
                 forced = forced_agent_slug or default_agent
                 input_state["forced_agent"] = forced
@@ -471,7 +472,7 @@ def _make_stream_response(
 
             def _step_event(payload: dict) -> dict | None:
                 nonlocal last_step_key
-                key = (payload.get("step"), payload.get("tool"), payload.get("detail"), payload.get("id"), payload.get("status"))
+                key = (payload.get("step"), payload.get("tool"), payload.get("detail"), payload.get("id"), payload.get("status"), json.dumps(payload.get("tasks"), sort_keys=True))
                 if key == last_step_key:
                     return None
                 last_step_key = key
@@ -485,7 +486,7 @@ def _make_stream_response(
                 if step_payload:
                     step_event = _step_event(step_payload)
                     if step_event:
-                        if step_payload.get("step") in {"coding_activity", "coding_progress"}:
+                        if step_payload.get("step") in {"coding_activity", "coding_progress", "coding_plan"}:
                             previous = next((row for row in tool_calls_log if row.get("activity", {}).get("id") == step_payload.get("id")), None)
                             if previous is not None:
                                 previous["activity"] = step_payload

@@ -77,6 +77,21 @@ test('scope excludes unrelated unsafe files, binary search content and ignored/p
   for (const glob of ['../*', '[abc]', '{a,b}', '/tmp/*']) await assert.rejects(op({operation: 'list', glob}));
 });
 
+test('guarded file scopes give an actionable directory error, not incomplete instructions', async t => {
+  const {op} = await fixture(t);
+  for (const action of ['search', 'list', 'instructions']) {
+    const result = await op(guarded(action, {path: 'frontend/src/alpha.ts', query: 'validator'}));
+    assert.equal(result.error_code, 'invalid_scope');
+    assert.equal(result.executed, false);
+    assert.equal(result.repository_instructions, undefined);
+    assert.deepEqual(result.suggested_arguments, {path: 'frontend/src', glob: 'alpha.ts'});
+    assert.ok(!result.error.includes('Command cwd'));
+  }
+  const result = await op(guarded('search', {path: 'frontend/src', glob: 'alpha.ts', query: 'validator'}));
+  assert.equal(result.matches.length, 2);
+  assert.equal(result.repository_instructions.complete, true);
+});
+
 test('instructions are automatic, ordered, scoped, refreshed and required before mutation or approval', async t => {
   const {root, op, files} = await fixture(t);
   const body = guarded('create', {path: 'frontend/src/new/deep/file.ts', content: 'created'});

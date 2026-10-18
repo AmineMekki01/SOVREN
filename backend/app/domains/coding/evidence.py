@@ -14,6 +14,8 @@ from app.domains.coding.activity import public_text
 class CodingEvidence:
     review: dict | None = None
     commands: dict[str, tuple[dict, dict]] = field(default_factory=dict)
+    operations: dict[str, tuple[dict, dict]] = field(default_factory=dict)
+    results: dict[str, tuple[dict, dict]] = field(default_factory=dict)
     mutated: bool = False
     actions: int = 0
 
@@ -49,6 +51,9 @@ def turn_evidence(messages) -> CodingEvidence:
             evidence.review = None
         if not isinstance(result, dict):
             continue
+        evidence.results[message.tool_call_id] = (args, result)
+        if success:
+            evidence.operations[message.tool_call_id] = (args, result)
         if operation == 'command':
             if getattr(message, 'status', None) == 'error':
                 result = {**result, 'error': result.get('error') or 'Tool execution failed.'}
@@ -80,6 +85,22 @@ def command_result_reference(call_id: str, raw_result: str) -> str:
     return json.dumps({**result, 'verification_call_id': call_id}, ensure_ascii=False)
 
 
+def command_verification_issue(result: dict, revision: str | None) -> str | None:
+    """Explain why one command cannot verify the latest reviewed revision."""
+    if result.get('error') or type(result.get('exit_code')) is not int or result['exit_code'] != 0:
+        return 'execution_failed'
+    before, after = result.get('revision_before'), result.get('revision_after')
+    if any(not isinstance(value, str) or not 0 < len(value) <= 128 for value in (before, after)):
+        return 'revision_unavailable'
+    if before != after:
+        return 'command_changed_workspace'
+    if not revision:
+        return 'review_required'
+    if after != revision:
+        return 'stale_revision'
+    return None
+
+
 def command_evidence_context(evidence: CodingEvidence) -> str:
     """Bounded index of actual current-turn results, without duplicating logs."""
     if not evidence.commands:
@@ -87,19 +108,24 @@ def command_evidence_context(evidence: CodingEvidence) -> str:
     revision = evidence.review and evidence.review['revision']
     rows = []
     for call_id, (args, result) in list(evidence.commands.items())[-20:]:
+        issue = command_verification_issue(result, revision)
         rows.append({
             'verification_call_id': call_id,
             'command': public_text(args.get('command'), 160),
             'cwd': public_text(result.get('cwd') or args.get('cwd') or args.get('path') or '.', 160),
             'exit_code': result.get('exit_code') if type(result.get('exit_code')) is int else None,
             'execution_error': bool(result.get('error')),
-            'matches_latest_review': bool(revision and result.get('revision_before') == revision
-                                         and result.get('revision_after') == revision),
+            'revision_before': public_text(result.get('revision_before'), 128) or None,
+            'revision_after': public_text(result.get('revision_after'), 128) or None,
+            'verification_issue': issue,
+            'matches_latest_review': issue is None,
         })
     return ('\n\n## Recorded command evidence for this user turn\n'
             'Copy verification_call_id values from these records (or the command result JSON) into '
             'finish_coding_task.verification_call_ids. These IDs are supplied by the host; '
             'do not guess them or report them unavailable. Do not rerun commands only to obtain an ID. '
+            'Setup/install commands that changed the workspace are not passing verification checks; '
+            'exclude those IDs and select relevant successful checks that match the review. '
             'Review after the final command so matches_latest_review can be true. '
             'This index lists the most recent 20 commands; it does not certify that a selected command tests the behavior.\n'
             + json.dumps({'latest_review_revision': revision, 'commands': rows}, ensure_ascii=False))
@@ -146,13 +172,20 @@ def verification_receipt(evidence: CodingEvidence, args: dict) -> tuple[str | No
         revision = evidence.review and evidence.review['revision']
         if not revision:
             return None, 'Review the current diff after checks before reporting verification passed.'
-        for _, result in selected:
-            if (result.get('error') or type(result.get('exit_code')) is not int
-                    or result['exit_code'] != 0):
-                return None, 'A failed, interrupted or unknown command cannot support passed verification.'
-            if result.get('revision_before') != revision or result.get('revision_after') != revision:
-                return None, ('Verification is stale or lacks revision evidence. Run the relevant check on the '
-                              'current code, then review again. Older desktops need updating for revision evidence.')
+        for call_id, (_, result) in zip(ids, selected):
+            issue = command_verification_issue(result, revision)
+            if issue:
+                reason = {
+                    'execution_failed': 'It failed, was interrupted, or has no confirmed successful exit.',
+                    'revision_unavailable': 'It lacks before/after revision evidence. Inspect the command revision_error and executor compatibility before recording a new check.',
+                    'command_changed_workspace': 'It changed the workspace, so its exit zero does not verify the resulting code.',
+                    'stale_revision': 'It checked an older revision than the latest review.',
+                }[issue]
+                return None, (f'Command {public_text(call_id, 200)} cannot support passed verification. {reason} '
+                              'Remove this ID from passed verification and select relevant current successful checks. '
+                              'Do not rerun checks that already have matching evidence; correct the selected IDs instead. '
+                              'Run a new check only when relevant current evidence is absent.'
+                              + command_evidence_context(evidence))
     if status == 'failed' and not any(
         result.get('error') or (type(result.get('exit_code')) is int and result['exit_code'] != 0)
         for _, result in selected

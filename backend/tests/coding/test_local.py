@@ -2,15 +2,123 @@
 import asyncio
 import uuid
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import select
 
 from app.domains.coding import local, service
 from app.models.coding_workspace import CodingOperation, PersonalCodingRepository
 
 pytestmark = pytest.mark.asyncio
+
+
+@pytest.mark.parametrize('git_status,branch', [('none', ''), ('unborn', 'main')])
+async def test_plain_or_unborn_folder_connects_and_initializes_without_a_fabricated_commit(client, auth_headers, other_headers, coding_env, personal_env, monkeypatch, git_status, branch):
+    from app.core.execution_context import ExecutionContext, reset_execution_context, set_execution_context
+    from app.domains.agents.specialties.coding import coding_context
+    user, cid, _, agent, executor = coding_env
+    project_id, _ = personal_env
+    payload = {'agent_slug': agent.slug, 'name': 'plain-project', 'git_status': git_status, 'branch': branch, 'commit': '',
+               'grant_id': str(uuid.uuid4()), 'device_id': str(uuid.uuid4()), 'device_key': 'plain-folder-proof-' * 3}
+    endpoint = f'/api/coding/projects/{project_id}/local-repositories'
+    assert (await client.post(endpoint, headers=other_headers, json=payload)).status_code == 404
+    created = await client.post(endpoint, headers=auth_headers, json=payload)
+    assert created.status_code == 201, created.text
+    assert created.json()['git_status'] == git_status
+    native = AsyncMock(return_value={'status': 'ready', 'git_status': git_status, 'branch': branch, 'commit': ''})
+    monkeypatch.setattr(local, 'dispatch', native)
+    setup = await client.put(f'/api/coding/conversations/{cid}/workspace', headers=auth_headers,
+                             json={'agent_slug': agent.slug, 'personal_repository_id': created.json()['id']})
+    assert setup.status_code == 200, setup.text
+    assert setup.json()['status'] == 'ready' and setup.json()['base_commit'] == ''
+    assert setup.json()['git_status'] == git_status
+    assert native.call_args.args[-1] == {'operation': 'initialize'}
+    token = set_execution_context(ExecutionContext(user_id=str(user.id), tenant_id=str(user.tenant_id), conversation_id=str(cid), agent_slug=agent.slug))
+    try:
+        context = await coding_context({'user_id': str(user.id), 'conversation_id': str(cid), 'messages': []}, agent.slug)
+        assert f'"git_status": "{git_status}"' in context
+        assert 'Do not initialize Git merely because a folder was connected' in context
+        assert 'No initial commit, Git identity, remote or push is implied' in context
+    finally:
+        reset_execution_context(token)
+    executor.assert_not_awaited()
+
+
+@pytest.mark.parametrize('metadata', [
+    {'git_status': 'none', 'branch': 'main', 'commit': ''},
+    {'git_status': 'unborn', 'branch': '', 'commit': ''},
+    {'git_status': 'ready', 'branch': 'main', 'commit': ''},
+    {'git_status': 'none', 'branch': '', 'commit': 'a' * 40},
+])
+async def test_local_folder_git_metadata_cannot_invent_a_commit_or_branch(client, auth_headers, coding_env, personal_env, metadata):
+    _, _, _, agent, _ = coding_env
+    project_id, _ = personal_env
+    payload = {'agent_slug': agent.slug, 'name': 'project', 'grant_id': str(uuid.uuid4()),
+               'device_id': str(uuid.uuid4()), 'device_key': 'plain-folder-proof-' * 3, **metadata}
+    assert (await client.post(f'/api/coding/projects/{project_id}/local-repositories', headers=auth_headers, json=payload)).status_code == 422
+
+
+async def test_current_git_status_refreshes_from_native_results_without_rewriting_the_starting_revision(client, auth_headers, local_env, coding_env, session_factory):
+    from app.models.coding_workspace import CodingWorkspace
+    _, cid, _, _, _ = coding_env
+    async with session_factory() as db:
+        workspace = await db.scalar(select(CodingWorkspace).where(CodingWorkspace.conversation_id == cid))
+        db.add(CodingOperation(tenant_id=workspace.tenant_id, workspace_id=workspace.id, operation='command', status='completed',
+                               result={'git_status': 'unborn', 'branch': 'new-branch', 'commit': '', 'exit_code': 0}))
+        await db.commit()
+    response = await client.get(f'/api/coding/conversations/{cid}/workspace', headers=auth_headers)
+    assert response.status_code == 200, response.text
+    value = response.json()
+    assert value['git_status'] == 'unborn' and value['git_branch'] == 'new-branch' and value['git_commit'] == ''
+    assert value['base_commit'] == 'c' * 40
+
+
+@pytest.mark.parametrize('result', [
+    {'git_metadata_error': 'Git status could not be refreshed.'},
+    {'git_status': 'ready', 'branch': 'main', 'commit': ''},
+])
+async def test_latest_unreadable_or_invalid_git_state_does_not_reuse_old_metadata(client, auth_headers, local_env, coding_env, session_factory, result):
+    from app.models.coding_workspace import CodingWorkspace
+    _, cid, _, _, _ = coding_env
+    async with session_factory() as db:
+        workspace = await db.scalar(select(CodingWorkspace).where(CodingWorkspace.conversation_id == cid))
+        for offset, value in enumerate([
+            {'git_status': 'ready', 'branch': 'old-branch', 'commit': 'd' * 40},
+            result, {'stdout': 'An unrelated legacy result without Git metadata.'},
+        ]):
+            db.add(CodingOperation(tenant_id=workspace.tenant_id, workspace_id=workspace.id,
+                                   operation='review', status='completed', result=value,
+                                   created_at=datetime.now(timezone.utc) + timedelta(seconds=offset)))
+        await db.commit()
+    response = await client.get(f'/api/coding/conversations/{cid}/workspace', headers=auth_headers)
+    assert response.status_code == 200, response.text
+    value = response.json()
+    assert value['git_status'] == 'unknown'
+    assert value['git_branch'] == value['git_commit'] == ''
+    assert value['git_metadata_error']
+    assert value['base_commit'] == 'c' * 40
+
+
+async def test_relay_deadline_reports_unknown_execution_not_a_command_runtime_timeout(local_env, coding_env, session_factory, monkeypatch):
+    from app.models.coding_workspace import CodingWorkspace
+    _, cid, _, _, _ = coding_env
+    ticks = iter([0, 331])
+    monkeypatch.setattr(local, 'time', SimpleNamespace(monotonic=lambda: next(ticks)))
+    async with session_factory() as db:
+        workspace = await db.scalar(select(CodingWorkspace).where(CodingWorkspace.conversation_id == cid))
+        with pytest.raises(HTTPException) as failure:
+            await local.dispatch(db, workspace, {'operation': 'command', 'command': 'npm install'})
+        assert failure.value.status_code == 504
+        assert 'execution outcome is unknown' in failure.value.detail
+        assert 'not a command runtime timeout' in failure.value.detail
+        operation = await db.scalar(select(CodingOperation).where(CodingOperation.workspace_id == workspace.id))
+        assert operation.status == 'interrupted'
+        assert operation.result['execution_unknown'] is True
+        assert operation.result.get('exit_code') is None
+        assert operation.claim_token_hash is None
 
 
 @pytest.fixture

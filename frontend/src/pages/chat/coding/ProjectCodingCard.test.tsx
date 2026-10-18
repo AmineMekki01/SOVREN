@@ -118,7 +118,7 @@ describe("personal project repository connections", () => {
   });
 
   it("offers a native local folder connection without requesting a Git token", async () => {
-    const local = {...repository, provider: "local", connection_type: "local" as const};
+    const local = {...repository, provider: "local", connection_type: "local" as const, default_branch: '', git_status: 'none' as const};
     const connect = vi.fn().mockResolvedValue(local);
     window.electronAPI = {
       isElectron: true, openExternal: vi.fn(), focusMain: vi.fn(),
@@ -136,6 +136,7 @@ describe("personal project repository connections", () => {
       token: "desktop-session-token", project_id: "project", agent_slug: "coder",
     }));
     expect(await screen.findByText("coding.localConnection")).toBeInTheDocument();
+    expect(screen.getByText('Coding Agent · coding.localProjectFolder')).toBeInTheDocument();
     expect(codingApi.addPersonalRepository).not.toHaveBeenCalled();
   });
 

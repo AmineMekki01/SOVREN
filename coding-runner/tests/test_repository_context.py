@@ -95,6 +95,17 @@ class RepositoryContextTests(unittest.TestCase):
         self.assertEqual(executed['exit_code'], 0)
         self.assertTrue((self.root / 'frontend/did-run').is_file())
 
+    def test_guarded_file_scopes_are_not_reported_as_incomplete_instructions(self):
+        for action in ['search', 'list', 'instructions']:
+            result = self.guarded(action, path='frontend/src/alpha.ts', query='validator')
+            self.assertEqual(result['error_code'], 'invalid_scope')
+            self.assertIs(result['executed'], False)
+            self.assertNotIn('repository_instructions', result)
+            self.assertEqual(result['suggested_arguments'], {'path': 'frontend/src', 'glob': 'alpha.ts'})
+        result = self.guarded('search', path='frontend/src', glob='alpha.ts', query='validator')
+        self.assertEqual(len(result['matches']), 2)
+        self.assertTrue(result['repository_instructions']['complete'])
+
     def test_ignored_linked_binary_oversized_and_aggregate_instructions_block_mutations(self):
         for content in [b'\xff', b'binary\0rules', b'x' * 16001]:
             (self.root / 'AGENTS.md').write_bytes(content)

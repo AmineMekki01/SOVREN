@@ -1,14 +1,55 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getFreshToken } from '@/lib/api-client';
 import { useLocalCodingBridge } from './useLocalCodingBridge';
 import { codingApi } from './api';
 import type { CommandApproval } from './desktopBridge';
 vi.mock('@/stores/auth', () => ({useAuth: (select: (state: {user: {id: string}}) => unknown) => select({user: {id: 'owner'}})}));
-vi.mock('@/lib/api-client', () => ({getToken: () => 'token'}));
+vi.mock('@/lib/api-client', () => ({getToken: () => 'token', getFreshToken: vi.fn()}));
 vi.mock('./api', () => ({codingApi: {pendingLocal: vi.fn()}}));
-afterEach(() => { delete window.electronAPI; });
+afterEach(() => { delete window.electronAPI; vi.useRealTimers(); });
+beforeEach(() => { vi.clearAllMocks(); vi.mocked(getFreshToken).mockResolvedValue('token'); });
 
 describe('desktop approvals in a running chat', () => {
+  it('renews credentials before native dispatch and never replays a failed process call', async () => {
+    vi.useFakeTimers();
+    vi.mocked(getFreshToken).mockResolvedValue('renewed-token');
+    const bridge = {info: vi.fn().mockResolvedValue({device_id: 'device', approvals: []}),
+      connect: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined),
+      process: vi.fn().mockRejectedValue(new Error('Desktop connection request failed (HTTP 401).'))};
+    window.electronAPI = {isElectron: true, localCoding: bridge, openExternal: vi.fn(), focusMain: vi.fn(), onNavigate: vi.fn(), onScreenshotCaptured: vi.fn()};
+    vi.mocked(codingApi.pendingLocal).mockResolvedValueOnce([{id: 'operation'}]).mockResolvedValue([]);
+    const {result, unmount} = renderHook(() => useLocalCodingBridge());
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(result.current.error).toContain('HTTP 401');
+    expect(getFreshToken).toHaveBeenCalledWith(420);
+    expect(bridge.info).toHaveBeenCalledWith({token: 'renewed-token'});
+    expect(bridge.process).toHaveBeenCalledExactlyOnceWith({token: 'renewed-token', operation_id: 'operation'});
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    expect(result.current.error).toContain('HTTP 401');
+    expect(bridge.process).toHaveBeenCalledOnce();
+    unmount();
+  });
+  it('does not claim or execute work when session refresh is unavailable', async () => {
+    vi.mocked(getFreshToken).mockResolvedValue(null);
+    const bridge = {info: vi.fn(), connect: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined), process: vi.fn()};
+    window.electronAPI = {isElectron: true, localCoding: bridge, openExternal: vi.fn(), focusMain: vi.fn(), onNavigate: vi.fn(), onScreenshotCaptured: vi.fn()};
+    const {result, unmount} = renderHook(() => useLocalCodingBridge());
+    await waitFor(() => expect(result.current.error).toBe('coding.localSessionUnavailable'));
+    expect(bridge.info).not.toHaveBeenCalled();
+    expect(bridge.process).not.toHaveBeenCalled();
+    unmount();
+  });
+  it('does not silently treat a cancelled native operation as successful', async () => {
+    const bridge = {info: vi.fn().mockResolvedValue({device_id: 'device', approvals: []}), connect: vi.fn(),
+      cancel: vi.fn().mockResolvedValue(undefined), process: vi.fn().mockResolvedValue({cancelled: true})};
+    window.electronAPI = {isElectron: true, localCoding: bridge, openExternal: vi.fn(), focusMain: vi.fn(), onNavigate: vi.fn(), onScreenshotCaptured: vi.fn()};
+    vi.mocked(codingApi.pendingLocal).mockResolvedValue([{id: 'operation'}]);
+    const {result, unmount} = renderHook(() => useLocalCodingBridge());
+    await waitFor(() => expect(result.current.error).toBe('coding.localOperationInterrupted'));
+    expect(bridge.process).toHaveBeenCalledOnce();
+    unmount();
+  });
   it('receives a waiting approval while process is blocked, and sends only the decision and request ID', async () => {
     let notify: (() => void) | undefined;
     let finishProcess: ((value: {completed: boolean}) => void) | undefined;

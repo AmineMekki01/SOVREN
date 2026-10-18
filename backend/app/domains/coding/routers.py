@@ -80,7 +80,7 @@ async def start(conversation_id: uuid.UUID, body: StartWorkspace, user: CurrentU
 async def workspace(conversation_id: uuid.UUID, user: CurrentUser, db: DbSession):
     row, _ = await service.workspace_access(db, user, conversation_id, statuses=('provisioning', 'ready', 'publishing', 'failed', 'closed'))
     operations = list(await db.scalars(select(CodingOperation).where(CodingOperation.workspace_id == row.id, CodingOperation.tenant_id == user.tenant_id).order_by(CodingOperation.created_at.desc()).limit(30)))
-    return {**service.describe(row), 'operations': [{'id': str(op.id), 'operation': op.operation, 'detail': op.detail, 'status': op.status, 'result': op.result, 'created_at': op.created_at} for op in operations]}
+    return {**service.describe(row), **await service.local_git_state(db, row), 'operations': [{'id': str(op.id), 'operation': op.operation, 'detail': op.detail, 'status': op.status, 'result': op.result, 'created_at': op.created_at} for op in operations]}
 
 
 @router.get('/conversations/{conversation_id}/review')
@@ -259,11 +259,19 @@ class LocalRepositoryCreate(BaseModel):
     model_config = ConfigDict(extra='forbid')
     agent_slug: str = Field(min_length=1, max_length=100)
     name: str = Field(min_length=1, max_length=200)
-    branch: str = Field(min_length=1, max_length=200)
-    commit: str = Field(pattern=r'^[a-fA-F0-9]{40,64}$')
+    branch: str = Field(default='', max_length=200)
+    commit: str = Field(default='', max_length=64)
+    git_status: Literal['none', 'unborn', 'ready'] = 'ready'
     grant_id: uuid.UUID
     device_id: uuid.UUID
     device_key: SecretStr
+
+    @model_validator(mode='after')
+    def valid_git_metadata(self):
+        """Reject inconsistent Git metadata before saving a local folder grant."""
+        if not service.local_git_metadata(self.model_dump()):
+            raise ValueError('Git status must match the actual branch/commit metadata. Plain folders have neither; repositories without commits have a branch only.')
+        return self
 
 
 @router.post('/projects/{project_id}/local-repositories', status_code=201)
@@ -283,7 +291,7 @@ async def create_local_repository(project_id: uuid.UUID, body: LocalRepositoryCr
     row = PersonalCodingRepository(
         id=uuid.uuid4(), tenant_id=user.tenant_id, user_id=user.id, name=body.name,
         config={'provider': 'local', 'repository': body.name, 'default_branch': body.branch,
-                'commit': body.commit, 'grant_id': str(body.grant_id), 'device_id': str(body.device_id),
+                'commit': body.commit, 'git_status': body.git_status, 'grant_id': str(body.grant_id), 'device_id': str(body.device_id),
                 'device_key_hash': digest(body.device_key.get_secret_value())},
         credentials_encrypted=encrypt_credentials({}),
     )

@@ -1,9 +1,9 @@
 import { request } from '@/lib/api-client';
-export interface CodingRepository { id: string; name: string; repository: string; default_branch: string; provider: string; agent_slug: string; agent_name: string; connection_type?: "personal" | "organization" | "local" }
+export interface CodingRepository { id: string; name: string; repository: string; default_branch: string; provider: string; agent_slug: string; agent_name: string; connection_type?: "personal" | "organization" | "local"; git_status?: "none" | "unborn" | "ready" }
 export interface CodingAgent { slug: string; name: string }
 export interface PersonalRepositoryInput { agent_slug: string; provider: "github" | "gitlab"; repository: string; default_branch: string; base_url?: string; token: string }
 export interface CodingOperation { id: string; operation: string; detail: string; status: string; result: { stdout?: string; error?: string; exit_code?: number; output_truncated?: boolean }; created_at: string }
-export interface CodingWorkspace { id: string; conversation_id: string; repository: string; base_branch: string; base_commit: string; working_branch: string; agent_slug: string; status: string; connector_id?: string | null; personal_repository_id?: string | null; review_url?: string; execution_kind?: "server" | "local"; operations: CodingOperation[] }
+export interface CodingWorkspace { id: string; conversation_id: string; repository: string; base_branch: string; base_commit: string; working_branch: string; agent_slug: string; status: string; connector_id?: string | null; personal_repository_id?: string | null; review_url?: string; execution_kind?: "server" | "local"; git_status?: "none" | "unborn" | "ready" | "unknown"; git_branch?: string; git_commit?: string; git_metadata_error?: string; operations: CodingOperation[] }
 export interface CodingReview { revision: string; files: { path: string; status: string; binary: boolean }[]; diff: string; truncated: boolean; error?: string }
 const path = (id: string) => `/coding/conversations/${encodeURIComponent(id)}`;
 export const codingApi = {

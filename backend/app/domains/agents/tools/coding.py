@@ -10,6 +10,7 @@ from app.domains.coding.service import operate
 from app.domains.coding.paths import command_cwd
 from app.domains.coding.tooling import summarize_tooling
 from app.domains.coding.instructions import instruction_scope, known_instructions, valid_instructions
+from app.domains.coding.plan import CodingPlanTask
 
 
 @tool
@@ -75,6 +76,7 @@ async def coding_workspace(
         return json.dumps({'error': 'Coding requires an authenticated conversation.'})
     if not ctx.budget.try_consume('coding_operations'):
         return json.dumps({'error': 'Coding operation budget reached. Return completed work and remaining steps.'})
+    dispatched = False
     try:
         if operation == 'command' and (not task.strip() or not reason.strip()):
             raise ValueError("Before requesting command approval, provide task (what it does) and reason (why it is needed).")
@@ -98,6 +100,7 @@ async def coding_workspace(
         }
         if operation != 'review':
             body['instruction_digest'] = (known_instructions.get() or {}).get(instruction_scope(body), '')
+        dispatched = True
         result = await operate(uuid.UUID(ctx.user_id), uuid.UUID(ctx.tenant_id), uuid.UUID(ctx.conversation_id), ctx.agent_slug, body)
         envelope = result.get('repository_instructions')
         if operation != 'review' and (envelope is not None or not result.get('error')) and not valid_instructions(envelope, instruction_scope(body)):
@@ -106,7 +109,38 @@ async def coding_workspace(
             result = {**summarize_tooling(result), **({'repository_instructions': result['repository_instructions']} if 'repository_instructions' in result else {})}
         return json.dumps(result, ensure_ascii=False)
     except Exception as exc:
-        return json.dumps({'error': str(getattr(exc, 'detail', exc))[:1000]})
+        return json.dumps({'error': str(getattr(exc, 'detail', exc))[:1000],
+                           **({'error_code': 'invalid_arguments', 'executed': False} if not dispatched else {})})
+
+
+@tool
+async def update_coding_plan(tasks: list[CodingPlanTask]) -> str:
+    """Create or update the required task checklist. Call ALONE, before edits.
+
+    Each task has id, title, requirement (exact user quote), acceptance (observable
+    result), kind (change/inspect), verification (command/inspection/manual),
+    status (pending/in_progress/completed/blocked), paths (implementation files),
+    evidence_call_ids, verification_call_ids, and note. Up to 32 tasks; one in
+    progress. Include all existing tasks on updates. Requirements/acceptance
+    cannot be removed or weakened. Paths may be added after discovery.
+    Completed change tasks require actual edit IDs for their paths, a current
+    review, and relevant successful command IDs on that revision. Inspection
+    tasks require actual inspected evidence and a note explaining the finding.
+    Manual checks remain unresolved. Never mark a scaffold or build as proof
+    of a requested working flow/behavioral test. Split independently requested
+    features and verification into separate tasks. Preserve pending work on
+    continuation. This is a public work plan, never private reasoning.
+    Optional depends_on lists real prerequisite task IDs. Blocked tasks need
+    blocker (manual_verification/approval/environment/user_input), a note and
+    blocker_call_ids for actual approval or environment failure results. Manual
+    verification is a separate inspect/manual task and cannot block source-based
+    implementation. Failing application tests are work to fix, not infrastructure
+    blockers. Continue every independent runnable task before stopping.
+    To split an older change/manual task, preserve its criteria, add a separate
+    inspect/manual task with the same requirement, then set the original
+    verification to command. Both tasks remain required.
+    """
+    return json.dumps({'tasks': [task.model_dump() for task in tasks]})  # Checkpointed by the graph.
 
 
 @tool
@@ -124,11 +158,18 @@ async def finish_coding_task(
 
     Call this ALONE after actual work, never for an interim progress update.
     completed requires review AFTER the final create/patch/write/delete/command and its
-    exact review_revision. task_kind=inspect is for explanation/review/checks without new edits;
+    exact review_revision. task_kind=inspect is for explanation/review/checks or
+    explicitly authorized Git-only setup without source edits; report actual Git metadata.
     change requires actual implementation changes in this turn. summary is
     the final user-visible answer: actual changes, checks and their results.
     partial/blocked/needs_input require concrete remaining_work (or a question).
+    They are rejected while any required task can still proceed. A separate
+    manual browser/device check does not justify stopping UI edits or builds.
+    Record genuine task-specific external blockers in the plan and finish
+    independent work first. user_input blockers require needs_input.
     If the task is unfinished, continue using workspace tools instead of ending.
+    completed also requires a current update_coding_plan with every required
+    task completed and supported by its implementation and verification evidence.
 
     Set verification_status honestly. For passed/failed supply command tool-call
     IDs from command result JSON's verification_call_id (also indexed in current

@@ -138,14 +138,14 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
     processing = true;
     try {
       const user = await remote(args.token, "/auth/me");
-      const picked = await dialog.showOpenDialog(win, {title: "Connect local Git repository", properties: ["openDirectory"]});
+      const picked = await dialog.showOpenDialog(win, {title: "Connect project folder", properties: ["openDirectory"]});
       if (picked.canceled || !picked.filePaths[0]) return null;
       const root = await fs.realpath(picked.filePaths[0]);
       const metadata = await repositoryMetadata(root);
       const consent = await dialog.showMessageBox(win, {
-        type: "question", title: "Allow local repository access?",
-        message: "Allow Sovren to read and edit this checkout?",
-        detail: root + "\n\nEdits happen directly in this folder, including uncommitted files. Requested code and tool output are sent to your Sovren server and configured model. Terminal commands use the approvals shown in chat; saved permissions can allow matching commands. Commands run with your computer account permissions. This replaces earlier Sovren local connections for this folder.",
+        type: "question", title: "Allow project folder access?",
+        message: "Allow Sovren to read and edit this folder?",
+        detail: root + "\n\nEdits happen directly in this folder, including existing files. Git is optional and will not be initialized by connecting. Requested code and tool output are sent to your Sovren server and configured model. Terminal commands use the approvals shown in chat; saved permissions can allow matching commands. Commands run with your computer account permissions. This replaces earlier Sovren local connections for this folder.",
         buttons: ["Cancel", "Allow folder"], defaultId: 0, cancelId: 0, noLink: true,
       });
       if (consent.response !== 1) return null;
@@ -178,6 +178,8 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
     const controller = new AbortController();
     controllers.add(controller);
     let monitor: NodeJS.Timeout | undefined;
+    let monitoring = true;
+    let monitorFailure: string | undefined;
     try {
       const user = await remote(args.token, "/auth/me");
       const current = await state();
@@ -192,11 +194,15 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
       } else {
         let checking = false;
         monitor = setInterval(() => {
-          if (checking) return;
+          if (checking || !monitoring) return;
           checking = true;
           void remote(args.token, `/coding/local/operations/${args.operation_id}/status`, proof)
-            .then(status => { if (status.status !== "running") controller.abort(); })
-            .catch(() => controller.abort()).finally(() => {checking = false;});
+            .then(status => { if (monitoring && status.status !== "running") controller.abort(); })
+            .catch(error => {
+              if (!monitoring) return;
+              monitorFailure = (error as Error).message;
+              controller.abort();
+            }).finally(() => {checking = false;});
         }, 1000);
         try {
           const operation = job.request as Operation;
@@ -235,16 +241,22 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
           result = {error: (e as Error).message.replaceAll(grant.root, "[repository]").slice(0, 1000)};
         }
       }
+      monitoring = false;
       if (monitor) clearInterval(monitor);
       if (Buffer.byteLength(JSON.stringify(result)) > 550_000) {
         result = {error: "Local result exceeds the response limit. Inspect fewer files or narrower output before continuing."};
       }
-      if (controller.signal.aborted) return {cancelled: true};
+      if (controller.signal.aborted) result = {
+        error: monitorFailure || "Local operation interrupted. Inspect the workspace before retrying; execution outcome may be unknown.",
+        execution_unknown: true,
+      };
       const completion = {...proof, claim_token: job.claim_token, result};
       try { await remote(args.token, `/coding/local/operations/${args.operation_id}/complete`, completion); }
       catch { await remote(args.token, `/coding/local/operations/${args.operation_id}/complete`, completion); }
-      return {completed: true};
+      if (monitorFailure) throw new Error(monitorFailure);
+      return controller.signal.aborted ? {cancelled: true} : {completed: true};
     } finally {
+      monitoring = false;
       if (monitor) clearInterval(monitor);
       controllers.delete(controller);
       processing = false;

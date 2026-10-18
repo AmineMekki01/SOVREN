@@ -81,11 +81,15 @@ def coding_activity(call_id: str, args: dict, result: str | None = None, duratio
         payload['output'] = public_text(data.get('content') or '')
         if isinstance(data.get('total_lines'), int):
             payload['total_lines'] = data['total_lines']
+    elif operation in {'create', 'patch', 'write', 'delete'}:
+        receipt = {key: data[key] for key in ('status', 'path', 'sha256') if isinstance(data.get(key), str)}
+        payload['output'] = public_text(json.dumps(receipt, ensure_ascii=False)) if receipt else ''
     elif operation == 'tooling':
         payload['cwd'] = public_text(data.get('cwd') or payload.get('cwd') or '.', 1000)
         payload['output'] = public_text(json.dumps(data, ensure_ascii=False), 4000)
     elif operation == 'instructions':
-        payload['output'] = public_text(json.dumps(data.get('repository_instructions', {}).get('issues', [])), 2000)
+        issues = data.get('repository_instructions', {}).get('issues', [])
+        payload['output'] = public_text(json.dumps(issues), 2000) if issues else ''
     instructions = data.get('repository_instructions')
     if isinstance(instructions, dict):
         payload['instructions'] = [{'path': public_text(file.get('path'), 1000), 'sha256': public_text(file.get('sha256'), 64)}
