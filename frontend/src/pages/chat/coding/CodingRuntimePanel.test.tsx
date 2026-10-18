@@ -1,0 +1,61 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { getFreshToken } from '@/lib/api-client';
+import { expectAccessible } from '@/test/axe';
+import CodingRuntimePanel, { type RuntimeInfo } from './CodingRuntimePanel';
+import type { CodingWorkspace } from './api';
+import { codingApi } from './api';
+
+vi.mock('@/lib/api-client', () => ({getFreshToken: vi.fn().mockResolvedValue('fresh-token')}));
+vi.mock('./api', () => ({codingApi:{jobs:vi.fn(),cancelJob:vi.fn()}}));
+vi.mock('react-i18next',()=>{const t=(key:string)=>key;return{useTranslation:()=>({t})};});
+const workspace = {id:'workspace',conversation_id:'conversation',status:'ready',execution_kind:'local'} as CodingWorkspace;
+const initial:RuntimeInfo = {browser:{enabled:false,installed:false,running:false},jobs:[]};
+afterEach(()=>{delete window.electronAPI;vi.clearAllMocks();});
+function bridge(info=initial) {
+ const runtime=vi.fn().mockResolvedValue(info);
+ window.electronAPI={localCoding:{runtime}} as unknown as typeof window.electronAPI;
+ return runtime;
+}
+describe('local browser and command-job controls',()=>{
+ it('also exposes server job output and cancellation without a desktop bridge',async()=>{
+  vi.mocked(codingApi.jobs).mockResolvedValue({jobs:[{job_id:'server-job',job_kind:'command',state:'queued',command:'pytest',cwd:'.',stdout:'Queued'}]});
+  vi.mocked(codingApi.cancelJob).mockResolvedValue({});
+  const user=userEvent.setup();const {container}=render(<CodingRuntimePanel workspace={{...workspace,execution_kind:'server'}}/>);
+  await screen.findByText(/pytest/);container.querySelectorAll('details').forEach(detail=>detail.open=true);
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button',{name:'coding.runtime.stopJob'}));
+  expect(codingApi.cancelJob).toHaveBeenCalledWith('conversation','server-job');
+ });
+ it('requires explicit enablement and keeps screenshots private by default',async()=>{
+  const runtime=bridge();const user=userEvent.setup();const {container}=render(<CodingRuntimePanel workspace={workspace}/>);
+  await waitFor(()=>expect(runtime).toHaveBeenCalledWith(expect.objectContaining({action:'status',token:'fresh-token',workspace_id:'workspace',conversation_id:'conversation'})));
+  expect(runtime.mock.calls.every(([args])=>args.action==='status')).toBe(true);
+  container.querySelector('details')!.open=true;
+  const checkbox=screen.getByRole('checkbox',{name:'coding.runtime.shareImages'});expect(checkbox).not.toBeChecked();
+  await user.click(screen.getByRole('button',{name:'coding.runtime.enable'}));
+  expect(runtime).toHaveBeenCalledWith(expect.objectContaining({action:'configure',origins:['http://127.0.0.1:8081'],share_images:false}));
+  await user.click(checkbox);await user.click(screen.getByRole('button',{name:'coding.runtime.enable'}));
+  expect(runtime).toHaveBeenCalledWith(expect.objectContaining({action:'configure',share_images:true}));
+  expect(getFreshToken).toHaveBeenCalledWith(420);
+  await expectAccessible(container);
+ });
+ it('shows actual job logs and permits stopping a job while the agent is busy',async()=>{
+  const runtime=bridge({...initial,jobs:[{job_id:'owned-job',job_kind:'command',state:'running',command:'npm run build',cwd:'ui',stdout:'Compiling UI…'}]});
+  const user=userEvent.setup();const {container}=render(<CodingRuntimePanel workspace={workspace}/>);
+  await screen.findByText(/npm run build/);container.querySelectorAll('details').forEach(detail=>detail.open=true);
+  expect(screen.getByLabelText('coding.activityOutput')).toHaveTextContent('Compiling UI…');
+  expect(screen.getByRole('button',{name:'coding.runtime.enable'})).toBeEnabled();
+  await user.click(screen.getByRole('button',{name:'coding.runtime.stopJob'}));
+  expect(runtime).toHaveBeenCalledWith(expect.objectContaining({action:'cancel_job',job_id:'owned-job'}));
+ });
+ it('requires an explicit browser download action and reports failures',async()=>{
+  const runtime=bridge();const user=userEvent.setup();const {container}=render(<CodingRuntimePanel workspace={workspace}/>);
+  await waitFor(()=>expect(runtime).toHaveBeenCalled());container.querySelector('details')!.open=true;
+  expect(runtime.mock.calls.some(([args])=>args.action==='install')).toBe(false);
+  runtime.mockRejectedValueOnce(new Error('Download blocked by host policy'));
+  await user.click(screen.getByRole('button',{name:'coding.runtime.install'}));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Download blocked by host policy');
+ });
+});

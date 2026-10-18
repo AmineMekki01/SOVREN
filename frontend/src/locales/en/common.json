@@ -548,6 +548,35 @@
     "moveOutFolder": "Move out of folder"
   },
   "coding": {
+    "runtime": {
+      "title": "Background jobs and browser testing",
+      "enabled": "Browser enabled",
+      "disabled": "Browser disabled",
+      "explanation": "Sovren uses a separate background browser for this local project. Page text and diagnostics reach your Sovren server and configured model. Browser actions can change data in the enabled app; use test data. Your personal browser profile is not used.",
+      "origins": "Allowed local app addresses (comma-separated)",
+      "originHint": "Use explicit local ports, for example http://127.0.0.1:8081. Add the local API origin if the app needs it. External sites are blocked.",
+      "shareImages": "Allow screenshots to be sent to Sovren, stored in this conversation and shared with the configured model. Leave unchecked to keep captures on this computer.",
+      "activeOrigins": "Current grant",
+      "imagesShared": "Screenshots shared",
+      "imagesLocal": "Screenshots local only",
+      "enable": "Enable / update browser access",
+      "install": "Download managed browser",
+      "revoke": "Disable browser and remove captures",
+      "capture": "View latest local capture",
+      "installHint": "Downloads the browser version pinned by Sovren from the configured artifact host (Microsoft CDN by default). It uses several hundred MB and runs no project install scripts.",
+      "screenshotAlt": "Screenshot of the isolated project testing browser",
+      "jobs": "Managed command jobs",
+      "stopJob": "Stop job",
+      "jobId": "Job ID",
+      "jobState": {
+        "queued": "Queued",
+        "unknown": "Outcome unknown",
+        "running": "Running",
+        "completed": "Completed",
+        "failed": "Failed",
+        "cancelled": "Cancelled"
+      }
+    },
     "plan": {
       "dependsOn": "Depends on",
       "blocker": "Waiting for",
@@ -662,6 +691,7 @@
     "activityInterrupted": "No completion result received. Check the workspace before retrying.",
     "workspaceFailed": "Workspace setup failed. Retry setup after checking your desktop connection.",
     "activityStatus": {
+      "started": "Job running at this check",
       "running": "In progress",
       "completed": "Completed",
       "failed": "Failed",
@@ -669,6 +699,21 @@
       "interrupted": "Interrupted"
     },
     "operation": {
+      "command_start": "Start background command",
+      "command_status": "Check command job",
+      "command_cancel": "Cancel command job",
+      "server_start": "Start development server",
+      "server_status": "Check development server",
+      "server_stop": "Stop development server",
+      "browser_open": "Open test page",
+      "browser_snapshot": "Inspect test page",
+      "browser_click": "Click test control",
+      "browser_fill": "Fill test field",
+      "browser_viewport": "Set test viewport",
+      "browser_console": "Inspect browser diagnostics",
+      "browser_screenshot": "Capture test page",
+      "browser_assert": "Verify browser behavior",
+      "browser_close": "Close testing browser",
       "instructions": "Read repository instructions",
       "list": "List files",
       "search": "Search code",

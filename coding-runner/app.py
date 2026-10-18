@@ -22,6 +22,7 @@ from contextlib import contextmanager
 import docker
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
+from jobs import ManagedJobs
 
 app = FastAPI(title='Sovren coding executor')
 ROOT = Path(os.environ.get('WORKSPACE_ROOT', '/workspaces'))
@@ -60,7 +61,9 @@ class Operation(BaseModel):
     cwd: str = Field(default='.', max_length=1000)
     start_line: int = Field(default=1, ge=1)
     line_count: int = Field(default=200, ge=1, le=500)
-    timeout_seconds: int = Field(default=60, ge=1, le=120)
+    timeout_seconds: int = Field(default=60, ge=1, le=86400)
+    job_id: str = Field(default='', max_length=100)
+    wait_seconds: int = Field(default=0, ge=0, le=20)
 
 
 def location(workspace_id):
@@ -114,14 +117,19 @@ def size(directory):
     return sum(p.lstat().st_size for p in directory.rglob('*') if not p.is_symlink())
 
 
-def execute(workspace_id, body):
+def execute(workspace_id, body, job=None):
     directory = location(workspace_id)
     if not (directory / 'tree').is_dir():
         raise HTTPException(410, 'Workspace expired or unavailable.')
     with locked(workspace_id):
         client = docker.from_env(timeout=10)
+        if client.containers.list(filters={'label': 'sovren.coding.workspace=' + workspace_id}):
+            client.close()
+            raise HTTPException(409, 'A command container is still active, possibly from an earlier runner process. Do not restart the command; close the workspace to stop it.')
         container = client.containers.run(
-            IMAGE, command=[json.dumps(body)], detach=True, network_mode='none',
+            IMAGE, entrypoint=['timeout', '--signal=TERM', '--kill-after=2', str(body.get('timeout_seconds', 60)) + 's', 'python3', '/opt/sovren/operations.py'],
+            command=[json.dumps(body)], detach=True, network_mode='none',
+            labels={'sovren.coding.workspace': workspace_id},
             user='1000:1000', read_only=True, mem_limit='1g', nano_cpus=1_000_000_000,
             pids_limit=128, cap_drop=['ALL'], security_opt=['no-new-privileges:true'],
             tmpfs={'/tmp': 'rw,nosuid,size=128m'},
@@ -132,8 +140,17 @@ def execute(workspace_id, body):
         exceeded = []
         def monitor():
             deadline = time.monotonic() + body.get('timeout_seconds', 60)
+            last_output = 0
             while not stop.wait(.2):
-                if time.monotonic() > deadline or size(directory / 'tree') > MAX_BYTES:
+                try:
+                    if job is not None and time.monotonic() - last_output >= 1:
+                        output = container.logs(tail=2000).decode('utf-8', errors='replace')
+                        job.update(stdout=output[-24000:], output_truncated=len(output) > 24000)
+                        last_output = time.monotonic()
+                    terminate = (job is not None and job['cancel'].is_set()) or time.monotonic() > deadline or size(directory / 'tree') > MAX_BYTES
+                except Exception:
+                    terminate = True  # Never lose resource enforcement silently.
+                if terminate:
                     exceeded.append(True)
                     try:
                         container.kill()
@@ -151,6 +168,8 @@ def execute(workspace_id, body):
             result = json.loads(raw[marker + len('\nSOVREN_RESULT='):]) if marker >= 0 else {}
             stdout = raw[:marker] if marker >= 0 else raw
             result.update(stdout=stdout[-OUTPUT_LIMIT:], output_truncated=len(stdout) > OUTPUT_LIMIT)
+            if job is not None:
+                result.update(stdout=stdout[-24000:], output_truncated=len(stdout) > 24000)
             if exceeded:
                 result['error'] = 'Command stopped at its time or workspace disk limit. Changes may be partial.'
             elif code and not result.get('error'):
@@ -161,6 +180,14 @@ def execute(workspace_id, body):
             thread.join(timeout=1)
             container.remove(force=True)
             client.close()
+
+
+jobs = ManagedJobs(execute, slots, max_seconds=min(86400, max(120, int(os.environ.get('SOVREN_JOB_MAX_SECONDS', '14400')))))
+
+
+@app.on_event('shutdown')
+async def stop_jobs():
+    await jobs.close()
 
 
 @app.put('/workspaces/{workspace_id}', dependencies=[Depends(authenticate)])
@@ -187,15 +214,53 @@ async def provision(workspace_id: str, body: Provision):
 
 @app.post('/workspaces/{workspace_id}/operations', dependencies=[Depends(authenticate)])
 async def operation(workspace_id: str, body: Operation):
+    workspace_id = str(uuid.UUID(workspace_id))
+    action = body.action if body.operation == 'repository_v1' else body.operation
+    if action in {'command_status', 'command_cancel'}:
+        result = await jobs.status(workspace_id, body.job_id, body.wait_seconds, cancel=action == 'command_cancel')
+        if 'repository_instructions' not in result:
+            async with slots:
+                rules = await asyncio.to_thread(execute, workspace_id, {'operation': 'repository_v1', 'action': 'instructions', 'path': body.cwd, 'instruction_digest': '', 'timeout_seconds': 60})
+            result.update(repository_instructions=rules.get('repository_instructions'))
+        return result
+    if jobs.active(workspace_id):
+        return {'error': 'A managed command is still running. Poll or cancel its job before another workspace operation.', 'executed': False}
+    if action == 'command_start':
+        if not body.command.strip():
+            return {'error': 'A command is required.', 'executed': False}
+        async with slots:
+            rules = await asyncio.to_thread(execute, workspace_id, {'operation': 'repository_v1', 'action': 'instructions', 'path': body.cwd, 'instruction_digest': '', 'timeout_seconds': 60})
+        envelope = rules.get('repository_instructions') or {}
+        if not envelope.get('complete') or (envelope.get('digest') != body.instruction_digest and (envelope.get('files') or body.instruction_digest)):
+            return {'error': 'Read current repository instructions before starting this command.', 'error_code': 'instructions_changed', 'executed': False, 'repository_instructions': envelope}
+        request = {**body.model_dump(), 'operation': 'repository_v1', 'action': 'command_in_directory'}
+        return await jobs.start(workspace_id, request, envelope)
+    if body.timeout_seconds > 120:
+        raise HTTPException(422, 'Use command_start for commands longer than 120 seconds.')
     async with slots:
-        return await asyncio.to_thread(execute, str(uuid.UUID(workspace_id)), body.model_dump())
+        return await asyncio.to_thread(execute, workspace_id, body.model_dump())
 
 
 @app.delete('/workspaces/{workspace_id}', dependencies=[Depends(authenticate)])
 async def remove(workspace_id: str):
+    await jobs.close(str(uuid.UUID(workspace_id)))
     with locked(workspace_id):
+        def cleanup():
+            client = docker.from_env(timeout=10)
+            try:
+                for container in client.containers.list(all=True, filters={'label': 'sovren.coding.workspace=' + str(uuid.UUID(workspace_id))}):
+                    container.remove(force=True)
+            finally:
+                client.close()
+        await asyncio.to_thread(cleanup)
         shutil.rmtree(location(workspace_id), ignore_errors=True)
     return {'status': 'removed'}
+
+
+@app.get('/workspaces/{workspace_id}/jobs', dependencies=[Depends(authenticate)])
+async def list_jobs(workspace_id: str):
+    workspace_id = str(uuid.UUID(workspace_id))
+    return {'jobs': [jobs.view(job) for job in jobs.jobs.values() if job['workspace'] == workspace_id]}
 
 
 @app.get('/health')

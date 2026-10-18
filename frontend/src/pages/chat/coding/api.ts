@@ -5,6 +5,7 @@ export interface PersonalRepositoryInput { agent_slug: string; provider: "github
 export interface CodingOperation { id: string; operation: string; detail: string; status: string; result: { stdout?: string; error?: string; exit_code?: number; output_truncated?: boolean }; created_at: string }
 export interface CodingWorkspace { id: string; conversation_id: string; repository: string; base_branch: string; base_commit: string; working_branch: string; agent_slug: string; status: string; connector_id?: string | null; personal_repository_id?: string | null; review_url?: string; execution_kind?: "server" | "local"; git_status?: "none" | "unborn" | "ready" | "unknown"; git_branch?: string; git_commit?: string; git_metadata_error?: string; operations: CodingOperation[] }
 export interface CodingReview { revision: string; files: { path: string; status: string; binary: boolean }[]; diff: string; truncated: boolean; error?: string }
+export interface RuntimeJob {job_id:string;job_kind:'command'|'server';state:string;command:string;cwd:string;stdout:string;exit_code?:number;error?:string;output_truncated?:boolean}
 const path = (id: string) => `/coding/conversations/${encodeURIComponent(id)}`;
 export const codingApi = {
   pendingLocal: (device: string) => request<{id: string}[]>(`/coding/local/pending?device_id=${encodeURIComponent(device)}`),
@@ -15,6 +16,8 @@ export const codingApi = {
   connectProject: (id: string, row: CodingRepository) => request(`/coding/projects/${encodeURIComponent(id)}/repositories`, { method: "PUT", body: JSON.stringify({agent_slug: row.agent_slug, [row.connection_type === "personal" || row.connection_type === "local" ? "personal_repository_id" : "connector_id"]: row.id}) }),
   repositories: () => request<CodingRepository[]>('/coding/repositories'),
   workspace: (id: string) => request<CodingWorkspace>(`${path(id)}/workspace`),
+  jobs: (id: string) => request<{jobs: RuntimeJob[]}>(`${path(id)}/jobs`),
+  cancelJob: (id: string, job: string) => request(`${path(id)}/jobs/${encodeURIComponent(job)}/cancel`, {method:'POST'}),
   start: (id: string, agent: string, connector: string, connectionType: "personal" | "organization" | "local" = "organization") => request<CodingWorkspace>(`${path(id)}/workspace`, { method: 'PUT', body: JSON.stringify({ agent_slug: agent, [connectionType === "personal" || connectionType === "local" ? "personal_repository_id" : "connector_id"]: connector }) }),
   review: (id: string) => request<CodingReview>(`${path(id)}/review`),
   publish: (id: string, revision: string, title: string, description: string) => request<{url: string}>(`${path(id)}/review-requests`, { method: 'POST', body: JSON.stringify({ revision, title, description, confirm: true }) }),

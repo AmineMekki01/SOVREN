@@ -52,7 +52,7 @@ def task_issue(task, evidence):
         return 'implementation_evidence_missing'
     if task['kind'] == 'change' and not any(
         args.get('operation') in {'create', 'patch', 'write', 'delete'}
-        or (args.get('operation') == 'command' and result.get('revision_before')
+        or (args.get('operation') in {'command', 'command_status'} and result.get('revision_before')
             and result.get('revision_after') and result['revision_before'] != result['revision_after'])
         for args, result in selected
     ):
@@ -61,12 +61,12 @@ def task_issue(task, evidence):
         changed = {row.get('path') for row in (evidence.review or {}).get('files', [])}
         edited = {args.get('path') or result.get('path') for args, result in selected
                   if args.get('operation') in {'create', 'patch', 'write', 'delete'}}
-        if any(args.get('operation') == 'command' and result.get('revision_before') != result.get('revision_after')
+        if any(args.get('operation') in {'command', 'command_status'} and result.get('revision_before') != result.get('revision_after')
                for args, result in selected):
             edited |= changed
         if not task['paths'] or any(path not in changed or path not in edited for path in task['paths']):
             return 'implementation_targets_not_evidenced'
-    if any(args.get('operation') == 'command' and (type(result.get('exit_code')) is not int or result['exit_code'] != 0)
+    if any(args.get('operation') in {'command', 'command_status'} and (type(result.get('exit_code')) is not int or result['exit_code'] != 0)
            for args, result in selected):
         return 'implementation_evidence_failed'
     if task['verification'] == 'manual':
@@ -111,7 +111,7 @@ def blocker_issue(task, evidence):
     elif reason == 'environment':
         if not any(
             result.get('execution_unknown') is True
-            or result.get('error_code') in {'executor_unavailable', 'workspace_unavailable', 'desktop_disconnected', 'transport_error', 'instructions_unavailable'}
+            or result.get('error_code') in {'executor_unavailable', 'workspace_unavailable', 'desktop_disconnected', 'transport_error', 'instructions_unavailable', 'browser_unavailable', 'local_runtime_required'}
             or (result.get('error') and any(phrase in str(result['error']).lower() for phrase in (
                 'executor is unavailable', 'desktop is not connected', 'desktop disconnected', 'transport failed',
                 'desktop is busy, offline or disconnected', 'execution outcome is unknown',
@@ -263,6 +263,8 @@ def coverage_issue(state, task_kind=None):
     if task_kind == 'change' and not any(task['kind'] == 'change' for task in plan['tasks']):
         return 'Implementation completion requires implementation tasks, not an inspection-only plan.'
     evidence = plan_evidence(state)
+    if any(job.get('job_kind') != 'server' and job.get('state') in {'queued', 'running'} for job in evidence.jobs.values()):
+        return 'A managed command job is still running. Poll its job_id and review after the final result before completing.'
     unresolved = [(task['id'], recorded_task_issue(task, evidence, plan)) for task in plan['tasks']]
     unresolved = [(name, issue) for name, issue in unresolved if issue]
     if unresolved:
@@ -278,6 +280,8 @@ def stop_issue(state, outcome):
     evidence = plan_evidence(state)
     blockers = turn_evidence(state.get('messages') or [])
     tasks = {task['id']: task for task in plan['tasks']}
+    if any(job.get('job_kind') != 'server' and job.get('state') in {'queued', 'running'} for job in evidence.jobs.values()):
+        return 'A managed command job is still running. Poll its job_id; do not stop early or restart the command.'
     waiting = {}
     def cannot_proceed(id):
         if id in waiting:

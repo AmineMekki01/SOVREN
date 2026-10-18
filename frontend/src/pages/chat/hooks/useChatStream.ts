@@ -35,6 +35,10 @@ export interface StepPayload {
   files?: { path: string; status: string }[];
   truncated?: boolean;
   tasks?: CodingPlanTask[];
+  image_data?: string;
+  job_id?: string;
+  job_state?: string;
+  url?: string;
 }
 
 export interface CodingPlanTask {

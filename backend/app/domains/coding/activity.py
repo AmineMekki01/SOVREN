@@ -97,6 +97,17 @@ def coding_activity(call_id: str, args: dict, result: str | None = None, duratio
         payload['instructions_complete'] = instructions.get('complete') is True
     if data.get('approval_source') in {'once', 'saved_rule', 'denied'}:
         payload['approval_source'] = data['approval_source']
+    if isinstance(data.get('job_id'), str):
+        payload['job_id'] = public_text(data['job_id'], 100)
+        payload['job_state'] = public_text(data.get('state'), 40)
+        payload['command'] = public_text(data.get('command') or args.get('command'), 2000)
+        payload['cwd'] = public_text(data.get('cwd') or args.get('cwd') or '.', 1000)
+        if not data.get('error'):
+            payload['output'] = public_text(data.get('stdout') or '')
+    if operation.startswith('browser_'):
+        payload['url'] = public_text(data.get('url') or args.get('url'), 2000)
+        if not data.get('error'):
+            payload['output'] = public_text(json.dumps({key: data[key] for key in ('title', 'snapshot', 'console', 'network', 'stdout', 'assertion', 'selector', 'expected', 'screenshot_sha256', 'screenshot_local_only', 'image_shared') if key in data}, ensure_ascii=False), 18000)
     if 'exit_code' in data:
         payload['exit_code'] = data['exit_code']
     if operation == 'review':

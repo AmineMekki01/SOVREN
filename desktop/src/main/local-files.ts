@@ -23,6 +23,8 @@ export type Operation = {
   line_count?: number; timeout_seconds?: number;
   glob?: string; cursor?: string; page_size?: number;
   action?: string; instruction_digest?: string;
+  job_id?: string; wait_seconds?: number;
+  url?: string; selector?: string; value?: string; assertion?: string; width?: number; height?: number;
 };
 type Snapshot = Record<string, { content: string; mode: string }>;
 type ApproveCommand = (command: string, directory: string) => Promise<boolean>;

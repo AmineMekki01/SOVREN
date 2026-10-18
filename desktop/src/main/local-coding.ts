@@ -4,7 +4,10 @@ import * as fs from "node:fs/promises";
 import path from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
 import { CommandApprovals, type CommandDecision, type CommandRule } from "./command-approvals.js";
-import { LocalFiles, repositoryMetadata, type Operation } from "./local-files.js";
+import { LocalFiles, repositoryMetadata, type Operation, commandCwd } from "./local-files.js";
+import { ManagedJobs } from "./managed-jobs.js";
+import { BrowserWorker } from "./browser/worker.js";
+import { allowedURL } from "./browser/policy.js";
 
 type Grant = {root: string; origin: string; user_id: string};
 type State = {
@@ -21,6 +24,9 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
   const stateFile = path.join(app.getPath("userData"), "local-coding", "state.json");
   let statePromise: Promise<State> | undefined;
   let processing = false;
+  const jobs = new ManagedJobs();
+  const browser = new BrowserWorker(path.join(app.getPath('userData'), 'local-coding', 'browser-cache'));
+  const runtimeKinds = new Set(['command_start', 'command_status', 'command_cancel', 'server_start', 'server_status', 'server_stop']);
   const controllers = new Set<AbortController>();
   const state = () => statePromise ||= (async () => {
     try {
@@ -50,6 +56,7 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
     () => getWindow()?.webContents.send("local-coding-approvals-changed"),
   );
   let cachedRules: CommandRule[] = [];
+  let activeUser: string | undefined;
 
   function trusted(event: IpcMainInvokeEvent) {
     const win = getWindow();
@@ -72,6 +79,8 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
   }
 
   async function reconcileSessions(token: string, userId: string, current: State) {
+    if (activeUser && activeUser !== userId) {jobs.close();for (const id of Object.keys(current.workspaces)) await browser.revoke(id);}
+    activeUser = userId;
     const ids = Object.entries(current.workspaces).filter(([, workspace]) => {
       const grant = current.grants[workspace.grant_id];
       return grant?.origin === server.origin && grant.user_id === userId;
@@ -84,7 +93,8 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
     const active = new Set(response.active_workspace_ids);
     let changed = false;
     for (const id of ids) {
-      if (!active.has(id)) { delete current.workspaces[id]; changed = true; }
+      if (active.has(id)) jobs.touch(id);
+      if (!active.has(id)) { jobs.close(id); await browser.revoke(id); delete current.workspaces[id]; changed = true; }
     }
     // Release only capabilities/leases. Never remove the user's checkout or
     // generated changes as a side effect of deleting a conversation.
@@ -101,7 +111,7 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
         try { await reconcileSessions(args.token, user.id, current); }
         finally { processing = false; }
       }
-      return {device_id: current.device_id, command_approval_ui: true, approvals: approvals.list(user.id)};
+      return {device_id: current.device_id, runtime_ui: true, command_approval_ui: true, approvals: approvals.list(user.id)};
     }
     return {device_id: current.device_id};
   });
@@ -126,6 +136,34 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
     cachedRules = current.command_rules;
     await save(current);
     return {cleared: true};
+  });
+  async function runtimeScope(token: string, workspaceId: string, conversationId: string) {
+    if (!uuid.test(workspaceId) || !uuid.test(conversationId)) throw new Error('Invalid workspace.');
+    const user = await remote(token, '/auth/me');
+    const current = await state();
+    await reconcileSessions(token, user.id, current);
+    const workspace = current.workspaces[workspaceId], grant = workspace && current.grants[workspace.grant_id];
+    const actual = await remote(token, `/coding/conversations/${conversationId}/workspace`);
+    if (!grant || grant.user_id !== user.id || grant.origin !== server.origin || actual.id !== workspaceId || actual.execution_kind !== 'local' || actual.status !== 'ready') throw new Error('Local workspace access is unavailable.');
+    return {current, grant};
+  }
+  ipcMain.handle('local-coding-runtime', async (event, args: {token:string; workspace_id:string; conversation_id:string; action:string; origins?:string[]; share_images?:boolean; job_id?:string}) => {
+    trusted(event);
+    await runtimeScope(args.token, args.workspace_id, args.conversation_id);
+    if (args.action === 'configure') {
+      await browser.close(args.workspace_id);
+      browser.configure(args.workspace_id, args.origins || [], args.share_images === true);
+    } else if (args.action === 'revoke') {
+      await browser.revoke(args.workspace_id);
+    } else if (args.action === 'cancel_job') {
+      if (!args.job_id || !uuid.test(args.job_id)) throw new Error('Invalid job ID.');
+      await jobs.cancel(args.workspace_id, args.job_id);
+    } else if (args.action === 'capture') {
+      return {image_data: await browser.capture(args.workspace_id)};
+    } else if (args.action === 'install') {
+      await browser.install();
+    } else if (args.action !== 'status') throw new Error('Unsupported runtime action.');
+    return {browser: {...browser.info(args.workspace_id), installed: await browser.available()}, jobs: jobs.list(args.workspace_id)};
   });
   ipcMain.handle("local-coding-cancel", event => {
     trusted(event);
@@ -160,7 +198,7 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
         if (grant.root === root) {
           delete current.grants[id];
           for (const [workspaceId, workspace] of Object.entries(current.workspaces)) {
-            if (workspace.grant_id === id) delete current.workspaces[workspaceId];
+            if (workspace.grant_id === id) {jobs.close(workspaceId);await browser.revoke(workspaceId);delete current.workspaces[workspaceId];}
           }
         }
       }
@@ -197,7 +235,7 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
           if (checking || !monitoring) return;
           checking = true;
           void remote(args.token, `/coding/local/operations/${args.operation_id}/status`, proof)
-            .then(status => { if (monitoring && status.status !== "running") controller.abort(); })
+            .then(status => { if (monitoring && status.status !== "running") controller.abort(); else if (monitoring) jobs.touch(job.workspace_id); })
             .catch(error => {
               if (!monitoring) return;
               monitorFailure = (error as Error).message;
@@ -214,13 +252,14 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
             throw new Error("Local session is not initialized. Start a new coding session.");
           }
           if (operation.operation === "close") {
+            jobs.close(job.workspace_id);await browser.revoke(job.workspace_id);
             delete current.workspaces[job.workspace_id];
             await save(current);
             result = {status: "closed", local_files_retained: true};
           } else {
             const files = new LocalFiles(grant.root, path.join(path.dirname(stateFile), "workspaces", job.workspace_id, "baseline.json"));
             let approvalSource = "";
-            result = await files.operate(operation, async (command, directory) => {
+            const approve = async (command: string, directory: string) => {
               const decision = await approvals.request({
                 user_id: user.id, grant_id: job.grant_id, workspace_id: job.workspace_id,
                 conversation_id: job.conversation_id, operation_id: args.operation_id,
@@ -229,9 +268,47 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
               }, controller.signal);
               approvalSource = decision.source;
               return decision.approved;
-            }, controller.signal);
+            };
+            const inner = operation.operation === 'repository_v1' ? {...operation, operation: operation.action!} : operation;
+            const runtime = runtimeKinds.has(inner.operation) || inner.operation.startsWith('browser_');
+            if (runtime) {
+              const scope = commandCwd({...inner, path: ''});
+              const rules = async () => files.operate({operation:'repository_v1',action:'instructions',path:scope,instruction_digest:''}, approve, controller.signal);
+              const envelope = (await rules()).repository_instructions as {complete:boolean;digest:string;files:unknown[]};
+              if (!envelope.complete || (envelope.digest !== operation.instruction_digest && (envelope.files.length || operation.instruction_digest))) {
+                result = {error:'Read current repository instructions before running runtime actions.',error_code:envelope.complete?'instructions_changed':'instructions_incomplete',executed:false,repository_instructions:envelope};
+              } else {
+                const approved = async (command:string,directory:string) => {
+                  if (!await approve(command,directory)) return false;
+                  const latest = (await rules()).repository_instructions as {complete:boolean;digest:string};
+                  if (!latest.complete || latest.digest !== envelope.digest) throw new Error('Repository instructions changed while awaiting approval. Read them and retry.');
+                  return true;
+                };
+                if (inner.operation === 'command_start' || inner.operation === 'server_start') {
+                  if (inner.operation === 'server_start') allowedURL(inner.url || '', browser.info(job.workspace_id).origins || []);
+                  result = await jobs.start(job.workspace_id, files, grant.root, inner, approved, controller.signal);
+                } else if (inner.operation === 'command_status' || inner.operation === 'server_status') result = await jobs.status(job.workspace_id, inner.job_id || '', inner.wait_seconds);
+                else if (inner.operation === 'command_cancel' || inner.operation === 'server_stop') result = await jobs.cancel(job.workspace_id, inner.job_id || '');
+                else {
+                  const before = await files.review(false).then(value => value.revision).catch(() => undefined);
+                  try {
+                    if (inner.operation !== 'browser_close' && !browser.info(job.workspace_id).enabled) result = {error:'Enable browser testing for explicit local origins in the workspace panel.',error_code:'browser_permission_required',executed:false};
+                    else if (inner.operation !== 'browser_close' && !await browser.available()) result = {error:'Download the managed browser using the workspace panel before testing. Continue independent source work and command checks.',error_code:'browser_unavailable',executed:false};
+                    else result = await browser.operate(job.workspace_id, inner, controller.signal, before);
+                  }
+                  catch (error) {result = {error:(error as Error).message,error_code:'browser_action_failed',...(inner.operation === 'browser_assert'?{exit_code:1}:{})};}
+                  const after = await files.review(false).then(value => value.revision).catch(() => undefined);
+                  result = {...result,revision_before:before,revision_after:after};
+                }
+                result = {...result, repository_instructions:envelope};
+              }
+            } else {
+              if (jobs.active(job.workspace_id, 'command').length && ['write','create','patch','delete','command','command_in_directory'].includes(inner.operation)) throw new Error('A managed command is still running. Poll or cancel its job before editing or starting another command.');
+              result = await files.operate(operation, approve, controller.signal);
+            }
             if (operation.operation === "command" || operation.operation === 'command_in_directory'
               || (operation.operation === 'repository_v1' && ['command', 'command_in_directory'].includes(operation.action || '') && approvalSource)) result.approval_source = approvalSource;
+            if (approvalSource) result.approval_source = approvalSource;
             if (operation.operation === "initialize") {
               current.workspaces[job.workspace_id] = {grant_id: job.grant_id};
               await save(current);
@@ -247,6 +324,7 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
         result = {error: "Local result exceeds the response limit. Inspect fewer files or narrower output before continuing."};
       }
       if (controller.signal.aborted) result = {
+        ...result,
         error: monitorFailure || "Local operation interrupted. Inspect the workspace before retrying; execution outcome may be unknown.",
         execution_unknown: true,
       };
@@ -262,5 +340,5 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
       processing = false;
     }
   });
-  app.on("before-quit", () => { for (const controller of controllers) controller.abort(); });
+  app.on("before-quit", () => { for (const controller of controllers) controller.abort(); jobs.close(); void browser.shutdown().catch(() => {}); });
 }

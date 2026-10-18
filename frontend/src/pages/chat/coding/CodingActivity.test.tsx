@@ -5,6 +5,16 @@ import { expectAccessible } from '@/test/axe';
 import CodingActivity from './CodingActivity';
 
 describe('inline coding work', () => {
+  it('keeps managed jobs distinct from successful checks and shows consented image evidence', () => {
+    render(<CodingActivity streaming={false} steps={[
+      {step:'coding_activity',id:'started',operation:'command_start',status:'completed',job_id:'owned',job_state:'running',command:'npm test',output:'Testing…'},
+      {step:'coding_activity',id:'image',operation:'browser_screenshot',status:'completed',url:'http://localhost:8081',image_data:'data:image/jpeg;base64,/9j/4A=='},
+    ]}/>);
+    expect(screen.getByText('coding.activityStatus.started')).toBeInTheDocument();
+    expect(screen.getByText('Testing…')).toBeInTheDocument();
+    expect(screen.getByRole('img',{name:'coding.runtime.screenshotAlt'})).toHaveAttribute('src','data:image/jpeg;base64,/9j/4A==');
+    expect(screen.getByText('http://localhost:8081')).toBeInTheDocument();
+  });
   it('shows the scope of an external blocker and the actual prerequisite task', () => {
     render(<CodingActivity streaming={false} steps={[{
       step: 'coding_plan', id: 'coding-plan', tasks: [

@@ -699,6 +699,12 @@ def _build_standard_agent_node(
 
         messages = [system_msg]
         messages.extend(trimmed_history)
+        if agent_type == 'coding':
+            from app.domains.coding.browser import browser_image_message, with_browser_image
+            observation = browser_image_message(state, effective_model_name, trimmed_history)
+            messages = with_browser_image(messages, observation, lambda candidate: request_budget.check(
+                candidate, budget_tools if folded_count else request_tools, effective_llm,
+            ))
         try:
             input_tokens = request_budget.check(
                 messages, budget_tools if folded_count else request_tools, effective_llm,
@@ -1847,17 +1853,24 @@ def make_tools_node(
                                     outcome['result'] = json.dumps({'error': 'Workspace tool failed: ' + str(exc)[:1000],
                                                                    'execution_unknown': args.get('operation') == 'command'})
                                 data = result_object(outcome['result'])
-                                if data.get('error_code') in {'invalid_arguments', 'invalid_scope', 'instructions_changed', 'instructions_incomplete'} and data.get('executed') is False:
+                                if data.get('error_code') in {'invalid_arguments', 'invalid_scope', 'instructions_changed', 'instructions_incomplete', 'browser_permission_required', 'browser_unavailable', 'local_runtime_required'} and data.get('executed') is False:
                                     outcome['coding_not_executed'] = True
-                                    if data.get('error_code') in {'invalid_arguments', 'invalid_scope'}:
+                                    if data.get('error_code') in {'invalid_arguments', 'invalid_scope', 'local_runtime_required'}:
                                         outcome['coding_dispatched'] = False
                                     tool_status = 'blocked'
                                 elif 'error' in data or data.get('exit_code', 0) != 0:
                                     tool_status = 'error'
-                            if args.get("operation") == "command":
+                            if args.get("operation") in {"command", "command_start", "command_status", "command_cancel", "server_start", "server_status", "server_stop", "browser_assert"}:
                                 from app.domains.coding.evidence import command_result_reference
                                 outcome["result"] = command_result_reference(tc["id"], outcome["result"])
                             data = result_object(outcome['result'])
+                            if 'image_data' in data:
+                                from app.domains.coding.browser import screenshot
+                                captured = screenshot(data.pop('image_data')) if args.get('operation') == 'browser_screenshot' else None
+                                if captured:
+                                    outcome['coding_image'] = {**captured, 'call_id': tc['id'], 'url': data.get('url', ''), 'revision': data.get('observed_revision', '')}
+                                    data['image_shared'] = True
+                                    data['image_context'] = 'Attached to model input only if this model and remaining context budget support it. Do not claim visual inspection without an actual image input.'
                             outcome['result'] = json.dumps({**data, 'evidence_call_id': tc['id']}, ensure_ascii=False)
                             recovery.observe(tc['id'], args, outcome['result'], dispatched=outcome['coding_dispatched'])
                     finally:
@@ -1948,10 +1961,13 @@ def make_tools_node(
                 if handler_name == "coding_workspace":
                     from app.domains.coding.activity import coding_activity
                     try:
-                        await adispatch_custom_event("coding_activity", coding_activity(
+                        activity = coding_activity(
                             tc["id"], args, outcome["result"], round((time.monotonic() - started) * 1000),
                             executed=False if outcome.get('coding_dispatched') is False or outcome.get('coding_not_executed') else None,
-                        ))
+                        )
+                        if outcome.get('coding_image'):
+                            activity['image_data'] = outcome['coding_image']['data']
+                        await adispatch_custom_event("coding_activity", activity)
                     except Exception:
                         logger.debug("Failed to dispatch coding result", exc_info=True)
                 record_tool_call(
@@ -2019,6 +2035,7 @@ def make_tools_node(
         return {
             "messages": tool_messages,
             **({'_coding_plan': plan} if plan else {}),
+            **({'_coding_browser_image': next(outcome['coding_image'] for outcome in reversed(outcomes) if outcome.get('coding_image'))} if any(outcome.get('coding_image') for outcome in outcomes) else {}),
             "_coding_finished": bool(final),
             **({"response_text": final} if final else {}),
             "sources": deduped,

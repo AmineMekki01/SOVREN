@@ -548,6 +548,35 @@
     "moveOutFolder": "Sortir du dossier"
   },
   "coding": {
+    "runtime": {
+      "title": "Tâches en arrière-plan et tests du navigateur",
+      "enabled": "Navigateur activé",
+      "disabled": "Navigateur désactivé",
+      "explanation": "Sovren utilise un navigateur distinct en arrière-plan pour ce projet local. Le texte et les diagnostics sont transmis à votre serveur Sovren et au modèle configuré. Les actions peuvent modifier les données de l’application autorisée ; utilisez des données de test. Votre profil de navigation personnel n’est pas utilisé.",
+      "origins": "Adresses locales autorisées (séparées par des virgules)",
+      "originHint": "Indiquez les ports locaux, par exemple http://127.0.0.1:8081. Ajoutez l’origine locale de l’API si nécessaire. Les sites externes sont bloqués.",
+      "shareImages": "Autoriser l’envoi des captures à Sovren, leur stockage dans cette conversation et leur partage avec le modèle configuré. Sinon, les captures restent sur cet ordinateur.",
+      "activeOrigins": "Autorisation actuelle",
+      "imagesShared": "Captures partagées",
+      "imagesLocal": "Captures locales uniquement",
+      "enable": "Activer / modifier l’accès au navigateur",
+      "install": "Télécharger le navigateur géré",
+      "revoke": "Désactiver le navigateur et supprimer les captures",
+      "capture": "Voir la dernière capture locale",
+      "installHint": "Télécharge la version du navigateur fixée par Sovren depuis le dépôt configuré (CDN Microsoft par défaut). Plusieurs centaines de Mo sont nécessaires ; aucun script d’installation du projet n’est exécuté.",
+      "screenshotAlt": "Capture du navigateur isolé de test du projet",
+      "jobs": "Commandes gérées",
+      "stopJob": "Arrêter la tâche",
+      "jobId": "Identifiant de tâche",
+      "jobState": {
+        "queued": "En attente",
+        "unknown": "Résultat inconnu",
+        "running": "En cours",
+        "completed": "Terminée",
+        "failed": "Échec",
+        "cancelled": "Annulée"
+      }
+    },
     "plan": {
       "dependsOn": "Dépend de",
       "blocker": "En attente de",
@@ -662,6 +691,7 @@
     "activityInterrupted": "Aucun résultat reçu. Vérifiez l’espace de travail avant de réessayer.",
     "workspaceFailed": "La préparation a échoué. Vérifiez la connexion de bureau, puis réessayez.",
     "activityStatus": {
+      "started": "Tâche en cours lors de cette vérification",
       "running": "En cours",
       "completed": "Terminé",
       "failed": "Échec",
@@ -669,6 +699,21 @@
       "interrupted": "Interrompu"
     },
     "operation": {
+      "command_start": "Démarrer une commande en arrière-plan",
+      "command_status": "Consulter la commande",
+      "command_cancel": "Annuler la commande",
+      "server_start": "Démarrer le serveur de développement",
+      "server_status": "Consulter le serveur",
+      "server_stop": "Arrêter le serveur",
+      "browser_open": "Ouvrir la page de test",
+      "browser_snapshot": "Inspecter la page",
+      "browser_click": "Cliquer sur un contrôle",
+      "browser_fill": "Remplir un champ",
+      "browser_viewport": "Définir la taille de test",
+      "browser_console": "Consulter les diagnostics",
+      "browser_screenshot": "Capturer la page",
+      "browser_assert": "Vérifier le comportement",
+      "browser_close": "Fermer le navigateur de test",
       "instructions": "Lire les instructions du dépôt",
       "list": "Lister les fichiers",
       "search": "Rechercher du code",

@@ -94,6 +94,7 @@ test("compiled startup registers all local IPC handlers before opening a window"
       let value = {status: "running"};
       if (url.endsWith("/auth/me")) value = {id: userId};
       else if (url.endsWith("/sessions/reconcile")) value = {active_workspace_ids: activeWorkspaceIds};
+      else if (url.endsWith('/workspace')) value = {id:workspaceId,execution_kind:'local',status:'ready'};
       else if (url.endsWith("/claim")) value = job;
       else if (url.endsWith('/local-repositories')) value = {id: 'folder-connection', provider: 'local', git_status: 'none', default_branch: ''};
       return {ok: true, json: async () => value};
@@ -104,7 +105,7 @@ test("compiled startup registers all local IPC handlers before opening a window"
     }, clearInterval,
   }, {filename: file});
   await new Promise(resolve => setImmediate(resolve));
-  for (const name of ["local-coding-info", "local-coding-connect", "local-coding-process", "local-coding-cancel", "local-coding-command-decision", "local-coding-clear-command-rules"]) {
+  for (const name of ["local-coding-info", "local-coding-connect", "local-coding-process", "local-coding-cancel", "local-coding-command-decision", "local-coding-clear-command-rules", "local-coding-runtime"]) {
     assert.equal(typeof handlers.get(name), "function", name);
     assert.ok(order.indexOf(name) < order.indexOf("window"), name + " registered too late");
   }
@@ -125,6 +126,27 @@ test("compiled startup registers all local IPC handlers before opening a window"
   job = {workspace_id: workspaceId, conversation_id: "chat", grant_id: "grant", claim_token: "claim", request: {operation: "initialize"}};
   await handlers.get("local-coding-process")(event, {token: "test-auth-token", operation_id: "00000000-0000-4000-8000-000000000003"});
   await handlers.get("local-coding-clear-command-rules")(event, {token: "test-auth-token", workspace_id: workspaceId});
+  const runtimeArgs={token:'test-auth-token',workspace_id:workspaceId,conversation_id:'00000000-0000-4000-8000-000000000029'};
+  let runtime=await handlers.get('local-coding-runtime')(event,{...runtimeArgs,action:'configure',origins:['http://127.0.0.1:8081'],share_images:false});
+  assert.equal(runtime.browser.enabled,true);assert.equal(runtime.browser.share_images,false);assert.equal(runtime.browser.running,false);
+  await assert.rejects(handlers.get('local-coding-runtime')(event,{...runtimeArgs,action:'configure',origins:['https://example.com:8081']}));
+  await assert.rejects(handlers.get('local-coding-runtime')(event,{...runtimeArgs,workspace_id:'00000000-0000-4000-8000-000000000099',action:'status'}),/unavailable/);
+  runtime=await handlers.get('local-coding-runtime')(event,{...runtimeArgs,action:'revoke'});assert.equal(runtime.browser.enabled,false);
+  job={...job,request:{operation:'repository_v1',action:'browser_snapshot',instruction_digest:''}};
+  await handlers.get('local-coding-process')(event,{token:'test-auth-token',operation_id:'00000000-0000-4000-8000-000000000032'});
+  assert.equal(requests.at(-1).body.result.error_code,'browser_permission_required');assert.equal(requests.at(-1).body.result.executed,false);
+  // Exercise a real managed shell job through compiled IPC, without a browser.
+  job={...job,request:{operation:'repository_v1',action:'command_start',instruction_digest:'',command:'printf managed-job',timeout_seconds:600,task:'Run a job fixture',reason:'Check managed command IPC'}};
+  const starting=handlers.get('local-coding-process')(event,{token:'test-auth-token',operation_id:'00000000-0000-4000-8000-000000000030'});
+  let jobApproval;
+  for(let i=0;i<100;i++){jobApproval=(await handlers.get('local-coding-info')(event,{token:'test-auth-token'})).approvals?.[0];if(jobApproval)break;await new Promise(resolve=>setTimeout(resolve,10));}
+  assert.ok(jobApproval);assert.equal(jobApproval.reason,'Check managed command IPC');
+  await handlers.get('local-coding-command-decision')(event,{token:'test-auth-token',request_id:jobApproval.id,decision:'once'});await starting;
+  const managed=requests.at(-1).body.result;assert.ok(managed.job_id);assert.equal(managed.state,'running');
+  job={...job,request:{operation:'repository_v1',action:'command_status',instruction_digest:'',job_id:managed.job_id,wait_seconds:2}};
+  await handlers.get('local-coding-process')(event,{token:'test-auth-token',operation_id:'00000000-0000-4000-8000-000000000031'});
+  assert.equal(requests.at(-1).body.result.exit_code,0);assert.equal(requests.at(-1).body.result.stdout,'managed-job');
+  assert.equal(requests.at(-1).body.result.revision_before,requests.at(-1).body.result.revision_after);
   await fs.mkdir(path.join(checkout, 'frontend'));
   const commandDirectory = path.join(checkout, 'frontend');
   job = {...job, request: {operation: "command_in_directory", cwd: 'frontend', command: "printf approved > approved-marker.txt", task: "Write a test marker", reason: "Prove no command executes before explicit approval"}};

@@ -16,6 +16,7 @@ class CodingEvidence:
     commands: dict[str, tuple[dict, dict]] = field(default_factory=dict)
     operations: dict[str, tuple[dict, dict]] = field(default_factory=dict)
     results: dict[str, tuple[dict, dict]] = field(default_factory=dict)
+    jobs: dict[str, dict] = field(default_factory=dict)
     mutated: bool = False
     actions: int = 0
 
@@ -31,7 +32,7 @@ def turn_evidence(messages) -> CodingEvidence:
                 continue
             calls[call['id']] = call.get('args', {})
             evidence.actions += 1
-            if calls[call['id']].get('operation') in {'create', 'patch', 'write', 'delete', 'command', 'review'}:
+            if calls[call['id']].get('operation') in {'create', 'patch', 'write', 'delete', 'command', 'command_start', 'command_status', 'command_cancel', 'browser_assert', 'review'}:
                 evidence.review = None
         if getattr(message, 'type', None) != 'tool':
             continue
@@ -45,7 +46,7 @@ def turn_evidence(messages) -> CodingEvidence:
             result = None
         success = (isinstance(result, dict) and not result.get('error')
                    and getattr(message, 'status', None) != 'error')
-        if operation in {'create', 'patch', 'write', 'delete', 'command', 'review'}:
+        if operation in {'create', 'patch', 'write', 'delete', 'command', 'command_start', 'command_status', 'command_cancel', 'browser_assert', 'review'}:
             # Also invalidate on result: calls in one model batch can be
             # interleaved, and failed commands may have partially edited files.
             evidence.review = None
@@ -54,7 +55,10 @@ def turn_evidence(messages) -> CodingEvidence:
         evidence.results[message.tool_call_id] = (args, result)
         if success:
             evidence.operations[message.tool_call_id] = (args, result)
-        if operation == 'command':
+        if isinstance(result.get('job_id'), str):
+            evidence.jobs[result['job_id']] = result
+        if operation in {'command', 'browser_assert'} or (operation == 'command_status' and result.get('state') in {'completed', 'failed', 'cancelled', 'unknown'}):
+            args = {**args, 'command': args.get('command') or result.get('command') or ('Browser assert ' + str(args.get('assertion', '')) + ' at ' + str(args.get('selector', ''))), 'cwd': result.get('cwd') or args.get('cwd', '.')}
             if getattr(message, 'status', None) == 'error':
                 result = {**result, 'error': result.get('error') or 'Tool execution failed.'}
             evidence.commands[message.tool_call_id] = (args, result)
@@ -87,6 +91,8 @@ def command_result_reference(call_id: str, raw_result: str) -> str:
 
 def command_verification_issue(result: dict, revision: str | None) -> str | None:
     """Explain why one command cannot verify the latest reviewed revision."""
+    if result.get('job_kind') == 'server' or result.get('state') in {'running', 'queued'}:
+        return 'execution_failed'
     if result.get('error') or type(result.get('exit_code')) is not int or result['exit_code'] != 0:
         return 'execution_failed'
     before, after = result.get('revision_before'), result.get('revision_after')
@@ -103,7 +109,7 @@ def command_verification_issue(result: dict, revision: str | None) -> str | None
 
 def command_evidence_context(evidence: CodingEvidence) -> str:
     """Bounded index of actual current-turn results, without duplicating logs."""
-    if not evidence.commands:
+    if not evidence.commands and not evidence.jobs:
         return ''
     revision = evidence.review and evidence.review['revision']
     rows = []
@@ -128,7 +134,10 @@ def command_evidence_context(evidence: CodingEvidence) -> str:
             'exclude those IDs and select relevant successful checks that match the review. '
             'Review after the final command so matches_latest_review can be true. '
             'This index lists the most recent 20 commands; it does not certify that a selected command tests the behavior.\n'
-            + json.dumps({'latest_review_revision': revision, 'commands': rows}, ensure_ascii=False))
+            'Long jobs are not complete until a final command_status result exists. Poll active job IDs with wait_seconds=20; never restart a running job. Development servers are not passing checks.\n'
+            + json.dumps({'latest_review_revision': revision, 'commands': rows,
+                          'jobs': [{key: public_text(job.get(key), 180) for key in ('job_id', 'job_kind', 'state', 'command', 'cwd')}
+                                   for job in list(evidence.jobs.values())[-12:]]}, ensure_ascii=False))
 
 
 _CHECK_SUCCESS = re.compile(

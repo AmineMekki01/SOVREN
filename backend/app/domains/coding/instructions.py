@@ -64,7 +64,7 @@ def instruction_model_history(messages):
 
 
 def instruction_scope(args):
-    if args.get('operation') in {'command', 'tooling'}:
+    if args.get('operation') in {'command', 'tooling', 'command_start', 'command_status', 'command_cancel', 'server_start', 'server_status', 'server_stop'} or str(args.get('operation', '')).startswith('browser_'):
         return command_cwd(args.get('cwd', '.'), args.get('path', ''))
     path = command_cwd(args.get('path') or '.')
     if args.get('operation') in {'read', 'create', 'write', 'patch', 'delete'}:

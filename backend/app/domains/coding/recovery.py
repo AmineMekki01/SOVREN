@@ -21,13 +21,13 @@ def _path(value):
 
 def action_identity(args: dict, *, replay=False) -> str:
     operation = args.get('operation')
-    value = {'operation': operation}
-    if operation in {'command', 'tooling'}:
+    value = {'operation': 'command' if replay and operation in {'command_start', 'server_start'} else operation}
+    if operation in {'command', 'command_start', 'server_start', 'tooling'}:
         try:
             value['cwd'] = command_cwd(args.get('cwd', '.'), args.get('path', ''))
         except ValueError:
             value.update(cwd=args.get('cwd'), path=args.get('path'))
-        if operation == 'command':
+        if operation in {'command', 'command_start', 'server_start'}:
             value['command'] = args.get('command', '')  # preserve shell whitespace/quoting
             if not replay:
                 value['timeout_seconds'] = args.get('timeout_seconds', 60)
@@ -129,7 +129,7 @@ class CodingRecovery:
         failed = 'error' in result or result.get('exit_code', 0) != 0
         if operation == 'command' and type(result.get('exit_code')) is not int:
             failed = True
-        if operation == 'command':
+        if operation in {'command', 'command_start', 'server_start'}:
             self.commands = [*self.commands[-4:], (call_id, args, result)]
             info = {'call_id': call_id, 'sequence': self.sequence}
             if result.get('approval_source') == 'denied' or (result.get('exit_code') == 126 and 'not approved' in str(result.get('error', '')).lower()):
@@ -170,7 +170,7 @@ class CodingRecovery:
                 self.blocked_count, self.blocked_key = 0, None
             self.failures.pop(key, None)
             return
-        elif operation in {'review', 'list', 'search', 'tooling', 'command'}:
+        elif operation in {'review', 'list', 'search', 'tooling', 'command', 'command_start', 'command_status', 'command_cancel', 'server_start', 'server_status', 'server_stop'} or str(operation).startswith('browser_'):
             # Exclude host IDs and timing: new references are not new findings.
             resource = (operation, key)
             value = _digest({name: item for name, item in result.items() if name not in {'verification_call_id', 'evidence_call_id', 'duration_ms', 'approval_source'}})

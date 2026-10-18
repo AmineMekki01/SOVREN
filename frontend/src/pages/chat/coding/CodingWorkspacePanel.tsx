@@ -7,6 +7,7 @@ import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import Input from '@/components/ui/Input';
 import Textarea from '@/components/ui/Textarea';
+import CodingRuntimePanel from './CodingRuntimePanel';
 import { codingApi, type CodingRepository, type CodingReview, type CodingWorkspace } from './api';
 
 export default function CodingWorkspacePanel({ conversationId, agentSlug, ensureConversation, busy, activityVersion, preferredRepository }: {
@@ -90,6 +91,7 @@ export default function CodingWorkspacePanel({ conversationId, agentSlug, ensure
     {workspace?.status === 'provisioning' && <p role="status" aria-live="polite" className="mt-1 text-xs text-secondary">{t('coding.preparing')}</p>}
     {workspace?.status === 'failed' && <p role="alert" className="mt-1 text-sm text-danger">{workspace.operations.find(op => op.operation === 'initialize' && op.result.error)?.result.error || t('coding.workspaceFailed')}</p>}
     {error && <p role="alert" className="mt-2 break-words text-sm text-danger">{error}</p>}
+    {workspace?.execution_kind && workspace.status === 'ready' && <CodingRuntimePanel key={workspace.id} workspace={workspace} />}
     <Modal open={open} onClose={() => { setOpen(false); setPublishing(false); setClosing(false); }} title={t('coding.review')} className="max-w-4xl">
       <div className="space-y-4 p-4">
         <p className="break-all text-xs text-secondary">{workspace?.repository} · {gitLabel ?? workspace?.git_branch ?? workspace?.base_branch}{gitCommit ? ` · ${gitCommit.slice(0, 12)}` : ''}</p>

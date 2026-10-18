@@ -219,6 +219,9 @@ async def operate(user_id, tenant_id, conversation_id, agent_slug, body):
         if user is None:
             raise HTTPException(403, 'The user is no longer active.')
         workspace, repo = await workspace_access(db, user, conversation_id, agent_slug)
+        if str(body.get('operation', '')).startswith('browser_') or body.get('operation') == 'server_start':
+            if repo.config.get('provider') != 'local':
+                return {'error': 'Browser testing and local development servers require Sovren desktop and an enabled local workspace.', 'error_code': 'local_runtime_required', 'executed': False}
         if repo.config.get('provider') == 'local':
             from app.domains.coding.local import dispatch
             result = await dispatch(db, workspace, body)

@@ -89,6 +89,28 @@ async def review(conversation_id: uuid.UUID, user: CurrentUser, db: DbSession):
     return await service.operate(user.id, user.tenant_id, conversation_id, row.agent_slug, {'operation': 'review'})
 
 
+@router.get('/conversations/{conversation_id}/jobs')
+async def command_jobs(conversation_id: uuid.UUID, user: CurrentUser, db: DbSession):
+    row, _ = await service.workspace_access(db, user, conversation_id)
+    if row.execution_kind == 'local':
+        raise HTTPException(422, 'Use the connected desktop to inspect local jobs.')
+    result = await service.executor('GET', f'/workspaces/{row.id}/jobs')
+    await db.refresh(user)
+    if not user.is_active:
+        raise HTTPException(403, 'Access was revoked.')
+    await service.workspace_access(db, user, conversation_id)
+    return result
+
+
+@router.post('/conversations/{conversation_id}/jobs/{job_id}/cancel')
+async def cancel_job(conversation_id: uuid.UUID, job_id: uuid.UUID, user: CurrentUser, db: DbSession):
+    row, _ = await service.workspace_access(db, user, conversation_id)
+    if row.execution_kind == 'local':
+        raise HTTPException(422, 'Use the connected desktop to stop local jobs.')
+    return await service.operate(user.id, user.tenant_id, conversation_id, row.agent_slug,
+                                 {'operation': 'command_cancel', 'job_id': str(job_id)})
+
+
 @router.delete('/conversations/{conversation_id}/workspace')
 async def close(conversation_id: uuid.UUID, user: CurrentUser, db: DbSession):
     row, repo = await service.workspace_access(db, user, conversation_id)

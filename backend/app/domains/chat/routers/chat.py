@@ -347,13 +347,14 @@ def _make_stream_response(
 
             if input_messages is not None:
                 try:
-                    await graph.aupdate_state(config, {"messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES)], "_coding_plan": None})
+                    await graph.aupdate_state(config, {"messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES)], "_coding_plan": None, "_coding_browser_image": None})
                 except Exception:
                     logger.warning("Failed to reset checkpoint for conv=%s", conversation_id)
 
             input_state = {
                 "messages": input_messages if input_messages is not None else [HumanMessage(content=llm_content)],
                 "user_request": llm_content,
+                "_coding_browser_image": None,
                 "file_manifest": file_manifest(turn_files),
                 "_file_tools_enabled": False,
                 "_analysis_results_enabled": False,
