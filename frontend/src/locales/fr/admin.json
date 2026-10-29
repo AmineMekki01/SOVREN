@@ -197,7 +197,7 @@
     "includeSovereignModels": "Autoriser aussi les modèles souverains UE",
     "includeSovereignModelsHint": "Ajoute GLM-5.2 et Mistral à vos choix de modèles, en plus des modèles Frontier. Ceci ne fait qu'ajouter des options - cela ne retire jamais vos modèles Frontier ni ne restreint votre juridiction.",
     "euSovereignLabel": "Souverain UE",
-    "euSovereignModels": "GLM-5.2, Mistral - hébergés en France",
+    "euSovereignModels": "Modèles Mistral et Scaleway - hébergés en Europe",
     "euSovereignClaim": "Juridiction européenne. Hors de portée du CLOUD Act américain.",
     "frontierLabel": "Frontier (résident UE)",
     "frontierModels": "GPT-5.6, Claude",

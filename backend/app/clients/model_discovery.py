@@ -11,7 +11,7 @@ from app.core.config import settings
 PROVIDER_ENDPOINTS = {
     "openai": {"key": "openai_api_key", "url": "https://api.openai.com/v1/models"},
     "anthropic": {"key": "anthropic_api_key", "url": "https://api.anthropic.com/v1/models"},
-    "mistral": {"key": "mistral_api_key", "url": "https://api.mistral.ai/v1/models"},
+    "mistral": {"key": "mistral_api_key", "url": "https://api.eu.mistral.ai/v1/models"},
     "scaleway": {"key": "scw_secret_key", "url": "https://api.scaleway.ai/v1/models"},
 }
 _MODEL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$")

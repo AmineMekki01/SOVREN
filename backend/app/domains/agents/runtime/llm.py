@@ -11,6 +11,7 @@ from langchain_litellm import ChatLiteLLM
 from openai import AsyncOpenAI
 from pydantic import PrivateAttr
 
+from app.clients.model_discovery import PROVIDER_ENDPOINTS
 from app.core.config import settings
 from app.core.errors import AppError, ErrorCode
 from app.core.public_https import PublicHTTPSAsyncTransport
@@ -374,23 +375,16 @@ def get_chat_model(
     Args:
         model: A catalogue model id
         temperature: The temperature for the model
-        reasoning_effort: "low" | "medium" | "high" to make the model reason
-            harder before answering. Only takes effect for catalogue entries
-            with `supports_reasoning_effort=True` -- litellm bridges the same
-            "reasoning_effort" param to each provider's own mechanism
-            (OpenAI's /v1/responses reasoning effort, Anthropic's
-            extended-thinking budget, and whatever future reasoning-capable
-            providers get added). Enabling a new provider is just setting
-            the catalogue flag; no provider branch needed here. Ignored for
-            every other model, silently, so callers that don't care about
-            reasoning depth (internal/infra calls, non-reasoning models)
-            don't need to know which models support this.
+        reasoning_effort: Optional effort for entries reviewed with
+            supports_reasoning_effort=True. Ignored for other entries.
+            Mistral accepts low, medium or high through explicit request-body
+            forwarding because the installed adapter predates its newer models.
 
     Returns:
         A concurrency-limited ChatLiteLLM instance
 
     Raises:
-        ValueError: If the model is not in the catalogue
+        ValueError: If the model is unavailable or its Mistral effort is invalid.
     """
     if model.startswith("local:"):
         return _TenantLocalChatModel(model, temperature)  # type: ignore[return-value]
@@ -415,6 +409,13 @@ def get_chat_model(
     if is_openai and "reasoning_effort" in model_kwargs:
         # SDK model-name heuristics lag new releases. Only forward this reviewed parameter.
         model_kwargs["allowed_openai_params"] = ["reasoning_effort"]
+    is_mistral = entry.litellm_model.startswith("mistral/")
+    if is_mistral and "reasoning_effort" in model_kwargs:
+        effort = model_kwargs.pop("reasoning_effort")
+        if effort not in {"low", "medium", "high"}:
+            raise ValueError("Mistral reasoning effort must be low, medium or high.")
+        # The installed adapter recognizes effort only for older Magistral IDs.
+        model_kwargs["extra_body"] = {"reasoning_effort": effort}
 
     if is_openai:
         effective_temperature = 1
@@ -425,6 +426,7 @@ def get_chat_model(
         model=entry.litellm_model,
         temperature=effective_temperature,
         api_key=getattr(settings, entry.api_key_setting, "") or None,
+        **({"api_base": PROVIDER_ENDPOINTS["mistral"]["url"].removesuffix("/models")} if is_mistral else {}),
         request_timeout=settings.llm_timeout,
         max_retries=settings.llm_max_retries,
         model_kwargs=model_kwargs,

@@ -5,7 +5,8 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from fastapi import HTTPException
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import HumanMessage, ToolMessage
+from litellm.llms.custom_httpx import llm_http_handler
 from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler
 from sqlalchemy import select
 
@@ -274,3 +275,107 @@ async def test_bootstrap_does_not_overwrite_staff_choices(db_engine, session_fac
     async with session_factory() as db:
         row = await db.get(CatalogueModel, "gpt-5.6-sol")
         assert row.label == "Staff choice" and row.status == "deprecated"
+
+
+@pytest.mark.parametrize(("external", "vision", "effort"), [
+    ("mistral-large-4", True, "low"),
+    ("mistral-large-4", True, "medium"),
+    ("mistral-large-4", True, "high"),
+    ("zai-glm-5-3", False, None),
+    ("zai-glm-5-3-flash", True, None),
+    ("deepseek-v4-1-flash-1017", False, None),
+])
+async def test_reviewed_mistral_models_use_eu_inference_and_preserve_tools(
+    client, staff_headers, session_factory, monkeypatch, external, vision, effort,
+):
+    """Exercise the installed adapter without allowing unmocked HTTP requests."""
+    monkeypatch.setattr("app.core.config.settings.mistral_api_key", "fixture-mistral-key")
+    body = {**MODEL, "id": external, "provider": "mistral", "provider_model_id": external,
+            "use_responses_api": False, "default_reasoning_effort": "omit",
+            "supports_reasoning_effort": bool(effort), "supports_images": vision}
+    created = await client.post(URL + "/models", headers=staff_headers, json=body)
+    assert created.status_code == 201, created.text
+    assert created.json()["profile"] == catalogue.EU_SOVEREIGN
+    captured = []
+
+    async def provider(request):
+        assert request.url.host == "api.eu.mistral.ai"
+        assert request.url.path == "/v1/chat/completions"
+        assert request.headers["authorization"] == "Bearer fixture-mistral-key"
+        data = json.loads(request.content)
+        captured.append(data)
+        if data.get("stream"):
+            events = [
+                {"id": "stream_fixture", "object": "chat.completion.chunk", "created": 1, "model": external,
+                 "choices": [{"index": 0, "delta": {"role": "assistant", "content": "Stream complete."},
+                              "finish_reason": None}]},
+                {"id": "stream_fixture", "object": "chat.completion.chunk", "created": 1, "model": external,
+                 "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
+            ]
+            return httpx.Response(200, headers={"Content-Type": "text/event-stream"},
+                                  content="".join(f"data: {json.dumps(event)}\n\n" for event in events) + "data: [DONE]\n\n")
+        return httpx.Response(200, json={
+            "id": "chat_fixture", "object": "chat.completion", "created": 1, "model": external,
+            "choices": [{"index": 0, "finish_reason": "tool_calls", "message": {
+                "role": "assistant", "content": "Checking.",
+                "tool_calls": [{"id": "call_fixture", "type": "function",
+                                "function": {"name": "echo", "arguments": '{"value":"ok"}'}}],
+            }}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+        })
+
+    transport = httpx.AsyncClient(transport=httpx.MockTransport(provider))
+    handler = AsyncHTTPHandler(timeout=10)
+    await handler.client.aclose()
+    handler.client = transport
+    monkeypatch.setattr(llm_http_handler, "get_async_httpx_client", lambda **kwargs: handler)
+    original_send = httpx.AsyncClient.send
+
+    async def mock_only_send(self, request, **kwargs):
+        assert self is transport, "An unmocked SDK HTTP client must not reach the network."
+        return await original_send(self, request, **kwargs)
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", mock_only_send)
+    try:
+        async with session_factory() as db:
+            async with catalogue_scope(db, force=True):
+                assert catalogue.is_model_allowed(external, catalogue.EU_SOVEREIGN)
+                if effort:
+                    with pytest.raises(ValueError, match="low, medium or high"):
+                        get_chat_model(external, reasoning_effort="max")
+                model = get_chat_model(external, reasoning_effort=effort).bind_tools([
+                    {"type": "function", "function": {"name": "echo", "description": "Echo text",
+                     "parameters": {"type": "object", "properties": {"value": {"type": "string"}}}}},
+                ])
+                content = [{"type": "text", "text": "Check this synthetic input."}]
+                image = "data:image/png;base64,aW1hZ2U="
+                if vision:
+                    content.append({"type": "image_url", "image_url": {"url": image}})
+                human = HumanMessage(content=content)
+                first = await model.ainvoke([human], max_tokens=64)
+                assert first.tool_calls[0]["args"] == {"value": "ok"}
+                await model.ainvoke([human, first, ToolMessage(content="ok", tool_call_id="call_fixture")], max_tokens=64)
+                chunks = [chunk async for chunk in model.astream([human], max_tokens=64)]
+                assert "Stream complete." in "".join(str(chunk.content) for chunk in chunks)
+        assert len(captured) == 3
+        assert all(request["model"] == external and request["max_tokens"] == 64 for request in captured)
+        if vision:
+            image_url = captured[0]["messages"][0]["content"][1]["image_url"]
+            assert (image_url.get("url") if isinstance(image_url, dict) else image_url) == image
+        if effort:
+            assert captured[0]["reasoning_effort"] == effort
+        else:
+            assert "reasoning_effort" not in captured[0]
+    finally:
+        await transport.aclose()
+
+
+async def test_mistral_discovery_uses_eu_endpoint(monkeypatch):
+    monkeypatch.setattr("app.core.config.settings.mistral_api_key", "fixture-mistral-key")
+    async def provider(request):
+        assert str(request.url) == "https://api.eu.mistral.ai/v1/models"
+        return httpx.Response(200, json={"data": [{"id": "mistral-large-4"}]})
+    real = httpx.AsyncClient
+    monkeypatch.setattr(model_discovery.httpx, "AsyncClient",
+                        lambda **kwargs: real(**kwargs, transport=httpx.MockTransport(provider)))
+    assert await model_discovery.provider_models("mistral") == {"mistral-large-4": "mistral-large-4"}

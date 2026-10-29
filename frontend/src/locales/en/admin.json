@@ -197,7 +197,7 @@
     "includeSovereignModels": "Also allow EU-Sovereign models",
     "includeSovereignModelsHint": "Adds GLM-5.2 and Mistral to your model choices alongside Frontier models. This only adds options, it never removes your Frontier models or narrows your jurisdiction.",
     "euSovereignLabel": "EU Sovereign",
-    "euSovereignModels": "GLM-5.2, Mistral - hosted in France",
+    "euSovereignModels": "Mistral and Scaleway models - hosted in Europe",
     "euSovereignClaim": "EU jurisdiction. Beyond the reach of the US CLOUD Act.",
     "frontierLabel": "Frontier (EU-resident)",
     "frontierModels": "GPT-5.6, Claude",

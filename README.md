@@ -26,6 +26,13 @@ PostgreSQL, not a runtime Python list. Existing agent selections are preserved.
 - Opt-in daily discovery requires the Celery worker and Beat scheduler. It never changes reviewed prices, activates models or retires IDs missing from a response.
 - Prices are versioned base-rate estimates. Historical usage keeps its recorded cost; cached-token, long-context and regional billing adjustments are not automatically inferred.
 
+Mistral discovery and inference use `https://api.eu.mistral.ai/v1` to match the
+EU-sovereign provider policy. The global endpoint does not guarantee inference
+location. Mistral documents EU/EFTA-region processing, not France-only hosting
+or regional storage for all control-plane data. Reviewed prices must include its
+10% regional surcharge. Third-party weights hosted by Mistral use provider
+`mistral` and `MISTRAL_API_KEY`, not the original model developer's API.
+
 For an existing development database, keep Postgres running and apply the
 repeatable, non-destructive upgrade with a one-off container. It also works when
 the backend cannot start before the upgrade. Restart services when jobs are idle.
