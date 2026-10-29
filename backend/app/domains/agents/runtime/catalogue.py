@@ -1,5 +1,7 @@
 """The model catalogue: what can run, and under whose law."""
 
+from collections.abc import Mapping, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Literal
 
@@ -26,84 +28,55 @@ class ModelEntry:
     open_weight: bool = False
     supports_reasoning_effort: bool = False
     max_output_tokens: int | None = None
+    status: str = "active"
+    supports_tools: bool = True
+    supports_images: bool = False
+    default_reasoning_effort: str = "none"
 
 
 
-CATALOGUE: tuple[ModelEntry, ...] = (
-    # -- Frontier: US providers, EU data residency + zero retention (L2) --
-    ModelEntry(id="gpt-5.6-sol", litellm_model="openai/gpt-5.6-sol",
-               profile=FRONTIER, jurisdiction=_L2, context_window=1_050_000,
-               label="GPT-5.6 Sol", api_key_setting="openai_api_key",
-               cost_per_1k_in=0.005, cost_per_1k_out=0.030,
-               supports_reasoning_effort=True, max_output_tokens=128_000),
-    ModelEntry(id="gpt-5.6-terra", litellm_model="openai/gpt-5.6-terra",
-               profile=FRONTIER, jurisdiction=_L2, context_window=1_050_000,
-               label="GPT-5.6 Terra", api_key_setting="openai_api_key",
-               cost_per_1k_in=0.0025, cost_per_1k_out=0.015,
-               supports_reasoning_effort=True, max_output_tokens=128_000),
-    ModelEntry(id="gpt-5.6-luna", litellm_model="openai/gpt-5.6-luna",
-               profile=FRONTIER, jurisdiction=_L2, context_window=1_050_000,
-               label="GPT-5.6 Luna", api_key_setting="openai_api_key",
-               cost_per_1k_in=0.001, cost_per_1k_out=0.006,
-               supports_reasoning_effort=True, max_output_tokens=128_000),
-    ModelEntry(id="claude-fable-5", litellm_model="anthropic/claude-fable-5",
-               profile=FRONTIER, jurisdiction=_L2, context_window=1_000_000,
-               label="Claude Fable 5", api_key_setting="anthropic_api_key",
-               cost_per_1k_in=0.010, cost_per_1k_out=0.050,
-               supports_reasoning_effort=True, max_output_tokens=128_000),
-    ModelEntry(id="claude-opus-4-8", litellm_model="anthropic/claude-opus-4-8",
-               profile=FRONTIER, jurisdiction=_L2, context_window=200_000,
-               label="Claude Opus 4.8", api_key_setting="anthropic_api_key",
-               cost_per_1k_in=0.005, cost_per_1k_out=0.025,
-               supports_reasoning_effort=True, max_output_tokens=128_000),
-    ModelEntry(id="claude-sonnet-5", litellm_model="anthropic/claude-sonnet-5",
-               profile=FRONTIER, jurisdiction=_L2, context_window=1_000_000,
-               label="Claude Sonnet 5", api_key_setting="anthropic_api_key",
-               cost_per_1k_in=0.002, cost_per_1k_out=0.010,
-               supports_reasoning_effort=True, max_output_tokens=128_000),
-    ModelEntry(id="claude-haiku-4-5", litellm_model="anthropic/claude-haiku-4-5",
-               profile=FRONTIER, jurisdiction=_L2, context_window=200_000,
-               label="Claude Haiku 4.5", api_key_setting="anthropic_api_key",
-               cost_per_1k_in=0.001, cost_per_1k_out=0.005,
-               supports_reasoning_effort=True, max_output_tokens=64_000),
-
-    # -- EU Sovereign via Scaleway, France (L3) --
-    ModelEntry(id="glm-5.2", litellm_model="scaleway/glm-5.2",
-               profile=EU_SOVEREIGN, jurisdiction=_L3, context_window=262_144,
-               label="GLM-5.2 (Scaleway)", api_key_setting="scw_secret_key",
-               cost_per_1k_in=0.0018, cost_per_1k_out=0.0055,
-               emits_reasoning=True, open_weight=True, max_output_tokens=16_000),
-
-    ModelEntry(id="deepseek-v4-flash-0731", litellm_model="scaleway/deepseek-v4-flash-0731",
-               profile=EU_SOVEREIGN, jurisdiction=_L3, context_window=262_144,
-               label="DeepSeek v4 Flash (Scaleway)", api_key_setting="scw_secret_key",
-               cost_per_1k_in=0.00004, cost_per_1k_out=0.00008,
-               emits_reasoning=True, open_weight=True, max_output_tokens=32_000),
-
-    # -- EU Sovereign via Mistral's own API (L3). GLM-5.2 hosted here comes in
-    ModelEntry(id="glm-5.2-mistral", litellm_model="mistral/zai-glm-5-2",
-               profile=EU_SOVEREIGN, jurisdiction=_L3, context_window=1_000_000,
-               label="GLM-5.2 (Mistral)", api_key_setting="mistral_api_key",
-               cost_per_1k_in=0.00119, cost_per_1k_out=0.00374,
-               emits_reasoning=True, open_weight=True, max_output_tokens=128_000),
-    ModelEntry(id="mistral-large-2512", litellm_model="mistral/mistral-large-2512",
-               profile=EU_SOVEREIGN, jurisdiction=_L3, context_window=262_144,
-               label="Mistral Large", api_key_setting="mistral_api_key",
-               cost_per_1k_in=0.0005, cost_per_1k_out=0.0015, max_output_tokens=262_144),
-    ModelEntry(id="mistral-medium-3-5", litellm_model="mistral/mistral-medium-3-5",
-               profile=EU_SOVEREIGN, jurisdiction=_L3, context_window=262_144,
-               label="Mistral Medium 3.5", api_key_setting="mistral_api_key",
-               cost_per_1k_in=0.0015, cost_per_1k_out=0.0075, max_output_tokens=262_144),
-    ModelEntry(id="mistral-small-2603", litellm_model="mistral/mistral-small-2603",
-               profile=EU_SOVEREIGN, jurisdiction=_L3, context_window=262_144,
-               label="Mistral Small 2603", api_key_setting="mistral_api_key",
-               cost_per_1k_in=0.00015, cost_per_1k_out=0.0006, max_output_tokens=262_144),
-)
+DEFAULT_MODEL = "platform:default"
 
 
-DEFAULT_MODEL = "mistral-large-2512"
+@dataclass(frozen=True)
+class CatalogueSnapshot:
+    """Database model metadata pinned to an execution context."""
+    entries: tuple[ModelEntry, ...]
+    default_model_id: str
+    generation: int
 
-_BY_ID: dict[str, ModelEntry] = {e.id.lower(): e for e in CATALOGUE}
+    def lookup(self, model_id: str) -> ModelEntry | None:
+        """Fold internal IDs, but preserve case-sensitive provider routing identities."""
+        key = self.default_model_id if model_id == DEFAULT_MODEL else model_id
+        return (next((entry for entry in self.entries if entry.id.lower() == key.lower()), None)
+                or next((entry for entry in self.entries if entry.litellm_model == key), None))
+
+
+_snapshot: ContextVar[CatalogueSnapshot | None] = ContextVar("model_catalogue_snapshot", default=None)
+_last_loaded: CatalogueSnapshot | None = None
+
+
+def current_snapshot() -> CatalogueSnapshot:
+    """Require initialized database state; never fall back to packaged model definitions."""
+    value = _snapshot.get() or _last_loaded
+    if value is None:
+        raise RuntimeError("Model catalogue is not initialized. Apply the catalogue database upgrade.")
+    return value
+
+
+class _CatalogueView(Sequence):
+    """Compatibility view for synchronous consumers, backed by database snapshots."""
+    def __iter__(self):
+        return iter(tuple(e for e in current_snapshot().entries if e.status in {"active", "deprecated"}))
+
+    def __len__(self):
+        return sum(1 for _ in self)
+
+    def __getitem__(self, index):
+        return tuple(self)[index]
+
+
+CATALOGUE = _CatalogueView()
 
 
 def get_entry(model_id: str) -> ModelEntry | None:
@@ -113,8 +86,10 @@ def get_entry(model_id: str) -> ModelEntry | None:
     folded because providers disagree on it (Scaleway serves 'glm-5.2'
     lowercase) and a wrong-case id would otherwise 404 at call time; the
     canonical `entry.litellm_model` is what actually gets sent.
+    Pending/retired metadata remains readable for diagnostics and accounting.
+    A lookup alone does not authorize inference.
     """
-    return _BY_ID.get(model_id.lower())
+    return current_snapshot().lookup(model_id)
 
 
 def effective_max_output_tokens(entry: ModelEntry) -> int:
@@ -141,10 +116,12 @@ class SovereigntyViolation(Exception):
 def is_model_allowed(model_id: str, profile: str, include_sovereign: bool = False) -> bool:
     """Whether `model_id` belongs to `profile` -- see validate_model_allowed
     for the raising counterpart and the meaning of `include_sovereign`."""
-    return model_id in {e.id for e in models_for_profile(profile, include_sovereign=include_sovereign)}
+    entry = get_entry(model_id)
+    profiles = {FRONTIER, EU_SOVEREIGN} if profile == FRONTIER and include_sovereign else {profile}
+    return bool(entry and entry.status in {"active", "deprecated"} and entry.profile in profiles)
 
 
-def validate_model_allowed(model_id: str, profile: str, include_sovereign: bool = False) -> None:
+def validate_model_allowed(model_id: str, profile: str, include_sovereign: bool = False, *, allow_deprecated=False) -> None:
     """Raise SovereigntyViolation unless `model_id` belongs to `profile`.
 
     Unlike the models-list endpoint (a UI affordance that only ever *offers*
@@ -161,15 +138,19 @@ def validate_model_allowed(model_id: str, profile: str, include_sovereign: bool 
         raise SovereigntyViolation(
             f"model '{model_id}' is not permitted under sovereignty profile '{profile}'"
         )
+    if not allow_deprecated and get_entry(model_id).status == "deprecated":
+        raise SovereigntyViolation(f"Model '{model_id}' is deprecated. Choose an active model for a new selection.")
 
 
 def models_for_profile(
     profile: str, only_available: bool = False, include_sovereign: bool = False,
+    *, include_deprecated: bool = False,
 ) -> tuple[ModelEntry, ...]:
     """Models belonging to a sovereignty profile.
 
     `only_available` drops models whose API key is not configured, so an admin
     is never shown a choice that would 500 on first use.
+    Deprecated entries are omitted unless explicitly requested for existing selections.
 
     `include_sovereign` unions in EU_SOVEREIGN entries, but only when `profile`
     is FRONTIER -- a tenant who has already accepted US jurisdiction exposure
@@ -178,7 +159,8 @@ def models_for_profile(
     include frontier models, so this parameter is deliberately ignored there.
     """
     profiles = (FRONTIER, EU_SOVEREIGN) if profile == FRONTIER and include_sovereign else (profile,)
-    entries = tuple(e for e in CATALOGUE if e.profile in profiles)
+    statuses = {"active", "deprecated"} if include_deprecated else {"active"}
+    entries = tuple(e for e in CATALOGUE if e.profile in profiles and e.status in statuses)
     if only_available:
         entries = tuple(e for e in entries if is_available(e))
     return entries
@@ -195,7 +177,21 @@ def cheapest_model_id(profile: str = EU_SOVEREIGN) -> str:
     return min(entries, key=_blended_cost_per_1m).id
 
 
-MODEL_CONTEXT_WINDOWS: dict[str, int] = {e.id: e.context_window for e in CATALOGUE}
+class _ContextWindows(Mapping):
+    def __iter__(self):
+        return iter(e.id for e in CATALOGUE)
+
+    def __len__(self):
+        return len(CATALOGUE)
+
+    def __getitem__(self, key):
+        entry = get_entry(key)
+        if entry is None:
+            raise KeyError(key)
+        return entry.context_window
+
+
+MODEL_CONTEXT_WINDOWS = _ContextWindows()
 
 PLUS_COST_MULTIPLIER = 1.25
 PRO_COST_MULTIPLIER = 7.0

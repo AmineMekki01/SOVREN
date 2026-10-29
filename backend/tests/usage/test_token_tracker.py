@@ -74,7 +74,7 @@ async def test_record_usage_calculates_cost(session_factory, monkeypatch):
 async def test_record_usage_snapshots_provider_and_execution_identity(session_factory, monkeypatch):
     from app.core.config import settings
     from app.core.execution_context import ExecutionContext, reset_execution_context, set_execution_context
-    from app.core.pricing import COST_MARKUP, PRICING_TABLE_VERSION
+    from app.core.pricing import COST_MARKUP, pricing_table_version
     from app.core.security import hash_password
     from app.core.tenant_context import reset_current_tenant, set_current_tenant
     from app.db import session as db_session
@@ -126,7 +126,7 @@ async def test_record_usage_snapshots_provider_and_execution_identity(session_fa
         assert row.provider == "openai"
         assert row.billing_class == "managed"
         assert row.cost_status == "priced"
-        assert row.pricing_version == PRICING_TABLE_VERSION
+        assert row.pricing_version == pricing_table_version()
         assert row.usd_to_eur_rate_snapshot == settings.usd_to_eur_rate
         assert row.billing_markup_snapshot == COST_MARKUP
         assert row.provider_cost_eur == row.estimated_cost_usd * settings.usd_to_eur_rate

@@ -14,7 +14,7 @@ from pydantic import PrivateAttr
 from app.core.config import settings
 from app.core.errors import AppError, ErrorCode
 from app.core.public_https import PublicHTTPSAsyncTransport
-from app.domains.agents.runtime.catalogue import CATALOGUE, FRONTIER, cheapest_model_id, get_entry, is_model_allowed
+from app.domains.agents.runtime.catalogue import FRONTIER, cheapest_model_id, get_entry, is_model_allowed
 
 logger = logging.getLogger(__name__)
 
@@ -222,26 +222,28 @@ class _TenantLocalChatModel:
         finally:
             await client.close()
 
-def _register_scaleway_tool_support() -> None:
-    """Tell LiteLLM that Scaleway models accept `tools`."""
+def _register_catalogue_model(entry) -> None:
+    """Publish reviewed capabilities to the installed adapter for newly added IDs."""
     import litellm
 
+    provider = entry.litellm_model.split("/", 1)[0]
+    aliases = {entry.litellm_model, entry.litellm_model.replace("openai/responses/", "openai/")}
     overrides = {
-        entry.litellm_model: {
-            "litellm_provider": "scaleway",
-            "mode": "chat",
-            "supports_function_calling": True,
+        alias: {
+            "litellm_provider": provider,
+            # This SDK honors the explicit Responses prefix only when mode is unset.
+            "mode": None if alias.startswith("openai/responses/") else "chat",
+            "supports_function_calling": entry.supports_tools,
+            "supports_vision": entry.supports_images,
+            "supports_reasoning": entry.supports_reasoning_effort,
             "max_input_tokens": entry.context_window,
+            "max_output_tokens": entry.max_output_tokens,
+            "input_cost_per_token": (entry.cost_per_1k_in or 0) / 1000,
+            "output_cost_per_token": (entry.cost_per_1k_out or 0) / 1000,
         }
-        for entry in CATALOGUE
-        if entry.litellm_model.startswith("scaleway/")
+        for alias in aliases
     }
-    if overrides:
-        litellm.register_model(overrides)
-
-
-_register_scaleway_tool_support()
-
+    litellm.register_model(overrides)
 
 
 _api_semaphore = asyncio.Semaphore(settings.llm_api_concurrency)
@@ -256,11 +258,13 @@ class _ConcurrencyLimitedChatModel:
         semaphore: asyncio.Semaphore,
         model_id: str | None = None,
         structured: tuple | None = None,
+        managed: bool = False,
     ) -> None:
         self._model = model
         self._semaphore = semaphore
         self._model_id = model_id or getattr(model, "model", "")
         self._structured = structured
+        self._managed = managed
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._model, name)
@@ -270,12 +274,16 @@ class _ConcurrencyLimitedChatModel:
         import litellm
 
         try:
-            return litellm.token_counter(model=self._model_id, text=text)
+            entry = get_entry(self._model_id) if self._managed else None
+            return litellm.token_counter(model=entry.litellm_model if entry else self._model_id, text=text)
         except Exception:
             return len(text.encode("utf-8"))
 
     async def ainvoke(self, messages: Any, **kwargs: Any) -> Any:
         async with self._semaphore:
+            if self._managed:
+                from app.domains.platform.services.catalogue_store import assert_model_runnable
+                await assert_model_runnable(self._model_id)
             if self._structured:
                 model, kwargs = self._structured_model(kwargs)
                 return await model.ainvoke(messages, **kwargs)
@@ -315,6 +323,9 @@ class _ConcurrencyLimitedChatModel:
 
     async def astream(self, messages: Any, **kwargs: Any) -> AsyncIterator[Any]:
         async with self._semaphore:
+            if self._managed:
+                from app.domains.platform.services.catalogue_store import assert_model_runnable
+                await assert_model_runnable(self._model_id)
             if self._structured:
                 model, kwargs = self._structured_model(kwargs)
             else:
@@ -323,10 +334,14 @@ class _ConcurrencyLimitedChatModel:
                 yield chunk
 
     def bind_tools(self, tools: Any, **kwargs: Any) -> "_ConcurrencyLimitedChatModel":
+        entry = get_entry(self._model_id)
+        if tools and entry is not None and not entry.supports_tools:
+            raise ValueError("The selected model is not approved for tool calling.")
         return _ConcurrencyLimitedChatModel(
             self._model.bind_tools(tools, **kwargs),
             self._semaphore,
             self._model_id,
+            managed=self._managed,
         )
 
     def with_structured_output(self, schema: Any, **kwargs: Any) -> "_ConcurrencyLimitedChatModel":
@@ -335,6 +350,7 @@ class _ConcurrencyLimitedChatModel:
             self._semaphore,
             self._model_id,
             structured=(schema, kwargs),
+            managed=self._managed,
         )
 
 
@@ -381,9 +397,11 @@ def get_chat_model(
     entry = get_entry(model)
     if entry is None:
         raise ValueError(
-            f"Model '{model}' is not in the catalogue. Add it to "
-            f"app/agents/catalogue.py with an explicit provider and jurisdiction."
+            f"Model '{model}' is not in the catalogue database. Ask Sovren staff to configure it."
         )
+    if entry.status not in {"active", "deprecated"}:
+        raise ValueError(f"Model '{model}' is {entry.status}; ask Sovren staff to select an active model.")
+    _register_catalogue_model(entry)
 
     is_openai = entry.litellm_model.startswith("openai/")
     reasoning_engaged = bool(entry.supports_reasoning_effort and reasoning_effort)
@@ -392,8 +410,11 @@ def get_chat_model(
     effective_temperature = temperature
     if reasoning_engaged:
         model_kwargs["reasoning_effort"] = reasoning_effort
-    elif is_openai:
-        model_kwargs["reasoning_effort"] = "none"
+    elif is_openai and entry.default_reasoning_effort != "omit":
+        model_kwargs["reasoning_effort"] = entry.default_reasoning_effort
+    if is_openai and "reasoning_effort" in model_kwargs:
+        # SDK model-name heuristics lag new releases. Only forward this reviewed parameter.
+        model_kwargs["allowed_openai_params"] = ["reasoning_effort"]
 
     if is_openai:
         effective_temperature = 1
@@ -408,7 +429,8 @@ def get_chat_model(
         max_retries=settings.llm_max_retries,
         model_kwargs=model_kwargs,
     )
-    return _ConcurrencyLimitedChatModel(raw, _api_semaphore, entry.litellm_model)
+    # Keep lifecycle/accounting bound to the stable catalogue ID, not a long external name.
+    return _ConcurrencyLimitedChatModel(raw, _api_semaphore, entry.id, managed=True)
 
 
 async def _resolve_platform_model(eu_sovereign_field: str, frontier_field: str) -> str:
@@ -475,6 +497,9 @@ async def resolve_agent_model(model_id: str) -> str:
 
     local_model_id = parse_local_model_key(model_id)
     async with tenant_scoped_session() as session:
+        entry = get_entry(model_id)
+        if entry is not None and entry.status not in {"active", "deprecated"}:
+            raise HTTPException(422, "The configured model is pending or retired. Select an active model.")
         runtime = await get_tenant_runtime(session, tenant_id)
         if local_model_id is not None:
             local_model = await session.scalar(

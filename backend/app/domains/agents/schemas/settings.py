@@ -47,6 +47,7 @@ class ModelOption(BaseModel):
     context_window: int = 0
     max_output_tokens: int = 0
     selectable: bool = True
+    status: str = "active"
     cost_estimate: ModelCostEstimate | None = None
 
 

@@ -9,6 +9,7 @@ from app.domains.platform.routers.tenants import router as platform_tenants_rout
 from app.domains.platform.routers.usage import router as platform_usage_router
 from app.domains.platform.routers.status import router as platform_status_router
 from app.domains.platform.routers.llm_settings import router as platform_llm_settings_router
+from app.domains.platform.routers.model_catalogue import router as model_catalogue_router
 from app.domains.platform.routers.attachment_retention import router as platform_attachment_retention_router
 from app.domains.support.routers.issue_reports_staff import router as platform_issue_reports_router
 from app.domains.support.routers.issue_reports import router as issue_reports_router
@@ -73,4 +74,5 @@ for _r in (
     api_router.include_router(_r)
 
 api_router.include_router(coding_router)
+api_router.include_router(model_catalogue_router)
 api_router.include_router(local_coding_router)

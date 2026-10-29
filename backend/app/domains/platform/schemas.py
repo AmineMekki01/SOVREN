@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
 TenantStatus = Literal["active", "suspended"]
 
@@ -48,6 +48,7 @@ class PlatformModelOption(BaseModel):
     provider: str
     label: str
     jurisdiction: str = ""
+    status: str = "active"
 
 
 class PlatformModelOptions(BaseModel):
@@ -173,3 +174,52 @@ class AccessRequestOut(BaseModel):
 
 class AccessRequestStatusUpdate(BaseModel):
     status: AccessRequestStatus
+
+
+Provider = Literal["openai", "anthropic", "mistral", "scaleway"]
+ModelStatus = Literal["pending", "active", "deprecated", "retired"]
+
+
+class ModelWrite(BaseModel):
+    """Staff-reviewed model metadata; activating requires explicit limits and prices."""
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    id: str = Field(pattern=r"^[a-z0-9][a-z0-9._:/-]{0,99}$")
+    provider: Provider
+    provider_model_id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$")
+    label: str = Field(min_length=1, max_length=200)
+    status: ModelStatus = "pending"
+    context_window: int | None = Field(default=None, ge=1024, le=100_000_000)
+    max_output_tokens: int | None = Field(default=None, ge=1, le=10_000_000)
+    cost_per_1k_in: float | None = Field(default=None, ge=0, le=100, allow_inf_nan=False)
+    cost_per_1k_out: float | None = Field(default=None, ge=0, le=100, allow_inf_nan=False)
+    supports_tools: bool = False
+    supports_images: bool = False
+    emits_reasoning: bool = False
+    supports_reasoning_effort: bool = False
+    default_reasoning_effort: Literal["omit", "none", "low", "medium", "high", "xhigh", "max"] = "omit"
+    open_weight: bool = False
+    use_responses_api: bool = False
+    expected_revision: int | None = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def valid_configuration(self):
+        """Keep pending discoveries non-routable and reject incomplete active definitions."""
+        if self.id.startswith(("local:", "platform:", "openai/", "anthropic/", "mistral/", "scaleway/")):
+            raise ValueError("This model ID namespace is reserved.")
+        if self.use_responses_api and self.provider != "openai":
+            raise ValueError("The Responses route is supported for OpenAI only.")
+        if self.context_window and self.max_output_tokens and self.max_output_tokens > self.context_window:
+            raise ValueError("Output limit must not exceed the context window.")
+        if self.status in {"active", "deprecated"} and any(value is None for value in (
+            self.context_window, self.max_output_tokens, self.cost_per_1k_in, self.cost_per_1k_out,
+        )):
+            raise ValueError("Review context/output limits and both base token prices before activation.")
+        return self
+
+
+class CatalogueControls(BaseModel):
+    """Optimistically versioned staff defaults and opt-in discovery controls."""
+    model_config = ConfigDict(extra="forbid")
+    generation: int = Field(ge=1)
+    default_model_id: str = Field(min_length=1, max_length=100)
+    automatic_sync: dict[Provider, bool] = Field(default_factory=dict)

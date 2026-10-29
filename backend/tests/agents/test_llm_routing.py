@@ -221,6 +221,7 @@ def test_scaleway_models_are_registered_as_tool_capable():
 
     for entry in CATALOGUE:
         if entry.litellm_model.startswith("scaleway/"):
+            get_chat_model(entry.id)
             info = litellm.model_cost.get(entry.litellm_model)
             assert info is not None, f"{entry.litellm_model} not registered"
             assert info.get("supports_function_calling") is True, (
@@ -250,7 +251,7 @@ def test_get_num_tokens_survives_tools_binding():
         return city
 
     bound = get_chat_model("glm-5.2").bind_tools([probe])
-    assert bound._model_id == "scaleway/glm-5.2"
+    assert bound._model_id == "glm-5.2"
     assert bound.get_num_tokens("bonjour") > 0
 
 

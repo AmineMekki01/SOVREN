@@ -117,7 +117,7 @@ function ModelGuide({ models, t }: { models: ModelOption[]; t: TFunction }) {
                     <span className="font-medium text-primary">{m.label}</span>
                     {!m.selectable && (
                       <span className="ml-2 rounded-full border border-line/60 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-tertiary">
-                        {t("llmModels.notSelectable")}
+                        {t(m.status === "deprecated" ? "llmModels.deprecated" : "llmModels.notSelectable")}
                       </span>
                     )}
                   </TCell>

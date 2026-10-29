@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 
 from app.core.pricing import (
     COST_MARKUP,
-    PRICING_TABLE_VERSION,
+    pricing_table_version,
     TOOL_COST_USD,
     UsagePrice,
     usage_price,
@@ -90,7 +90,7 @@ async def record_usage(
                 cost_status=cost_status or "priced",
                 cost_source=cost_source or "provider_reported",
                 estimated_cost_usd=cost_usd,
-                pricing_version=PRICING_TABLE_VERSION,
+                pricing_version=pricing_table_version(),
             )
         elif billing_class == "customer_hosted":
             cost_usd = 0.0
@@ -100,7 +100,7 @@ async def record_usage(
                 cost_status="customer_hosted",
                 cost_source=cost_source or "customer_credentials",
                 estimated_cost_usd=0.0,
-                pricing_version=PRICING_TABLE_VERSION,
+                pricing_version=pricing_table_version(),
             )
         else:
             price = usage_price(model, input_tokens, output_tokens)

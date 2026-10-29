@@ -184,6 +184,7 @@
     "saveSkill": "Save Skill"
   },
   "llmModels": {
+    "deprecated": "Deprecated: existing agents only",
     "loadFailed": "Failed to load LLM settings",
     "loading": "Loading…",
     "unableToLoad": "Unable to load settings",

@@ -27,6 +27,7 @@ from app.models.message import Message
 from app.models.message_feedback import MessageFeedback
 from app.models.notification import Notification, NotificationBatch, NotificationEmailDelivery, NotificationPreference
 from app.models.platform_llm_settings import PlatformLLMSettings
+from app.models.model_catalogue import CatalogueModel, CatalogueSettings
 from app.models.secret import Secret
 from app.models.session import Session
 from app.models.skill import Skill
@@ -74,6 +75,8 @@ __all__ = [
     "NotificationEmailDelivery",
     "NotificationPreference",
     "PlatformLLMSettings",
+    "CatalogueModel",
+    "CatalogueSettings",
     "Secret",
     "Session",
     "Skill",

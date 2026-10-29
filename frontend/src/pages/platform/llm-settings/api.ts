@@ -25,6 +25,7 @@ export interface PlatformModelOption {
   provider: string;
   label: string;
   jurisdiction: string;
+  status?: "active" | "deprecated";
 }
 
 export interface PlatformModelOptions {

@@ -1386,7 +1386,13 @@ def upgrade() -> None:
     CodingOperation.__table__.create(bind=op.get_bind(), checkfirst=True)
     CodingProjectRepository.__table__.create(bind=op.get_bind(), checkfirst=True)
 
+    from app.models.model_catalogue import CatalogueModel, CatalogueSettings
+    from app.domains.platform.services.catalogue_bootstrap import seed_catalogue
+    CatalogueModel.__table__.create(bind=op.get_bind(), checkfirst=True)
+    CatalogueSettings.__table__.create(bind=op.get_bind(), checkfirst=True)
+    seed_catalogue(op.get_bind())
     apply_rls(op.execute)
+    op.execute("REVOKE INSERT, UPDATE, DELETE ON model_catalogue, model_catalogue_settings FROM app_rls")
 
     # ===== per-tenant tracing_mode =====
     op.add_column(
@@ -1396,6 +1402,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.drop_table("model_catalogue_settings")
+    op.drop_table("model_catalogue")
     # ===== undo tenant_sso_config =====
     op.drop_table("tenant_sso_config")
 

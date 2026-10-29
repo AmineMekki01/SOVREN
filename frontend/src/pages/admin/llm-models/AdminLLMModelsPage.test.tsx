@@ -58,6 +58,15 @@ describe("AdminLLMModelsPage", () => {
     vi.mocked(api.listLLMConnections).mockResolvedValue([]);
   });
 
+  it("explains deprecation instead of presenting it as a sovereignty mismatch", async () => {
+    vi.mocked(api.listModels).mockResolvedValue([makeModel({status: "deprecated", selectable: false})]);
+    const user = userEvent.setup();
+    render(<AdminLLMModels />);
+    await user.click(await screen.findByRole("button", {name: "llmModels.guideTab"}));
+    expect(await screen.findByText("llmModels.deprecated")).toBeInTheDocument();
+    expect(screen.queryByText("llmModels.notSelectable")).not.toBeInTheDocument();
+  });
+
   it("shows a loading state before settings resolve", () => {
     vi.mocked(api.getLLMSettings).mockReturnValue(new Promise(() => {}));
     render(<AdminLLMModels />);

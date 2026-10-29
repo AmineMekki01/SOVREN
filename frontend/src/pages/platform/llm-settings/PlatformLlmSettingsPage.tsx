@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { AlertTriangle, Cpu, Eye, FlaskConical, Loader2, Save } from "lucide-react";
 import { api, type PlatformModelOption, type PlatformModelOptions } from "@/lib/api";
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
+import ModelCataloguePanel from "./ModelCataloguePanel";
 
 export default function PlatformLlmSettingsPage() {
   const { t } = useTranslation("platform");
@@ -68,6 +69,12 @@ export default function PlatformLlmSettingsPage() {
     }
   }
 
+  const renderOptions = (models: PlatformModelOption[] | undefined) => models?.map(m => (
+    <option key={m.name} value={m.name} disabled={m.status === "deprecated"}>
+      {m.label} ({m.jurisdiction}){m.status === "deprecated" ? ` (${t("catalogue.lifecycle.deprecated")})` : ""}
+    </option>
+  ));
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-20">
@@ -79,6 +86,7 @@ export default function PlatformLlmSettingsPage() {
   return (
     <div className="space-y-6">
       <AdminPageHeader title={t("llmSettings.title")} description={t("llmSettings.description")} />
+      <ModelCataloguePanel onChanged={() => { void api.listPlatformLlmModels().then(setOptions).catch(reason => setLoadError(reason.message)); }} />
 
       {loadError && (
         <div className="flex items-center gap-2 rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger">
@@ -104,11 +112,7 @@ export default function PlatformLlmSettingsPage() {
             onChange={(e) => setEuSovereignModel(e.target.value)}
             className="w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary"
           >
-            {options?.eu_sovereign.map((m: PlatformModelOption) => (
-              <option key={m.name} value={m.name}>
-                {m.label} ({m.jurisdiction})
-              </option>
-            ))}
+            {renderOptions(options?.eu_sovereign)}
           </select>
         </div>
 
@@ -123,11 +127,7 @@ export default function PlatformLlmSettingsPage() {
             className="w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary"
           >
             <option value="">{t("llmSettings.frontierNone")}</option>
-            {options?.frontier.map((m: PlatformModelOption) => (
-              <option key={m.name} value={m.name}>
-                {m.label} ({m.jurisdiction})
-              </option>
-            ))}
+            {renderOptions(options?.frontier)}
           </select>
         </div>
       </div>
@@ -149,11 +149,7 @@ export default function PlatformLlmSettingsPage() {
             onChange={(e) => setJudgeEuSovereignModel(e.target.value)}
             className="w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary"
           >
-            {options?.eu_sovereign.map((m: PlatformModelOption) => (
-              <option key={m.name} value={m.name}>
-                {m.label} ({m.jurisdiction})
-              </option>
-            ))}
+            {renderOptions(options?.eu_sovereign)}
           </select>
         </div>
 
@@ -168,11 +164,7 @@ export default function PlatformLlmSettingsPage() {
             className="w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary"
           >
             <option value="">{t("llmSettings.frontierNone")}</option>
-            {options?.frontier.map((m: PlatformModelOption) => (
-              <option key={m.name} value={m.name}>
-                {m.label} ({m.jurisdiction})
-              </option>
-            ))}
+            {renderOptions(options?.frontier)}
           </select>
         </div>
       </div>
@@ -194,11 +186,7 @@ export default function PlatformLlmSettingsPage() {
             onChange={(e) => setVisionEuSovereignModel(e.target.value)}
             className="w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary"
           >
-            {options?.eu_sovereign.map((m: PlatformModelOption) => (
-              <option key={m.name} value={m.name}>
-                {m.label} ({m.jurisdiction})
-              </option>
-            ))}
+            {renderOptions(options?.eu_sovereign)}
           </select>
         </div>
 
@@ -213,11 +201,7 @@ export default function PlatformLlmSettingsPage() {
             className="w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary"
           >
             <option value="">{t("llmSettings.frontierNone")}</option>
-            {options?.frontier.map((m: PlatformModelOption) => (
-              <option key={m.name} value={m.name}>
-                {m.label} ({m.jurisdiction})
-              </option>
-            ))}
+            {renderOptions(options?.frontier)}
           </select>
         </div>
       </div>

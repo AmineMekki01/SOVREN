@@ -114,6 +114,10 @@ def _check_model_credentials() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Manage application startup and shutdown lifecycle."""
+    from app.db.session import async_session_factory
+    from app.domains.platform.services.catalogue_store import load_catalogue
+    async with async_session_factory() as session:
+        await load_catalogue(session)
     _check_model_credentials()
     runtime = AgentRuntime()
     try:

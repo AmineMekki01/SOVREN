@@ -42,7 +42,16 @@ def run_async(coro):
     """
     loop = _ensure_loop()
     _ensure_session_factory()
-    return loop.run_until_complete(coro)
+    async def scoped():
+        from app.domains.platform.services.catalogue_store import catalogue_scope
+        try:
+            async with _ensure_session_factory()() as db:
+                async with catalogue_scope(db):
+                    return await coro
+        finally:
+            if hasattr(coro, "close"):
+                coro.close()
+    return loop.run_until_complete(scoped())
 
 
 def get_celery_session_factory() -> async_sessionmaker:

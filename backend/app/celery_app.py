@@ -39,6 +39,10 @@ celery_app.conf.update(
         },
     },
     beat_schedule={
+        "discover-model-catalogue": {
+            "task": "app.domains.platform.tasks.sync_model_catalogue",
+            "schedule": 86400.0,
+        },
         "process-notification-queues": {
             "task": "app.domains.notifications.tasks.process_notification_queues",
             "schedule": 60.0,

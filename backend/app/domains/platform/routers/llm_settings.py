@@ -48,8 +48,9 @@ async def list_platform_models(user: PlatformStaff) -> PlatformModelOptions:
                 provider=e.litellm_model.split("/", 1)[0],
                 label=e.label,
                 jurisdiction=e.jurisdiction,
+                status=e.status,
             )
-            for e in models_for_profile(profile, only_available=True)
+            for e in models_for_profile(profile, only_available=True, include_deprecated=True)
         ]
 
     return PlatformModelOptions(
@@ -64,16 +65,17 @@ async def update_platform_llm_settings(
     db: DbSession,
     body: PlatformLLMSettingsUpdate,
 ) -> PlatformLLMSettingsOut:
+    row = await _get_or_create(db)
     try:
-        validate_model_allowed(body.internal_model_eu_sovereign, EU_SOVEREIGN)
+        validate_model_allowed(body.internal_model_eu_sovereign, EU_SOVEREIGN, allow_deprecated=body.internal_model_eu_sovereign == row.internal_model_eu_sovereign)
         if body.internal_model_frontier:
-            validate_model_allowed(body.internal_model_frontier, FRONTIER)
-        validate_model_allowed(body.eval_judge_model_eu_sovereign, EU_SOVEREIGN)
+            validate_model_allowed(body.internal_model_frontier, FRONTIER, allow_deprecated=body.internal_model_frontier == row.internal_model_frontier)
+        validate_model_allowed(body.eval_judge_model_eu_sovereign, EU_SOVEREIGN, allow_deprecated=body.eval_judge_model_eu_sovereign == row.eval_judge_model_eu_sovereign)
         if body.eval_judge_model_frontier:
-            validate_model_allowed(body.eval_judge_model_frontier, FRONTIER)
-        validate_model_allowed(body.vision_model_eu_sovereign, EU_SOVEREIGN)
+            validate_model_allowed(body.eval_judge_model_frontier, FRONTIER, allow_deprecated=body.eval_judge_model_frontier == row.eval_judge_model_frontier)
+        validate_model_allowed(body.vision_model_eu_sovereign, EU_SOVEREIGN, allow_deprecated=body.vision_model_eu_sovereign == row.vision_model_eu_sovereign)
         if body.vision_model_frontier:
-            validate_model_allowed(body.vision_model_frontier, FRONTIER)
+            validate_model_allowed(body.vision_model_frontier, FRONTIER, allow_deprecated=body.vision_model_frontier == row.vision_model_frontier)
     except SovereigntyViolation as exc:
         logger.warning("Rejected platform model configuration: %s", exc)
         raise HTTPException(

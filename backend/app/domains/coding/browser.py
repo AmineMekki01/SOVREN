@@ -1,9 +1,9 @@
 """Bounded screenshot transport; no new provider or vision-model switch."""
 import base64
 import hashlib
-import re
 
 from langchain_core.messages import HumanMessage
+from app.domains.agents.runtime.catalogue import get_entry
 
 
 def screenshot(value):
@@ -20,7 +20,8 @@ def screenshot(value):
 
 def browser_image_message(state, model_id, history):
     observation = state.get('_coding_browser_image')
-    if not observation or not re.match(r'^(?:gpt-(?:4o|4\.1|[5-9])|claude-(?:3|4|sonnet|opus|haiku))', model_id):
+    entry = get_entry(model_id)
+    if not observation or entry is None or entry.status not in {"active", "deprecated"} or not entry.supports_images:
         return None
     if not any(getattr(message, 'tool_call_id', None) == observation['call_id'] for message in history):
         return None

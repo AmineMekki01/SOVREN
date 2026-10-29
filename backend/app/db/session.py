@@ -67,7 +67,9 @@ async def get_platform_db() -> AsyncGenerator[AsyncSession, None]:
     This is used for platform-level queries that need to see all tenants. We intentionally bypass RLS here to allow platform admins to query across tenants.
     """
     async with async_session_factory() as session:
-        yield session
+        from app.domains.platform.services.catalogue_store import catalogue_scope
+        async with catalogue_scope(session, force=True):
+            yield session
 
 
 @asynccontextmanager
@@ -92,7 +94,9 @@ async def tenant_scoped_session() -> AsyncGenerator[AsyncSession, None]:
         tenant_id = get_current_tenant()
         if tenant_id is not None:
             session.info[_TENANT_KEY] = tenant_id
-        yield session
+        from app.domains.platform.services.catalogue_store import catalogue_scope
+        async with catalogue_scope(session):
+            yield session
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
@@ -104,4 +108,6 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
     requests (no tenant) run unscoped.
     """
     async with tenant_scoped_session() as session:
-        yield session
+        from app.domains.platform.services.catalogue_store import catalogue_scope
+        async with catalogue_scope(session, force=True):
+            yield session

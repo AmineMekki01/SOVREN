@@ -34,6 +34,7 @@ export interface ModelOption {
   context_window: number;
   max_output_tokens: number;
   selectable: boolean;
+  status?: "active" | "deprecated";
   cost_estimate: ModelCostEstimate | null;
 }
 

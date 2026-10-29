@@ -23,6 +23,7 @@ from app.core.errors import classify_exception
 from app.domains.agents.graph import builder
 from app.domains.agents.graph.content import as_text, strip_json_fence
 from app.domains.agents.runtime.catalogue import EU_SOVEREIGN, get_entry
+from app.domains.platform.services.catalogue_store import initialize_catalogue
 from app.domains.agents.runtime.llm import get_chat_model
 from app.domains.agents.runtime.registry import AgentSpec
 from app.domains.agents.runtime.requests import require_complete_response
@@ -207,9 +208,10 @@ def answer_outcome(result, expected):
 
 
 async def run(output: Path, model_id: str, ceiling: float):
+    await initialize_catalogue()
     entry = get_entry(model_id)
     if entry is None or not (
-        entry.profile == EU_SOVEREIGN or entry.litellm_model.startswith("openai/gpt-")
+        entry.profile == EU_SOVEREIGN or entry.litellm_model.startswith("openai/")
     ):
         raise ValueError(
             "Explicitly choose a catalogue GPT or EU-sovereign model for this synthetic probe."

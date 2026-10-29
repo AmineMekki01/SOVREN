@@ -20,6 +20,7 @@ from app.core.config import settings
 from app.core.errors import classify_exception
 from app.domains.agents.graph import builder
 from app.domains.agents.runtime.catalogue import get_entry
+from app.domains.platform.services.catalogue_store import initialize_catalogue
 from app.domains.agents.runtime.llm import get_chat_model
 from app.domains.agents.runtime.registry import AgentSpec
 from app.domains.agents.runtime.requests import require_complete_response
@@ -80,11 +81,12 @@ def heldout_cases():
 
 
 async def run(output: Path, model_id: str, ceiling: float, suite="baseline"):
+    await initialize_catalogue()
     if suite not in {"baseline", "heldout"}:
         raise ValueError("Unknown suite")
     selected_cases = [case for case in cases() if case["id"] in CASE_IDS] if suite == "baseline" else heldout_cases()
     entry = get_entry(model_id)
-    if not entry or not entry.litellm_model.startswith("openai/gpt-"):
+    if not entry or not entry.litellm_model.startswith("openai/") or not entry.supports_tools:
         raise ValueError("An explicit catalogue GPT model is required.")
     if not getattr(settings, entry.api_key_setting, ""):
         raise ValueError("The selected provider is not configured.")

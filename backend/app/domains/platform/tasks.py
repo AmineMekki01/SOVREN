@@ -11,6 +11,13 @@ from app.domains.connectors.services.s3_client import build_s3_client
 logger = logging.getLogger(__name__)
 
 
+@celery_app.task(name="app.domains.platform.tasks.sync_model_catalogue")
+def sync_model_catalogue():
+    """Run the staff-enabled, bounded provider discovery schedule."""
+    from app.domains.platform.services.catalogue_discovery import sync_enabled_providers
+    return run_async(sync_enabled_providers())
+
+
 @celery_app.task(bind=True, base=TenantTask, max_retries=0)
 def purge_tenant(self, tenant_id: str):
     """Permanently erase one tenant: Langfuse traces, Qdrant vectors, S3

@@ -47,6 +47,18 @@ describe("PlatformLlmSettingsPage", () => {
     vi.mocked(api.listPlatformLlmModels).mockResolvedValue(makeOptions());
   });
 
+  it("keeps deprecated current selections visible but disables new selection", async () => {
+    const options = makeOptions();
+    options.frontier[0].status = "deprecated";
+    vi.mocked(api.listPlatformLlmModels).mockResolvedValue(options);
+    vi.mocked(api.getPlatformLlmSettings).mockResolvedValue(makeSettings({internal_model_frontier: "gpt-5.6-luna"}));
+    render(<PlatformLlmSettings />);
+    const retiredChoices = await screen.findAllByRole("option", {name: /catalogue.lifecycle.deprecated/});
+    expect(retiredChoices).toHaveLength(3);
+    expect(retiredChoices.every(choice => (choice as HTMLOptionElement).disabled)).toBe(true);
+    expect((retiredChoices[0] as HTMLOptionElement).selected).toBe(true);
+  });
+
   it("shows a loading state before settings resolve", () => {
     vi.mocked(api.getPlatformLlmSettings).mockReturnValue(new Promise(() => {}));
     render(<PlatformLlmSettings />);

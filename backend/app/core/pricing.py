@@ -22,11 +22,13 @@ TOOL_COST_USD = {
     "web_search": 0.005,
 }
 EMBEDDING_COST_USD_PER_1K = {"qwen3-embedding-8b": 0.0001087}
-PRICING_TABLE_VERSION = hashlib.sha256(json.dumps({
-    "models": sorted((entry.id, entry.litellm_model, entry.cost_per_1k_in, entry.cost_per_1k_out) for entry in CATALOGUE),
-    "tools": TOOL_COST_USD,
-    "embedding_models": EMBEDDING_COST_USD_PER_1K,
-}, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:16]
+def pricing_table_version() -> str:
+    """Fingerprint the request's database rate snapshot, not import-time constants."""
+    return hashlib.sha256(json.dumps({
+        "models": sorted((entry.id, entry.litellm_model, entry.cost_per_1k_in, entry.cost_per_1k_out) for entry in CATALOGUE),
+        "tools": TOOL_COST_USD,
+        "embedding_models": EMBEDDING_COST_USD_PER_1K,
+    }, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:16]
 COST_MARKUP = 2.0
 """Tenants are billed 2x real provider cost (~50% gross margin before any
 unused-allowance headroom). Applied once, here, in usd_cost_to_billed_eur --
@@ -136,7 +138,7 @@ def usage_price(model: str, input_tokens: int, output_tokens: int) -> UsagePrice
             cost_status="customer_hosted",
             cost_source="customer_credentials",
             estimated_cost_usd=0.0,
-            pricing_version=PRICING_TABLE_VERSION,
+            pricing_version=pricing_table_version(),
         )
     if model in EMBEDDING_COST_USD_PER_1K:
         return UsagePrice(
@@ -145,7 +147,7 @@ def usage_price(model: str, input_tokens: int, output_tokens: int) -> UsagePrice
             cost_status="priced",
             cost_source="scaleway_rate_card",
             estimated_cost_usd=round(input_tokens / 1000 * EMBEDDING_COST_USD_PER_1K[model], 6),
-            pricing_version=PRICING_TABLE_VERSION,
+            pricing_version=pricing_table_version(),
         )
 
     entry = get_entry(model)
@@ -164,7 +166,7 @@ def usage_price(model: str, input_tokens: int, output_tokens: int) -> UsagePrice
             cost_status="unpriced",
             cost_source="missing_catalogue_price",
             estimated_cost_usd=None,
-            pricing_version=PRICING_TABLE_VERSION,
+            pricing_version=pricing_table_version(),
         )
 
     return UsagePrice(
@@ -173,7 +175,7 @@ def usage_price(model: str, input_tokens: int, output_tokens: int) -> UsagePrice
         cost_status="priced",
         cost_source="model_catalogue",
         estimated_cost_usd=estimate_cost(model, input_tokens, output_tokens),
-        pricing_version=PRICING_TABLE_VERSION,
+        pricing_version=pricing_table_version(),
     )
 
 

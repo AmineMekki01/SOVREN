@@ -18,6 +18,7 @@ from app.domains.agents.runtime.catalogue import (
     SovereigntyViolation,
     cheapest_model_id,
     effective_max_output_tokens,
+    get_entry,
     is_available,
     models_for_profile,
     validate_model_allowed,
@@ -120,20 +121,22 @@ def _fill_missing_model_defaults(data: dict, default_model: str) -> None:
 
 
 async def _enforce_sovereignty(
-    db: DbSession, model_id: str | None, research_config: dict | None
+    db: DbSession, model_id: str | None, research_config: dict | None, existing=None, legal_config=None,
 ) -> None:
-    """Reject an agent-level or Deep-Research model id that isn't permitted
-    under this tenant's sovereignty profile.
+    """Validate primary, research and legal model references against tenant policy.
 
-    The models-list endpoint only ever *offers* compliant choices -- this is
+    The models-list endpoint only ever offers compliant choices. This is
     the actual guard, called wherever a model id gets persisted, so a stale
     profile change or a caller bypassing the UI dropdown can't put a
     non-compliant model into a live config.
+    Deprecated models may only be retained from the agent's existing configuration.
     """
     candidates = [model_id] if model_id else []
     if research_config:
         candidates.extend(research_config.get(f) for f in _RESEARCH_MODEL_FIELDS)
-    candidates = [c for c in candidates if c]
+    if legal_config:
+        candidates.append(legal_config.get("review_model"))
+    candidates = [candidate for candidate in candidates if candidate is not None and candidate != ""]
     if not candidates:
         return
 
@@ -141,6 +144,8 @@ async def _enforce_sovereignty(
     profile = getattr(llm_settings, "sovereignty_profile", None) or "eu_sovereign"
     include_sovereign = getattr(llm_settings, "include_sovereign_models", False)
     for candidate in candidates:
+        if not isinstance(candidate, str) or len(candidate) > 100:
+            raise HTTPException(422, "Model references must be catalogue IDs of at most 100 characters.")
         local_id = parse_local_model_key(candidate)
         if local_id is not None:
             local_model = await db.scalar(
@@ -156,12 +161,16 @@ async def _enforce_sovereignty(
                 raise HTTPException(status_code=422, detail="The selected customer-hosted model is unavailable.")
             continue
         try:
-            validate_model_allowed(candidate, profile, include_sovereign)
+            retained = {value for value in (
+                existing.llm_model, *((existing.research_config or {}).get(field) for field in _RESEARCH_MODEL_FIELDS),
+                (existing.legal_config or {}).get("review_model"),
+            ) if isinstance(value, str)} if existing else set()
+            validate_model_allowed(candidate, profile, include_sovereign, allow_deprecated=candidate in retained)
         except SovereigntyViolation as exc:
             logger.warning("Rejected agent model configuration: %s", exc)
             raise HTTPException(
                 status_code=422,
-                detail="The selected model does not satisfy the tenant sovereignty profile.",
+                detail=str(exc),
             ) from exc
 
 
@@ -196,7 +205,8 @@ async def list_models(user: AIAdminUser, db: DbSession, all: bool = False) -> li
         if all
         else tuple(e for e in CATALOGUE if e.id in selectable_ids)
     )
-    entries = sorted(entries, key=lambda e: (e.id != DEFAULT_MODEL, e.label))
+    default_entry = get_entry(DEFAULT_MODEL)
+    entries = sorted(entries, key=lambda e: (e.id != (default_entry.id if default_entry else DEFAULT_MODEL), e.label))
 
     fx_rate = settings.usd_to_eur_rate
     options = [
@@ -208,6 +218,7 @@ async def list_models(user: AIAdminUser, db: DbSession, all: bool = False) -> li
             context_window=e.context_window,
             max_output_tokens=effective_max_output_tokens(e),
             selectable=e.id in selectable_ids,
+            status=e.status,
             cost_estimate=ModelCostEstimate(
                 quick=estimate_message_credits(e.id, "quick", fx_rate),
                 mid=estimate_message_credits(e.id, "mid", fx_rate),
@@ -361,7 +372,7 @@ async def create_agent_setting(
     if not data.get("llm_model"):
         data["llm_model"] = await _default_llm_model(db)
     _fill_missing_model_defaults(data, data["llm_model"])
-    await _enforce_sovereignty(db, data.get("llm_model"), data.get("research_config"))
+    await _enforce_sovereignty(db, data.get("llm_model"), data.get("research_config"), legal_config=data.get("legal_config"))
     data["retrieval_enabled"] = bool(data.get("connected_sources"))
     data["created_by"] = (data.get("created_by") or user.email).strip().lower()
     if data.get("visibility") == "restricted":
@@ -426,7 +437,7 @@ async def update_agent_setting(
         data["suggested_prompts"] = _normalize_suggested_prompts(data["suggested_prompts"])
     if "allow_uploads" in data:
         await _validate_upload_settings(db, data["allow_uploads"])
-    await _enforce_sovereignty(db, data.get("llm_model"), data.get("research_config"))
+    await _enforce_sovereignty(db, data.get("llm_model"), data.get("research_config"), existing=row, legal_config=data.get("legal_config"))
 
     if data.get("agent_type") and data["agent_type"] != "standard":
         enabled_workflows = await db.scalars(
@@ -645,7 +656,7 @@ async def save_agent_draft(
         data["suggested_prompts"] = _normalize_suggested_prompts(data["suggested_prompts"])
     if "allow_uploads" in data:
         await _validate_upload_settings(db, data["allow_uploads"])
-    await _enforce_sovereignty(db, data.get("llm_model"), data.get("research_config"))
+    await _enforce_sovereignty(db, data.get("llm_model"), data.get("research_config"), existing=row, legal_config=data.get("legal_config"))
     if "connected_sources" in data:
         data["retrieval_enabled"] = bool(data["connected_sources"])
     if "created_by" in data and data["created_by"] is not None:
@@ -795,7 +806,7 @@ async def publish_agent(
         row.draft_config = None
 
     await _validate_upload_settings(db, row.allow_uploads)
-    await _enforce_sovereignty(db, row.llm_model, row.research_config)
+    await _enforce_sovereignty(db, row.llm_model, row.research_config, existing=row, legal_config=row.legal_config)
     row.is_published = True
     row.published_at = func.now()
     row.updated_by = user.email
@@ -864,7 +875,7 @@ async def restore_agent_version(
     if isinstance(config, str):
         config = json.loads(config)
     config = {"memory_verification_policy": "always", **config}
-    await _enforce_sovereignty(db, config.get("llm_model"), config.get("research_config"))
+    await _enforce_sovereignty(db, config.get("llm_model"), config.get("research_config"), existing=row, legal_config=config.get("legal_config"))
 
     if "skill_ids" in config:
         existing_links = (await db.execute(

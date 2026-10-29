@@ -11,8 +11,34 @@ Internal AI platform for company use. A chat interface backed by LangGraph agent
 - **Agent engine:** LangGraph with PostgreSQL checkpointing
 - **Vector store:** Qdrant (dense + sparse hybrid search, native RRF fusion)
 - **Task queue:** Celery with Redis
-- **LLMs:** OpenAI models plus tenant-configured, OpenAI-compatible customer endpoints
+- **LLMs:** Staff-managed OpenAI, Anthropic, Mistral and Scaleway models, plus tenant-owned OpenAI-compatible endpoints
 - **Infra:** Docker Compose
+
+## Staff Model Catalogue
+
+Manage shared models in **Sovren staff platform > LLM settings > Manage models**.
+Definitions, capabilities, base token rates and lifecycle states are stored in
+PostgreSQL, not a runtime Python list. Existing agent selections are preserved.
+
+- Discover models from configured OpenAI, Anthropic, Mistral and Scaleway accounts, or add an exact API ID manually.
+- Review limits, capabilities, prices and the OpenAI Responses option before activation. Discovery creates pending records only.
+- Deprecated models remain usable by existing bindings but cannot be newly selected. Retired models block new invocations, including previously constructed model instances.
+- Opt-in daily discovery requires the Celery worker and Beat scheduler. It never changes reviewed prices, activates models or retires IDs missing from a response.
+- Prices are versioned base-rate estimates. Historical usage keeps its recorded cost; cached-token, long-context and regional billing adjustments are not automatically inferred.
+
+For an existing development database, keep Postgres running and apply the
+repeatable, non-destructive upgrade with a one-off container. It also works when
+the backend cannot start before the upgrade. Restart services when jobs are idle.
+This retains revision `0001` and does not delete application data:
+
+```bash
+docker compose run --rm --no-deps backend uv run python -m scripts.upgrade_model_catalogue
+docker compose restart backend celery-worker celery-beat
+```
+
+Fresh databases receive the legacy compatibility seed through the initial
+migration. The seed JSON is migration data, never a runtime fallback. Credentials
+remain in deployment configuration; tenant-owned model endpoints stay separate.
 
 ## Architecture
 

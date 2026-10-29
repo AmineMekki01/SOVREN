@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from app.core.config import settings
 from app.core.errors import classify_exception
 from app.domains.agents.runtime.catalogue import CATALOGUE, EU_SOVEREIGN
+from app.domains.platform.services.catalogue_store import initialize_catalogue
 from app.domains.agents.runtime.llm import get_chat_model
 from app.domains.agents.runtime.requests import require_complete_response, stage_request_options
 
@@ -69,6 +70,7 @@ CASES = [
 
 
 async def run(output: Path, ceiling: float):
+    await initialize_catalogue()
     candidates = [
         entry
         for entry in CATALOGUE

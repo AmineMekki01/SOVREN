@@ -184,6 +184,7 @@
     "saveSkill": "Enregistrer la compétence"
   },
   "llmModels": {
+    "deprecated": "Déprécié : agents existants uniquement",
     "loadFailed": "Échec du chargement des paramètres LLM",
     "loading": "Chargement…",
     "unableToLoad": "Impossible de charger les paramètres",

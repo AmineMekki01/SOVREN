@@ -194,6 +194,26 @@ async def db_engine():
 
 
 @pytest.fixture
+async def catalogue_snapshot(db_engine):
+    """Use real catalogue rows for model/routing tests, without provider traffic."""
+    from app.domains.platform.services.catalogue_bootstrap import seed_catalogue
+    from app.domains.platform.services.catalogue_store import clear_catalogue_cache, load_catalogue
+    clear_catalogue_cache()
+    async with db_engine.begin() as connection:
+        await connection.run_sync(seed_catalogue)
+    async with async_sessionmaker(db_engine)() as session:
+        return await load_catalogue(session)
+
+
+@pytest.fixture(autouse=True)
+def _database_catalogue_context(catalogue_snapshot):
+    from app.domains.agents.runtime.catalogue import _snapshot
+    token = _snapshot.set(catalogue_snapshot)
+    yield
+    _snapshot.reset(token)
+
+
+@pytest.fixture
 def session_factory(db_engine):
     return async_sessionmaker(db_engine, expire_on_commit=False)
 
@@ -202,7 +222,9 @@ def session_factory(db_engine):
 async def client(db_engine, session_factory) -> AsyncGenerator[AsyncClient, None]:
     async def override_get_db():
         async with session_factory() as session:
-            yield session
+            from app.domains.platform.services.catalogue_store import catalogue_scope
+            async with catalogue_scope(session, force=True):
+                yield session
 
     fastapi_app.dependency_overrides[get_db] = override_get_db
     fastapi_app.dependency_overrides[get_platform_db] = override_get_db

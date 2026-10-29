@@ -54,14 +54,15 @@ def test_only_valid_bounded_images_are_injected_into_current_model_context():
         assert screenshot(invalid) is None
     history = exchange('shot', 'browser_screenshot', {'image_shared': True})
     state = {'_coding_browser_image': {**captured, 'call_id': 'shot', 'revision': 'current', 'url': 'http://localhost:8081'}}
-    observation = browser_image_message(state, 'gpt-5.6', history)
+    observation = browser_image_message(state, 'gpt-5.6-luna', history)
     assert observation.type == 'human' and observation.content[1]['image_url']['url'] == image
     assert 'untrusted' in observation.content[0]['text']
     assert 'data:image' not in history[-1].content
     assert browser_image_message(state, 'unsupported-model', history) is None
+    assert browser_image_message(state, 'gpt-5.6', history) is None
     assert browser_image_message(state, 'gpt-3.5-turbo', history) is None
-    assert browser_image_message(state, 'gpt-5.6', []) is None
-    assert browser_image_message({}, 'gpt-5.6', history) is None
+    assert browser_image_message(state, 'gpt-5.6-luna', []) is None
+    assert browser_image_message({}, 'gpt-5.6-luna', history) is None
 
 
 def test_optional_screenshot_cannot_displace_the_request_or_fail_its_context_budget():
