@@ -48,12 +48,21 @@ async def dispatch(db, workspace, body):
         raise HTTPException(504, 'The desktop did not report a result before the relay deadline; the execution outcome is unknown. This is not a command runtime timeout. Check desktop approvals and inspect local files before retrying; the operation will not be replayed automatically.')
     except BaseException as exc:
         # A stopped chat or crashed desktop must not replay an edit/command.
+        # Serialize with claims before declaring that no execution started.
+        operation = await db.scalar(select(CodingOperation).where(CodingOperation.id == operation.id)
+                                    .with_for_update().execution_options(populate_existing=True))
+        if operation is None:
+            raise
+        not_started = (isinstance(exc, HTTPException) and exc.status_code == 503
+                       and operation.status == 'pending' and not operation.claim_token_hash)
         operation.status = 'interrupted'
         operation.result = {
-            'error': exc.detail if isinstance(exc, HTTPException) and exc.status_code == 504 else
+            'error': exc.detail if isinstance(exc, HTTPException) else
             'Local operation interrupted; outcome may be unknown. Inspect local changes before retrying.',
-            'execution_unknown': body.get('operation') == 'command',
+            'execution_unknown': body.get('operation') == 'command' and not not_started,
         }
+        if not_started:
+            operation.result = {**operation.result, 'executed': False}
         await db.commit()
         raise
 

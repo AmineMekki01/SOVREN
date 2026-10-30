@@ -1,10 +1,14 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError } from '@/lib/api-client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, getFreshToken } from '@/lib/api-client';
 import CodingWorkspacePanel from './CodingWorkspacePanel';
 import { codingApi, type CodingWorkspace } from './api';
 vi.mock('./api', () => ({ codingApi: { repositories: vi.fn(), workspace: vi.fn(), start: vi.fn(), review: vi.fn(), publish: vi.fn(), close: vi.fn() } }));
+vi.mock('@/lib/api-client', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/api-client')>(), getFreshToken: vi.fn(),
+}));
+afterEach(() => { delete window.electronAPI; });
 const repository = { id: 'repo', name: 'Portal', repository: 'team/portal', default_branch: 'main', provider: 'gitlab', agent_slug: 'coder', agent_name: 'Coding Agent' };
 const workspace: CodingWorkspace = { id: 'ws', conversation_id: 'conversation', repository: 'team/portal', base_branch: 'main', base_commit: 'a'.repeat(40), working_branch: 'sovren/task', agent_slug: 'coder', status: 'ready', operations: [{ id: 'op', operation: 'command', detail: 'pytest -q', status: 'failed', result: {exit_code: 1, stdout: '1 failed'}, created_at: '' }] };
 beforeEach(() => { vi.clearAllMocks(); vi.mocked(codingApi.repositories).mockResolvedValue([repository]); vi.mocked(codingApi.workspace).mockResolvedValue(workspace); vi.mocked(codingApi.review).mockResolvedValue({revision: 'reviewed-revision', files: [{path: 'auth.py', status: 'modified', binary: false}], diff: '-old\n+new', truncated: false}); });
@@ -122,4 +126,50 @@ it('offers an explicit retry for failed setup in the same conversation', async (
   render(<CodingWorkspacePanel conversationId="conversation" agentSlug="coder" ensureConversation={vi.fn()} busy={false} activityVersion={0} />);
   await user.click(await screen.findByRole('button', {name: 'coding.retrySetup'}));
   await waitFor(() => expect(codingApi.start).toHaveBeenCalledWith('conversation', 'coder', 'local-repo', 'personal'));
+});
+
+it.each([false, true])('does not submit local setup without a desktop bridge (retry=%s)', async retry => {
+  const user = userEvent.setup();
+  const ensure = vi.fn().mockResolvedValue('conversation');
+  vi.mocked(codingApi.repositories).mockResolvedValue([{...repository, connection_type: 'local', provider: 'local'}]);
+  vi.mocked(codingApi.workspace).mockResolvedValue({...workspace, status: 'failed', execution_kind: 'local', personal_repository_id: 'repo'});
+  render(<CodingWorkspacePanel conversationId={retry ? 'conversation' : null} agentSlug="coder" ensureConversation={ensure} busy={false} activityVersion={0} />);
+  if (!retry) await screen.findByRole('option', {name: 'Portal · main'});
+  await user.click(await screen.findByRole('button', {name: retry ? 'coding.retrySetup' : 'coding.start'}));
+  await waitFor(() => expect(screen.getAllByRole('alert').some(row => row.textContent?.includes('coding.localDesktopRequired'))).toBe(true));
+  expect(ensure).not.toHaveBeenCalled();
+  expect(codingApi.start).not.toHaveBeenCalled();
+});
+
+it.each([false, true])('checks native authentication before local setup (retry=%s)', async retry => {
+  const user = userEvent.setup();
+  const ensure = vi.fn().mockResolvedValue('conversation');
+  const info = vi.fn().mockRejectedValue(new Error('Desktop connection request failed (HTTP 401).'));
+  window.electronAPI = {localCoding: {info, process: vi.fn()}} as unknown as typeof window.electronAPI;
+  vi.mocked(getFreshToken).mockResolvedValue('fresh-token');
+  vi.mocked(codingApi.repositories).mockResolvedValue([{...repository, connection_type: 'local', provider: 'local'}]);
+  vi.mocked(codingApi.workspace).mockResolvedValue({...workspace, status: 'failed', execution_kind: 'local', personal_repository_id: 'repo'});
+  render(<CodingWorkspacePanel conversationId={retry ? 'conversation' : null} agentSlug="coder" ensureConversation={ensure} busy={false} activityVersion={0} />);
+  if (!retry) await screen.findByRole('option', {name: 'Portal · main'});
+  await user.click(await screen.findByRole('button', {name: retry ? 'coding.retrySetup' : 'coding.start'}));
+  await waitFor(() => expect(screen.getAllByRole('alert').some(row => row.textContent?.includes('HTTP 401'))).toBe(true));
+  expect(info).toHaveBeenCalledWith({token: 'fresh-token'});
+  expect(ensure).not.toHaveBeenCalled();
+  expect(codingApi.start).not.toHaveBeenCalled();
+});
+
+it.each([false, true])('starts local setup after a successful desktop preflight (retry=%s)', async retry => {
+  const user = userEvent.setup();
+  const ensure = vi.fn().mockResolvedValue('conversation');
+  const info = vi.fn().mockResolvedValue({device_id: 'device'});
+  window.electronAPI = {localCoding: {info, process: vi.fn()}} as unknown as typeof window.electronAPI;
+  vi.mocked(getFreshToken).mockResolvedValue('fresh-token');
+  vi.mocked(codingApi.repositories).mockResolvedValue([{...repository, connection_type: 'local', provider: 'local'}]);
+  vi.mocked(codingApi.workspace).mockResolvedValue({...workspace, status: 'failed', execution_kind: 'local', personal_repository_id: 'repo'});
+  render(<CodingWorkspacePanel conversationId={retry ? 'conversation' : null} agentSlug="coder" ensureConversation={ensure} busy={false} activityVersion={0} />);
+  if (!retry) await screen.findByRole('option', {name: 'Portal · main'});
+  await user.click(await screen.findByRole('button', {name: retry ? 'coding.retrySetup' : 'coding.start'}));
+  await waitFor(() => expect(codingApi.start).toHaveBeenCalledWith('conversation', 'coder', 'repo', 'local'));
+  expect(info).toHaveBeenCalledOnce();
+  expect(getFreshToken).toHaveBeenCalledWith(420);
 });

@@ -650,7 +650,7 @@
     "localUnavailable": "Les dossiers locaux utilisent Sovren desktop sur l’ordinateur connecté. Les connexions GitHub et GitLab utilisent des espaces serveur.",
     "localFolder": "Dossier local (desktop)",
     "chooseLocalFolder": "Choisir un dossier local",
-    "localDesktopRequired": "Pour les dossiers locaux, ouvrez ou redémarrez l’application Sovren desktop mise à jour. Le navigateur ne peut pas sélectionner un dépôt local.",
+    "localDesktopRequired": "Les dossiers locaux nécessitent l’application Sovren desktop à jour. Ouvrez cette conversation dans l’application et connectez-vous. Un onglet du navigateur ne peut pas exécuter les opérations locales.",
     "localHint": "Choisissez un dossier de projet, avec ou sans Git. Sovren lit et modifie directement ses fichiers. La connexion n’initialise pas Git. Le code demandé et les résultats des outils sont envoyés au serveur et au modèle. Les commandes nécessitent votre accord et utilisent les permissions de votre compte ordinateur.",
     "localProjectFolder": "Dossier local",
     "gitNotInitialized": "Git non initialisé",

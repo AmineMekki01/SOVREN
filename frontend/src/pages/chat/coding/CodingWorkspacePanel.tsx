@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Code2, GitBranch, RefreshCw } from 'lucide-react';
-import { getToken } from "@/lib/api-client";
+import { getFreshToken, getToken } from "@/lib/api-client";
 import { ApiError } from '@/lib/api-client';
 import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import Input from '@/components/ui/Input';
 import Textarea from '@/components/ui/Textarea';
 import CodingRuntimePanel from './CodingRuntimePanel';
+import { desktopErrorMessage } from './desktopBridge';
 import { codingApi, type CodingRepository, type CodingReview, type CodingWorkspace } from './api';
 
 export default function CodingWorkspacePanel({ conversationId, agentSlug, ensureConversation, busy, activityVersion, preferredRepository }: {
@@ -59,6 +60,14 @@ export default function CodingWorkspacePanel({ conversationId, agentSlug, ensure
     setWorking(true); setError('');
     try { await action(); } catch (e) { setError((e as Error).message); } finally { setWorking(false); }
   }
+  async function requireLocalDesktop() {
+    const bridge = window.electronAPI?.localCoding;
+    if (!bridge?.info || !bridge.process) throw new Error(t('coding.localDesktopRequired'));
+    const token = await getFreshToken(420);
+    if (!token) throw new Error(t('coding.localSessionUnavailable'));
+    try { await bridge.info({token}); }
+    catch (e) { throw new Error(desktopErrorMessage(e, t)); }
+  }
   const gitLabel = workspace?.git_status === 'none' ? t('coding.gitNotInitialized')
     : workspace?.git_status === 'unknown' ? t('coding.gitStatusUnknown') : null;
   const gitCommit = workspace?.git_status && workspace.git_status !== 'ready' ? '' : workspace?.git_commit ?? workspace?.base_commit;
@@ -71,7 +80,8 @@ export default function CodingWorkspacePanel({ conversationId, agentSlug, ensure
         {workspace.status === 'failed' && <Button size="sm" disabled={working || busy} onClick={() => act(async () => {
           const repositoryId = workspace.personal_repository_id || workspace.connector_id;
           if (!repositoryId) throw new Error(t('coding.noRepositories'));
-          await codingApi.start(conversationId!, agentSlug, repositoryId, workspace.personal_repository_id ? 'personal' : 'organization');
+          if (workspace.execution_kind === 'local') await requireLocalDesktop();
+          await codingApi.start(conversationId!, agentSlug, repositoryId, workspace.execution_kind === 'local' ? 'local' : workspace.personal_repository_id ? 'personal' : 'organization');
           await load();
         })}>{working ? t('coding.preparing') : t('coding.retrySetup')}</Button>}
         <Button size="sm" variant="secondary" disabled={working || busy || workspace.status !== 'ready'} onClick={() => act(async () => { const result = await codingApi.review(conversationId!); if (result.error) throw new Error(result.error); setReview(result); setOpen(true); await load(); })}>{t('coding.review')}</Button>
@@ -81,7 +91,15 @@ export default function CodingWorkspacePanel({ conversationId, agentSlug, ensure
           {!repositories.length && <option value="">{t('coding.noRepositories')}</option>}
           {repositories.map(r => <option key={r.id} value={r.id}>{r.name} · {r.default_branch || t('coding.localProjectFolder')}</option>)}
         </select>
-        <Button size="sm" disabled={!connector || working || busy} onClick={() => act(async () => { const id = await ensureConversation(); const row = repositories.find(r => r.id === connector); if (row?.connection_type === 'personal' || row?.connection_type === 'local') await codingApi.start(id, agentSlug, connector, row.connection_type); else await codingApi.start(id, agentSlug, connector); const ready = await codingApi.workspace(id); loadVersion.current++; setWorkspace(ready); setError(''); })}>{working ? t('coding.preparing') : t('coding.start')}</Button>
+        <Button size="sm" disabled={!connector || working || busy} onClick={() => act(async () => {
+          const row = repositories.find(r => r.id === connector);
+          if (row?.connection_type === 'local' || row?.provider === 'local') await requireLocalDesktop();
+          const id = await ensureConversation();
+          if (row?.connection_type === 'personal' || row?.connection_type === 'local') await codingApi.start(id, agentSlug, connector, row.connection_type);
+          else await codingApi.start(id, agentSlug, connector);
+          const ready = await codingApi.workspace(id);
+          loadVersion.current++; setWorkspace(ready); setError('');
+        })}>{working ? t('coding.preparing') : t('coding.start')}</Button>
       </>}
     </div>
     <p className="mt-1 text-xs text-secondary">{workspace ? t(workspace.execution_kind === 'local' ? 'coding.localEnvironment' : 'coding.environment') : t(repositories.find(r => r.id === connector)?.connection_type === 'local' ? 'coding.localSetupHint' : 'coding.setupHint')}</p>
@@ -89,7 +107,7 @@ export default function CodingWorkspacePanel({ conversationId, agentSlug, ensure
     {workspace?.execution_kind === 'local' && workspace.git_status === 'unknown' && <p role="status" className="mt-1 text-xs text-secondary">{t('coding.gitStatusUnknownHint')}</p>}
     {workspace?.execution_kind === 'local' && <button type="button" disabled={working || busy} className="mt-1 text-xs text-secondary underline disabled:opacity-50" onClick={() => act(async () => { const bridge = window.electronAPI?.localCoding; const token = getToken(); if (!bridge?.clearCommandRules || !token) throw new Error(t('coding.localRestartRequired')); await bridge.clearCommandRules({token, workspace_id: workspace.id}); })}>{t('coding.resetCommandRules')}</button>}
     {workspace?.status === 'provisioning' && <p role="status" aria-live="polite" className="mt-1 text-xs text-secondary">{t('coding.preparing')}</p>}
-    {workspace?.status === 'failed' && <p role="alert" className="mt-1 text-sm text-danger">{workspace.operations.find(op => op.operation === 'initialize' && op.result.error)?.result.error || t('coding.workspaceFailed')}</p>}
+    {workspace?.status === 'failed' && !error && <p role="alert" className="mt-1 text-sm text-danger">{workspace.operations.find(op => op.operation === 'initialize' && op.result.error)?.result.error || t('coding.workspaceFailed')}</p>}
     {error && <p role="alert" className="mt-2 break-words text-sm text-danger">{error}</p>}
     {workspace?.execution_kind && workspace.status === 'ready' && <CodingRuntimePanel key={workspace.id} workspace={workspace} />}
     <Modal open={open} onClose={() => { setOpen(false); setPublishing(false); setClosing(false); }} title={t('coding.review')} className="max-w-4xl">

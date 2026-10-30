@@ -121,6 +121,26 @@ async def test_relay_deadline_reports_unknown_execution_not_a_command_runtime_ti
         assert operation.claim_token_hash is None
 
 
+@pytest.mark.parametrize('kind', ['initialize', 'command'])
+async def test_unclaimed_request_preserves_desktop_unavailable_reason(local_env, coding_env, session_factory, monkeypatch, kind):
+    from app.models.coding_workspace import CodingWorkspace
+    _, cid, _, _, _ = coding_env
+    ticks = iter([0, 1, 11])
+    monkeypatch.setattr(local, 'time', SimpleNamespace(monotonic=lambda: next(ticks)))
+    async with session_factory() as db:
+        workspace = await db.scalar(select(CodingWorkspace).where(CodingWorkspace.conversation_id == cid))
+        with pytest.raises(HTTPException) as failure:
+            await local.dispatch(db, workspace, {'operation': kind, 'command': 'unused fixture'})
+        assert failure.value.status_code == 503
+        operation = await db.scalar(select(CodingOperation).where(CodingOperation.workspace_id == workspace.id))
+        assert operation.result['error'] == failure.value.detail
+        assert 'busy, offline or disconnected' in operation.result['error']
+        assert operation.result['execution_unknown'] is False
+        assert operation.result['executed'] is False
+        assert operation.status == 'interrupted'
+        assert operation.claim_token_hash is None
+
+
 @pytest.fixture
 async def local_env(client, auth_headers, coding_env, personal_env, monkeypatch):
     _, cid, _, agent, _ = coding_env

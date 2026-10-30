@@ -650,7 +650,7 @@
     "localUnavailable": "Local folders run through Sovren desktop on the connected computer. GitHub and GitLab connections use server workspaces.",
     "localFolder": "Local folder (desktop)",
     "chooseLocalFolder": "Choose local folder",
-    "localDesktopRequired": "For local folders, open or restart the updated Sovren desktop app. The browser cannot select a local checkout.",
+    "localDesktopRequired": "Local folders require the updated Sovren desktop app. Open this chat there and sign in. A browser tab cannot run local workspace operations.",
     "localHint": "Choose a project folder, with or without Git. Sovren reads and edits its files directly. Git will not be initialized by connecting. Requested code and tool output reach your server and model. Terminal commands need your approval and run with your computer account permissions.",
     "localProjectFolder": "Local folder",
     "gitNotInitialized": "Git not initialized",
