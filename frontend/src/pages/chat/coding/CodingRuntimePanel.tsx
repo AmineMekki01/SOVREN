@@ -6,7 +6,8 @@ import { getFreshToken } from '@/lib/api-client';
 import { codingApi, type CodingWorkspace, type RuntimeJob } from './api';
 import { desktopErrorMessage } from './desktopBridge';
 
-export interface RuntimeInfo {browser:{enabled:boolean;installed:boolean;running:boolean;installing?:boolean;origins?:string[];share_images?:boolean};jobs:RuntimeJob[];image_data?:string}
+export interface RuntimeArtifact {artifact_id:string;sha256:string;created_at:string;url:string;title:string;width?:number;height?:number;shared:boolean}
+export interface RuntimeInfo {browser:{enabled:boolean;installed:boolean;running:boolean;installing?:boolean;origins?:string[];share_images?:boolean};jobs:RuntimeJob[];artifacts?:RuntimeArtifact[];artifact?:RuntimeArtifact;image_data?:string}
 export default function CodingRuntimePanel({workspace}: {workspace:CodingWorkspace}) {
  const {t} = useTranslation();
  const [info,setInfo] = useState<RuntimeInfo | null>(null), [error,setError] = useState(''), [connectionError,setConnectionError] = useState(''), [working,setWorking] = useState(false);
@@ -45,7 +46,7 @@ export default function CodingRuntimePanel({workspace}: {workspace:CodingWorkspa
  }, [info]);
  async function act(action:string, extra:Record<string,unknown>={}) {
   setWorking(true);setError('');
-  try {const value = await call(action,extra);if (action === 'capture') setImage(value.image_data || '');else setInfo(value);}
+  try {const value = await call(action,extra);if (action === 'capture' || action === 'artifact') setImage(value.image_data || '');else if (action !== 'reveal_artifact') setInfo(value);}
   catch(e) {setError((e as Error).message);}finally {setWorking(false);}
  }
  if (local && !bridge) return <p className="mt-2 text-xs text-secondary">{t('coding.localRestartRequired')}</p>;
@@ -61,12 +62,22 @@ export default function CodingRuntimePanel({workspace}: {workspace:CodingWorkspa
     <Button size="sm" disabled={working} onClick={()=>void act('configure',{origins:urls.split(',').map(url=>url.trim()).filter(Boolean),share_images:share})}>{t('coding.runtime.enable')}</Button>
     {!info?.browser.installed && <Button size="sm" variant="secondary" disabled={working || info?.browser.installing} onClick={()=>void act('install')}>{t('coding.runtime.install')}</Button>}
     {info?.browser.enabled && <Button size="sm" variant="secondary" disabled={working} onClick={()=>{setImage('');void act('revoke');}}>{t('coding.runtime.revoke')}</Button>}
-    {info?.browser.running && <Button size="sm" variant="secondary" disabled={working} onClick={()=>void act('capture')}>{t('coding.runtime.capture')}</Button>}
+    {(info?.browser.running || !!info?.artifacts?.length) && <Button size="sm" variant="secondary" disabled={working} onClick={()=>void act('capture')}>{t('coding.runtime.capture')}</Button>}
    </div>
    {!info?.browser.installed && <p className="text-secondary">{t('coding.runtime.installHint')}</p>}</>}
    <p role="status" aria-live="polite">{working ? t('coding.working') : info?.browser.installing ? t('coding.preparing') : ''}</p>
    {(error || connectionError) && <p role="alert" className="break-words text-danger">{error || connectionError}</p>}
    {image && <img src={image} alt={t('coding.runtime.screenshotAlt')} className="max-h-80 max-w-full rounded-lg border border-line object-contain" />}
+   {!!info?.artifacts?.length && <section aria-label={t('coding.artifacts')} className="space-y-2">
+    <h3 className="font-medium">{t('coding.artifacts')}</h3>
+    <ul className="space-y-2 p-0">
+     {info.artifacts.slice(0, 5).map(artifact => <li key={artifact.artifact_id} className="flex flex-wrap items-center gap-2 rounded border border-line p-2">
+      <span className="min-w-0 flex-1 break-all">{artifact.created_at} · {artifact.sha256.slice(0, 8)}· {artifact.shared ? t('coding.runtime.imagesShared') : t('coding.runtime.imagesLocal')}</span>
+      <Button size="sm" variant="secondary" disabled={working} onClick={()=>void act('artifact',{artifact_id:artifact.artifact_id})}>{t('coding.viewArtifact')}</Button>
+      <Button size="sm" variant="ghost" disabled={working} onClick={()=>void act('reveal_artifact',{artifact_id:artifact.artifact_id})}>{t('coding.runtime.reveal')}</Button>
+     </li>)}
+    </ul>
+   </section>}
    {!!info?.jobs.length && <section aria-label={t('coding.runtime.jobs')} className="space-y-2">
     <h3 className="font-medium">{t('coding.runtime.jobs')}</h3>
     {info.jobs.map(job=><details key={job.job_id} className="rounded-lg border border-line p-2">

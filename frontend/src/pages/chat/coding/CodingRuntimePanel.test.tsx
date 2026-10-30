@@ -48,6 +48,21 @@ describe('local browser and command-job controls',()=>{
   await waitFor(()=>expect(screen.getByRole('checkbox',{name:'coding.runtime.shareImages'})).toBeChecked());
   expect(screen.getByLabelText('coding.runtime.origins')).toHaveValue('http://127.0.0.1:8081, http://localhost:8081');
  });
+ it('lists local artifacts and opens the selected capture',async()=>{
+  const artifact={artifact_id:'2026-10-30T23-40-12Z-cb296484.jpg',sha256:'cb29648403326be764b1e7faf7d22f5f2ecc3e2fef33cd0c00952896eff0261e',created_at:'2026-10-30T23:40:12Z',url:'http://127.0.0.1:8081/',title:'Morrow',width:320,height:800,shared:false};
+  const runtime=vi.fn().mockImplementation(async args=>args.action==='status'
+    ? {browser:{enabled:true,installed:true,running:false,origins:['http://127.0.0.1:8081'],share_images:false},jobs:[],artifacts:[artifact]}
+    : {artifact,image_data:'data:image/jpeg;base64,/9j/4AAB'});
+  window.electronAPI={localCoding:{runtime}} as unknown as typeof window.electronAPI;
+  const user=userEvent.setup();const {container}=render(<CodingRuntimePanel workspace={workspace}/>);
+  container.querySelector('details')!.open=true;
+  await screen.findByText('coding.artifacts');
+  await user.click(screen.getByRole('button',{name:'coding.viewArtifact'}));
+  expect(await screen.findByRole('img',{name:'coding.runtime.screenshotAlt'})).toHaveAttribute('src','data:image/jpeg;base64,/9j/4AAB');
+  expect(runtime).toHaveBeenCalledWith(expect.objectContaining({action:'artifact',artifact_id:artifact.artifact_id}));
+  await user.click(screen.getByRole('button',{name:'coding.runtime.reveal'}));
+  expect(runtime).toHaveBeenCalledWith(expect.objectContaining({action:'reveal_artifact',artifact_id:artifact.artifact_id}));
+ });
  it('shows actual job logs and permits stopping a job while the agent is busy',async()=>{
   const runtime=bridge({...initial,jobs:[{job_id:'owned-job',job_kind:'command',state:'running',command:'npm run build',cwd:'ui',stdout:'Compiling UI…'}]});
   const user=userEvent.setup();const {container}=render(<CodingRuntimePanel workspace={workspace}/>);

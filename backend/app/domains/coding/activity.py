@@ -106,7 +106,7 @@ def coding_activity(
     if operation.startswith('browser_'):
         payload['url'] = public_text(data.get('url') or args.get('url'), 2000)
         if not data.get('error'):
-            payload['output'] = public_text(json.dumps({key: data[key] for key in ('title', 'snapshot', 'console', 'network', 'stdout', 'assertion', 'selector', 'expected', 'screenshot_sha256', 'screenshot_local_only', 'image_shared') if key in data}, ensure_ascii=False), 18000)
+            payload['output'] = public_text(json.dumps({key: data[key] for key in ('title', 'snapshot', 'console', 'network', 'stdout', 'assertion', 'selector', 'expected', 'screenshot_sha256', 'screenshot_local_only', 'image_shared', 'artifact_id', 'artifact_sha256', 'artifact_shared', 'artifact_error') if key in data}, ensure_ascii=False), 18000)
         if (
             isinstance(image_data, str)
             and image_data.startswith('data:image/jpeg;base64,')

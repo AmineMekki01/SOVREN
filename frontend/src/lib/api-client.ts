@@ -110,11 +110,13 @@ function describeValidationErrors(issues: FastApiValidationIssue[]): string {
 function authedFetch(path: string, options: RequestInit = {}): Promise<Response> {
   const token = getToken();
   const isFormData = options.body instanceof FormData;
+  const desktop = typeof window !== "undefined" && Boolean(window.electronAPI?.localCoding);
   return fetch(`/api${path}`, {
     ...options,
     headers: {
       ...(isFormData ? {} : { "Content-Type": "application/json" }),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(desktop ? { "X-Sovren-Client": "desktop" } : {}),
       ...options.headers,
     },
   });

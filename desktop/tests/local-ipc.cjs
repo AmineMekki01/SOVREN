@@ -139,6 +139,17 @@ test("compiled startup registers all local IPC handlers before opening a window"
   await assert.rejects(handlers.get('local-coding-runtime')(event,{...runtimeArgs,action:'configure',origins:['https://example.com:8081']}));
   await assert.rejects(handlers.get('local-coding-runtime')(event,{...runtimeArgs,workspace_id:'00000000-0000-4000-8000-000000000099',action:'status'}),/unavailable/);
   runtime=await handlers.get('local-coding-runtime')(event,{...runtimeArgs,action:'revoke'});assert.equal(runtime.browser.enabled,false);
+  const artifactId='2026-10-30T23-40-12Z-cb296484.jpg';
+  const artifactDir=path.join(checkout,'.sovren','artifacts',workspaceId);
+  await fs.mkdir(path.join(artifactDir,'screenshots'),{recursive:true});
+  await fs.writeFile(path.join(artifactDir,'screenshots',artifactId),Buffer.from([255,216,255,224,0,1]));
+  const artifact={artifact_id:artifactId,sha256:'780806275d97563cce1485a1bd48f4398ca42c7d0cf279b63d00a4a67ab7cd43',created_at:'2026-10-30T23:40:12Z',url:'http://127.0.0.1:8081/',title:'Morrow',width:320,height:800,shared:false};
+  await fs.writeFile(path.join(artifactDir,'index.json'),JSON.stringify({artifacts:[artifact]}));
+  await fs.writeFile(path.join(artifactDir,'latest.json'),JSON.stringify(artifact));
+  runtime=await handlers.get('local-coding-runtime')(event,{...runtimeArgs,action:'status'});
+  assert.equal(runtime.artifacts[0].artifact_id,artifactId);
+  const artifactView=await handlers.get('local-coding-runtime')(event,{...runtimeArgs,action:'artifact',artifact_id:artifactId});
+  assert.match(artifactView.image_data,/^data:image\/jpeg;base64/);
   job={...job,request:{operation:'repository_v1',action:'browser_snapshot',instruction_digest:''}};
   await handlers.get('local-coding-process')(event,{token:'test-auth-token',operation_id:'00000000-0000-4000-8000-000000000032'});
   assert.equal(requests.at(-1).body.result.error_code,'browser_permission_required');assert.equal(requests.at(-1).body.result.executed,false);

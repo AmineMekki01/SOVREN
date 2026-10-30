@@ -10,7 +10,7 @@ interface Window {
       connect: (args: {token: string; project_id: string; agent_slug: string; worktree_from?:string}) => Promise<import("./pages/chat/coding/api").CodingRepository | null>;
       process: (args: {token: string; operation_id: string}) => Promise<{completed?: boolean; busy?: boolean; cancelled?: boolean}>;
       cancel: () => Promise<void>;
-      runtime?: (args: {token:string;workspace_id:string;conversation_id:string;action:string;origins?:string[];share_images?:boolean;job_id?:string}) => Promise<import('./pages/chat/coding/CodingRuntimePanel').RuntimeInfo>;
+      runtime?: (args: {token:string;workspace_id:string;conversation_id:string;action:string;origins?:string[];share_images?:boolean;job_id?:string;artifact_id?:string}) => Promise<import('./pages/chat/coding/CodingRuntimePanel').RuntimeInfo>;
       decideCommand?: (args: {token: string; request_id: string; decision: "once" | "always" | "deny"}) => Promise<{accepted: boolean}>;
       clearCommandRules?: (args: {token: string; workspace_id: string}) => Promise<{cleared: boolean}>;
       onApprovalsChanged?: (callback: () => void) => (() => void);

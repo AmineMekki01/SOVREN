@@ -1127,6 +1127,9 @@ async def chat_stream(
     await db.commit()
 
     if agent_row is not None and agent_row.agent_type == "coding":
+        if request.headers.get("x-sovren-client") != "desktop":
+            return _coding_runtime_setup_response(
+                "Coding Agent is available only in Sovren Desktop. Open this conversation there to continue coding.")
         async with tenant_scoped_session() as runtime_db:
             workspace = await runtime_db.scalar(
                 select(CodingWorkspace).where(CodingWorkspace.conversation_id == conversation_id)

@@ -11,7 +11,7 @@ import {discover, scopedPath, repositoryInstructions} from './repository-context
 const exec = promisify(execFile);
 const LIMIT = 128_000;
 const MAX_FILE = 5_000_000;
-const ignored = new Set([".git", "node_modules", ".venv", "__pycache__", ".pytest_cache", "dist", "build", ".ssh", ".aws"]);
+const ignored = new Set([".git", ".sovren", "node_modules", ".venv", "__pycache__", ".pytest_cache", "dist", "build", ".ssh", ".aws"]);
 const hash = (value: Buffer | string) => createHash("sha256").update(value).digest("hex");
 const missingFile = (name: string) => ({error: 'File does not exist: ' + name + '. Use operation=create to add a new file; a prior read is not required.', error_code: 'file_not_found', path: name, next_operation: 'create'});
 const existingFile = (name: string) => ({error: 'File already exists: ' + name + '. Read it and use write with the returned SHA256 to edit it.', error_code: 'file_exists', path: name, next_operation: 'read'});
@@ -33,7 +33,7 @@ export function commandCwd(body: Operation): string {
   const normalize = (value: string) => {
     if (typeof value !== 'string' || value.length > 1000 || /[\x00-\x1f\x7f]/.test(value)) throw new Error('cwd must be a repository-relative directory of up to 1000 characters.');
     const portable = value.replaceAll('\\', '/'), parts = portable.split('/');
-    if (portable.startsWith('/') || /^[a-zA-Z]:/.test(portable) || parts.some(p => ['..', '.git', '.ssh', '.aws'].includes(p))) throw new Error('cwd must stay inside the repository, outside private directories.');
+    if (portable.startsWith('/') || /^[a-zA-Z]:/.test(portable) || parts.some(p => ['..', '.git', '.sovren', '.ssh', '.aws'].includes(p))) throw new Error('cwd must stay inside the repository, outside private directories.');
     return parts.filter(p => p && p !== '.').join('/') || '.';
   };
   if (body.operation === 'command_in_directory' && (!body.cwd || body.cwd === '.')) throw new Error('This command requires explicit cwd support. Update the desktop and retry.');

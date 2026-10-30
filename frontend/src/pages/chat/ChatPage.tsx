@@ -98,6 +98,8 @@ export default function ChatPage() {
   const projectOverview = !urlConversationId && !!queryProjectId && !new URLSearchParams(location.search).has("chat");
   const [folders, setFolders] = useState<ConversationFolder[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
+  const desktopCoding = typeof window !== "undefined" && Boolean(window.electronAPI?.localCoding);
+  const selectableAgents = desktopCoding ? agents : agents.filter((agent) => agent.agent_type !== "coding");
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<DisplayMessage[]>([]);
   const [selectedAgent, setSelectedAgent] = useState("");
@@ -195,33 +197,35 @@ export default function ChatPage() {
     api.listAgents()
       .then((loaded) => {
         setAgents(loaded);
-        if (loaded.length && !didInitAgentRef.current) {
+        const available = desktopCoding ? loaded : loaded.filter((agent) => agent.agent_type !== "coding");
+        if (available.length && !didInitAgentRef.current) {
           didInitAgentRef.current = true;
           const preset = presetRef.current;
           presetRef.current = null;
           const codingSlug = new URLSearchParams(location.search).get("coding");
-          const presetAgent = codingSlug ? loaded.find(a => a.slug === codingSlug && a.agent_type === "coding") : preset?.presetAgentSlug
-            ? loaded.find((a) => a.slug === preset.presetAgentSlug)
+          const presetAgent = codingSlug ? available.find(a => a.slug === codingSlug && a.agent_type === "coding") : preset?.presetAgentSlug
+            ? available.find((a) => a.slug === preset.presetAgentSlug)
             : undefined;
           if (presetAgent) {
             setSelectedAgent(presetAgent.slug);
             if (preset?.presetTestDraft) setTestDraft(true);
           } else {
-            const chat = loaded.find((a) => a.slug === "chat");
-            const router = loaded.find((a) => a.slug.includes("general") || a.name?.toLowerCase().includes("router"));
-            const entry = chat ? chat.slug : (router ? router.slug : loaded[0].slug);
+            const chat = available.find((a) => a.slug === "chat");
+            const router = available.find((a) => a.slug.includes("general") || a.name?.toLowerCase().includes("router"));
+            const entry = chat ? chat.slug : (router ? router.slug : available[0].slug);
             setSelectedAgent(entry);
           }
         }
       })
       .catch(() => {})
       .finally(() => setHasLoaded(true));
-  }, [loadConversations, loadFolders]);
+  }, [loadConversations, loadFolders, desktopCoding]);
 
   useEffect(() => {
+    if (!desktopCoding) return;
     const slug = new URLSearchParams(location.search).get("coding");
     if (slug && agents.some(a => a.slug === slug && a.agent_type === "coding")) setSelectedAgent(slug);
-  }, [location.search, agents]);
+  }, [location.search, agents, desktopCoding]);
 
   // Electron desktop shell: listen for navigation requests from the tray
   // menu and overlay wheel (e.g. "New Chat" clears to "/").
@@ -272,18 +276,19 @@ export default function ChatPage() {
         const lastAgentMsg = [...detail.messages]
           .reverse()
           .find((m) => m.role === "assistant" && m.agent_id);
-        if (detail.entry_agent && agents.some((a) => a.slug === detail.entry_agent)) {
+        const available = desktopCoding ? agents : agents.filter((a) => a.agent_type !== "coding");
+        if (detail.entry_agent && available.some((a) => a.slug === detail.entry_agent)) {
           setSelectedAgent(detail.entry_agent);
-        } else if (lastAgentMsg?.agent_id && agents.some((a) => a.slug === lastAgentMsg.agent_id)) {
+        } else if (lastAgentMsg?.agent_id && available.some((a) => a.slug === lastAgentMsg.agent_id)) {
           setSelectedAgent(lastAgentMsg.agent_id);
-        } else if (agents.length) {
-          const chat = agents.find((a) => a.slug === "chat");
-          setSelectedAgent(chat ? chat.slug : agents[0].slug);
+        } else if (available.length) {
+          const chat = available.find((a) => a.slug === "chat");
+          setSelectedAgent(chat ? chat.slug : available[0].slug);
         }
       }
       return current;
     });
-  }, [agents]);
+  }, [agents, desktopCoding]);
 
   // The URL is the source of truth for which conversation is open: a param
   // change loads that conversation straight from the API, so deep links and
@@ -813,7 +818,7 @@ export default function ChatPage() {
     );
   }
 
-  const noAgents = agents.length === 0;
+  const noAgents = selectableAgents.length === 0;
 
   return (
     <div ref={viewportRef} className="workspace-viewport flex overflow-hidden">
@@ -880,7 +885,7 @@ export default function ChatPage() {
               <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 lg:flex-none">
                 <NavigationTrigger id="chat-navigation" open={navigation.open} onClick={() => navigation.setOpen(true)} />
                 <AgentSwitcher
-                  agents={agents}
+                  agents={selectableAgents}
                   selected={selectedAgent}
                   onSelect={(slug) => {
                     if (slug !== selectedAgent) {
@@ -992,7 +997,7 @@ export default function ChatPage() {
               </div>
             ) : (
               <>
-            {agents.find(a => a.slug === selectedAgent)?.agent_type === "coding" && <CodingWorkspacePanel key={selectedAgent} conversationId={activeId} agentSlug={selectedAgent} projectId={projectId} ensureConversation={ensureConversation} busy={isBusy} activityVersion={messages.length} preferredRepository={new URLSearchParams(location.search).get("repository")} onOpenConversation={id=>navigate(`/${id}`)} model={codingModel} reasoningLevel={codingReasoning} agentModel={selectedCodingModel || undefined} onModelChange={(nextModel, nextReasoning)=>{setCodingModel(nextModel);setCodingReasoning(nextReasoning);}} />}
+            {desktopCoding && agents.find(a => a.slug === selectedAgent)?.agent_type === "coding" && <CodingWorkspacePanel key={selectedAgent} conversationId={activeId} agentSlug={selectedAgent} projectId={projectId} ensureConversation={ensureConversation} busy={isBusy} activityVersion={messages.length} preferredRepository={new URLSearchParams(location.search).get("repository")} onOpenConversation={id=>navigate(`/${id}`)} model={codingModel} reasoningLevel={codingReasoning} agentModel={selectedCodingModel || undefined} onModelChange={(nextModel, nextReasoning)=>{setCodingModel(nextModel);setCodingReasoning(nextReasoning);}} />}
             <MessageList
               messages={messages}
               pendingActionKey={localCoding.approvals.filter(request => request.conversation_id === activeId).map(request => request.id).join(',')}
@@ -1095,7 +1100,7 @@ export default function ChatPage() {
 
             <Composer
               dropTargetRef={chatDropTargetRef}
-              agents={agents}
+              agents={selectableAgents}
               selectedAgent={selectedAgent}
               disabled={isBusy && !dr.clarification}
               streaming={isBusy}

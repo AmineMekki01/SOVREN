@@ -1,5 +1,5 @@
 /** Narrow IPC bridge; directory grants originate in a native folder picker. */
-import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent } from "electron";
 import * as fs from "node:fs/promises";
 import path from "node:path";
 import { randomBytes, randomUUID, createHash } from "node:crypto";
@@ -7,6 +7,7 @@ import { CommandApprovals, type CommandDecision, type CommandRule } from "./comm
 import { LocalFiles, repositoryMetadata, type Operation, commandCwd } from "./local-files.js";
 import { ManagedJobs } from "./managed-jobs.js";
 import { BrowserWorker } from "./browser/worker.js";
+import { ArtifactStore } from "./artifacts.js";
 import { allowedURL } from "./browser/policy.js";
 import {createGitWorktree} from './git-worktrees.js';
 
@@ -27,6 +28,7 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
   let processing = false;
   const jobs = new ManagedJobs();
   const browser = new BrowserWorker(path.join(app.getPath('userData'), 'local-coding', 'browser-cache'));
+  const artifacts = new ArtifactStore();
   const runtimeKinds = new Set(['command_start', 'command_status', 'command_cancel', 'server_start', 'server_status', 'server_stop']);
   const controllers = new Set<AbortController>();
   const state = () => statePromise ||= (async () => {
@@ -172,11 +174,10 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
     if (!grant || grant.user_id !== user.id || grant.origin !== server.origin || actual.id !== workspaceId || actual.execution_kind !== 'local' || actual.status !== 'ready') throw new Error('Local workspace access is unavailable.');
     return {current, grant};
   }
-  ipcMain.handle('local-coding-runtime', async (event, args: {token:string; workspace_id:string; conversation_id:string; action:string; origins?:string[]; share_images?:boolean; job_id?:string}) => {
+  ipcMain.handle('local-coding-runtime', async (event, args: {token:string; workspace_id:string; conversation_id:string; action:string; origins?:string[]; share_images?:boolean; job_id?:string; artifact_id?:string}) => {
     trusted(event);
-    await runtimeScope(args.token, args.workspace_id, args.conversation_id, args.action === 'status');
+    const scope = await runtimeScope(args.token, args.workspace_id, args.conversation_id, args.action !== 'configure' && args.action !== 'revoke');
     if (args.action === 'configure') {
-      await browser.close(args.workspace_id);
       browser.configure(args.workspace_id, args.origins || [], args.share_images === true);
     } else if (args.action === 'revoke') {
       await browser.revoke(args.workspace_id);
@@ -184,11 +185,24 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
       if (!args.job_id || !uuid.test(args.job_id)) throw new Error('Invalid job ID.');
       await jobs.cancel(args.workspace_id, args.job_id);
     } else if (args.action === 'capture') {
+      const latest = await artifacts.latest(args.workspace_id, scope.grant.root);
+      if (latest) return await artifacts.read(args.workspace_id, scope.grant.root, latest.artifact_id);
       return {image_data: await browser.capture(args.workspace_id)};
+    } else if (args.action === 'artifact') {
+      if (!args.artifact_id) throw new Error('Choose an artifact.');
+      return await artifacts.read(args.workspace_id, scope.grant.root, args.artifact_id);
+    } else if (args.action === 'reveal_artifact') {
+      if (!args.artifact_id) throw new Error('Choose an artifact.');
+      shell.showItemInFolder(await artifacts.pathFor(args.workspace_id, scope.grant.root, args.artifact_id));
+      return {revealed: true};
     } else if (args.action === 'install') {
       await browser.install();
     } else if (args.action !== 'status') throw new Error('Unsupported runtime action.');
-    return {browser: {...browser.info(args.workspace_id), installed: await browser.available()}, jobs: jobs.list(args.workspace_id)};
+    return {
+      browser: {...browser.info(args.workspace_id), installed: await browser.available()},
+      jobs: jobs.list(args.workspace_id),
+      artifacts: await artifacts.list(args.workspace_id, scope.grant.root),
+    };
   });
   ipcMain.handle("local-coding-cancel", event => {
     trusted(event);
@@ -341,6 +355,23 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
                   result = {...result,revision_before:before,revision_after:after};
                 }
                 result = {...result, repository_instructions:envelope};
+                if (inner.operation === 'browser_screenshot' && !result.error && typeof result.screenshot_sha256 === 'string') {
+                  try {
+                    const bytes = await browser.latestScreenshot(job.workspace_id);
+                    const viewport = result.viewport as {width?: number; height?: number} | undefined;
+                    const artifact = await artifacts.saveScreenshot(job.workspace_id, grant.root, bytes, {
+                      url: typeof result.url === 'string' ? result.url : '',
+                      title: typeof result.title === 'string' ? result.title : '',
+                      width: viewport?.width,
+                      height: viewport?.height,
+                      conversationId: job.conversation_id,
+                      shared: browser.info(job.workspace_id).share_images === true,
+                    });
+                    result = {...result, artifact_id: artifact.artifact_id, artifact_sha256: artifact.sha256, artifact_shared: artifact.shared};
+                  } catch (error) {
+                    result = {...result, artifact_error: (error as Error).message.slice(0, 500)};
+                  }
+                }
               }
             } else {
               if (jobs.active(job.workspace_id, 'command').length && ['write','create','patch','delete','command','command_in_directory'].includes(inner.operation)) throw new Error('A managed command is still running. Poll or cancel its job before editing or starting another command.');

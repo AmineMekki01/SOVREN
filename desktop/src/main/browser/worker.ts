@@ -129,7 +129,7 @@ export class BrowserWorker {
     await fs.writeFile(path.join(this.cache, 'captures', workspace, 'latest.jpg'), bytes, {mode:0o600});
     const title = await page.title();
     try {authorized();} catch(error) {await fs.rm(path.join(this.cache,'captures',workspace),{recursive:true,force:true});throw error;}
-    return {url: page.url(), title, screenshot_sha256: sha256, observed_revision: session.loadedRevision,
+    return {url: page.url(), title, screenshot_sha256: sha256, observed_revision: session.loadedRevision, viewport: page.viewportSize(),
      ...(session.grant.share_images ? {image_data: `data:image/jpeg;base64,${bytes.toString('base64')}`} : {screenshot_local_only: true})};
    } else if (!['browser_snapshot', 'browser_console'].includes(operation)) throw new Error('Unsupported browser action.');
    const title = await page.title(), snapshot = operation !== 'browser_console' ? (await page.locator('body').ariaSnapshot({timeout:10000})).slice(0,16000) : undefined;
@@ -138,7 +138,8 @@ export class BrowserWorker {
     console: session.console, network: session.network};
   } finally {signal?.removeEventListener('abort', cancel);}
  }
- async capture(workspace: string) {this.workspace(workspace);await this.capturesReady;return fs.readFile(path.join(this.cache,'captures',workspace,'latest.jpg')).then(bytes => `data:image/jpeg;base64,${bytes.toString('base64')}`);}
+ async latestScreenshot(workspace: string): Promise<Buffer> {this.workspace(workspace);await this.capturesReady;return fs.readFile(path.join(this.cache,'captures',workspace,'latest.jpg'));}
+ async capture(workspace: string) {return this.latestScreenshot(workspace).then(bytes => `data:image/jpeg;base64,${bytes.toString('base64')}`);}
  async shutdown() {this.installer?.kill();await this.close();await this.capturesReady;await fs.rm(path.join(this.cache,'captures'),{recursive:true,force:true});}
  async close(workspace?: string) {
   const rows = workspace ? [[workspace, this.sessions.get(workspace)] as const] : [...this.sessions.entries()];

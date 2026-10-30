@@ -31,7 +31,7 @@ async function fixture(t,launchReady=Promise.resolve()){
  const cache=await fs.mkdtemp(path.join(os.tmpdir(),'sovren-browser-test-'));
  const context=new EventEmitter(),page=new EventEmitter(),browser=new EventEmitter();let options,contextOptions,current='about:blank',route,wsRoute,launches=0;
  const locator={ariaSnapshot:async()=>'- button "Save"',click:async()=>{},fill:async()=>{},isVisible:async()=>true,count:async()=>1,innerText:async()=>'Saved',inputValue:async()=>'note'};
- Object.assign(page,{setDefaultTimeout:()=>{},setDefaultNavigationTimeout:()=>{},goto:async url=>current=url,url:()=>current,title:async()=>'Notes',locator:()=>locator,setViewportSize:async()=>{},screenshot:async()=>Buffer.from([255,216,255,224,0,1])});
+ Object.assign(page,{setDefaultTimeout:()=>{},setDefaultNavigationTimeout:()=>{},goto:async url=>current=url,url:()=>current,title:async()=>'Notes',locator:()=>locator,setViewportSize:async()=>{},viewportSize:()=>({width:320,height:800}),screenshot:async()=>Buffer.from([255,216,255,224,0,1])});
  Object.assign(context,{route:async(_,handler)=>route=handler,routeWebSocket:async(_,handler)=>wsRoute=handler,clearPermissions:async()=>{},newPage:async()=>page});
  Object.assign(browser,{newContext:async value=>{contextOptions=value;return context;},close:async()=>{browser.emit('disconnected');}});
  const worker=new BrowserWorker(cache,async value=>{launches++;options=value;await launchReady;return browser;});
