@@ -8,11 +8,16 @@ import Modal from '@/components/ui/Modal';
 import Input from '@/components/ui/Input';
 import Textarea from '@/components/ui/Textarea';
 import CodingRuntimePanel from './CodingRuntimePanel';
+import CodingUsagePanel from './CodingUsagePanel';
+import CodingModelPicker from './CodingModelPicker';
 import { desktopErrorMessage } from './desktopBridge';
 import { codingApi, type CodingRepository, type CodingReview, type CodingWorkspace } from './api';
 
-export default function CodingWorkspacePanel({ conversationId, agentSlug, ensureConversation, busy, activityVersion, preferredRepository }: {
-  conversationId: string | null; agentSlug: string; ensureConversation: () => Promise<string>; busy: boolean; activityVersion: number; preferredRepository?: string | null;
+export default function CodingWorkspacePanel({ conversationId, agentSlug, projectId, ensureConversation, busy, activityVersion, preferredRepository, onOpenConversation, model, reasoningLevel, agentModel, onModelChange }: {
+  conversationId: string | null; agentSlug: string; projectId?: string | null; ensureConversation: () => Promise<string>; busy: boolean; activityVersion: number; preferredRepository?: string | null;
+  onOpenConversation?:(id:string)=>void;
+  model?: string; reasoningLevel?: string; agentModel?: string;
+  onModelChange?: (model: string, reasoningLevel: string) => void;
 }) {
   const { t } = useTranslation();
   const [repositories, setRepositories] = useState<CodingRepository[]>([]);
@@ -24,6 +29,7 @@ export default function CodingWorkspacePanel({ conversationId, agentSlug, ensure
   const [open, setOpen] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [closing, setClosing] = useState(false);
+  const [handoff,setHandoff]=useState(false),[continued,setContinued]=useState('');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const loadVersion = useRef(0);
@@ -60,17 +66,18 @@ export default function CodingWorkspacePanel({ conversationId, agentSlug, ensure
     setWorking(true); setError('');
     try { await action(); } catch (e) { setError((e as Error).message); } finally { setWorking(false); }
   }
-  async function requireLocalDesktop() {
+  async function requireLocalDesktop(capability?:'handoff_support') {
     const bridge = window.electronAPI?.localCoding;
     if (!bridge?.info || !bridge.process) throw new Error(t('coding.localDesktopRequired'));
     const token = await getFreshToken(420);
     if (!token) throw new Error(t('coding.localSessionUnavailable'));
-    try { await bridge.info({token}); }
+    try { const info=await bridge.info({token}); if(capability&&!info[capability])throw new Error(t('coding.localRestartRequired')); }
     catch (e) { throw new Error(desktopErrorMessage(e, t)); }
   }
   const gitLabel = workspace?.git_status === 'none' ? t('coding.gitNotInitialized')
     : workspace?.git_status === 'unknown' ? t('coding.gitStatusUnknown') : null;
   const gitCommit = workspace?.git_status && workspace.git_status !== 'ready' ? '' : workspace?.git_commit ?? workspace?.base_commit;
+  const owner=repositories.find(row=>row.id===connector)?.active_conversation_id;
   return <section aria-label={t('coding.workspace')} className="shrink-0 border-b border-line bg-card px-3 py-2 sm:px-5">
     <div className="flex flex-wrap items-center gap-2 text-xs">
       <Code2 aria-hidden="true" className="h-4 w-4 shrink-0 text-brand" />
@@ -85,13 +92,27 @@ export default function CodingWorkspacePanel({ conversationId, agentSlug, ensure
           await load();
         })}>{working ? t('coding.preparing') : t('coding.retrySetup')}</Button>}
         <Button size="sm" variant="secondary" disabled={working || busy || workspace.status !== 'ready'} onClick={() => act(async () => { const result = await codingApi.review(conversationId!); if (result.error) throw new Error(result.error); setReview(result); setOpen(true); await load(); })}>{t('coding.review')}</Button>
+        <Button size="sm" variant="ghost" disabled={working||busy||workspace.status!=='ready'} onClick={()=>setHandoff(true)}>{t('coding.ownership.continue')}</Button>
       </> : <>
         <label className="sr-only" htmlFor="coding-repository">{t('coding.repository')}</label>
         <select id="coding-repository" className="min-w-0 max-w-full flex-1 rounded-lg border border-line bg-canvas p-2 text-primary" value={connector} onChange={e => setConnector(e.target.value)}>
           {!repositories.length && <option value="">{t('coding.noRepositories')}</option>}
           {repositories.map(r => <option key={r.id} value={r.id}>{r.name} · {r.default_branch || t('coding.localProjectFolder')}</option>)}
         </select>
-        <Button size="sm" disabled={!connector || working || busy} onClick={() => act(async () => {
+        {owner&&owner!==conversationId&&<a className="text-brand underline" href={`/${owner}`}>{t('coding.ownership.openOwner')}</a>}
+        {owner&&owner!==conversationId&&projectId&&repositories.find(row=>row.id===connector)?.connection_type==='local'&&<Button size="sm" variant="secondary" disabled={working || busy} onClick={() => act(async () => {
+          const bridge = window.electronAPI?.localCoding;
+          if (!bridge?.connect) throw new Error(t('coding.localDesktopRequired'));
+          const token = await getFreshToken(420);
+          if (!token) throw new Error(t('coding.localSessionUnavailable'));
+          const fork = await bridge.connect({token, project_id: projectId, agent_slug: agentSlug, worktree_from: connector});
+          if (!fork) return;
+          const id = await ensureConversation();
+          await codingApi.start(id, agentSlug, (fork as CodingRepository).id, 'local');
+          const ready = await codingApi.workspace(id);
+          loadVersion.current++; setWorkspace(ready); setError('');
+        })}>{t('coding.ownership.worktree')}</Button>}
+        <Button size="sm" disabled={!connector || working || busy || !!owner&&owner!==conversationId} onClick={() => act(async () => {
           const row = repositories.find(r => r.id === connector);
           if (row?.connection_type === 'local' || row?.provider === 'local') await requireLocalDesktop();
           const id = await ensureConversation();
@@ -102,6 +123,17 @@ export default function CodingWorkspacePanel({ conversationId, agentSlug, ensure
         })}>{working ? t('coding.preparing') : t('coding.start')}</Button>
       </>}
     </div>
+    {onModelChange && <div className="mt-2 border-t border-line pt-2"><CodingModelPicker agentModel={agentModel} model={model || ''} reasoningLevel={reasoningLevel || ''} onChange={onModelChange} /></div>}
+    {continued&&<a className="mt-2 block text-sm text-brand underline" href={`/${continued}`}>{t('coding.ownership.openContinued')}</a>}
+    {handoff&&workspace&&<div role="group" aria-label={t('coding.ownership.continue')} className="mt-2 space-y-2 rounded border border-line p-3 text-sm">
+     <p>{t('coding.ownership.hint')}</p>
+     <Button disabled={working||busy} size="sm" onClick={()=>void act(async()=>{
+      if(workspace.execution_kind==='local')await requireLocalDesktop('handoff_support');
+      const result=await codingApi.handoff(conversationId!,workspace);
+      setHandoff(false);setWorkspace(null);setContinued(result.conversation_id);onOpenConversation?.(result.conversation_id);
+     })}>{t('coding.ownership.confirm')}</Button>
+     <Button variant="ghost" size="sm" disabled={working} onClick={()=>setHandoff(false)}>{t('coding.cancel')}</Button>
+    </div>}
     <p className="mt-1 text-xs text-secondary">{workspace ? t(workspace.execution_kind === 'local' ? 'coding.localEnvironment' : 'coding.environment') : t(repositories.find(r => r.id === connector)?.connection_type === 'local' ? 'coding.localSetupHint' : 'coding.setupHint')}</p>
     {workspace?.execution_kind === 'local' && workspace.git_status === 'none' && <p className="mt-1 text-xs text-secondary">{t('coding.gitOptionalHint')}</p>}
     {workspace?.execution_kind === 'local' && workspace.git_status === 'unknown' && <p role="status" className="mt-1 text-xs text-secondary">{t('coding.gitStatusUnknownHint')}</p>}
@@ -110,6 +142,7 @@ export default function CodingWorkspacePanel({ conversationId, agentSlug, ensure
     {workspace?.status === 'failed' && !error && <p role="alert" className="mt-1 text-sm text-danger">{workspace.operations.find(op => op.operation === 'initialize' && op.result.error)?.result.error || t('coding.workspaceFailed')}</p>}
     {error && <p role="alert" className="mt-2 break-words text-sm text-danger">{error}</p>}
     {workspace?.execution_kind && workspace.status === 'ready' && <CodingRuntimePanel key={workspace.id} workspace={workspace} />}
+    {conversationId && workspace && <CodingUsagePanel conversationId={conversationId} version={activityVersion} />}
     <Modal open={open} onClose={() => { setOpen(false); setPublishing(false); setClosing(false); }} title={t('coding.review')} className="max-w-4xl">
       <div className="space-y-4 p-4">
         <p className="break-all text-xs text-secondary">{workspace?.repository} · {gitLabel ?? workspace?.git_branch ?? workspace?.base_branch}{gitCommit ? ` · ${gitCommit.slice(0, 12)}` : ''}</p>

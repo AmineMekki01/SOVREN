@@ -4,12 +4,13 @@ import uuid
 from datetime import datetime, timezone
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Request, UploadFile, status
 from sqlalchemy import select
 
 from app.api.deps import AIAdminUser, DbSession
 from app.models import AgentSettings, AgentSkill, Skill
-from app.domains.agents.schemas.skills import AgentSkillAssign, AgentSkillBatchUpdate, SkillCreate, SkillOut, SkillUpdate
+from app.domains.agents.schemas.skills import AgentSkillAssign, AgentSkillBatchUpdate, SkillCreate, SkillOut, SkillUpdate, SkillBundle, SkillPin
+from app.domains.agents.services.skill_bundles import bundle_digest, publish_revision, skill_snapshot, validate_bundle
 
 router = APIRouter(tags=["admin"])
 
@@ -46,6 +47,16 @@ async def _save_draft_skill_ids(db, slug: str, skill_ids: list[str], user_email:
         raise HTTPException(status_code=404, detail="Agent not found")
     draft = dict(row.draft_config or {})
     draft["skill_ids"] = skill_ids
+    pins = {str(link.skill_id): link.revision for link in (await db.scalars(select(AgentSkill).where(AgentSkill.agent_slug == slug))).all()}
+    pins.update(draft.get("skill_revisions") or {})
+    available = {str(skill.id): skill for skill in (await db.scalars(select(Skill).where(Skill.id.in_([UUID(id) for id in skill_ids])))).all()}
+    if len(available) != len(set(skill_ids)):
+        raise HTTPException(422, "One or more selected skills are unavailable.")
+    names = [skill.name for skill in available.values()]
+    own_names = list(await db.scalars(select(Skill.name).where(Skill.agent_slug == slug, Skill.scope == "agent")))
+    if len(set(names + own_names)) != len(names + own_names):
+        raise HTTPException(422, "An agent cannot have two skills with the same name.")
+    draft["skill_revisions"] = {id: pins.get(id) or available[id].revision for id in skill_ids}
     row.draft_config = draft
     row.updated_by = user_email
     await db.commit()
@@ -74,6 +85,94 @@ async def list_all_skills(user: AIAdminUser, db: DbSession):
     return result.scalars().all()
 
 
+@router.post("/admin/skill-bundles/preview")
+async def preview_bundle(body: SkillBundle, user: AIAdminUser):
+    value = {**validate_bundle(body.files), "source": body.source}
+    return {**value, "digest": bundle_digest(value), "files": body.files}
+
+
+@router.post("/admin/skill-bundles/archive-preview")
+async def preview_archive(file: UploadFile, user: AIAdminUser):
+    import io
+    import stat
+    import zipfile
+    raw = await file.read(512_001)
+    if len(raw) > 512_000:
+        raise HTTPException(422, "Bundle archive exceeds 512 KB.")
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            entries = [entry for entry in archive.infolist() if not entry.is_dir()]
+            if not 1 <= len(entries) <= 64 or sum(entry.file_size for entry in entries) > 256_000:
+                raise ValueError("Bundle must contain 1–64 files and at most 256 KB of text.")
+            files = {}
+            for entry in entries:
+                if entry.file_size > 64_000 or stat.S_ISLNK(entry.external_attr >> 16) or entry.flag_bits & 1:
+                    raise ValueError("Bundle contains an oversized, linked or encrypted file.")
+                if entry.filename in files:
+                    raise ValueError("Bundle has duplicate file paths.")
+                files[entry.filename] = archive.read(entry).decode("utf-8")
+    except (ValueError, UnicodeError, zipfile.BadZipFile, RuntimeError, NotImplementedError) as exc:
+        raise HTTPException(422, "Invalid text bundle archive.") from exc
+    return await preview_bundle(SkillBundle(files=files, source=file.filename), user)
+
+
+@router.post("/admin/skill-bundles", response_model=SkillOut, status_code=201)
+async def import_bundle(body: SkillBundle, user: AIAdminUser, db: DbSession, request: Request):
+    value = validate_bundle(body.files)
+    if await db.scalar(select(Skill.id).where(Skill.tenant_id == user.tenant_id, Skill.scope == "shared", Skill.name == value["name"])):
+        raise HTTPException(409, "This skill name already exists. Publish a new revision from its detail view.")
+    skill = Skill(**value, source=body.source or "Imported SKILL.md bundle", scope="shared", created_by=user.email)
+    db.add(skill)
+    await db.commit()
+    await db.refresh(skill)
+    await _refresh_runtime(request)
+    return skill
+
+
+@router.get("/admin/skills/{skill_id}/revisions")
+async def revisions(skill_id: UUID, user: AIAdminUser, db: DbSession):
+    skill = await db.scalar(select(Skill).where(Skill.id == skill_id, Skill.tenant_id == user.tenant_id))
+    if skill is None:
+        raise HTTPException(404, "Skill not found")
+    return [{**value, "digest": bundle_digest(value)} for value in [*(skill.revision_history or []), skill_snapshot(skill)]]
+
+
+@router.post("/admin/skills/{skill_id}/bundle", response_model=SkillOut)
+async def replace_bundle(skill_id: UUID, body: SkillBundle, user: AIAdminUser, db: DbSession, request: Request):
+    skill = await db.scalar(select(Skill).where(Skill.id == skill_id, Skill.tenant_id == user.tenant_id).with_for_update())
+    if skill is None:
+        raise HTTPException(404, "Skill not found")
+    if body.expected_revision != skill.revision:
+        raise HTTPException(409, "The skill changed. Reload its current revision before publishing.")
+    if skill.scope != 'shared':
+        raise HTTPException(422, 'Publish agent-specific skill changes through the agent draft editor.')
+    value = {**validate_bundle(body.files), "source": body.source or skill.source}
+    if await db.scalar(select(Skill.id).where(Skill.tenant_id == user.tenant_id, Skill.id != skill.id, Skill.scope == skill.scope, Skill.name == value["name"], Skill.agent_slug == skill.agent_slug)):
+        raise HTTPException(409, "Another skill already uses this name.")
+    publish_revision(skill, value)
+    await db.commit()
+    await db.refresh(skill)
+    await _refresh_runtime(request)
+    return skill
+
+
+@router.post("/admin/skills/{skill_id}/rollback", response_model=SkillOut)
+async def rollback_skill(skill_id: UUID, body: SkillPin, user: AIAdminUser, db: DbSession, request: Request):
+    skill = await db.scalar(select(Skill).where(Skill.id == skill_id, Skill.tenant_id == user.tenant_id).with_for_update())
+    if skill is None:
+        raise HTTPException(404, "Skill not found")
+    if skill.scope != 'shared':
+        raise HTTPException(422, 'Publish agent-specific skill changes through the agent draft editor.')
+    value = skill_snapshot(skill, body.revision)
+    if await db.scalar(select(Skill.id).where(Skill.tenant_id == user.tenant_id, Skill.id != skill.id, Skill.scope == 'shared', Skill.name == value['name'])):
+        raise HTTPException(409, 'Another skill uses this historical name. Resolve the name conflict before rollback.')
+    publish_revision(skill, value)
+    await db.commit()
+    await db.refresh(skill)
+    await _refresh_runtime(request)
+    return skill
+
+
 @router.post("/admin/skills", response_model=SkillOut, status_code=status.HTTP_201_CREATED)
 async def create_skill(user: AIAdminUser, db: DbSession, request: Request, body: SkillCreate):
     skill = Skill(
@@ -94,10 +193,13 @@ async def create_skill(user: AIAdminUser, db: DbSession, request: Request, body:
 
 @router.put("/admin/skills/{skill_id}", response_model=SkillOut)
 async def update_skill(user: AIAdminUser, db: DbSession, request: Request, skill_id: UUID, body: SkillUpdate):
-    skill = await db.get(Skill, skill_id)
+    skill = await db.scalar(select(Skill).where(Skill.id == skill_id).with_for_update())
     if not skill:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Skill not found")
-    for field, value in body.model_dump(exclude_unset=True).items():
+    changes = body.model_dump(exclude_unset=True)
+    if any(key in changes for key in ("name", "description", "content")):
+        publish_revision(skill, changes)
+    for field, value in changes.items():
         setattr(skill, field, value)
     await db.commit()
     await db.refresh(skill)
@@ -181,7 +283,9 @@ async def list_agent_skills(user: AIAdminUser, db: DbSession, slug: str):
                 select(Skill).where(Skill.id.in_(assigned_id_list)).order_by(Skill.created_at.desc())
             )
             shared_skills = shared_result.scalars().all()
-    return per_agent_out + list(shared_skills)
+    pins = {str(link.skill_id): link.revision for link in (await db.scalars(select(AgentSkill).where(AgentSkill.agent_slug == slug))).all()}
+    pins.update((draft or {}).get("skill_revisions") or {})
+    return per_agent_out + [SkillOut.model_validate(skill).model_copy(update={"assigned_revision": pins.get(str(skill.id))}) for skill in shared_skills]
 
 
 @router.post("/admin/agents/{slug}/skills", response_model=SkillOut, status_code=status.HTTP_201_CREATED)
@@ -273,6 +377,9 @@ async def update_agent_skill(user: AIAdminUser, db: DbSession, request: Request,
     if not skill or skill.agent_slug != slug:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Skill not found")
     _touch_agent(agent, user.email)
+    changes = body.model_dump(exclude_unset=True)
+    if any(key in changes for key in ("name", "description", "content")):
+        publish_revision(skill, changes)
     for field, value in body.model_dump(exclude_unset=True).items():
         setattr(skill, field, value)
     await db.commit()
@@ -402,6 +509,7 @@ async def assign_shared_skill(user: AIAdminUser, db: DbSession, request: Request
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Skill not found")
     if skill.scope != "shared":
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only shared skills can be assigned")
+    skill_snapshot(skill, body.revision)
 
     agent = await db.scalar(select(AgentSettings).where(AgentSettings.slug == slug))
     if agent is None:
@@ -414,6 +522,9 @@ async def assign_shared_skill(user: AIAdminUser, db: DbSession, request: Request
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Skill already assigned")
         new_ids = [*current, sid]
         await _save_draft_skill_ids(db, slug, new_ids, user.email)
+        if body.revision is not None:
+            agent.draft_config = {**agent.draft_config, "skill_revisions": {**agent.draft_config.get("skill_revisions", {}), sid: body.revision}}
+            await db.commit()
     else:
         existing = await db.execute(
             select(AgentSkill).where(AgentSkill.agent_slug == slug, AgentSkill.skill_id == body.skill_id)
@@ -421,10 +532,33 @@ async def assign_shared_skill(user: AIAdminUser, db: DbSession, request: Request
         if existing.scalar_one_or_none():
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Skill already assigned")
         _touch_agent(agent, user.email)
-        db.add(AgentSkill(agent_slug=slug, skill_id=body.skill_id))
+        db.add(AgentSkill(agent_slug=slug, skill_id=body.skill_id, revision=body.revision or skill.revision))
         await db.commit()
         await _refresh_runtime(request)
     return skill
+
+
+@router.put("/admin/agents/{slug}/skills/{skill_id}/revision")
+async def pin_skill(slug: str, skill_id: UUID, body: SkillPin, user: AIAdminUser, db: DbSession, request: Request):
+    skill = await db.scalar(select(Skill).where(Skill.id == skill_id, Skill.tenant_id == user.tenant_id))
+    agent = await db.scalar(select(AgentSettings).where(AgentSettings.slug == slug, AgentSettings.tenant_id == user.tenant_id))
+    if skill is None or agent is None:
+        raise HTTPException(404, "Skill or agent not found")
+    skill_snapshot(skill, body.revision)
+    ids = (agent.draft_config or {}).get("skill_ids") if agent.is_published else None
+    ids = ids if ids is not None else await _get_published_skill_ids(db, slug)
+    if str(skill_id) not in ids:
+        raise HTTPException(404, "Skill is not assigned to this agent")
+    if agent.is_published:
+        await _save_draft_skill_ids(db, slug, ids, user.email)
+        agent.draft_config = {**agent.draft_config, "skill_revisions": {**agent.draft_config["skill_revisions"], str(skill_id): body.revision}}
+    else:
+        link = await db.scalar(select(AgentSkill).where(AgentSkill.agent_slug == slug, AgentSkill.skill_id == skill_id))
+        link.revision = body.revision
+    agent.updated_by = user.email
+    await db.commit()
+    await _refresh_runtime(request)
+    return {"skill_id": str(skill_id), "revision": body.revision, "draft": agent.is_published}
 
 
 @router.delete("/admin/agents/{slug}/skills/{skill_id}/unassign", status_code=status.HTTP_204_NO_CONTENT)
@@ -469,6 +603,9 @@ async def batch_update_agent_skills(
         current = agent.draft_config.get("skill_ids") if agent.draft_config and "skill_ids" in agent.draft_config else await _get_published_skill_ids(db, slug)
         current_set = set(current)
         for skill_id in body.assign:
+            skill = await db.get(Skill, skill_id)
+            if skill is None or skill.scope != "shared":
+                raise HTTPException(422, "Only available shared skills can be assigned.")
             current_set.add(str(skill_id))
         for skill_id in body.unassign:
             current_set.discard(str(skill_id))
@@ -480,11 +617,14 @@ async def batch_update_agent_skills(
         )
     else:
         for skill_id in body.assign:
+            skill = await db.get(Skill, skill_id)
+            if skill is None or skill.scope != "shared":
+                raise HTTPException(422, "Only available shared skills can be assigned.")
             existing = await db.execute(
                 select(AgentSkill).where(AgentSkill.agent_slug == slug, AgentSkill.skill_id == skill_id)
             )
             if not existing.scalar_one_or_none():
-                db.add(AgentSkill(agent_slug=slug, skill_id=skill_id))
+                db.add(AgentSkill(agent_slug=slug, skill_id=skill_id, revision=skill.revision))
 
         for skill_id in body.unassign:
             result = await db.execute(

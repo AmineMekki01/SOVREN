@@ -1,7 +1,7 @@
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, func
+from sqlalchemy import DateTime, Float, ForeignKey, Integer, JSON, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -37,9 +37,14 @@ class TokenUsage(Base):
     model: Mapped[str] = mapped_column(String(100), nullable=False)
     input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cache_read_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cache_write_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cache_write_tokens_by_ttl: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    reasoning_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     total_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     estimated_cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
     pricing_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    pricing_snapshot: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     usd_to_eur_rate_snapshot: Mapped[float | None] = mapped_column(Float, nullable=True)
     billing_markup_snapshot: Mapped[float | None] = mapped_column(Float, nullable=True)
     provider_cost_eur: Mapped[float | None] = mapped_column(Float, nullable=True)

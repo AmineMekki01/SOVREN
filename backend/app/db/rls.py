@@ -3,6 +3,7 @@ from collections.abc import Callable
 
 RLS_TABLES = [
     "coding_workspaces", "coding_operations", "coding_project_repositories", "personal_coding_repositories",
+    "coding_runtime_sessions", "coding_runtime_events",
     "users", "agent_settings", "agent_versions", "agent_workflows", "agent_workflow_versions", "agent_skills",
     "skills", "agent_memories",
     "agent_eval_tests", "agent_eval_test_sets", "agent_eval_runs", "agent_eval_results",
@@ -36,6 +37,11 @@ def apply_statements(tables: list[str] | None = None) -> list[str]:
             f"CREATE POLICY tenant_isolation ON {t} "
             f"USING ({_PREDICATE}) WITH CHECK ({_PREDICATE});"
         )
+    # Subset upgrades also issue GRANT ON ALL TABLES above. Revoke platform
+    # extension writes every time, including when that table does not exist yet.
+    stmts.append("DO $$ BEGIN IF to_regclass('public.agent_extension_catalogue') IS NOT NULL THEN "
+                 "EXECUTE 'REVOKE INSERT, UPDATE, DELETE ON agent_extension_catalogue FROM app_rls'; "
+                 "END IF; END $$;")
     return stmts
 
 

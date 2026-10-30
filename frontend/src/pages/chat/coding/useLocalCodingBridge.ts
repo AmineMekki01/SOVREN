@@ -7,6 +7,12 @@ import { desktopErrorMessage, desktopNeedsRestart, type CommandApproval, type Co
 
 // Cover the 330-second relay allowance and bounded connection/result overhead.
 const OPERATION_TOKEN_LIFETIME = 420;
+// Authenticate/reconcile once a minute; poll for work more often without
+// re-checking identity. The default API limit is 60 requests/minute.
+const SESSION_CHECK_MS = 60_000;
+const IDLE_POLL_MS = 3_000;
+const BUSY_POLL_MS = 250;
+const MAX_BACKOFF_MS = 30_000;
 
 /** The desktop initiates outbound requests; no localhost server is exposed. */
 export function useLocalCodingBridge() {
@@ -32,28 +38,35 @@ export function useLocalCodingBridge() {
     if (!bridge || !userId) return;
     let active = true;
     setApprovals([]);
-    const refreshApprovals = async () => {
-      try {
-        const token = await getFreshToken(OPERATION_TOKEN_LIFETIME);
-        if (!active) return;
-        if (!token) throw new Error(t("coding.localSessionUnavailable"));
-        const info = await bridge.info({token});
-        if (active) setApprovals((info.approvals || []).filter(row => row.user_id === userId));
-      } catch (e) { if (active) setError(desktopErrorMessage(e, t)); }
+    let lastSessionCheck = 0;
+    let deviceId: string | undefined;
+    let failures = 0;
+
+    const loadSession = async () => {
+      const token = await getFreshToken(OPERATION_TOKEN_LIFETIME);
+      if (!active) return null;
+      if (!token) throw new Error(t("coding.localSessionUnavailable"));
+      const info = await bridge.info({token});
+      if (!active) return null;
+      deviceId = info.device_id;
+      lastSessionCheck = Date.now();
+      setApprovals((info.approvals || []).filter(row => row.user_id === userId));
+      return info;
     };
-    const unsubscribe = bridge.onApprovalsChanged?.(() => { void refreshApprovals(); });
+    const refreshAfterApproval = () => {
+      void loadSession().catch(e => { if (active) setError(desktopErrorMessage(e, t)); });
+    };
+    const unsubscribe = bridge.onApprovalsChanged?.(refreshAfterApproval);
     let timer: ReturnType<typeof setTimeout> | undefined;
     let restartRequired = false;
     let operationError = false;
     async function poll() {
+      let processed = false;
       try {
-        const token = await getFreshToken(OPERATION_TOKEN_LIFETIME);
-        if (!active) return;
-        if (!token) throw new Error(t("coding.localSessionUnavailable"));
-        const {device_id, approvals: pending} = await bridge!.info({token});
-        if (!active) return;
-        setApprovals((pending || []).filter(row => row.user_id === userId));
-        const jobs = await codingApi.pendingLocal(device_id);
+        if (!deviceId || Date.now() - lastSessionCheck >= SESSION_CHECK_MS) await loadSession();
+        if (!deviceId) throw new Error(t("coding.localSessionUnavailable"));
+        const jobs = await codingApi.pendingLocal(deviceId);
+        processed = jobs.length > 0;
         for (const job of jobs) {
           const token = await getFreshToken(OPERATION_TOKEN_LIFETIME);
           if (!active) break;
@@ -68,12 +81,19 @@ export function useLocalCodingBridge() {
           }
           if (result.completed) operationError = false;
         }
+        failures = 0;
         if (active && !operationError) setError("");
       } catch (e) {
+        failures += 1;
         restartRequired = desktopNeedsRestart(e);
         if (active) setError(desktopErrorMessage(e, t));
       } finally {
-        if (active && !restartRequired) timer = setTimeout(() => { void poll(); }, 1500);
+        if (active && !restartRequired) {
+          const delay = failures
+            ? Math.min(MAX_BACKOFF_MS, IDLE_POLL_MS * 2 ** Math.min(failures, 3))
+            : processed ? BUSY_POLL_MS : IDLE_POLL_MS;
+          timer = setTimeout(() => { void poll(); }, delay);
+        }
       }
     }
     void poll();

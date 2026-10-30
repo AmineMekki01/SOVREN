@@ -5,6 +5,7 @@ import Button from "@/components/ui/Button";
 import Modal from "@/components/ui/Modal";
 import PersonalRepositoryDialog from "./PersonalRepositoryDialog";
 import { codingApi, type CodingAgent, type CodingRepository } from "./api";
+import {getFreshToken} from '@/lib/api-client';
 
 export default function ProjectCodingCard({ projectId }: { projectId: string }) {
   const { t } = useTranslation();
@@ -83,6 +84,17 @@ export default function ProjectCodingCard({ projectId }: { projectId: string }) 
           </Link>
           {(row.connection_type === "personal" || row.connection_type === "local") && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-2 py-1">
             <span className="text-xs text-secondary">{t(row.connection_type === "local" ? "coding.localConnection" : "coding.privateConnection")}</span>
+            {row.connection_type==='local'&&<Button size="sm" variant="secondary" disabled={busy} onClick={async()=>{
+             setBusy(true);setError('');
+             try{
+              const bridge=window.electronAPI?.localCoding;
+              if(!bridge?.connect)throw new Error(t('coding.localDesktopRequired'));
+              const token=await getFreshToken(420);if(!token)throw new Error(t('coding.localSessionUnavailable'));
+              const info=await bridge.info({token});if(!info.worktree_support)throw new Error(t('coding.localRestartRequired'));
+              const fork=await bridge.connect({token,project_id:projectId,agent_slug:row.agent_slug,worktree_from:row.id});
+              if(fork){setRows(current=>[...current,fork]);setAvailable(current=>[...current,fork]);}
+             }catch(e){setError((e as Error).message);}finally{setBusy(false);}
+            }}>{t('coding.ownership.worktree')}</Button>}
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => setRevoking(row)}>{t("coding.disconnect")}</Button>
           </div>}
         </li>

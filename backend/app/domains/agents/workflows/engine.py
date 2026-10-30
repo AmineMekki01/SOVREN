@@ -691,6 +691,10 @@ async def _execute_tool_step(node_def: dict, variables: dict, settings_map: dict
     )
     definition = catalog.get(tool_slug, {})
     handler_key = definition.get("handler_key", tool_slug)
+    ctx = current_context()
+    extension_policy = (settings_map.get(ctx.agent_slug, {}) if ctx else {}).get('extension_policy') or {}
+    if handler_key in extension_policy.get('deny_handlers', []):
+        raise ValueError(f"Tool handler '{handler_key}' is denied by the agent extension policy")
     inputs = node_def.get("inputs") or []
     args = {
         str(item.get("name") or "input"): _resolve_source_expression(item.get("source") or f"input.{item.get('name')}", variables)

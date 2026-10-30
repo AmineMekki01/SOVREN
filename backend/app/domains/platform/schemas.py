@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
@@ -192,11 +192,15 @@ class ModelWrite(BaseModel):
     max_output_tokens: int | None = Field(default=None, ge=1, le=10_000_000)
     cost_per_1k_in: float | None = Field(default=None, ge=0, le=100, allow_inf_nan=False)
     cost_per_1k_out: float | None = Field(default=None, ge=0, le=100, allow_inf_nan=False)
+    cost_per_1k_cache_read: float | None = Field(default=None, ge=0, le=100, allow_inf_nan=False)
+    cost_per_1k_cache_write: float | None = Field(default=None, ge=0, le=100, allow_inf_nan=False)
+    cache_write_rates: dict[Literal["5m", "1h", "30m", "12h"], Annotated[float, Field(ge=0, le=100, allow_inf_nan=False)]] = Field(default_factory=dict)
     supports_tools: bool = False
     supports_images: bool = False
     emits_reasoning: bool = False
     supports_reasoning_effort: bool = False
     default_reasoning_effort: Literal["omit", "none", "low", "medium", "high", "xhigh", "max"] = "omit"
+    reasoning_efforts: list[Literal["low", "medium", "high", "xhigh", "max"]] = Field(default_factory=list)
     open_weight: bool = False
     use_responses_api: bool = False
     expected_revision: int | None = Field(default=None, ge=1)
@@ -206,6 +210,10 @@ class ModelWrite(BaseModel):
         """Keep pending discoveries non-routable and reject incomplete active definitions."""
         if self.id.startswith(("local:", "platform:", "openai/", "anthropic/", "mistral/", "scaleway/")):
             raise ValueError("This model ID namespace is reserved.")
+        if len(self.reasoning_efforts) != len(set(self.reasoning_efforts)):
+            raise ValueError("Reasoning levels must not be duplicated.")
+        if self.reasoning_efforts and not self.supports_reasoning_effort:
+            raise ValueError("Reasoning levels require supports_reasoning_effort.")
         if self.use_responses_api and self.provider != "openai":
             raise ValueError("The Responses route is supported for OpenAI only.")
         if self.context_window and self.max_output_tokens and self.max_output_tokens > self.context_window:

@@ -8,8 +8,10 @@ import {catalogueApi, type Catalogue, type CatalogueModel, type ModelDraft, type
 const EMPTY: ModelDraft = {
   id: "", provider: "openai", provider_model_id: "", label: "", status: "pending",
   context_window: null, max_output_tokens: null, cost_per_1k_in: null, cost_per_1k_out: null,
+  cost_per_1k_cache_read: null, cost_per_1k_cache_write: null, cache_write_rates: {},
   supports_tools: false, supports_images: false, supports_reasoning_effort: false,
-  default_reasoning_effort: "omit", use_responses_api: false, emits_reasoning: false, open_weight: false,
+  default_reasoning_effort: "omit", reasoning_efforts: [], use_responses_api: false, emits_reasoning: false,
+  open_weight: false,
 };
 const statuses = ["pending", "active", "deprecated", "retired"] as const;
 const providers: Provider[] = ["openai", "anthropic", "mistral", "scaleway"];
@@ -114,17 +116,44 @@ export default function ModelCataloguePanel({onChanged}: {onChanged: () => void}
           <label className="text-sm">{t("catalogue.status")}<select value={draft.status} disabled={busy} className="block w-full rounded-lg border border-line bg-card p-2 text-sm"
             onChange={event => setDraft({...draft, status: event.target.value as ModelDraft["status"]})}>
             {statuses.map(status => <option key={status} value={status}>{t(`catalogue.lifecycle.${status}`)}</option>)}</select></label>
-          {(["context_window", "max_output_tokens", "cost_per_1k_in", "cost_per_1k_out"] as const).map(key => {
+          {(["context_window", "max_output_tokens", "cost_per_1k_in", "cost_per_1k_out", "cost_per_1k_cache_read", "cost_per_1k_cache_write"] as const).map(key => {
             const price = key.startsWith("cost_"), factor = price ? 1000 : 1;
             return <label key={key} className="text-sm">{t(`catalogue.fields.${key}`)}<Input type="number" min="0" step={price ? "any" : "1"} disabled={busy}
-              value={draft[key] === null ? "" : draft[key]! * factor}
+              value={draft[key] == null ? "" : draft[key]! * factor}
               onChange={event => setDraft({...draft, [key]: event.target.value === "" ? null : Number(event.target.value) / factor})} /></label>;
           })}
-          <label className="text-sm">{t("catalogue.reasoningDefault")}<select value={draft.default_reasoning_effort} disabled={busy || draft.provider !== "openai"} className="block w-full rounded-lg border border-line bg-card p-2 text-sm"
+          <label className="text-sm">{t("catalogue.reasoningDefault")}<select value={draft.default_reasoning_effort} disabled={busy || !draft.supports_reasoning_effort} className="block w-full rounded-lg border border-line bg-card p-2 text-sm"
             onChange={event => setDraft({...draft, default_reasoning_effort: event.target.value})}>
             <option value="omit">{t("catalogue.providerDefault")}</option>
-            {["none", "low", "medium", "high", "xhigh", "max"].map(value => <option key={value}>{value}</option>)}</select></label>
+            {(draft.reasoning_efforts?.length ? draft.reasoning_efforts : ["low", "medium", "high"]).map(value => <option key={value}>{value}</option>)}</select></label>
         </div>
+        <fieldset className="space-y-2 rounded-lg border border-line p-3" disabled={busy || !draft.supports_reasoning_effort}>
+          <legend className="px-1 text-sm font-medium">{t("catalogue.reasoningLevels")}</legend>
+          <p className="text-xs text-secondary">{t("catalogue.reasoningLevelsHint")}</p>
+          <div className="flex flex-wrap gap-4">{["low", "medium", "high", "xhigh", "max"].map(level =>
+            <label key={level} className="flex items-center gap-2 text-sm"><input type="checkbox"
+              checked={draft.reasoning_efforts?.includes(level) || false}
+              onChange={event => {
+                const levels = new Set(draft.reasoning_efforts || []);
+                if (event.target.checked) levels.add(level); else levels.delete(level);
+                setDraft({...draft, reasoning_efforts: [...levels]});
+              }} />{level}</label>)}</div>
+        </fieldset>
+        <fieldset className="space-y-3 rounded-lg border border-line p-3">
+          <legend className="px-1 text-sm font-medium">{t("catalogue.cacheRates")}</legend>
+          <p className="text-xs text-secondary">{t("catalogue.cacheRatesHint")}</p>
+          <div className="grid gap-3 sm:grid-cols-2">{(draft.provider === "openai" ? ["30m", "12h"] as const : ["5m", "1h"] as const).map(ttl =>
+            <label key={ttl} className="text-sm">{t("catalogue.cacheWriteTtl", {ttl})}
+              <Input type="number" min="0" step="any" disabled={busy}
+                value={draft.cache_write_rates?.[ttl] == null ? "" : draft.cache_write_rates[ttl]! * 1000}
+                onChange={event => {
+                  const rates = {...draft.cache_write_rates};
+                  if (event.target.value === "") delete rates[ttl];
+                  else rates[ttl] = Number(event.target.value) / 1000;
+                  setDraft({...draft, cache_write_rates: rates});
+                }} />
+            </label>)}</div>
+        </fieldset>
         <div className="grid gap-3 sm:grid-cols-2">{(["supports_tools", "supports_images", "supports_reasoning_effort", "use_responses_api", "emits_reasoning", "open_weight"] as const).map(key =>
           <label key={key} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={draft[key]} disabled={busy || (key === "use_responses_api" && draft.provider !== "openai")}
             onChange={event => setDraft({...draft, [key]: event.target.checked})} />{t(`catalogue.fields.${key}`)}</label>)}</div>

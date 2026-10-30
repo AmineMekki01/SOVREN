@@ -154,6 +154,22 @@ export default function PlatformUsage() {
           <SummaryCard icon={Building2} label={t("usage.tenantsWithUsage")} value={String(summary.by_tenant.length)} sub={periodLabel} />
         </div>
       )}
+      {summary?.cache_usage && <section aria-label={t("usage.cacheTitle")} className="rounded-xl border border-line/60 bg-card p-5">
+        <h3 className="text-sm font-semibold text-primary">{t("usage.cacheTitle")}</h3>
+        <div className="mt-3 flex flex-wrap items-baseline gap-x-6 gap-y-2">
+          <p className="text-2xl font-semibold tabular-nums text-primary">
+            {summary.cache_usage.hit_rate_pct == null ? t("usage.cacheUnknown") : `${summary.cache_usage.hit_rate_pct.toLocaleString()}%`}
+          </p>
+          <p className="text-sm text-secondary">{t("usage.cacheTokens", {
+            read: formatTokens(summary.cache_usage.cache_read_tokens),
+            write: formatTokens(summary.cache_usage.cache_write_tokens),
+          })}</p>
+        </div>
+        <p className="mt-2 text-xs text-tertiary">{t("usage.cacheCoverage", {
+          reported: summary.cache_usage.reported_calls, unknown: summary.cache_usage.unreported_calls,
+        })}</p>
+        <p className="mt-1 text-xs text-tertiary">{t("usage.cacheHint")}</p>
+      </section>}
       {summary && summary.unpriced_records > 0 && (
         <div role="alert" className="flex items-center gap-2 rounded-lg border border-warning/30 bg-warning-soft px-4 py-3 text-sm text-warning">
           <AlertTriangle className="h-4 w-4 shrink-0" />

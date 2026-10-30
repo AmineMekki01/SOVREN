@@ -39,7 +39,7 @@ async def dispatch(db, workspace, body):
             await db.refresh(operation)
             await db.commit()  # release the pool connection while the desktop works
             if operation.status in {'completed', 'failed'}:
-                return operation.result
+                return {**operation.result, 'operation_record_id': str(operation.id)}
             if operation.status != 'pending' and operation.status != 'running':
                 raise HTTPException(409, 'Local operation was interrupted. Inspect local files before retrying.')
             if operation.status == 'pending' and time.monotonic() - began > 10:
@@ -64,6 +64,10 @@ async def dispatch(db, workspace, body):
         if not_started:
             operation.result = {**operation.result, 'executed': False}
         await db.commit()
+        try:
+            setattr(exc, 'operation_id', str(operation.id))
+        except Exception:
+            pass
         raise
 
 
@@ -89,7 +93,7 @@ async def reconcile(body: SessionCheck, user: CurrentUser, db: DbSession):
     ).join(PersonalCodingRepository, PersonalCodingRepository.id == CodingWorkspace.personal_repository_id).where(
         CodingWorkspace.id.in_(body.workspace_ids), CodingWorkspace.user_id == user.id,
         CodingWorkspace.tenant_id == user.tenant_id,
-        CodingWorkspace.status.in_(['provisioning', 'ready', 'publishing']),
+        CodingWorkspace.status.in_(['provisioning', 'ready', 'publishing', 'transferring']),
         PersonalCodingRepository.user_id == user.id, PersonalCodingRepository.enabled.is_(True),
     ))).all()
     active = []
@@ -113,7 +117,7 @@ async def access(db, user, operation_id, proof):
         raise HTTPException(404, 'Local operation not found.')
     workspace, repo = await service.workspace_access(
         db, user, workspace.conversation_id,
-        statuses=('ready', 'provisioning', 'closing'),
+        statuses=('ready', 'provisioning', 'closing', 'transferring'),
     )
     config = repo.config
     if (config.get('provider') != 'local' or config.get('device_id') != str(proof.device_id)

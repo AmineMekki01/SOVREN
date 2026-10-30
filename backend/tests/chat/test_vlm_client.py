@@ -9,7 +9,10 @@ pytestmark = pytest.mark.asyncio
 
 
 async def test_describe_image_returns_model_response():
-    with patch("app.domains.chat.services.vlm_client.get_chat_model") as mock_get_model:
+    with patch("app.domains.chat.services.vlm_client.get_chat_model") as mock_get_model, patch(
+        "app.domains.chat.services.vlm_client.resolve_vision_model",
+        new_callable=AsyncMock, return_value="fixture-vision-model",
+    ):
         mock_model = AsyncMock()
         mock_response = MagicMock()
         mock_response.content = "A bar chart showing regional revenue."
@@ -19,7 +22,7 @@ async def test_describe_image_returns_model_response():
         result = await describe_image(b"fake-png-bytes", mime_type="image/png")
 
         assert result == "A bar chart showing regional revenue."
-        mock_get_model.assert_called_once_with("mistral-large-2512")
+        mock_get_model.assert_called_once_with("fixture-vision-model")
         sent_messages = mock_model.ainvoke.call_args.args[0]
         content = sent_messages[0].content
         assert content[1]["image_url"]["url"].startswith("data:image/png;base64,")

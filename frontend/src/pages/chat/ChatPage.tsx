@@ -102,6 +102,8 @@ export default function ChatPage() {
   const [messages, setMessages] = useState<DisplayMessage[]>([]);
   const [selectedAgent, setSelectedAgent] = useState("");
   const [mode, setMode] = useState<Mode>("auto");
+  const [codingModel, setCodingModel] = useState("");
+  const [codingReasoning, setCodingReasoning] = useState("");
   const [focusKey, setFocusKey] = useState(0);
   const chatDropTargetRef = useRef<HTMLElement>(null);
   const [hasLoaded, setHasLoaded] = useState(false);
@@ -121,6 +123,8 @@ export default function ChatPage() {
   // Deep research runs its own pipeline and has no draft preview; the toggle
   // must read as unavailable there rather than silently ignored.
   const selectedIsDeepResearch = agents.find((a) => a.slug === selectedAgent)?.agent_type === "deep_research";
+  const selectedCodingModel = agents.find((a) => a.slug === selectedAgent)?.model_id;
+  useEffect(() => { setCodingModel(""); setCodingReasoning(""); }, [selectedAgent]);
   useEffect(() => {
     if (selectedIsDeepResearch && testDraft) setTestDraft(false);
   }, [selectedIsDeepResearch, testDraft]);
@@ -249,7 +253,7 @@ export default function ChatPage() {
             content: m.content,
             agent_id: m.agent_id,
             agent_type: m.agent_type,
-            stepsHistory: m.tool_calls_log?.flatMap(row => row.activity ? [row.activity] : []),
+            stepsHistory: m.tool_calls_log?.flatMap(row => 'activity' in row && row.activity ? [row.activity] : 'step' in row ? [row] : []),
             has_trace: m.has_trace,
             status: m.status,
             error_category: m.error_category,
@@ -576,7 +580,7 @@ export default function ChatPage() {
             c.id === conversationId ? { ...c, title } : c
           )
         ),
-    }, attachmentIds, testDraft);
+    }, attachmentIds, testDraft, codingModel || undefined, codingReasoning || undefined);
   }
 
   async function handleRegenerate() {
@@ -988,7 +992,7 @@ export default function ChatPage() {
               </div>
             ) : (
               <>
-            {agents.find(a => a.slug === selectedAgent)?.agent_type === "coding" && <CodingWorkspacePanel key={selectedAgent} conversationId={activeId} agentSlug={selectedAgent} ensureConversation={ensureConversation} busy={isBusy} activityVersion={messages.length} preferredRepository={new URLSearchParams(location.search).get("repository")} />}
+            {agents.find(a => a.slug === selectedAgent)?.agent_type === "coding" && <CodingWorkspacePanel key={selectedAgent} conversationId={activeId} agentSlug={selectedAgent} projectId={projectId} ensureConversation={ensureConversation} busy={isBusy} activityVersion={messages.length} preferredRepository={new URLSearchParams(location.search).get("repository")} onOpenConversation={id=>navigate(`/${id}`)} model={codingModel} reasoningLevel={codingReasoning} agentModel={selectedCodingModel || undefined} onModelChange={(nextModel, nextReasoning)=>{setCodingModel(nextModel);setCodingReasoning(nextReasoning);}} />}
             <MessageList
               messages={messages}
               pendingActionKey={localCoding.approvals.filter(request => request.conversation_id === activeId).map(request => request.id).join(',')}

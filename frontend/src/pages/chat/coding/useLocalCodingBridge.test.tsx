@@ -25,9 +25,27 @@ describe('desktop approvals in a running chat', () => {
     expect(getFreshToken).toHaveBeenCalledWith(420);
     expect(bridge.info).toHaveBeenCalledWith({token: 'renewed-token'});
     expect(bridge.process).toHaveBeenCalledExactlyOnceWith({token: 'renewed-token', operation_id: 'operation'});
-    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
     expect(result.current.error).toContain('HTTP 401');
     expect(bridge.process).toHaveBeenCalledOnce();
+    expect(bridge.info).toHaveBeenCalledOnce();
+    unmount();
+  });
+  it('checks the authenticated session once and then polls pending work without re-authenticating', async () => {
+    vi.useFakeTimers();
+    const bridge = {info: vi.fn().mockResolvedValue({device_id: 'device', approvals: []}),
+      connect: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined), process: vi.fn()};
+    window.electronAPI = {isElectron: true, localCoding: bridge, openExternal: vi.fn(), focusMain: vi.fn(), onNavigate: vi.fn(), onScreenshotCaptured: vi.fn()};
+    vi.mocked(codingApi.pendingLocal).mockResolvedValue([]);
+    const {unmount} = renderHook(() => useLocalCodingBridge());
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(bridge.info).toHaveBeenCalledOnce();
+    expect(codingApi.pendingLocal).toHaveBeenCalledOnce();
+    await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+    expect(bridge.info).toHaveBeenCalledOnce();
+    expect(codingApi.pendingLocal).toHaveBeenCalledTimes(3);
+    await act(async () => { await vi.advanceTimersByTimeAsync(54_000); });
+    expect(bridge.info).toHaveBeenCalledTimes(2);
     unmount();
   });
   it('does not claim or execute work when session refresh is unavailable', async () => {

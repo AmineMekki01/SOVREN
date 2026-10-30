@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import case, func, select, text
 
 from app.api.deps import PlatformDb, PlatformStaff
@@ -30,6 +30,7 @@ class PlatformUsageSummary(BaseModel):
     unpriced_records: int = 0
     by_tenant: list[dict[str, Any]]
     by_provider: list[dict[str, Any]]
+    cache_usage: dict[str, Any] = Field(default_factory=dict)
 
 
 class PlatformUsageTimeseriesPoint(BaseModel):
@@ -78,6 +79,17 @@ async def get_platform_usage_summary(
     unpriced_records = await pdb.scalar(
         select(func.count(TokenUsage.id)).where(*filters, TokenUsage.cost_status == "unpriced")
     )
+    cache_row = (await pdb.execute(select(
+        func.count(case((TokenUsage.cache_read_tokens.is_not(None), 1))).label("reported_calls"),
+        func.count(case((TokenUsage.cache_read_tokens.is_(None), 1))).label("unreported_calls"),
+        func.coalesce(func.sum(case((TokenUsage.cache_read_tokens.is_not(None), TokenUsage.input_tokens), else_=0)), 0).label("reported_input_tokens"),
+        func.coalesce(func.sum(TokenUsage.cache_read_tokens), 0).label("cache_read_tokens"),
+        func.coalesce(func.sum(TokenUsage.cache_write_tokens), 0).label("cache_write_tokens"),
+        func.coalesce(func.sum(TokenUsage.reasoning_tokens), 0).label("reasoning_tokens"),
+    ).where(*filters, TokenUsage.input_tokens > 0))).mappings().one()
+    cache_usage = {key: int(value) for key, value in cache_row.items()}
+    covered_input = cache_usage["reported_input_tokens"]
+    cache_usage["hit_rate_pct"] = round(cache_usage["cache_read_tokens"] / covered_input * 100, 2) if covered_input else None
 
     by_tenant_rows = await pdb.execute(
         select(
@@ -147,6 +159,7 @@ async def get_platform_usage_summary(
         unpriced_records=int(unpriced_records or 0),
         by_tenant=by_tenant,
         by_provider=by_provider,
+        cache_usage=cache_usage,
     )
 
 

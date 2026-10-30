@@ -9,18 +9,18 @@ import json
 import uuid
 from types import SimpleNamespace
 
-from sqlalchemy import or_, select
+from sqlalchemy import select
 
 from app.core.errors import AppError, ErrorCode
 from app.core.execution_context import current_context
 from app.core.tenant_context import get_current_tenant
 from app.db.session import tenant_scoped_session
-from app.models import AgentApiKey, AgentSettings, AgentSkill, AgentWorkflow, Connector, Conversation, KnowledgeSource, Skill, ToolDefinition, User
+from app.models import AgentApiKey, AgentSettings, AgentWorkflow, Connector, Conversation, KnowledgeSource, ToolDefinition, User
 
 _POLICY_FIELDS = (
     "tools", "connected_sources", "connected_connectors", "allow_uploads", "memory_enabled",
     "is_router", "is_orchestrator", "routes_to", "visibility", "allowed_users", "beta_users", "is_published",
-    "research_config", "legal_config",
+    "research_config", "legal_config", "extensions",
 )
 
 
@@ -70,6 +70,11 @@ async def require_live_access(state, slug, cfg):
     from app.domains.agents.services.visibility import agent_allowed
 
     async with tenant_scoped_session() as db:
+        from app.models import AgentExtension
+        for expected in (cfg.get('extension_policy') or {}).get('active', []):
+            extension = await db.get(AgentExtension, (expected['slug'], expected['version']))
+            if extension is None or not extension.enabled or extension.digest != expected['digest']:
+                raise denied()
         if ctx and ctx.actor_type == "api_key":
             try:
                 key_id = uuid.UUID(str(ctx.actor_id))
@@ -112,19 +117,12 @@ async def require_live_access(state, slug, cfg):
 
         draft = row.get("draft_config") if grant["draft"] else None
         shared_ids = (draft or {}).get("skill_ids")
-        if shared_ids is not None:
-            shared = Skill.id.in_([uuid.UUID(id) for id in shared_ids])
-        else:
-            shared = Skill.id.in_(select(AgentSkill.skill_id).where(
-                AgentSkill.agent_slug == slug, AgentSkill.tenant_id == tenant,
-            ))
-        skills = list((await db.execute(select(Skill.name, Skill.description, Skill.content).where(
-            Skill.tenant_id == tenant, Skill.is_enabled.is_(True), or_(
-                (Skill.scope == "agent") & (Skill.agent_slug == slug),
-                (Skill.scope == "shared") & shared,
-            ),
-        ))).mappings())
-        if fingerprint(sorted((dict(s) for s in skills), key=lambda item: json.dumps(item, sort_keys=True))) != fingerprint(grant["skills"]):
+        from app.domains.agents.runtime.loader import _load_agent_skills
+        current_skills = await _load_agent_skills(db, slug if shared_ids is not None else None, shared_ids, only_slug=slug)
+        skills = current_skills.get(slug, [])
+        if 'read_skill' in (cfg.get('extension_policy') or {}).get('deny_handlers', []):
+            skills = []
+        if fingerprint(sorted(skills, key=lambda item: json.dumps(item, sort_keys=True))) != fingerprint(grant["skills"]):
             raise denied()
 
         workflows = (await db.execute(select(

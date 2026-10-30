@@ -181,7 +181,19 @@
     "contentHint": "Markdown instructions the agent reads when it activates this skill.",
     "cancel": "Cancel",
     "saving": "Saving…",
-    "saveSkill": "Save Skill"
+    "saveSkill": "Save Skill",
+    "bundle": {
+      "import": "Import skill bundle",
+      "hint": "Upload SKILL.md or a ZIP with SKILL.md at its root and supporting text files. Preview before publishing. Resources are read on demand; scripts never run automatically.",
+      "file": "SKILL.md or ZIP file",
+      "limit": "Use a file of at most 512 KB.",
+      "source": "Source or provenance",
+      "publish": "Publish this revision",
+      "history": "Revision history and resources",
+      "rollback": "Restore v{{revision}} as a new revision",
+      "newRevision": "Import a new revision",
+      "pinned": "Assigned revision"
+    }
   },
   "llmModels": {
     "deprecated": "Deprecated: existing agents only",
@@ -751,5 +763,29 @@
     "repository": "Repository namespace/name",
     "default_branch": "Starting branch",
     "enabled": "Connection enabled"
+  },
+  "extensions": {
+    "title": "Agent extensions",
+    "staffHint": "Approve exact versions of tool bundles and policy hooks. Extensions bind registered tools and tenant MCP connections. Changing a manifest requires a new version.",
+    "tenantHint": "Assign an approved extension version and choose its tools from your existing enabled connections. Published agents receive draft changes until you publish them.",
+    "loading": "Loading extensions…",
+    "manifest": "Declarative manifest",
+    "approve": "Approve this version",
+    "agent": "Agent",
+    "version": "Approved extension version",
+    "choose": "Choose an extension",
+    "tools": "Permitted tool bindings",
+    "readOnly": "Read only",
+    "canWrite": "Can change data",
+    "denied": "Denied handlers",
+    "review": "Assign {{version}} to {{agent}} using: {{tools}}.",
+    "draft": "This changes the agent draft. Publish the agent to activate it.",
+    "immediate": "This updates the unpublished agent configuration.",
+    "install": "Confirm assignment",
+    "cancel": "Cancel",
+    "reviewAction": "Review assignment",
+    "remove": "Remove assignment",
+    "revoke": "Revoke this version",
+    "enable": "Enable this version"
   }
 }

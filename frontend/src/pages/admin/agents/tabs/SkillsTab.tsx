@@ -8,6 +8,7 @@ import Input from "@/components/ui/Input";
 import Textarea from "@/components/ui/Textarea";
 import Button from "@/components/ui/Button";
 import Tag from "@/components/ui/Tag";
+import {SkillRevisionPicker} from '@/pages/admin/skills/SkillBundles';
 
 interface Props {
   agentSlug: string;
@@ -225,6 +226,7 @@ export default function SkillsTab({
                 </div>
                 {!skill && <Tag>{t("attachmentPicker.unavailable")}</Tag>}
                 {skill && !skill.is_enabled && <Tag>{t("skillsTab.disabled")}</Tag>}
+                {skill?.source&&<SkillRevisionPicker slug={agentSlug} skill={{...skill,assigned_revision:agentSkills.find(row=>row.id===id)?.assigned_revision}}/>}
                 <Button type="button" variant="ghost" size="sm" disabled={batchSaving} aria-label={`${t("skillsTab.removeManaged")} ${name}`} onClick={(e) => { e.stopPropagation(); void removeManagedSkill(id, name); }}>{t("skillsTab.removeManaged")}</Button>
               </div>
             );

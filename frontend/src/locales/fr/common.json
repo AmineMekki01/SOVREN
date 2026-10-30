@@ -100,7 +100,8 @@
     "panelSubtitle": "Console de gestion",
     "sovrenConsole": "Console Sovren",
     "backToChat": "Retour au chat",
-    "language": "Langue"
+    "language": "Langue",
+    "extensions": "Extensions"
   },
   "platformNav": {
     "rootLabel": "Console",
@@ -119,7 +120,8 @@
     "myWorkspaceAdmin": "Panneau d'administration",
     "chat": "Retour au chat",
     "soon": "bientôt",
-    "notBuiltYet": "Pas encore disponible"
+    "notBuiltYet": "Pas encore disponible",
+    "extensions": "Extensions"
   },
   "chat": {
     "sidebar": {
@@ -577,34 +579,11 @@
         "cancelled": "Annulée"
       }
     },
-    "plan": {
-      "dependsOn": "Dépend de",
-      "blocker": "En attente de",
-      "blockerType": {
-        "manual_verification": "Vérification visuelle ou sur appareil par l’utilisateur",
-        "approval": "Autorisation de commande",
-        "environment": "Connexion ou accès à l’espace de travail",
-        "user_input": "Information utilisateur nécessaire"
-      },
-      "title": "Plan et tâches",
-      "progress": "{{completed}} sur {{total}} terminées",
-      "requirement": "Demande utilisateur",
-      "acceptance": "Critères d’acceptation",
-      "targets": "Fichiers d’implémentation",
-      "evidence": "Identifiants des actions et vérifications",
-      "noEvidence": "Aucune preuve enregistrée pour le moment",
-      "note": "Note de progression",
-      "status": {
-        "pending": "À faire",
-        "in_progress": "En cours",
-        "completed": "Terminée",
-        "blocked": "Bloquée",
-        "needs_verification": "À vérifier",
-        "paused": "En pause"
-      }
-    },
     "workspace": "Espace de développement",
     "repository": "Dépôt",
+    "model": "Modèle",
+    "modelDefault": "Modèle par défaut",
+    "reasoningLevel": "Raisonnement",
     "noRepositories": "Utilisez Ajouter un dépôt pour connecter un dossier local dans Sovren desktop ou un dépôt GitHub/GitLab. Les connexions de l’organisation peuvent aussi apparaître ici.",
     "review": "Voir les modifications et vérifications",
     "start": "Démarrer une session de code",
@@ -747,6 +726,28 @@
       "once": "Autorisé une fois par vous",
       "saved_rule": "Autorisé par votre règle enregistrée",
       "denied": "La commande n’a pas été autorisée"
+    },
+    "usage": {
+      "title": "Coût de session et cache du contexte",
+      "loading": "Chargement de la consommation…",
+      "unknown": "Non communiqué",
+      "overview": "{{calls}} appels au modèle · {{share}} du contexte en cache · {{credits}} crédits",
+      "coverage": "{{reported}} appels indiquent les lectures en cache ; {{unknown}} ne les indiquent pas.",
+      "unpriced_one": "{{count}} appel a une tarification incomplète. Les coûts non tarifés sont exclus.",
+      "unpriced_other": "{{count}} appels ont une tarification incomplète. Les coûts non tarifés sont exclus.",
+      "hint": "Coûts estimés selon les tarifs enregistrés. Le taux porte sur les entrées renseignées, pas sur les économies totales. Le raisonnement est inclus dans les sorties.",
+      "tokens": "Entrée {{input}} · Sortie {{output}} · Lectures cache {{read}} · Écritures cache {{write}} · Raisonnement {{reasoning}}",
+      "providerCost": "Coût fournisseur estimé : {{cost}} USD",
+      "recent": "Appels récents au modèle",
+      "costStatus": "Tarification"
+    },
+    "ownership": {
+      "continue": "Continuer dans une nouvelle discussion",
+      "openOwner": "Ouvrir la session active",
+      "openContinued": "Ouvrir la nouvelle session",
+      "hint": "Transférez cet espace dans une nouvelle discussion privée avec le même agent. Les fichiers et la base de comparaison sont conservés. Terminez ou arrêtez les opérations et tâches en cours. L’ancienne discussion perd l’accès ; aucun test n’est relancé.",
+      "confirm": "Transférer et continuer",
+      "worktree": "Créer une copie de travail isolée"
     }
   }
 }

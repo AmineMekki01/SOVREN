@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
@@ -11,6 +11,7 @@ export default function CodingRuntimePanel({workspace}: {workspace:CodingWorkspa
  const {t} = useTranslation();
  const [info,setInfo] = useState<RuntimeInfo | null>(null), [error,setError] = useState(''), [connectionError,setConnectionError] = useState(''), [working,setWorking] = useState(false);
  const [urls,setUrls] = useState('http://127.0.0.1:8081'), [share,setShare] = useState(false), [image,setImage] = useState('');
+ const initialized = useRef(false);
  const bridge = window.electronAPI?.localCoding?.runtime;
  const local = workspace.execution_kind === 'local';
  const call = useCallback(async (action:string, extra:Record<string,unknown>={}) => {
@@ -31,10 +32,17 @@ export default function CodingRuntimePanel({workspace}: {workspace:CodingWorkspa
   const load = async () => {
    try {const value = await call('status');if (active) {setInfo(value);setConnectionError('');if (!value.browser.enabled) setImage('');}}
    catch(e) {if (active) setConnectionError((e as Error).message);}
-   finally {if (active) timer = setTimeout(() => {void load();},2500);}
+   finally {if (active) timer = setTimeout(() => {void load();},5000);}
   };
   void load();return () => {active=false;clearTimeout(timer);};
  },[call,bridge,local,workspace.status]);
+ useEffect(() => {
+  // Reflect the active grant once, without overwriting edits during the 5s poll.
+  if (!info?.browser.enabled || initialized.current) return;
+  initialized.current = true;
+  setUrls(info.browser.origins?.join(', ') || 'http://127.0.0.1:8081');
+  setShare(info.browser.share_images === true);
+ }, [info]);
  async function act(action:string, extra:Record<string,unknown>={}) {
   setWorking(true);setError('');
   try {const value = await call(action,extra);if (action === 'capture') setImage(value.image_data || '');else setInfo(value);}

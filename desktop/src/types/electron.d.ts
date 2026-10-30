@@ -7,8 +7,8 @@ declare global {
     electronAPI?: {
       isElectron: true;
       localCoding: {
-        info: (args?: {token?: string}) => Promise<{device_id: string; command_approval_ui?: boolean; approvals?: import("../main/command-approvals").CommandApproval[]}>;
-        connect: (args: {token: string; project_id: string; agent_slug: string}) => Promise<unknown>;
+        info: (args?: {token?: string}) => Promise<{device_id: string; command_approval_ui?: boolean; worktree_support?:boolean; handoff_support?:boolean; approvals?: import("../main/command-approvals").CommandApproval[]}>;
+        connect: (args: {token: string; project_id: string; agent_slug: string; worktree_from?:string}) => Promise<unknown>;
         process: (args: {token: string; operation_id: string}) => Promise<{completed?: boolean; busy?: boolean}>;
         cancel: () => Promise<void>;
         decideCommand?: (args: {token: string; request_id: string; decision: "once" | "always" | "deny"}) => Promise<{accepted: boolean}>;

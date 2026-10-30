@@ -28,6 +28,11 @@ def model_entry(row):
     allowed = {field.name for field in fields(catalogue.ModelEntry)}
     configuration = {key: value for key, value in row.configuration.items() if key in allowed}
     configuration["context_window"] = configuration.get("context_window") or 0
+    configuration["cache_write_rates"] = tuple(sorted((configuration.get("cache_write_rates") or {}).items()))
+    configuration["reasoning_efforts"] = tuple(dict.fromkeys(
+        str(level) for level in (configuration.get("reasoning_efforts") or [])
+        if str(level) in {"low", "medium", "high", "xhigh", "max"}
+    ))
     route = "responses/" if row.provider == "openai" and row.configuration.get("use_responses_api") else ""
     return catalogue.ModelEntry(
         **{key: value for key, value in configuration.items()

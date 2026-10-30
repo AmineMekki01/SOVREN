@@ -2,12 +2,13 @@
 import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from "electron";
 import * as fs from "node:fs/promises";
 import path from "node:path";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID, createHash } from "node:crypto";
 import { CommandApprovals, type CommandDecision, type CommandRule } from "./command-approvals.js";
 import { LocalFiles, repositoryMetadata, type Operation, commandCwd } from "./local-files.js";
 import { ManagedJobs } from "./managed-jobs.js";
 import { BrowserWorker } from "./browser/worker.js";
 import { allowedURL } from "./browser/policy.js";
+import {createGitWorktree} from './git-worktrees.js';
 
 type Grant = {root: string; origin: string; user_id: string};
 type State = {
@@ -57,6 +58,21 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
   );
   let cachedRules: CommandRule[] = [];
   let activeUser: string | undefined;
+  const authCache = new Map<string, {user_id: string; expires: number}>();
+  const AUTH_CACHE_MS = 30_000;
+  const RECONCILE_MS = 30_000;
+  let lastReconcile = 0;
+
+  async function currentUser(token: string, fresh = false) {
+    if (typeof token !== "string" || !token || token.length > 4000) throw new Error("Sign in again before using a local folder.");
+    const key = createHash("sha256").update(token).digest("hex");
+    const cached = authCache.get(key);
+    if (!fresh && cached && cached.expires > Date.now()) return cached.user_id;
+    const user = await remote(token, "/auth/me");
+    if (authCache.size >= 16) authCache.clear();
+    authCache.set(key, {user_id: user.id, expires: Date.now() + AUTH_CACHE_MS});
+    return user.id;
+  }
 
   function trusted(event: IpcMainInvokeEvent) {
     const win = getWindow();
@@ -79,7 +95,7 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
   }
 
   async function reconcileSessions(token: string, userId: string, current: State) {
-    if (activeUser && activeUser !== userId) {jobs.close();for (const id of Object.keys(current.workspaces)) await browser.revoke(id);}
+    if (activeUser && activeUser !== userId) {await jobs.close();for (const id of Object.keys(current.workspaces)) await browser.revoke(id);}
     activeUser = userId;
     const ids = Object.entries(current.workspaces).filter(([, workspace]) => {
       const grant = current.grants[workspace.grant_id];
@@ -94,30 +110,38 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
     let changed = false;
     for (const id of ids) {
       if (active.has(id)) jobs.touch(id);
-      if (!active.has(id)) { jobs.close(id); await browser.revoke(id); delete current.workspaces[id]; changed = true; }
+      if (!active.has(id)) { await jobs.close(id); await browser.revoke(id); delete current.workspaces[id]; changed = true; }
     }
     // Release only capabilities/leases. Never remove the user's checkout or
     // generated changes as a side effect of deleting a conversation.
     if (changed) await save(current);
   }
 
+  async function reconcileIfDue(token: string, userId: string, current: State) {
+    // Session status polling must not reconcile every few seconds. A user
+    // change still runs immediately so the previous account's jobs close.
+    if (activeUser === userId && Date.now() - lastReconcile < RECONCILE_MS) return;
+    lastReconcile = Date.now();
+    await reconcileSessions(token, userId, current);
+  }
+
   ipcMain.handle("local-coding-info", async (event, args?: {token?: string}) => {
     trusted(event);
     const current = await state();
     if (args?.token) {
-      const user = await remote(args.token, "/auth/me");
+      const userId = await currentUser(args.token);
       if (!processing) {
         processing = true;
-        try { await reconcileSessions(args.token, user.id, current); }
+        try { await reconcileIfDue(args.token, userId, current); }
         finally { processing = false; }
       }
-      return {device_id: current.device_id, runtime_ui: true, command_approval_ui: true, approvals: approvals.list(user.id)};
+      return {device_id: current.device_id, runtime_ui: true, command_approval_ui: true, worktree_support: true, handoff_support: true, approvals: approvals.list(userId)};
     }
     return {device_id: current.device_id};
   });
   ipcMain.handle("local-coding-command-decision", async (event, args: {token: string; request_id: string; decision: CommandDecision}) => {
     trusted(event);
-    const user = await remote(args.token, "/auth/me");
+    const user = {id: await currentUser(args.token, true)};
     const request = approvals.get(args.request_id, user.id);
     const current = await state();
     const status = await remote(args.token, `/coding/local/operations/${request.operation_id}/status`, {device_id: current.device_id, device_key: current.device_key});
@@ -127,7 +151,7 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
   });
   ipcMain.handle("local-coding-clear-command-rules", async (event, args: {token: string; workspace_id: string}) => {
     trusted(event);
-    const user = await remote(args.token, "/auth/me");
+    const user = {id: await currentUser(args.token, true)};
     const current = await state();
     const workspace = current.workspaces[args.workspace_id];
     const grant = workspace && current.grants[workspace.grant_id];
@@ -137,11 +161,12 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
     await save(current);
     return {cleared: true};
   });
-  async function runtimeScope(token: string, workspaceId: string, conversationId: string) {
+  async function runtimeScope(token: string, workspaceId: string, conversationId: string, statusOnly = false) {
     if (!uuid.test(workspaceId) || !uuid.test(conversationId)) throw new Error('Invalid workspace.');
-    const user = await remote(token, '/auth/me');
+    const user = {id: await currentUser(token, !statusOnly)};
     const current = await state();
-    await reconcileSessions(token, user.id, current);
+    if (statusOnly) await reconcileIfDue(token, user.id, current);
+    else await reconcileSessions(token, user.id, current);
     const workspace = current.workspaces[workspaceId], grant = workspace && current.grants[workspace.grant_id];
     const actual = await remote(token, `/coding/conversations/${conversationId}/workspace`);
     if (!grant || grant.user_id !== user.id || grant.origin !== server.origin || actual.id !== workspaceId || actual.execution_kind !== 'local' || actual.status !== 'ready') throw new Error('Local workspace access is unavailable.');
@@ -149,7 +174,7 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
   }
   ipcMain.handle('local-coding-runtime', async (event, args: {token:string; workspace_id:string; conversation_id:string; action:string; origins?:string[]; share_images?:boolean; job_id?:string}) => {
     trusted(event);
-    await runtimeScope(args.token, args.workspace_id, args.conversation_id);
+    await runtimeScope(args.token, args.workspace_id, args.conversation_id, args.action === 'status');
     if (args.action === 'configure') {
       await browser.close(args.workspace_id);
       browser.configure(args.workspace_id, args.origins || [], args.share_images === true);
@@ -169,25 +194,36 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
     trusted(event);
     for (const controller of controllers) controller.abort();
   });
-  ipcMain.handle("local-coding-connect", async (event, args: {token: string; project_id: string; agent_slug: string}) => {
+  ipcMain.handle("local-coding-connect", async (event, args: {token: string; project_id: string; agent_slug: string; worktree_from?:string}) => {
     const win = trusted(event);
     if (processing) throw new Error("Finish or stop the active local operation before connecting another folder.");
     if (!uuid.test(args.project_id) || typeof args.agent_slug !== "string" || args.agent_slug.length > 100) throw new Error("Invalid project or Coding Agent.");
     processing = true;
     try {
-      const user = await remote(args.token, "/auth/me");
-      const picked = await dialog.showOpenDialog(win, {title: "Connect project folder", properties: ["openDirectory"]});
-      if (picked.canceled || !picked.filePaths[0]) return null;
-      const root = await fs.realpath(picked.filePaths[0]);
+      const user = {id: await currentUser(args.token, true)};
+      const current = await state();
+      let root:string;
+      if(args.worktree_from){
+        if(!uuid.test(args.worktree_from))throw new Error('Invalid source repository.');
+        const source=await remote(args.token,`/coding/local-repositories/${args.worktree_from}/worktree-source`);
+        const grant=current.grants[source.grant_id];
+        if(!grant||grant.user_id!==user.id||grant.origin!==server.origin)throw new Error('Connect this repository from the current desktop before creating a worktree.');
+        const confirmed=await dialog.showMessageBox(win,{type:'question',title:'Create isolated Git worktree?',message:'Create and connect a separate checkout for a parallel coding session?',detail:grant.root+'\n\nThe new checkout starts from HEAD, the latest committed snapshot. Existing uncommitted changes stay in the original folder. Sovren stores the new checkout in its application data folder. It shares Git history but has separate working files. No commit, push or Git initialization is performed. You allow Sovren to read and edit this new checkout. Requested code and tool output are sent to your Sovren server and configured model. Terminal commands still use approvals in chat.',buttons:['Cancel','Create isolated worktree'],defaultId:0,cancelId:0,noLink:true});
+        if(confirmed.response!==1)return null;
+        root=(await createGitWorktree(grant.root,path.join(app.getPath('userData'),'local-coding','worktrees'))).root;
+      }else{
+        const picked = await dialog.showOpenDialog(win, {title: "Connect project folder", properties: ["openDirectory"]});
+        if (picked.canceled || !picked.filePaths[0]) return null;
+        root = await fs.realpath(picked.filePaths[0]);
+      }
       const metadata = await repositoryMetadata(root);
-      const consent = await dialog.showMessageBox(win, {
+      const consent = args.worktree_from ? {response: 1} : await dialog.showMessageBox(win, {
         type: "question", title: "Allow project folder access?",
         message: "Allow Sovren to read and edit this folder?",
         detail: root + "\n\nEdits happen directly in this folder, including existing files. Git is optional and will not be initialized by connecting. Requested code and tool output are sent to your Sovren server and configured model. Terminal commands use the approvals shown in chat; saved permissions can allow matching commands. Commands run with your computer account permissions. This replaces earlier Sovren local connections for this folder.",
         buttons: ["Cancel", "Allow folder"], defaultId: 0, cancelId: 0, noLink: true,
       });
       if (consent.response !== 1) return null;
-      const current = await state();
       const grantId = randomUUID();
       const result = await remote(args.token, `/coding/projects/${args.project_id}/local-repositories`, {
         agent_slug: args.agent_slug, ...metadata, grant_id: grantId,
@@ -198,7 +234,7 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
         if (grant.root === root) {
           delete current.grants[id];
           for (const [workspaceId, workspace] of Object.entries(current.workspaces)) {
-            if (workspace.grant_id === id) {jobs.close(workspaceId);await browser.revoke(workspaceId);delete current.workspaces[workspaceId];}
+            if (workspace.grant_id === id) {await jobs.close(workspaceId);await browser.revoke(workspaceId);delete current.workspaces[workspaceId];}
           }
         }
       }
@@ -219,7 +255,7 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
     let monitoring = true;
     let monitorFailure: string | undefined;
     try {
-      const user = await remote(args.token, "/auth/me");
+      const user = {id: await currentUser(args.token, true)};
       const current = await state();
       cachedRules = current.command_rules || [];
       await reconcileSessions(args.token, user.id, current);
@@ -251,8 +287,12 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
           } else if (current.workspaces[job.workspace_id]?.grant_id !== job.grant_id) {
             throw new Error("Local session is not initialized. Start a new coding session.");
           }
-          if (operation.operation === "close") {
-            jobs.close(job.workspace_id);await browser.revoke(job.workspace_id);
+          if(operation.operation==='handoff_check'){
+            if(jobs.active(job.workspace_id).length)throw new Error('Finish or stop managed commands and development servers before handing off this workspace.');
+            await browser.revoke(job.workspace_id);
+            result={status:'idle',local_files_retained:true};
+          } else if (operation.operation === "close") {
+            await jobs.close(job.workspace_id);await browser.revoke(job.workspace_id);
             delete current.workspaces[job.workspace_id];
             await save(current);
             result = {status: "closed", local_files_retained: true};
@@ -340,5 +380,5 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
       processing = false;
     }
   });
-  app.on("before-quit", () => { for (const controller of controllers) controller.abort(); jobs.close(); void browser.shutdown().catch(() => {}); });
+  app.on("before-quit", () => { for (const controller of controllers) controller.abort(); void jobs.close().catch(() => {}); void browser.shutdown().catch(() => {}); });
 }

@@ -762,7 +762,12 @@ async def publish_agent(
             for link in existing_links:
                 await db.delete(link)
             for sid in draft["skill_ids"]:
-                db.add(AgentSkill(agent_slug=slug, skill_id=sid))
+                db.add(AgentSkill(agent_slug=slug, skill_id=sid, revision=(draft.get("skill_revisions") or {}).get(str(sid))))
+
+        if "skill_revisions" in draft and "skill_ids" not in draft:
+            for link in (await db.scalars(select(AgentSkill).where(AgentSkill.agent_slug == slug))).all():
+                if str(link.skill_id) in draft["skill_revisions"]:
+                    link.revision = draft["skill_revisions"][str(link.skill_id)]
 
         if draft.get("skill_creates"):
             for body in draft["skill_creates"].values():
@@ -781,6 +786,9 @@ async def publish_agent(
                 edit = draft["skill_edits"].get(str(skill.id))
                 if not edit:
                     continue
+                if any(key in edit for key in ("name", "description", "content")):
+                    from app.domains.agents.services.skill_bundles import publish_revision
+                    publish_revision(skill, edit)
                 if "name" in edit:
                     skill.name = edit["name"]
                 if "description" in edit:
@@ -884,7 +892,7 @@ async def restore_agent_version(
         for link in existing_links:
             await db.delete(link)
         for sid in config["skill_ids"]:
-            db.add(AgentSkill(agent_slug=slug, skill_id=uuid.UUID(sid)))
+            db.add(AgentSkill(agent_slug=slug, skill_id=uuid.UUID(sid), revision=(config.get("skill_revisions") or {}).get(str(sid))))
 
     for key, value in config.items():
         if key == "skill_ids":

@@ -72,6 +72,8 @@ async def snapshot_agent_config(db: AsyncSession, row: Any) -> dict[str, Any]:
     # UUID objects AgentSkill.skill_id resolves to aren't JSON-serializable,
     # and this dict gets persisted straight into AgentVersion.config.
     config["skill_ids"] = sorted(str(sid) for sid in skill_ids)
+    pins = (await db.execute(select(AgentSkill.skill_id, AgentSkill.revision).where(AgentSkill.agent_slug == row.slug))).all()
+    config["skill_revisions"] = {str(id): revision for id, revision in pins if revision is not None}
     return config
 
 

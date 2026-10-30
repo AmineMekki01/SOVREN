@@ -79,7 +79,11 @@ async def update_model(model_id: str, body: ModelWrite, user: PlatformStaff, db:
     if row.id == state.default_model_id and body.status != "active":
         raise HTTPException(409, "Choose another active default before deprecating or retiring this model.")
     before = describe(row)
-    row.label, row.status, row.configuration = body.label, body.status, _configuration(body)
+    configuration = _configuration(body)
+    for key in ("cost_per_1k_cache_read", "cost_per_1k_cache_write", "cache_write_rates"):
+        if key not in body.model_fields_set and key in row.configuration:
+            configuration[key] = row.configuration[key]
+    row.label, row.status, row.configuration = body.label, body.status, configuration
     row.revision += 1
     row.updated_at, row.updated_by = datetime.now(UTC), str(user.id)
     state.generation += 1

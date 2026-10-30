@@ -1,22 +1,46 @@
 import { Check, CircleAlert, Code2, FileText, Loader2, Terminal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { StepPayload } from '../hooks/useChatStream';
-import CodingPlan from './CodingPlan';
+
+// Older runtime turns persisted the bounded 8,000-character result preview as
+// the activity output. A preview cut inside a successful JSON payload was
+// parsed as an error and shown as a failed action. Repair those known successful
+// prefixes while restoring history; new events carry the executor's error flag.
+const LEGACY_SUCCESS_PREFIXES: Record<string, string> = {
+  review: '{"revision"',
+  read: '{"content"',
+  list: '{"files"',
+  search: '{"matches"',
+};
+
+function restoreActivity(entry: StepPayload): StepPayload {
+  const prefix = LEGACY_SUCCESS_PREFIXES[entry.operation ?? ''];
+  if (entry.status !== 'failed' || !prefix || !entry.output?.trimStart().startsWith(prefix)) return entry;
+  return { ...entry, status: 'completed', truncated: true };
+}
+
+function visibleActivities(steps: StepPayload[]): StepPayload[] {
+  const byId = new Map<string, StepPayload>();
+  let anonymous = 0;
+  for (const step of steps) {
+    if (step.step !== 'coding_activity' || step.operation === 'update_plan') continue;
+    const activity = restoreActivity(step);
+    byId.set(activity.id ?? `activity-${anonymous++}`, activity);
+  }
+  return [...byId.values()];
+}
 
 /** Observable work and public progress notes; intentionally no reasoning trace. */
 export default function CodingActivity({ steps, streaming, stopped = false }: {
   steps: StepPayload[]; streaming: boolean; stopped?: boolean;
 }) {
   const { t } = useTranslation();
-  const activity = steps.filter(step => step.step === 'coding_activity' || step.step === 'coding_progress');
-  const plan = steps.filter(step => step.step === 'coding_plan').at(-1);
-  if (!activity.length && !streaming && !plan?.tasks?.length) return null;
-  const actions = activity.filter(step => step.step === 'coding_activity');
+  const actions = visibleActivities(steps);
+  if (!actions.length && !streaming) return null;
   const failed = actions.filter(step => step.status === 'failed').length;
   const blocked = actions.filter(step => step.status === 'blocked').length;
-  const current = activity.at(-1);
+  const current = actions.at(-1);
   return <section aria-label={t('coding.activity')} className="not-prose mb-5 space-y-3 text-sm">
-    {!!plan?.tasks?.length && <CodingPlan tasks={plan.tasks} streaming={streaming} />}
     <div role="status" aria-live="polite" aria-atomic="true" className="flex items-center gap-2 text-xs text-secondary">
       {streaming ? <Loader2 aria-hidden="true" className="h-3.5 w-3.5 motion-safe:animate-spin" /> : <Code2 aria-hidden="true" className="h-3.5 w-3.5" />}
       {streaming ? t('coding.activityWorking') : t('coding.activitySummary', { count: actions.length, failed })}
@@ -24,8 +48,7 @@ export default function CodingActivity({ steps, streaming, stopped = false }: {
       <span className="sr-only">{streaming && current ? current.detail || current.path || current.operation : stopped ? t('coding.activityInterrupted') : ''}</span>
     </div>
     <ol className="list-none space-y-3 p-0">
-      {activity.map((entry, index) => {
-        if (entry.step === 'coding_progress') return <li key={entry.id ?? index} className="whitespace-pre-wrap break-words py-1 leading-relaxed text-primary">{entry.detail}</li>;
+      {actions.map((entry, index) => {
         const status = ['running','queued'].includes(entry.job_state || '') ? 'started' : entry.status === 'running' && !streaming ? 'interrupted' : entry.status || 'running';
         const emptyOutput = status === 'running' ? 'coding.activityWaiting' : status === 'interrupted' ? 'coding.activityInterrupted'
           : status === 'completed' && entry.operation === 'list' ? 'coding.activityEmptyList'

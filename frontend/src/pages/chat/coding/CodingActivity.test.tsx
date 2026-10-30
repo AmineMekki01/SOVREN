@@ -15,39 +15,20 @@ describe('inline coding work', () => {
     expect(screen.getByRole('img',{name:'coding.runtime.screenshotAlt'})).toHaveAttribute('src','data:image/jpeg;base64,/9j/4A==');
     expect(screen.getByText('http://localhost:8081')).toBeInTheDocument();
   });
-  it('shows the scope of an external blocker and the actual prerequisite task', () => {
-    render(<CodingActivity streaming={false} steps={[{
-      step: 'coding_plan', id: 'coding-plan', tasks: [
-        { id: 'storage', title: 'Working storage', requirement: 'notes', acceptance: 'Persist notes.', kind: 'change', verification: 'command', status: 'completed', paths: ['storage.py'], evidence_call_ids: ['edit'], verification_call_ids: ['check'], note: '' },
-        { id: 'visual', title: 'Device walkthrough', requirement: 'notes', acceptance: 'Confirm the layout on a device.', kind: 'inspect', verification: 'manual', status: 'blocked', paths: [], evidence_call_ids: [], verification_call_ids: [], note: 'The user tests the device.', depends_on: ['storage'], blocker: 'manual_verification' },
-      ],
-    }]} />);
-    expect(screen.getByText('coding.plan.blockerType.manual_verification')).toBeInTheDocument();
-    expect(screen.getByText('coding.plan.dependsOn')).toBeInTheDocument();
-    expect(screen.getAllByText('Working storage')).toHaveLength(2);
-    expect(screen.getByText('coding.plan.status.blocked')).toBeInTheDocument();
-  });
-  it('renders a saved plan without actions, exposes criteria by keyboard, and keeps unresolved work visible', async () => {
-    const user = userEvent.setup();
-    const { container } = render(<CodingActivity streaming={false} steps={[{
-      step: 'coding_plan', id: 'coding-plan', tasks: [
-        { id: 'storage', title: 'Persist notes', requirement: 'persistent storage', acceptance: 'Saved notes survive restart.', kind: 'change', verification: 'command', status: 'completed', paths: ['storage.py'], evidence_call_ids: ['edit-1'], verification_call_ids: ['check-1'], note: '' },
-        { id: 'search', title: 'Search notes', requirement: 'working search', acceptance: 'Find matching saved notes.', kind: 'change', verification: 'command', status: 'in_progress', paths: ['search.py'], evidence_call_ids: [], verification_call_ids: [], note: 'Search still needs a behavioral check.' },
-        { id: 'tags', title: 'Tag notes', requirement: 'tagging', acceptance: 'Filter by tag.', kind: 'change', verification: 'manual', status: 'needs_verification', paths: [], evidence_call_ids: [], verification_call_ids: [], note: '' },
-      ],
-    }]} />);
-    expect(screen.getByRole('region', { name: 'coding.plan.title' })).toBeInTheDocument();
-    expect(screen.getByText('coding.plan.status.completed')).toBeInTheDocument();
-    expect(screen.getByText('coding.plan.status.paused')).toBeInTheDocument();
-    expect(screen.getByText('coding.plan.status.needs_verification')).toBeInTheDocument();
-    const summary = screen.getByText('Persist notes').closest('summary')!;
-    summary.focus();
-    await user.keyboard('{Enter}');
-    expect(summary).toHaveFocus();
-    expect(screen.getByText('Saved notes survive restart.')).toBeInTheDocument();
-    expect(screen.getByText('edit-1, check-1')).toBeInTheDocument();
-    expect(screen.getByText('Search still needs a behavioral check.')).toBeInTheDocument();
-    await expectAccessible(container);
+  it('hides legacy plan rows, deduplicates actions and repairs truncated successful previews', () => {
+    const { container } = render(<CodingActivity streaming={false} steps={[
+      { step: 'coding_activity', id: 'plan', operation: 'update_plan', status: 'completed' },
+      { step: 'coding_activity', id: 'review', operation: 'review', status: 'running' },
+      { step: 'coding_activity', id: 'review', operation: 'review', status: 'failed', truncated: true,
+        output: '{"revision":"abc","files":[{"path":"App.js","status":"modified"}],"diff":"+x' },
+      { step: 'coding_activity', id: 'read', operation: 'read', status: 'failed',
+        output: '{"content":"108: function Header() {' },
+    ]} />);
+    expect(container.querySelectorAll('summary')).toHaveLength(2);
+    expect(screen.queryByText(/update_plan/)).not.toBeInTheDocument();
+    expect(screen.queryByText('coding.activityStatus.failed')).not.toBeInTheDocument();
+    expect(screen.getAllByText('coding.activityStatus.completed')).toHaveLength(2);
+    expect(screen.getByText('coding.operation.review')).toBeInTheDocument();
   });
   it('distinguishes empty discovery and absent instructions from missing output', () => {
     render(<CodingActivity streaming={false} steps={[
@@ -59,14 +40,12 @@ describe('inline coding work', () => {
     expect(screen.getByText('coding.activityNoInstructions')).toBeInTheDocument();
     expect(screen.queryByText('coding.noOutput')).not.toBeInTheDocument();
   });
-  it('shows public progress and actual failed checks, with keyboard-accessible output', async () => {
+  it('shows actual failed checks with keyboard-accessible output', async () => {
     const user = userEvent.setup();
     const { container } = render(<CodingActivity streaming={false} steps={[
       { step: 'thinking', detail: 'Coding Agent' },
-      { step: 'coding_progress', id: 'note', detail: 'The parser fix is in place. Checking edge cases now.' },
       { step: 'coding_activity', id: 'command', operation: 'command', cwd: 'backend', detail: 'Test the parser', command: 'pytest tests/parser.py', status: 'failed', exit_code: 1, output: '1 failed', duration_ms: 1200 },
     ]} />);
-    expect(screen.getByText('The parser fix is in place. Checking edge cases now.')).toBeInTheDocument();
     expect(screen.getByText('coding.activityStatus.failed')).toBeInTheDocument();
     expect(screen.getByLabelText('coding.activityOutput')).toHaveTextContent('1 failed');
     expect(screen.getByText('backend')).toBeInTheDocument();

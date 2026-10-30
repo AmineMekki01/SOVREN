@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, getFreshToken } from '@/lib/api-client';
 import CodingWorkspacePanel from './CodingWorkspacePanel';
 import { codingApi, type CodingWorkspace } from './api';
-vi.mock('./api', () => ({ codingApi: { repositories: vi.fn(), workspace: vi.fn(), start: vi.fn(), review: vi.fn(), publish: vi.fn(), close: vi.fn() } }));
+vi.mock('./api', () => ({ codingApi: { repositories: vi.fn(), workspace: vi.fn(), start: vi.fn(), review: vi.fn(), publish: vi.fn(), close: vi.fn(), handoff:vi.fn() } }));
 vi.mock('@/lib/api-client', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/api-client')>(), getFreshToken: vi.fn(),
 }));
@@ -13,6 +13,45 @@ const repository = { id: 'repo', name: 'Portal', repository: 'team/portal', defa
 const workspace: CodingWorkspace = { id: 'ws', conversation_id: 'conversation', repository: 'team/portal', base_branch: 'main', base_commit: 'a'.repeat(40), working_branch: 'sovren/task', agent_slug: 'coder', status: 'ready', operations: [{ id: 'op', operation: 'command', detail: 'pytest -q', status: 'failed', result: {exit_code: 1, stdout: '1 failed'}, created_at: '' }] };
 beforeEach(() => { vi.clearAllMocks(); vi.mocked(codingApi.repositories).mockResolvedValue([repository]); vi.mocked(codingApi.workspace).mockResolvedValue(workspace); vi.mocked(codingApi.review).mockResolvedValue({revision: 'reviewed-revision', files: [{path: 'auth.py', status: 'modified', binary: false}], diff: '-old\n+new', truncated: false}); });
 describe('coding workspace controls', () => {
+  it('hands off only after explicit confirmation and opens the returned conversation',async()=>{
+    const user=userEvent.setup(),onOpen=vi.fn();
+    vi.mocked(codingApi.handoff).mockResolvedValue({conversation_id:'continued',workspace_id:workspace.id,ownership_generation:2});
+    render(<CodingWorkspacePanel conversationId="conversation" agentSlug="coder" ensureConversation={vi.fn()} busy={false} activityVersion={0} onOpenConversation={onOpen}/>);
+    await user.click(await screen.findByRole('button',{name:'coding.ownership.continue'}));
+    expect(codingApi.handoff).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button',{name:'coding.ownership.confirm'}));
+    await waitFor(()=>expect(onOpen).toHaveBeenCalledWith('continued'));
+    expect(codingApi.handoff).toHaveBeenCalledWith('conversation',workspace);
+  });
+  it('links to the current checkout owner instead of allowing a conflicting start',async()=>{
+    vi.mocked(codingApi.repositories).mockResolvedValue([{...repository,connection_type:'local',active_conversation_id:'owner-chat'}]);
+    render(<CodingWorkspacePanel conversationId={null} agentSlug="coder" ensureConversation={vi.fn()} busy={false} activityVersion={0}/>);
+    expect(await screen.findByRole('link',{name:'coding.ownership.openOwner'})).toHaveAttribute('href','/owner-chat');
+    expect(screen.getByRole('button',{name:'coding.start'})).toBeDisabled();
+  });
+  it('offers an isolated worktree when a local checkout is owned by another chat',async()=>{
+    vi.mocked(codingApi.repositories).mockResolvedValue([{...repository,connection_type:'local',active_conversation_id:'owner-chat'}]);
+    vi.mocked(getFreshToken).mockResolvedValue('fresh-session-token');
+    const fork={...repository,id:'fork',connection_type:'local' as const};
+    window.electronAPI={localCoding:{info:vi.fn(),process:vi.fn(),connect:vi.fn().mockResolvedValue(fork)}} as unknown as typeof window.electronAPI;
+    vi.mocked(codingApi.start).mockResolvedValue({...workspace,id:'fork-ws',conversation_id:'new-conv'});
+    vi.mocked(codingApi.workspace).mockResolvedValue({...workspace,id:'fork-ws',conversation_id:'new-conv'});
+    const user=userEvent.setup();
+    render(<CodingWorkspacePanel conversationId={null} projectId="project" agentSlug="coder" ensureConversation={async()=> 'new-conv'} busy={false} activityVersion={0}/>);
+    await user.click(await screen.findByRole('button',{name:'coding.ownership.worktree'}));
+    await waitFor(()=>expect(codingApi.start).toHaveBeenCalledWith('new-conv','coder','fork','local'));
+    expect(window.electronAPI?.localCoding?.connect).toHaveBeenCalledWith({token:'fresh-session-token',project_id:'project',agent_slug:'coder',worktree_from:'repo'});
+  });
+  it('requires an updated native handoff capability before transferring a local workspace',async()=>{
+    vi.mocked(codingApi.workspace).mockResolvedValue({...workspace,execution_kind:'local'});
+    vi.mocked(getFreshToken).mockResolvedValue('fresh-session-token');
+    window.electronAPI={localCoding:{info:vi.fn().mockResolvedValue({device_id:'device'}),process:vi.fn()}} as unknown as typeof window.electronAPI;
+    render(<CodingWorkspacePanel conversationId="conversation" agentSlug="coder" ensureConversation={vi.fn()} busy={false} activityVersion={0}/>);
+    await userEvent.click(await screen.findByRole('button',{name:'coding.ownership.continue'}));
+    await userEvent.click(screen.getByRole('button',{name:'coding.ownership.confirm'}));
+    expect(await screen.findByRole('alert')).toHaveTextContent('coding.localRestartRequired');
+    expect(codingApi.handoff).not.toHaveBeenCalled();
+  });
   it.each(['none', 'unborn'] as const)('does not show a starting commit as the current commit after Git becomes %s', async git_status => {
     vi.mocked(codingApi.workspace).mockResolvedValue({...workspace, execution_kind: 'local', git_status,
       git_branch: git_status === 'unborn' ? 'new-branch' : '', git_commit: ''});

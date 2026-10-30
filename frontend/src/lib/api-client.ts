@@ -190,6 +190,7 @@ export interface Agent {
   is_router: boolean;
   is_orchestrator: boolean;
   memory_enabled?: boolean;
+  model_id?: string | null;
   suggested_prompts: string[];
 }
 

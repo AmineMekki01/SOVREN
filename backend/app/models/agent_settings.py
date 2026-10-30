@@ -45,6 +45,7 @@ class AgentSettings(Base):
     connected_sources: Mapped[list[Any] | None] = mapped_column(JSON(), nullable=True, server_default="[]")
     connected_connectors: Mapped[list[str] | None] = mapped_column(JSON(), nullable=True, server_default="[]")
     tools: Mapped[list[str] | None] = mapped_column(JSON(), nullable=True, server_default="[]")
+    extensions: Mapped[list[dict]] = mapped_column(JSON, nullable=False, default=list, server_default="[]")
     suggested_prompts: Mapped[list[str] | None] = mapped_column(JSON(), nullable=True, server_default="[]")
     is_orchestrator: Mapped[bool] = mapped_column(nullable=False, server_default="0")
     is_router: Mapped[bool] = mapped_column(nullable=False, server_default="0")

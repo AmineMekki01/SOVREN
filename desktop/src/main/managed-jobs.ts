@@ -98,5 +98,10 @@ export class ManagedJobs {
   if (!job || job.workspace !== workspace) throw new Error('Job not found for this workspace.');
   job.stop(); await job.done; return this.view(job);
  }
- close(workspace?: string) {for (const job of this.jobs.values()) if (!workspace || job.workspace === workspace) job.stop();}
+ async close(workspace?: string) {
+  // A checkout lease cannot be released while a terminating child can still
+  // write into it. Wait for process exit and the final source receipt.
+  await Promise.all([...this.jobs.values()].filter(job=>job.state==='running'&&(!workspace||job.workspace===workspace))
+   .map(job=>this.cancel(job.workspace,job.id)));
+ }
 }

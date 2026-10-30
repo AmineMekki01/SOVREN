@@ -13,10 +13,13 @@ import contextlib
 import logging
 import time
 import uuid
+from collections.abc import Mapping
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field, replace
+from types import SimpleNamespace
 
 from langchain_core.callbacks import AsyncCallbackHandler
+from pydantic import BaseModel
 
 from app.core.tracing import (
     DEFAULT_TRACING_MODE,
@@ -158,6 +161,10 @@ def record_token_usage(
     operation: str = "llm_call",
     user_id: str | None = None,
     conversation_id: str | None = None,
+    cache_read_tokens: int | None = None,
+    cache_write_tokens: int | None = None,
+    cache_write_tokens_by_ttl: dict[str, int] | None = None,
+    reasoning_tokens: int | None = None,
 ) -> None:
     """Queue one provider call's measured token usage for durable recording."""
     ctx = current_context()
@@ -177,6 +184,19 @@ def record_token_usage(
         "conversation_id": resolved_conversation_id,
         "operation": operation,
     }
+    usage.update({key: value for key, value in {
+        "cache_read_tokens": cache_read_tokens, "cache_write_tokens": cache_write_tokens,
+        "cache_write_tokens_by_ttl": cache_write_tokens_by_ttl, "reasoning_tokens": reasoning_tokens,
+    }.items() if value is not None})
+    if cache_read_tokens is not None or cache_write_tokens is not None:
+        # Operational cache visibility without prompt/response content. Reported
+        # zero is a miss; absent counters stay silent instead of becoming a miss.
+        share = round(cache_read_tokens * 100 / input_tokens, 1) if cache_read_tokens is not None and input_tokens else None
+        logger.info(
+            "prompt_cache model=%s agent=%s input=%d read=%s write=%s reasoning=%s share=%s",
+            model, usage["agent_slug"], input_tokens, cache_read_tokens,
+            cache_write_tokens, reasoning_tokens, f"{share}%" if share is not None else "unknown",
+        )
     if ctx.message_id:
         usage["message_id"] = ctx.message_id
     task = spawn_background(record_usage(**usage))
@@ -201,15 +221,25 @@ def record_usage_from_context(
     """Extract usage_metadata from a LangChain response and record it against
     the current execution context."""
     try:
+        from app.domains.usage.services.token_details import token_details
+
         usage = getattr(response, "usage_metadata", None)
+        metadata = getattr(response, "response_metadata", None)
+        metadata = metadata if isinstance(metadata, Mapping) else {}
+        raw = metadata.get("token_usage") or metadata.get("usage")
         if not usage:
-            metadata = getattr(response, "response_metadata", None) or {}
-            usage = metadata.get("token_usage") or metadata.get("usage")
+            usage = raw
         if not usage:
             return
+        details = token_details(usage)
+        # The SDK's normalized shape omits native cache lifetime breakdowns.
+        if isinstance(raw, (Mapping, BaseModel)) and raw and raw is not usage:
+            native = token_details(raw)
+            for key, value in native.items():
+                if key not in {"input_tokens", "output_tokens"}:
+                    details.setdefault(key, value)
         record_token_usage(
-            input_tokens=usage.get("input_tokens", usage.get("prompt_tokens", 0)),
-            output_tokens=usage.get("output_tokens", usage.get("completion_tokens", 0)),
+            **details,
             model=model_name,
             agent_slug=agent_slug,
             operation=operation,
@@ -271,30 +301,23 @@ class UsageMeterCallback(AsyncCallbackHandler):
 
     async def on_llm_end(self, response, **kwargs) -> None:
         try:
-            recorded = False
+            output = getattr(response, "llm_output", None) or {}
+            usage = output.get("token_usage") or output.get("usage")
+            if usage:
+                record_usage_from_context(
+                    SimpleNamespace(usage_metadata=usage), self._model,
+                    agent_slug=self._agent_slug, operation=self._operation,
+                )
+                return
             for gens in getattr(response, "generations", []) or []:
                 for gen in gens:
-                    usage = getattr(getattr(gen, "message", None), "usage_metadata", None)
-                    if usage:
-                        record_token_usage(
-                            input_tokens=usage.get("input_tokens", 0),
-                            output_tokens=usage.get("output_tokens", 0),
-                            model=self._model,
-                            agent_slug=self._agent_slug,
+                    message = getattr(gen, "message", None)
+                    if getattr(message, "usage_metadata", None):
+                        record_usage_from_context(
+                            message, self._model, agent_slug=self._agent_slug,
                             operation=self._operation,
                         )
-                        recorded = True
-            if not recorded:
-                output = getattr(response, "llm_output", None) or {}
-                usage = output.get("token_usage") or output.get("usage")
-                if usage:
-                    record_token_usage(
-                        input_tokens=usage.get("input_tokens", usage.get("prompt_tokens", 0)),
-                        output_tokens=usage.get("output_tokens", usage.get("completion_tokens", 0)),
-                        model=self._model,
-                        agent_slug=self._agent_slug,
-                        operation=self._operation,
-                    )
+                        break
         except Exception:
             logger.warning("Could not meter wrapped LLM call", exc_info=True)
 

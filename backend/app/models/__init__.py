@@ -1,4 +1,7 @@
-from app.models.coding_workspace import CodingWorkspace, CodingOperation, CodingProjectRepository, PersonalCodingRepository
+from app.models.coding_workspace import (
+    CodingOperation, CodingProjectRepository, CodingRuntimeEvent, CodingRuntimeSession, CodingWorkspace,
+    PersonalCodingRepository,
+)
 from app.models.access_request import AccessRequest
 from app.models.audit_log import AuditLog
 from app.models.agent_api_key import AgentApiKey
@@ -9,6 +12,7 @@ from app.models.agent_eval_test import AgentEvalTest
 from app.models.agent_eval_test_set import AgentEvalTestSet
 from app.models.agent_memory import AgentMemory
 from app.models.agent_settings import AgentSettings
+from app.models.agent_extension import AgentExtension
 from app.models.agent_skill import AgentSkill
 from app.models.agent_version import AgentVersion
 from app.models.agent_workflow import AgentWorkflow
@@ -43,6 +47,7 @@ from app.models.workflow_paused_run import WorkflowPausedRun
 
 __all__ = [
     "CodingWorkspace", "CodingOperation", "CodingProjectRepository", "PersonalCodingRepository",
+    "CodingRuntimeSession", "CodingRuntimeEvent",
     "AccessRequest",
     "AgentApiKey",
     "AuditLog",
@@ -53,6 +58,7 @@ __all__ = [
     "AgentEvalTestSet",
     "AgentMemory",
     "AgentSettings",
+    "AgentExtension",
     "AgentSkill",
     "AgentVersion",
     "AgentWorkflow",

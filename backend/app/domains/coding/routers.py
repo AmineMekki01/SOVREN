@@ -9,11 +9,13 @@ from sqlalchemy import func, select
 import httpx
 
 from app.api.deps import CurrentUser, DbSession
+from app.core.tenant_settings_cache import get_tenant_runtime
+from app.domains.agents.runtime.catalogue import models_for_profile
 from app.domains.coding import service
 from app.domains.coding.git_provider import GitProvider
 from app.domains.connectors.services.credentials import encrypt_credentials
 from app.models import AgentSettings, Connector
-from app.models.coding_workspace import CodingOperation, CodingProjectRepository, PersonalCodingRepository
+from app.models.coding_workspace import CodingOperation, CodingProjectRepository, CodingWorkspace, PersonalCodingRepository
 
 router = APIRouter(prefix='/coding', tags=['coding'])
 
@@ -47,7 +49,27 @@ async def available_agents(db, user):
 
 @router.get('/agents')
 async def agents(user: CurrentUser, db: DbSession):
-    return [{'slug': row.slug, 'name': row.name} for row in await available_agents(db, user)]
+    return [{'slug': row.slug, 'name': row.name, 'model_id': row.llm_model}
+            for row in await available_agents(db, user)]
+
+
+@router.get('/models')
+async def models(user: CurrentUser, db: DbSession):
+    """Models the current tenant may pick for a coding session."""
+    runtime = await get_tenant_runtime(db, user.tenant_id)
+    return [
+        {
+            'id': entry.id, 'label': entry.label,
+            'provider': entry.litellm_model.split('/', 1)[0],
+            'context_window': entry.context_window,
+            'reasoning_efforts': list(entry.reasoning_efforts),
+            'default_reasoning_effort': entry.default_reasoning_effort,
+        }
+        for entry in models_for_profile(
+            runtime.sovereignty_profile, only_available=True,
+            include_sovereign=runtime.include_sovereign_models,
+        )
+    ]
 
 
 @router.get('/repositories')
@@ -68,7 +90,11 @@ async def repositories(user: CurrentUser, db: DbSession):
                 except HTTPException:
                     continue
         result.extend(service.describe_repository(row, agent) for row in personal)
-    return result
+    active = (await db.scalars(select(CodingWorkspace).where(CodingWorkspace.user_id == user.id,
+              CodingWorkspace.tenant_id == user.tenant_id, CodingWorkspace.execution_kind == 'local',
+              CodingWorkspace.status.in_(['ready', 'provisioning', 'publishing', 'transferring'])))).all()
+    owners = {str(row.personal_repository_id): str(row.conversation_id) for row in active}
+    return [{**row, 'active_conversation_id': owners.get(str(row['id']))} for row in result]
 
 
 @router.put('/conversations/{conversation_id}/workspace')
@@ -78,7 +104,7 @@ async def start(conversation_id: uuid.UUID, body: StartWorkspace, user: CurrentU
 
 @router.get('/conversations/{conversation_id}/workspace')
 async def workspace(conversation_id: uuid.UUID, user: CurrentUser, db: DbSession):
-    row, _ = await service.workspace_access(db, user, conversation_id, statuses=('provisioning', 'ready', 'publishing', 'failed', 'closed'))
+    row, _ = await service.workspace_access(db, user, conversation_id, statuses=('provisioning', 'ready', 'publishing', 'failed', 'closed', 'transferring'))
     operations = list(await db.scalars(select(CodingOperation).where(CodingOperation.workspace_id == row.id, CodingOperation.tenant_id == user.tenant_id).order_by(CodingOperation.created_at.desc()).limit(30)))
     return {**service.describe(row), **await service.local_git_state(db, row), 'operations': [{'id': str(op.id), 'operation': op.operation, 'detail': op.detail, 'status': op.status, 'result': op.result, 'created_at': op.created_at} for op in operations]}
 
@@ -87,6 +113,34 @@ async def workspace(conversation_id: uuid.UUID, user: CurrentUser, db: DbSession
 async def review(conversation_id: uuid.UUID, user: CurrentUser, db: DbSession):
     row, _ = await service.workspace_access(db, user, conversation_id)
     return await service.operate(user.id, user.tenant_id, conversation_id, row.agent_slug, {'operation': 'review'})
+
+
+@router.get('/conversations/{conversation_id}/usage')
+async def usage(conversation_id: uuid.UUID, user: CurrentUser, db: DbSession):
+    await service.owned_conversation(db, user, conversation_id)
+    from app.domains.usage.services.conversation_usage import conversation_usage
+    return await conversation_usage(db, user.tenant_id, conversation_id, staff=bool(user.is_platform_staff))
+
+
+class HandoffWorkspace(BaseModel):
+    expected_workspace_id: uuid.UUID
+    expected_generation: int = Field(ge=1)
+
+
+@router.post('/conversations/{conversation_id}/workspace/handoff')
+async def handoff_workspace(conversation_id: uuid.UUID, body: HandoffWorkspace, user: CurrentUser, db: DbSession):
+    from app.domains.coding.ownership import handoff
+    return await handoff(db, user, conversation_id, body.expected_workspace_id, body.expected_generation)
+
+
+@router.get('/local-repositories/{repository_id}/worktree-source')
+async def worktree_source(repository_id: uuid.UUID, user: CurrentUser, db: DbSession):
+    row = await db.scalar(select(PersonalCodingRepository).where(PersonalCodingRepository.id == repository_id,
+                          PersonalCodingRepository.tenant_id == user.tenant_id, PersonalCodingRepository.user_id == user.id,
+                          PersonalCodingRepository.enabled.is_(True)))
+    if row is None or row.config.get('provider') != 'local':
+        raise HTTPException(404, 'Local repository not found')
+    return {'grant_id': row.config['grant_id']}
 
 
 @router.get('/conversations/{conversation_id}/jobs')

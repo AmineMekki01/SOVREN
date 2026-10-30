@@ -181,7 +181,19 @@
     "contentHint": "Instructions en Markdown que l'agent lit lorsqu'il active cette compétence.",
     "cancel": "Annuler",
     "saving": "Enregistrement…",
-    "saveSkill": "Enregistrer la compétence"
+    "saveSkill": "Enregistrer la compétence",
+    "bundle": {
+      "import": "Importer un ensemble de compétences",
+      "hint": "Importez SKILL.md ou un ZIP contenant SKILL.md à la racine et ses fichiers texte. Vérifiez avant publication. Les ressources sont lues à la demande ; aucun script ne démarre automatiquement.",
+      "file": "Fichier SKILL.md ou ZIP",
+      "limit": "Le fichier doit faire au plus 512 Ko.",
+      "source": "Source ou provenance",
+      "publish": "Publier cette révision",
+      "history": "Historique et ressources",
+      "rollback": "Restaurer v{{revision}} dans une nouvelle révision",
+      "newRevision": "Importer une nouvelle révision",
+      "pinned": "Révision affectée"
+    }
   },
   "llmModels": {
     "deprecated": "Déprécié : agents existants uniquement",
@@ -751,5 +763,29 @@
     "repository": "Dépôt espace/nom",
     "default_branch": "Branche de départ",
     "enabled": "Connexion activée"
+  },
+  "extensions": {
+    "title": "Extensions des agents",
+    "staffHint": "Approuvez des versions précises regroupant des outils et des règles. Elles utilisent les outils enregistrés et les connexions MCP du client. Toute modification exige une nouvelle version.",
+    "tenantHint": "Affectez une version approuvée et ses outils parmi vos connexions actives. Pour un agent publié, publiez ensuite le brouillon pour activer les changements.",
+    "loading": "Chargement des extensions…",
+    "manifest": "Manifeste déclaratif",
+    "approve": "Approuver cette version",
+    "agent": "Agent",
+    "version": "Version approuvée",
+    "choose": "Choisir une extension",
+    "tools": "Outils autorisés",
+    "readOnly": "Lecture seule",
+    "canWrite": "Peut modifier des données",
+    "denied": "Gestionnaires interdits",
+    "review": "Affecter {{version}} à {{agent}} avec : {{tools}}.",
+    "draft": "Le brouillon de l’agent sera modifié. Publiez-le pour activer ces changements.",
+    "immediate": "La configuration de l’agent non publié sera modifiée.",
+    "install": "Confirmer l’affectation",
+    "cancel": "Annuler",
+    "reviewAction": "Vérifier l’affectation",
+    "remove": "Retirer l’affectation",
+    "revoke": "Révoquer cette version",
+    "enable": "Activer cette version"
   }
 }

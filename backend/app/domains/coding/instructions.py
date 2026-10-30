@@ -41,28 +41,6 @@ def valid_instructions(value, scope):
     return value.get('digest') == expected
 
 
-def instruction_model_history(messages):
-    """Inject current rules once in the prompt; retain source hashes in history.
-
-    Stored evidence remains intact. Older directory rules are not automatically
-    active; revisiting another scope requires its current envelope again.
-    """
-    result = []
-    for message in messages:
-        if getattr(message, 'type', None) == 'tool' and (getattr(message, 'additional_kwargs', {}) or {}).get('coding_dispatched'):
-            try:
-                data = json.loads(message.content)
-                instructions = data.get('repository_instructions')
-                if isinstance(instructions, dict):
-                    data['repository_instructions'] = {**instructions, 'files': [
-                        {key: value for key, value in file.items() if key != 'content'} for file in instructions.get('files', [])]}
-                    message = message.model_copy(update={'content': json.dumps(data, ensure_ascii=False)})
-            except (ValueError, TypeError, AttributeError):
-                pass
-        result.append(message)
-    return result
-
-
 def instruction_scope(args):
     if args.get('operation') in {'command', 'tooling', 'command_start', 'command_status', 'command_cancel', 'server_start', 'server_status', 'server_stop'} or str(args.get('operation', '')).startswith('browser_'):
         return command_cwd(args.get('cwd', '.'), args.get('path', ''))
@@ -70,32 +48,3 @@ def instruction_scope(args):
     if args.get('operation') in {'read', 'create', 'write', 'patch', 'delete'}:
         return str(PurePosixPath(path).parent)
     return path
-
-
-def instruction_history(messages):
-    """Only the current injected envelope can acknowledge instructions."""
-    value = latest_instructions(messages)
-    if value and value.get('complete') is True:
-        return {value['scope']: value['digest']}
-    return {}
-
-
-def latest_instructions(messages):
-    result = None
-    for message in messages:
-        if getattr(message, 'type', None) == 'human':
-            result = None
-        if getattr(message, 'type', None) != 'tool':
-            continue
-        # Only host-authorized coding results can acknowledge repository rules.
-        if not (getattr(message, 'additional_kwargs', {}) or {}).get('coding_dispatched'):
-            continue
-        try:
-            value = json.loads(message.content).get('repository_instructions', {})
-            if value.get('version') == 1 and type(value.get('complete')) is bool:
-                scope, digest = value.get('scope'), value.get('digest')
-                if isinstance(scope, str) and isinstance(digest, str) and len(digest) == 64:
-                    result = value
-        except (ValueError, TypeError, AttributeError):
-            continue
-    return result

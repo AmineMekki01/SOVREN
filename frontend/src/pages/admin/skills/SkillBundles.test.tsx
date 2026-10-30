@@ -1,0 +1,31 @@
+import {render,screen,waitFor} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import {beforeEach,expect,it,vi} from 'vitest';
+import {SkillBundleImport,SkillRevisionPicker} from './SkillBundles';
+import {skillsApi,type Skill} from './api';
+vi.mock('./api',()=>({skillsApi:{previewSkillArchive:vi.fn(),previewSkillBundle:vi.fn(),importSkillBundle:vi.fn(),replaceSkillBundle:vi.fn(),pinSkillRevision:vi.fn()}}));
+beforeEach(()=>vi.clearAllMocks());
+it('previews imported resources and publishes only after the administrator reviews them',async()=>{
+ const user=userEvent.setup(),onSaved=vi.fn().mockResolvedValue(undefined),onClose=vi.fn();
+ const preview={name:'repo-checks',description:'Check a real repository',content:'Use the existing test runner.',resources:{'references/test.md':'Resource body'},source:'skill.zip',digest:'a'.repeat(64),files:{'SKILL.md':'body','references/test.md':'Resource body'}};
+ vi.mocked(skillsApi.previewSkillArchive).mockResolvedValue(preview);
+ vi.mocked(skillsApi.importSkillBundle).mockResolvedValue({} as Skill);
+ render(<SkillBundleImport onSaved={onSaved} onClose={onClose}/>);
+ await user.upload(screen.getByLabelText('skills.bundle.file'),new File(['fixture'],'skill.zip',{type:'application/zip'}));
+ expect(await screen.findByText('Use the existing test runner.')).toBeInTheDocument();
+ expect(screen.getByText('references/test.md')).toBeInTheDocument();
+ expect(skillsApi.importSkillBundle).not.toHaveBeenCalled();
+ await user.click(screen.getByRole('button',{name:'skills.bundle.publish'}));
+ await waitFor(()=>expect(onSaved).toHaveBeenCalledOnce());
+ expect(skillsApi.importSkillBundle).toHaveBeenCalledWith({files:preview.files,source:'skill.zip',expected_revision:undefined});
+ expect(onClose).toHaveBeenCalledOnce();
+});
+it('pins an explicit revision and keeps a rejected selection from appearing active',async()=>{
+ const skill:Skill={id:'skill',name:'Checks',description:'Description',content:'body',scope:'shared',agent_slug:null,is_enabled:true,created_by:null,created_at:'',updated_at:'',revision:3,assigned_revision:1};
+ vi.mocked(skillsApi.pinSkillRevision).mockRejectedValue(new Error('The assignment changed.'));
+ render(<SkillRevisionPicker slug="coder" skill={skill}/>);
+ await userEvent.selectOptions(screen.getByLabelText('skills.bundle.pinned'),'2');
+ expect(await screen.findByRole('alert')).toHaveTextContent('The assignment changed.');
+ expect(screen.getByRole('combobox')).toHaveValue('1');
+ expect(skillsApi.pinSkillRevision).toHaveBeenCalledWith('coder','skill',2);
+});

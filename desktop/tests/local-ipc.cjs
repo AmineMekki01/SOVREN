@@ -114,7 +114,14 @@ test("compiled startup registers all local IPC handlers before opening a window"
   const info = await handlers.get("local-coding-info")(event);
   assert.match(info.device_id, /^[a-f\d-]{36}$/);
   assert.deepEqual(Object.keys(info), ["device_id"]);
+  const capabilities=await handlers.get("local-coding-info")(event, {token: "test-auth-token"});
+  assert.equal(capabilities.worktree_support,true);assert.equal(capabilities.handoff_support,true);
+  const authCalls = () => requests.filter(row => row.url.endsWith('/auth/me')).length;
+  const reconcileCalls = () => requests.filter(row => row.url.endsWith('/sessions/reconcile')).length;
+  const authBefore = authCalls(), reconcileBefore = reconcileCalls();
   await handlers.get("local-coding-info")(event, {token: "test-auth-token"});
+  assert.equal(authCalls(), authBefore, "repeated status polling must reuse the verified session");
+  assert.equal(reconcileCalls(), reconcileBefore, "reconciliation must be throttled");
   assert.deepEqual((JSON.parse(await fs.readFile(stateFile, "utf8"))).workspaces, {});
   assert.equal(JSON.parse(await fs.readFile(stateFile, "utf8")).command_rules[0].directory, checkout);
   assert.equal(await fs.readFile(path.join(checkout, "user-change.txt"), "utf8"), "keep my uncommitted changes");
@@ -254,6 +261,11 @@ test("compiled startup registers all local IPC handlers before opening a window"
   assert.equal(requests.at(-1).body.result.git_status, 'none');
   assert.equal(await fs.readFile(path.join(plain, 'notes.txt'), 'utf8'), 'keep ordinary files');
   await assert.rejects(fs.access(path.join(plain, '.git')));
+  job = {...job, request: {operation: 'handoff_check'}};
+  await handlers.get('local-coding-process')(event, {token: 'test-auth-token', operation_id: '00000000-0000-4000-8000-000000000026'});
+  assert.equal(requests.at(-1).body.result.status, 'idle');
+  assert.ok(JSON.parse(await fs.readFile(stateFile, 'utf8')).workspaces[plainWorkspace]);
+  assert.equal(await fs.readFile(path.join(plain, 'notes.txt'), 'utf8'), 'keep ordinary files');
   job = {...job, request: {operation: 'repository_v1', action: 'search', instruction_digest: '', path: 'notes.txt', query: 'keep'}};
   await handlers.get('local-coding-process')(event, {token: 'test-auth-token', operation_id: '00000000-0000-4000-8000-000000000023'});
   assert.equal(requests.at(-1).body.result.error_code, 'invalid_scope', JSON.stringify(requests.at(-1).body.result));

@@ -52,14 +52,18 @@ describe("staff model catalogue", () => {
     await user.type(dialog.getByLabelText("catalogue.fields.max_output_tokens"), "128000");
     await user.type(dialog.getByLabelText("catalogue.fields.cost_per_1k_in"), "2");
     await user.type(dialog.getByLabelText("catalogue.fields.cost_per_1k_out"), "10");
+    await user.type(dialog.getByLabelText("catalogue.fields.cost_per_1k_cache_read"), "0.2");
+    await user.type(dialog.getByLabelText("catalogue.fields.cost_per_1k_cache_write"), "2.5");
     await user.click(dialog.getByLabelText("catalogue.fields.supports_tools"));
     await user.click(dialog.getByLabelText("catalogue.fields.use_responses_api"));
+    await user.click(dialog.getByLabelText("catalogue.fields.supports_reasoning_effort"));
     await user.selectOptions(dialog.getByLabelText("catalogue.reasoningDefault"), "low");
     await user.selectOptions(dialog.getByLabelText("catalogue.status"), "active");
     await user.click(dialog.getByRole("button", {name: "catalogue.save"}));
     await waitFor(() => expect(catalogueApi.save).toHaveBeenCalledWith(expect.objectContaining({
       id: "future-chat", provider_model_id: "future-chat", status: "active", expected_revision: 1,
       context_window: 1050000, max_output_tokens: 128000, cost_per_1k_in: 0.002, cost_per_1k_out: 0.01,
+      cost_per_1k_cache_read: 0.0002, cost_per_1k_cache_write: 0.0025,
       use_responses_api: true, supports_tools: true, default_reasoning_effort: "low",
     }), true));
     await waitFor(() => expect(changed).toHaveBeenCalledOnce());

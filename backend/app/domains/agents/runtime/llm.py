@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from collections.abc import AsyncIterator
+from contextvars import ContextVar
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -16,8 +17,10 @@ from app.core.config import settings
 from app.core.errors import AppError, ErrorCode
 from app.core.public_https import PublicHTTPSAsyncTransport
 from app.domains.agents.runtime.catalogue import FRONTIER, cheapest_model_id, get_entry, is_model_allowed
+from app.domains.agents.runtime.prompt_cache import cache_request
 
 logger = logging.getLogger(__name__)
+_stream_native_usage = ContextVar("stream_native_usage", default=None)
 
 
 class _ResponsesCompatibleChatLiteLLM(ChatLiteLLM):
@@ -29,8 +32,36 @@ class _ResponsesCompatibleChatLiteLLM(ChatLiteLLM):
     silently dropping the later calls unless they are combined here.
     """
 
+    async def acompletion_with_retry(self, run_manager=None, **kwargs):
+        response = await super().acompletion_with_retry(run_manager=run_manager, **kwargs)
+        if not kwargs.get("stream"):
+            return response
+
+        async def stream():
+            async for chunk in response:
+                usage = chunk.get("usage")
+                if usage:
+                    _stream_native_usage.set(usage.model_dump() if hasattr(usage, "model_dump") else usage)
+                yield chunk
+        return stream()
+
+    async def _astream(self, *args, **kwargs):
+        token = _stream_native_usage.set(None)
+        try:
+            async for chunk in super()._astream(*args, **kwargs):
+                if chunk.message.usage_metadata and _stream_native_usage.get():
+                    chunk.message.response_metadata["usage"] = _stream_native_usage.get()
+                yield chunk
+        finally:
+            _stream_native_usage.reset(token)
+
     def _create_chat_result(self, response):
         result = super()._create_chat_result(response)
+        usage = response.get("usage")
+        if usage:
+            raw = usage.model_dump() if hasattr(usage, "model_dump") else usage
+            for generation in result.generations:
+                generation.message.response_metadata["usage"] = raw
         generations = result.generations
         # Our catalogue OpenAI models use the Responses bridge with n=1.
         # Leave genuine multi-candidate and non-OpenAI results untouched.
@@ -285,6 +316,8 @@ class _ConcurrencyLimitedChatModel:
             if self._managed:
                 from app.domains.platform.services.catalogue_store import assert_model_runnable
                 await assert_model_runnable(self._model_id)
+                inner = getattr(self._model, "bound", self._model)
+                messages, kwargs = cache_request(get_entry(self._model_id), messages, kwargs, getattr(inner, "model_kwargs", {}))
             if self._structured:
                 model, kwargs = self._structured_model(kwargs)
                 return await model.ainvoke(messages, **kwargs)
@@ -292,10 +325,10 @@ class _ConcurrencyLimitedChatModel:
 
     def _structured_model(self, kwargs: dict) -> tuple[Any, dict]:
         # include_raw builds a RunnableParallel which drops invocation kwargs.
-        # Put output caps on a private model copy before constructing that chain.
+        # Bind output caps and provider cache options before constructing it.
         # Keep config/callback arguments on the invocation itself.
         kwargs = dict(kwargs)
-        limits = {key: kwargs.pop(key) for key in ("max_tokens", "max_completion_tokens") if key in kwargs}
+        limits = {key: kwargs.pop(key) for key in ("max_tokens", "max_completion_tokens", "extra_body") if key in kwargs}
         model = self._model
         if limits:
             model = model.model_copy(update={"model_kwargs": {**model.model_kwargs, **limits}})
@@ -327,6 +360,8 @@ class _ConcurrencyLimitedChatModel:
             if self._managed:
                 from app.domains.platform.services.catalogue_store import assert_model_runnable
                 await assert_model_runnable(self._model_id)
+                inner = getattr(self._model, "bound", self._model)
+                messages, kwargs = cache_request(get_entry(self._model_id), messages, kwargs, getattr(inner, "model_kwargs", {}))
             if self._structured:
                 model, kwargs = self._structured_model(kwargs)
             else:
@@ -395,6 +430,8 @@ def get_chat_model(
         )
     if entry.status not in {"active", "deprecated"}:
         raise ValueError(f"Model '{model}' is {entry.status}; ask Sovren staff to select an active model.")
+    from app.domains.agents.runtime.usage_compat import install_responses_usage_compatibility
+    install_responses_usage_compatibility()
     _register_catalogue_model(entry)
 
     is_openai = entry.litellm_model.startswith("openai/")

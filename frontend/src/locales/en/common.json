@@ -100,7 +100,8 @@
     "panelSubtitle": "Management Console",
     "sovrenConsole": "Sovren Console",
     "backToChat": "Back to Chat",
-    "language": "Language"
+    "language": "Language",
+    "extensions": "Extensions"
   },
   "platformNav": {
     "rootLabel": "Console",
@@ -119,7 +120,8 @@
     "myWorkspaceAdmin": "Admin Panel",
     "chat": "Back to Chat",
     "soon": "soon",
-    "notBuiltYet": "Not built yet"
+    "notBuiltYet": "Not built yet",
+    "extensions": "Extensions"
   },
   "chat": {
     "sidebar": {
@@ -577,34 +579,11 @@
         "cancelled": "Cancelled"
       }
     },
-    "plan": {
-      "dependsOn": "Depends on",
-      "blocker": "Waiting for",
-      "blockerType": {
-        "manual_verification": "User visual or device check",
-        "approval": "Command approval",
-        "environment": "Workspace connection or access",
-        "user_input": "Necessary user input"
-      },
-      "title": "Plan and tasks",
-      "progress": "{{completed}} of {{total}} completed",
-      "requirement": "User requirement",
-      "acceptance": "Acceptance criteria",
-      "targets": "Implementation files",
-      "evidence": "Recorded action and check IDs",
-      "noEvidence": "No evidence recorded yet",
-      "note": "Progress note",
-      "status": {
-        "pending": "Pending",
-        "in_progress": "In progress",
-        "completed": "Completed",
-        "blocked": "Blocked",
-        "needs_verification": "Needs verification",
-        "paused": "Paused"
-      }
-    },
     "workspace": "Coding workspace",
     "repository": "Repository",
+    "model": "Model",
+    "modelDefault": "Default model",
+    "reasoningLevel": "Reasoning",
     "noRepositories": "Use Add repository to connect a local folder in Sovren desktop, or a GitHub/GitLab repository. Organization connections can also appear here.",
     "review": "Review changes and checks",
     "start": "Start coding session",
@@ -747,6 +726,28 @@
       "once": "Approved once by you",
       "saved_rule": "Approved using your saved command permission",
       "denied": "Command was not approved"
+    },
+    "usage": {
+      "title": "Session cost and prompt cache",
+      "loading": "Loading session usage…",
+      "unknown": "Not reported",
+      "overview": "{{calls}} model calls · {{share}} cached input · {{credits}} credits",
+      "coverage": "{{reported}} calls report cache reads; {{unknown}} do not.",
+      "unpriced_one": "{{count}} call has incomplete pricing. Totals exclude unpriced costs.",
+      "unpriced_other": "{{count}} calls have incomplete pricing. Totals exclude unpriced costs.",
+      "hint": "Costs are estimates using saved rates. Cache share covers reported input only and is not total bill savings. Reasoning is included in output tokens.",
+      "tokens": "Input {{input}} · Output {{output}} · Cache reads {{read}} · Cache writes {{write}} · Reasoning {{reasoning}}",
+      "providerCost": "Estimated provider cost: USD {{cost}}",
+      "recent": "Recent model calls",
+      "costStatus": "Pricing"
+    },
+    "ownership": {
+      "continue": "Continue in a new chat",
+      "openOwner": "Open active session",
+      "openContinued": "Open continued session",
+      "hint": "Move this workspace to a new private conversation with the same agent. Files and the original comparison baseline are retained. Finish or stop pending operations and managed jobs first. The old chat loses workspace access; tests are not rerun.",
+      "confirm": "Move workspace and continue",
+      "worktree": "Create isolated worktree"
     }
   }
 }

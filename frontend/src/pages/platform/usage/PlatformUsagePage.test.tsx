@@ -46,6 +46,17 @@ function makeTimeseries(): PlatformUsageTimeseriesPoint[] {
 }
 
 describe("PlatformUsagePage", () => {
+  it("shows cache reuse with coverage, without calling unknown historical data a miss", async () => {
+    vi.mocked(api.getPlatformUsageSummary).mockResolvedValue(makeSummary({cache_usage: {
+      reported_calls: 2, unreported_calls: 3, reported_input_tokens: 10000,
+      cache_read_tokens: 9000, cache_write_tokens: 500, reasoning_tokens: 100, hit_rate_pct: 90,
+    }}));
+    vi.mocked(api.getPlatformUsageTimeseries).mockResolvedValue([]);
+    render(<PlatformUsagePage />);
+    expect(await screen.findByText("90%")).toBeInTheDocument();
+    expect(screen.getByRole("region", {name: "usage.cacheTitle"})).toHaveTextContent("usage.cacheCoverage");
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
   });

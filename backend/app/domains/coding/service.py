@@ -34,7 +34,16 @@ async def executor(method, path, payload=None):
 async def agent_access(db, user, slug):
     from app.domains.agents.services.visibility import agent_visible
     row = await db.scalar(select(AgentSettings).where(AgentSettings.tenant_id == user.tenant_id, AgentSettings.slug == slug).execution_options(populate_existing=True))
-    if not row or not agent_visible(row, user) or not row.is_published or row.agent_type != 'coding' or 'coding_workspace' not in (row.tools or []):
+    tools = row.tools or [] if row else []
+    if row and row.extensions:
+        from app.models import AgentExtension
+        from app.domains.agents.services.extensions import effective_extensions
+        catalogue = {item.slug + '@' + item.version: {'enabled': item.enabled, 'digest': item.digest, 'manifest': item.manifest}
+                     for item in (await db.scalars(select(AgentExtension))).all()}
+        definitions = {item.slug: {'handler_key': item.handler_key} for item in (await db.scalars(select(ToolDefinition).where(
+            ToolDefinition.tenant_id == user.tenant_id, ToolDefinition.is_enabled.is_(True)))).all()}
+        tools, _ = effective_extensions(row.extensions, catalogue, definitions, tools)
+    if not row or not agent_visible(row, user) or not row.is_published or row.agent_type != 'coding' or 'coding_workspace' not in tools:
         raise HTTPException(403, 'A published Coding Agent with workspace tools is required.')
     tool = await db.scalar(select(ToolDefinition).where(ToolDefinition.tenant_id == user.tenant_id, ToolDefinition.slug == 'coding_workspace').execution_options(populate_existing=True))
     if tool is not None and (not tool.is_enabled or tool.handler_key != 'coding_workspace'):
@@ -128,9 +137,10 @@ async def owned_conversation(db, user, conversation_id):
     return row
 
 
-async def workspace_access(db, user, conversation_id, agent_slug=None, *, statuses=('ready',)):
+async def workspace_access(db, user, conversation_id, agent_slug=None, *, statuses=('ready',), lock=False):
     await owned_conversation(db, user, conversation_id)
-    workspace = await db.scalar(select(CodingWorkspace).where(CodingWorkspace.conversation_id == conversation_id, CodingWorkspace.tenant_id == user.tenant_id, CodingWorkspace.user_id == user.id).execution_options(populate_existing=True))
+    query = select(CodingWorkspace).where(CodingWorkspace.conversation_id == conversation_id, CodingWorkspace.tenant_id == user.tenant_id, CodingWorkspace.user_id == user.id).execution_options(populate_existing=True)
+    workspace = await db.scalar(query.with_for_update() if lock else query)
     if not workspace:
         raise HTTPException(404, 'Start a coding workspace for this conversation first.')
     if agent_slug is not None and agent_slug != workspace.agent_slug:
@@ -150,6 +160,7 @@ def describe(workspace):
         'repository': workspace.repository, 'base_branch': workspace.base_branch, 'base_commit': workspace.base_commit,
         'working_branch': workspace.working_branch, 'status': workspace.status, 'review_url': workspace.review_url,
         'execution_kind': workspace.execution_kind,
+        'ownership_generation': workspace.ownership_generation,
         'connector_id': workspace.connector_id, 'personal_repository_id': workspace.personal_repository_id,
     }.items()}
 
@@ -173,6 +184,13 @@ async def create_workspace(db, user, conversation_id, agent_slug, connector_id=N
         await db.delete(existing)
         await db.flush()
     local = connector.config.get('provider') == 'local'
+    if local:
+        await db.scalar(select(PersonalCodingRepository).where(PersonalCodingRepository.id == personal_repository_id).with_for_update())
+        owner = await db.scalar(select(CodingWorkspace).where(CodingWorkspace.personal_repository_id == personal_repository_id,
+                               CodingWorkspace.execution_kind == 'local', CodingWorkspace.status.in_(['ready', 'provisioning', 'publishing', 'transferring'])))
+        if owner:
+            raise HTTPException(409, {'code': 'checkout_owned', 'conversation_id': str(owner.conversation_id),
+                                      'detail': 'This checkout has an active session. Open it and use Continue in a new chat, or create an isolated worktree.'})
     config = connector.config if local else normalize_git_config(connector.config)
     if local:
         sha, archive = config['commit'], None
@@ -218,7 +236,7 @@ async def operate(user_id, tenant_id, conversation_id, agent_slug, body):
         user = await db.scalar(select(User).where(User.id == user_id, User.tenant_id == tenant_id, User.is_active.is_(True)))
         if user is None:
             raise HTTPException(403, 'The user is no longer active.')
-        workspace, repo = await workspace_access(db, user, conversation_id, agent_slug)
+        workspace, repo = await workspace_access(db, user, conversation_id, agent_slug, lock=True)
         if str(body.get('operation', '')).startswith('browser_') or body.get('operation') == 'server_start':
             if repo.config.get('provider') != 'local':
                 return {'error': 'Browser testing and local development servers require Sovren desktop and an enabled local workspace.', 'error_code': 'local_runtime_required', 'executed': False}
@@ -246,10 +264,56 @@ async def operate(user_id, tenant_id, conversation_id, agent_slug, body):
             await record_unpriced_operation(operation='coding_' + body['operation'], provider='coding_runner', model='coding-runner', resource_unit='execution')
             operation.result = result
             operation.status = 'failed' if result.get('error') or result.get('exit_code', 0) != 0 else 'completed'
-            return result
+            return {**result, 'operation_record_id': str(operation.id)}
         except BaseException as exc:
             operation.status = 'interrupted' if isinstance(exc, asyncio.CancelledError) else 'failed'
             operation.result = {'error': 'Operation did not return a verified result. Inspect the workspace before retrying a command.'}
             raise
         finally:
             await db.commit()
+
+
+async def read_output(user_id, tenant_id, conversation_id, agent_slug, operation_id, start_line, line_count):
+    """Retrieve saved output only; never create new execution/check evidence."""
+    async with tenant_scoped_session() as db:
+        user = await db.scalar(select(User).where(User.id == user_id, User.tenant_id == tenant_id, User.is_active.is_(True)))
+        if user is None:
+            raise HTTPException(403, 'User unavailable.')
+        workspace, _ = await workspace_access(db, user, conversation_id, agent_slug)
+        operation = await db.scalar(select(CodingOperation).where(
+            CodingOperation.id == operation_id, CodingOperation.workspace_id == workspace.id, CodingOperation.tenant_id == tenant_id,
+        ))
+        if operation is None:
+            raise HTTPException(404, 'Saved output not found for this workspace.')
+        if not 1 <= start_line or not 1 <= line_count <= 200:
+            raise ValueError('Use start_line >= 1 and line_count between 1 and 200.')
+        lines = str((operation.result or {}).get('stdout', '')).splitlines()
+        text = '\n'.join(lines[start_line - 1:start_line - 1 + line_count])
+        return {'historical_output': True, 'operation_record_id': str(operation.id), 'created_at': operation.created_at.isoformat(),
+                'start_line': start_line, 'total_lines': len(lines), 'content': text[:16000],
+                'truncated': len(text) > 16000 or bool((operation.result or {}).get('output_truncated')),
+                'note': 'Saved output from an earlier operation. No command or current-code verification was executed.'}
+
+
+async def operation_status(user_id, tenant_id, conversation_id, agent_slug, operation_id):
+    """Owner-visible operation state for reconciling an interrupted relay."""
+    async with tenant_scoped_session() as db:
+        user = await db.scalar(select(User).where(User.id == user_id, User.tenant_id == tenant_id, User.is_active.is_(True)))
+        if user is None:
+            raise HTTPException(403, 'User unavailable.')
+        workspace, _ = await workspace_access(db, user, conversation_id, agent_slug)
+        operation = await db.scalar(select(CodingOperation).where(
+            CodingOperation.id == operation_id,
+            CodingOperation.workspace_id == workspace.id,
+            CodingOperation.tenant_id == tenant_id,
+        ))
+        if operation is None:
+            raise HTTPException(404, 'Operation not found for this workspace.')
+        return {
+            'operation_record_id': str(operation.id),
+            'operation': operation.operation,
+            'status': operation.status,
+            'result': operation.result or {},
+            'executed': operation.status not in {'pending'},
+            'historical': True,
+        }

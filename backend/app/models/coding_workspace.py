@@ -2,7 +2,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, JSON, String, Text, UniqueConstraint, func
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, JSON, String, Text, UniqueConstraint, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -25,6 +25,9 @@ class CodingWorkspace(Base):
     __tablename__ = 'coding_workspaces'
     __table_args__ = (
         UniqueConstraint('conversation_id', name='uq_coding_workspace_conversation'),
+        Index('uq_local_checkout_writer', 'personal_repository_id', unique=True,
+              postgresql_where=text("execution_kind = 'local' AND status IN ('ready','provisioning','publishing','transferring')"),
+              sqlite_where=text("execution_kind = 'local' AND status IN ('ready','provisioning','publishing','transferring')")),
         CheckConstraint('(connector_id IS NOT NULL) <> (personal_repository_id IS NOT NULL)', name='ck_coding_workspace_repository_scope'),
     )
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -40,6 +43,7 @@ class CodingWorkspace(Base):
     working_branch: Mapped[str] = mapped_column(String(200))
     binding_hash: Mapped[str] = mapped_column(String(64))
     execution_kind: Mapped[str] = mapped_column(String(20), default='server', server_default='server')
+    ownership_generation: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default='1')
     status: Mapped[str] = mapped_column(String(30), default='provisioning')
     publication_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     publication_revision: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -75,3 +79,40 @@ class CodingProjectRepository(Base):
     connector_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey('connectors.id', ondelete='CASCADE'), nullable=True)
     personal_repository_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey('personal_coding_repositories.id', ondelete='CASCADE'), nullable=True)
     agent_slug: Mapped[str] = mapped_column(String(100))
+
+
+class CodingRuntimeSession(Base):
+    """Durable state for the standalone coding loop (one per conversation)."""
+    __tablename__ = 'coding_runtime_sessions'
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('tenants.id', ondelete='CASCADE'), index=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('users.id', ondelete='CASCADE'), index=True)
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey('conversations.id', ondelete='CASCADE'), unique=True, index=True)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey('coding_workspaces.id', ondelete='CASCADE'), index=True)
+    agent_slug: Mapped[str] = mapped_column(String(100))
+    model_id: Mapped[str] = mapped_column(String(100))
+    reasoning_level: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    workflow: Mapped[str] = mapped_column(String(20), default='auto', server_default='auto')
+    status: Mapped[str] = mapped_column(String(30), default='active', server_default='active')
+    state: Mapped[dict] = mapped_column(JSON, default=dict, server_default='{}')
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class CodingRuntimeEvent(Base):
+    """Append-only runtime event log for resume, audit and UI replay."""
+    __tablename__ = 'coding_runtime_events'
+    __table_args__ = (UniqueConstraint('session_id', 'seq', name='uq_coding_runtime_event_seq'),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('tenants.id', ondelete='CASCADE'), index=True)
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey('coding_runtime_sessions.id', ondelete='CASCADE'), index=True)
+    seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    kind: Mapped[str] = mapped_column(String(80))
+    payload: Mapped[dict] = mapped_column(JSON, default=dict, server_default='{}')
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

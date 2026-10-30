@@ -38,6 +38,11 @@ export interface PlatformUsageSummary {
   unpriced_records: number;
   by_tenant: PlatformUsageByTenant[];
   by_provider: PlatformUsageByProvider[];
+  cache_usage?: {
+    reported_calls: number; unreported_calls: number; reported_input_tokens: number;
+    cache_read_tokens: number; cache_write_tokens: number; reasoning_tokens: number;
+    hit_rate_pct: number | null;
+  };
 }
 
 export interface PlatformUsageTimeseriesPoint {

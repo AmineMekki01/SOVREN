@@ -15,30 +15,17 @@ def public_text(value: object, limit: int = 8000) -> str:
     return text if len(text) <= limit else text[:limit] + '\n… [truncated]'
 
 
-def coding_progress(text: str, messages) -> str:
-    """Suppress an exact repetition of the current public progress note.
-
-    Retain the model message and every tool action/result. No fuzzy matching:
-    changed paths, numbers, diagnoses and wording must remain visible.
-    """
-    candidate = public_text(text, 2000).strip()
-    if not candidate:
-        return ''
-    # A common truncated prefix does not establish identical full messages.
-    if len(text) > 2000:
-        return candidate
-    for message in reversed(messages):
-        if getattr(message, 'type', None) == 'human':
-            break
-        content = getattr(message, 'content', None)
-        if getattr(message, 'type', None) == 'ai' and content:
-            if isinstance(content, str) and len(content) <= 2000 and public_text(content, 2000).strip() == candidate:
-                return ''
-            break  # A distinct update starts a new phase; do not hide an older note reused later.
-    return candidate
-
-
-def coding_activity(call_id: str, args: dict, result: str | None = None, duration_ms: int = 0, *, executed: bool | None = None) -> dict:
+def coding_activity(
+    call_id: str,
+    args: dict,
+    result: str | None = None,
+    duration_ms: int = 0,
+    *,
+    executed: bool | None = None,
+    is_error: bool | None = None,
+    result_truncated: bool = False,
+    image_data: str | None = None,
+) -> dict:
     """Allowlist metadata. In particular, never copy write content into events."""
     operation = str(args.get('operation') or 'operation')
     payload = {
@@ -58,14 +45,26 @@ def coding_activity(call_id: str, args: dict, result: str | None = None, duratio
     try:
         data = json.loads(result)
         if not isinstance(data, dict):
-            data = {'error': result}
+            raise ValueError('activity result must be an object')
+        parsed = True
     except (ValueError, TypeError):
-        data = {'error': result}
+        data = {}
+        parsed = False
     payload['duration_ms'] = duration_ms
-    payload['status'] = 'blocked' if executed is False else 'failed' if 'error' in data or data.get('exit_code', 0) != 0 else 'completed'
+    # The runtime intentionally sends only a bounded result preview. A preview
+    # cut in the middle of JSON is not evidence that the tool failed, so the
+    # executor's explicit error flag is authoritative when the payload cannot
+    # be parsed. Parsed results still honor command exit codes and error fields.
+    failed = bool(is_error) if is_error is not None else not parsed
+    if parsed:
+        failed = failed or 'error' in data or data.get('exit_code', 0) != 0
+    payload['status'] = 'blocked' if executed is False else 'failed' if failed else 'completed'
     if executed is not None:
         payload['executed'] = executed
-    if data.get('error'):
+    if not parsed:
+        payload['output'] = public_text(result)
+        payload['truncated'] = result_truncated or result.lstrip().startswith(('{', '['))
+    elif data.get('error'):
         payload['output'] = public_text(data['error'])
     elif operation == 'command':
         payload['output'] = public_text(data.get('stdout') or '')
@@ -108,6 +107,12 @@ def coding_activity(call_id: str, args: dict, result: str | None = None, duratio
         payload['url'] = public_text(data.get('url') or args.get('url'), 2000)
         if not data.get('error'):
             payload['output'] = public_text(json.dumps({key: data[key] for key in ('title', 'snapshot', 'console', 'network', 'stdout', 'assertion', 'selector', 'expected', 'screenshot_sha256', 'screenshot_local_only', 'image_shared') if key in data}, ensure_ascii=False), 18000)
+        if (
+            isinstance(image_data, str)
+            and image_data.startswith('data:image/jpeg;base64,')
+            and len(image_data) <= 1_500_000
+        ):
+            payload['image_data'] = image_data
     if 'exit_code' in data:
         payload['exit_code'] = data['exit_code']
     if operation == 'review':
@@ -115,5 +120,10 @@ def coding_activity(call_id: str, args: dict, result: str | None = None, duratio
             {'path': public_text(f.get('path'), 1000), 'status': public_text(f.get('status'), 30)}
             for f in data.get('files', [])[:100] if isinstance(f, dict)
         ]
-    payload['truncated'] = bool(data.get('truncated') or data.get('output_truncated') or (operation == 'list' and len(data.get('files', [])) > 100))
+    payload['truncated'] = bool(
+        result_truncated
+        or data.get('truncated')
+        or data.get('output_truncated')
+        or (operation == 'list' and len(data.get('files', [])) > 100)
+    )
     return payload

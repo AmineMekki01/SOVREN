@@ -61,11 +61,6 @@ class AgentState(TypedDict):
     _answer_needs_repair: bool | None
     _analysis_completion_attempts: int | None
     _analysis_needs_completion: bool | None
-    _coding_finished: bool | None
-    _coding_needs_completion: bool | None
-    _coding_completion_attempts: int | None
-    _coding_browser_image: dict | None
-    _coding_plan: dict | None
     _mode_resolution_logged: bool | None
     _history_recall_enabled: bool | None
     _context_error: str | None

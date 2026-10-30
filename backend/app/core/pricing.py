@@ -25,7 +25,9 @@ EMBEDDING_COST_USD_PER_1K = {"qwen3-embedding-8b": 0.0001087}
 def pricing_table_version() -> str:
     """Fingerprint the request's database rate snapshot, not import-time constants."""
     return hashlib.sha256(json.dumps({
-        "models": sorted((entry.id, entry.litellm_model, entry.cost_per_1k_in, entry.cost_per_1k_out) for entry in CATALOGUE),
+        "models": sorted((entry.id, entry.litellm_model, entry.cost_per_1k_in, entry.cost_per_1k_out,
+                          entry.cost_per_1k_cache_read, entry.cost_per_1k_cache_write, entry.cache_write_rates)
+                         for entry in CATALOGUE),
         "tools": TOOL_COST_USD,
         "embedding_models": EMBEDDING_COST_USD_PER_1K,
     }, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:16]
@@ -47,6 +49,7 @@ class UsagePrice:
     cost_source: str
     estimated_cost_usd: float | None
     pricing_version: str
+    pricing_snapshot: dict | None = None
 
 
 _unpriced_usage_warned: set[str] = set()
@@ -129,8 +132,16 @@ def estimate_cost(model: str, input_tokens: int, output_tokens: int) -> float:
     return round(cost, 6)
 
 
-def usage_price(model: str, input_tokens: int, output_tokens: int) -> UsagePrice:
-    """Classify a measured model call and price it from the versioned catalogue."""
+def usage_price(
+    model: str, input_tokens: int, output_tokens: int, *,
+    cache_read_tokens: int | None = None, cache_write_tokens: int | None = None,
+    cache_write_tokens_by_ttl: dict[str, int] | None = None,
+) -> UsagePrice:
+    """Price inclusive usage once, separating cached input from ordinary input.
+
+    Missing observed cache rates stay unpriced. Unreported cache usage retains
+    a base-rate estimate. Reasoning is already included in output tokens.
+    """
     if model.startswith("local:"):
         return UsagePrice(
             provider="customer_hosted",
@@ -156,26 +167,54 @@ def usage_price(model: str, input_tokens: int, output_tokens: int) -> UsagePrice
         if entry
         else model.split("/", 1)[0] if "/" in model else "unknown"
     )
-    if entry is None or entry.cost_per_1k_in is None or entry.cost_per_1k_out is None:
+    read, write = cache_read_tokens or 0, cache_write_tokens or 0
+    writes = cache_write_tokens_by_ttl or {"default": write}
+    if (read < 0 or write < 0 or read + write > input_tokens
+            or any(type(count) is not int or count < 0 for count in writes.values())
+            or sum(writes.values()) != write):
+        raise ValueError("Cache counters do not reconcile with inclusive input.")
+    rates = dict(entry.cache_write_rates) if entry else {}
+    snapshot = {
+        "currency": "USD", "rate_unit": "per_1k_tokens",
+        "model_id": entry.id, "provider_route": entry.litellm_model,
+        "input_per_1k": entry.cost_per_1k_in, "output_per_1k": entry.cost_per_1k_out,
+        "cache_read_per_1k": entry.cost_per_1k_cache_read,
+        "cache_write_per_1k": entry.cost_per_1k_cache_write, "cache_write_rates": rates,
+    } if entry else None
+    write_rates = {
+        ttl: rates.get(ttl, entry.cost_per_1k_cache_write if entry and ttl in {"default", "5m"} else None)
+        for ttl in writes
+    }
+    missing_cache_price = bool(entry) and (
+        (read > 0 and entry.cost_per_1k_cache_read is None)
+        or any(count > 0 and write_rates[ttl] is None for ttl, count in writes.items())
+    )
+    if entry is None or entry.cost_per_1k_in is None or entry.cost_per_1k_out is None or missing_cache_price:
         if model not in _unpriced_usage_warned:
             _unpriced_usage_warned.add(model)
-            logger.error("Provider usage has no catalogue price, model=%s", model)
+            logger.error("Provider usage has incomplete catalogue prices, model=%s", model)
         return UsagePrice(
             provider=provider,
             billing_class="unpriced",
             cost_status="unpriced",
-            cost_source="missing_catalogue_price",
+            cost_source="missing_cache_price" if missing_cache_price else "missing_catalogue_price",
             estimated_cost_usd=None,
             pricing_version=pricing_table_version(),
+            pricing_snapshot=snapshot,
         )
 
+    cost = ((input_tokens - read - write) * entry.cost_per_1k_in
+            + output_tokens * entry.cost_per_1k_out
+            + read * (entry.cost_per_1k_cache_read or 0))
+    cost += sum(count * write_rates[ttl] for ttl, count in writes.items() if count)
     return UsagePrice(
         provider=provider,
         billing_class="managed",
         cost_status="priced",
-        cost_source="model_catalogue",
-        estimated_cost_usd=estimate_cost(model, input_tokens, output_tokens),
+        cost_source="model_catalogue" if cache_read_tokens is not None or cache_write_tokens is not None else "model_catalogue_base_estimate",
+        estimated_cost_usd=round(cost / 1000, 6),
         pricing_version=pricing_table_version(),
+        pricing_snapshot=snapshot,
     )
 
 

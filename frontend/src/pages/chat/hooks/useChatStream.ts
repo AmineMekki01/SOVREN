@@ -34,28 +34,10 @@ export interface StepPayload {
   total_lines?: number;
   files?: { path: string; status: string }[];
   truncated?: boolean;
-  tasks?: CodingPlanTask[];
   image_data?: string;
   job_id?: string;
   job_state?: string;
   url?: string;
-}
-
-export interface CodingPlanTask {
-  id: string;
-  title: string;
-  requirement: string;
-  acceptance: string;
-  kind: 'change' | 'inspect';
-  verification: 'command' | 'inspection' | 'manual';
-  status: 'pending' | 'in_progress' | 'completed' | 'blocked' | 'needs_verification';
-  paths: string[];
-  evidence_call_ids: string[];
-  verification_call_ids: string[];
-  note: string;
-  depends_on?: string[];
-  blocker?: '' | 'manual_verification' | 'approval' | 'environment' | 'user_input';
-  blocker_call_ids?: string[];
 }
 
 export interface StreamCallbacks {
@@ -199,11 +181,17 @@ export function useChatStream() {
       mode: string,
       callbacks: StreamCallbacks,
       attachmentIds: string[] = [],
-      draft: boolean = false
+      draft: boolean = false,
+      model?: string,
+      reasoningLevel?: string
     ) =>
       runStream(
         `/chat/${conversationId}/stream`,
-        { content, agent, force_agent: forceAgent, mode, attachment_ids: attachmentIds, draft },
+        {
+          content, agent, force_agent: forceAgent, mode, attachment_ids: attachmentIds, draft,
+          ...(model ? {model} : {}),
+          ...(reasoningLevel ? {reasoning_level: reasoningLevel} : {}),
+        },
         callbacks,
       ),
     [runStream]

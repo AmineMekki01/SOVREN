@@ -41,6 +41,13 @@ describe('local browser and command-job controls',()=>{
   expect(getFreshToken).toHaveBeenCalledWith(420);
   await expectAccessible(container);
  });
+ it('reflects the active grant after reopening the panel',async()=>{
+  bridge({browser:{enabled:true,installed:true,running:true,origins:['http://127.0.0.1:8081','http://localhost:8081'],share_images:true},jobs:[]});
+  const {container}=render(<CodingRuntimePanel workspace={workspace}/>);
+  container.querySelector('details')!.open=true;
+  await waitFor(()=>expect(screen.getByRole('checkbox',{name:'coding.runtime.shareImages'})).toBeChecked());
+  expect(screen.getByLabelText('coding.runtime.origins')).toHaveValue('http://127.0.0.1:8081, http://localhost:8081');
+ });
  it('shows actual job logs and permits stopping a job while the agent is busy',async()=>{
   const runtime=bridge({...initial,jobs:[{job_id:'owned-job',job_kind:'command',state:'running',command:'npm run build',cwd:'ui',stdout:'Compiling UI…'}]});
   const user=userEvent.setup();const {container}=render(<CodingRuntimePanel workspace={workspace}/>);

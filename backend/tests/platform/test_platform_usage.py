@@ -7,6 +7,7 @@ import pytest
 
 from app.core.security import create_access_token
 from app.models.user import User, UserRole
+from app.models import TokenUsage
 
 
 @pytest.fixture
@@ -40,6 +41,25 @@ async def default_tenant_row(session_factory):
         session.add(Tenant(id=DEFAULT_TEST_TENANT, slug="default-test", name="Default Test Co"))
         await session.commit()
     return DEFAULT_TEST_TENANT
+
+
+async def test_cache_coverage_excludes_unreported_input_from_the_hit_rate(
+    client, staff_headers, session_factory, default_tenant_row,
+):
+    async with session_factory() as db:
+        for read, inputs in ((900, 1000), (0, 1000), (None, 10000)):
+            db.add(TokenUsage(
+                tenant_id=default_tenant_row, agent_slug="coding", model="fixture",
+                input_tokens=inputs, output_tokens=10, total_tokens=inputs + 10,
+                cache_read_tokens=read, cache_write_tokens=100 if read == 900 else None,
+            ))
+        await db.commit()
+    response = await client.get("/api/platform/usage/summary", headers=staff_headers)
+    assert response.status_code == 200
+    cache = response.json()["cache_usage"]
+    assert cache["reported_calls"] == 2 and cache["unreported_calls"] == 1
+    assert cache["cache_read_tokens"] == 900 and cache["cache_write_tokens"] == 100
+    assert cache["hit_rate_pct"] == 45
 
 
 @pytest.fixture

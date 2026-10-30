@@ -12,7 +12,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   isElectron: true,
   localCoding: {
     info: (args?: {token?: string}) => ipcRenderer.invoke("local-coding-info", args),
-    connect: (args: {token: string; project_id: string; agent_slug: string}) => ipcRenderer.invoke("local-coding-connect", args),
+    connect: (args: {token: string; project_id: string; agent_slug: string; worktree_from?:string}) => ipcRenderer.invoke("local-coding-connect", args),
     process: (args: {token: string; operation_id: string}) => ipcRenderer.invoke("local-coding-process", args),
     cancel: () => ipcRenderer.invoke("local-coding-cancel"),
     runtime: (args: {token:string;workspace_id:string;conversation_id:string;action:string;origins?:string[];share_images?:boolean;job_id?:string}) => ipcRenderer.invoke('local-coding-runtime', args),

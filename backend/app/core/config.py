@@ -8,8 +8,11 @@ MIN_JWT_SECRET_LENGTH = 32
 class Settings(BaseSettings):
     coding_runner_url: str = "http://coding-runner:8200"
     coding_token: str = ""
-    coding_max_rounds: int = Field(default=120, ge=1, le=1000)
     coding_max_operations: int = Field(default=240, ge=1, le=2000)
+    # Keep a coding prompt small enough for predictable time-to-first-token and
+    # cost even when the model advertises a 1M-token window. Oversized history
+    # is compacted into a checkpoint instead of sent on every tool turn.
+    coding_history_max_tokens: int = Field(default=120_000, ge=8_000, le=1_000_000)
 
     """
     Application configuration loaded from environment variables.
@@ -78,7 +81,7 @@ class Settings(BaseSettings):
     token_mix_input_ratio: float = 0.60
 
     llm_api_concurrency: int = 50
-    llm_timeout: float = 60.0
+    llm_timeout: float = 120.0
     llm_max_retries: int = 3
 
     checkpointer_pool_size: int = 6

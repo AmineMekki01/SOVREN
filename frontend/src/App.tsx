@@ -18,6 +18,7 @@ import PlatformAttachmentRetention from "@/pages/platform/attachment-retention/P
 import PlatformNotificationsPage from "@/pages/platform/PlatformNotificationsPage";
 import AdminAgents from "@/pages/admin/agents/AdminAgentsPage";
 import AdminSkills from "@/pages/admin/skills/AdminSkillsPage";
+import ExtensionsPage from '@/pages/admin/skills/ExtensionsPage';
 import AdminConnectors from "@/pages/admin/connectors/AdminConnectorsPage";
 import AdminHealth from "@/pages/admin/health/AdminHealthPage";
 import AdminSupport from "@/pages/admin/support/AdminSupportPage";
@@ -132,6 +133,7 @@ export default function App() {
         <Route path="health" element={<PlatformHealth />} />
         <Route path="issue-reports" element={<PlatformIssueReports />} />
         <Route path="llm-settings" element={<PlatformLlmSettings />} />
+        <Route path="extensions" element={<ExtensionsPage staff />} />
         <Route path="attachment-retention" element={<PlatformAttachmentRetention />} />
       </Route>
       <Route path="/admin" element={<AdminLayout />}>
@@ -143,6 +145,7 @@ export default function App() {
         <Route path="users" element={<AdminUsers />} />
         <Route path="sso" element={<AdminSso />} />
         <Route path="skills" element={<AdminSkills />} />
+        <Route path="extensions" element={<ExtensionsPage />} />
         <Route path="tools" element={<AdminTools />} />
         <Route path="workflows" element={<AdminWorkflows />} />
         <Route path="workflows/:workflowSlug" element={<AdminWorkflowEditor />} />

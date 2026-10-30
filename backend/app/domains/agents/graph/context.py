@@ -395,8 +395,12 @@ class RequestBudget:
         output = max(1, min(target, reserve, entry.max_output_tokens if entry and entry.max_output_tokens else target))
         return cls(window, output, min(4096, max(256, window // 100)))
 
-    def history_allowance(self, system: BaseMessage, tools: list, llm, profile: BudgetProfile) -> tuple[int, int]:
-        overhead = request_tokens([system], tools, llm) + self.safety
+    def history_allowance(
+        self, system: BaseMessage, tools: list, llm, profile: BudgetProfile, *,
+        extra_messages: list[BaseMessage] | tuple[BaseMessage, ...] = (),
+    ) -> tuple[int, int]:
+        """Reserve every live message and tool schema before admitting history."""
+        overhead = request_tokens([system, *extra_messages], tools, llm) + self.safety
         active = max(0, self.window - self.output - overhead)
         preferred = profile.history_budget_after(self.window, overhead, 0)
         return min(preferred, active), active

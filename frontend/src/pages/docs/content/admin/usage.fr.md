@@ -26,6 +26,14 @@ Les admins et les admins IA voient un quatrième onglet, **Paramètres du forfai
 
 Un tableau paginé des requêtes individuelles : horodatage, utilisateur, agent, modèle, nombre d'appels, et crédits. Filtrez par agent, utilisateur ou modèle avec les listes déroulantes au-dessus du tableau, utile pour retracer un pic inattendu jusqu'à une requête précise.
 
+## Cache de prompt
+
+Lorsqu'un fournisseur de modèle prend en charge le cache de prompt, la plateforme réutilise la partie stable d'une requête (instructions de l'agent, schémas d'outils et contenu antérieur de la conversation) et signale les tokens d'entrée réutilisés comme **lectures du cache**. La version réservée au personnel affiche le résumé de la période : lectures et écritures du cache, part d'entrée mise en cache, et nombre d'appels ayant fourni des données de cache.
+
+Inconnu ne signifie pas zéro. Les anciens appels et les fournisseurs qui ne signalent pas les détails du cache apparaissent comme inconnus, et non comme une absence de réutilisation. La part de cache concerne les tokens d'entrée, pas le pourcentage économisé sur la facture totale : la sortie, les écritures du cache, l'entrée non mise en cache, les nouvelles tentatives et la marge restent facturés.
+
+Pour une conversation de codage, ouvrez **Coût de la session et cache de prompt** dans le panneau de l'espace de travail pour voir les totaux par modèle et les appels récents.
+
 ## Étape suivante
 
 Pour des métriques de qualité par agent plutôt que le coût, voir **[Analytique](/docs/admin/analytics)**.

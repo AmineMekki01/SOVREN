@@ -24,6 +24,8 @@ class ChatRequest(BaseModel):
     agent: str | None = None
     force_agent: bool = False
     mode: Literal["auto", "quick", "mid", "deep"] = "auto"
+    model: str | None = Field(default=None, max_length=100)
+    reasoning_level: Literal["low", "medium", "high", "xhigh", "max"] | None = None
     attachment_ids: list[uuid.UUID] | None = Field(default=None, max_length=MAX_ATTACHMENTS_PER_MESSAGE)
     draft: bool = False
 
@@ -169,6 +171,7 @@ class AgentOut(BaseModel):
     is_router: bool = False
     is_orchestrator: bool = False
     memory_enabled: bool = False
+    model_id: str | None = None
 
 
 class AgentMemoryOut(BaseModel):

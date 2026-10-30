@@ -65,3 +65,12 @@ test('cancellation while reading source revisions cannot start a managed command
  await assert.rejects(jobs.start('workspace',files,root,{operation:'command_start',command:'echo BAD > cancelled.txt'},async()=>true,controller.signal),/Cancelled/);
  assert.equal(jobs.list('workspace').length,0);await assert.rejects(fs.access(path.join(root,'cancelled.txt')));
 });
+test('releasing a workspace waits for command termination and the final source receipt',async t=>{
+ const {root,files,jobs}=await fixture(t),review=files.review.bind(files);let calls=0;
+ files.review=async(...args)=>{if(++calls===2)await new Promise(resolve=>setTimeout(resolve,150));return review(...args);};
+ const started=await jobs.start('workspace',files,root,{operation:'command_start',command:'sleep 30'},async()=>true);
+ await jobs.close('workspace');
+ const terminal=await jobs.status('workspace',started.job_id);
+ assert.equal(terminal.state,'cancelled');assert.ok(terminal.revision_after);
+ assert.equal(jobs.active('workspace').length,0);
+});

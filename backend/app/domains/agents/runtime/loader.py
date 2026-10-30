@@ -1,5 +1,6 @@
 import asyncio
 from dataclasses import replace
+import json
 import logging
 import uuid
 from typing import Annotated
@@ -253,77 +254,74 @@ class AgentRuntime:
             await self._pool.close()
 
 
-async def _load_agent_skills(
-    session,
-    draft_slug: str | None = None,
-    draft_skill_ids: list[str] | None = None,
-) -> dict[str, list[dict]]:
-    """Load enabled skills for each agent (per-agent + assigned shared).
+def _skill_identity(skill):
+    """Stable tie-breaker for duplicate names from legacy or concurrent edits."""
+    return str(skill.get("id") or ""), json.dumps(skill, sort_keys=True, ensure_ascii=False, default=str)
 
-    A free function, not an AgentRuntime method: it never touches instance
-    state, and its only caller (build_graph_config, below) has no real
-    AgentRuntime to call it on -- it used to construct a throwaway one just
-    for this.
+
+def _resolve_skill_names(slug, entries):
+    """Keep one skill per name without taking the whole agent offline.
+
+    Agent-scoped skills override shared assignments, then the higher pinned
+    revision wins. The admin write path still rejects new duplicate
+    assignments; this is a bounded recovery path for rows created before that
+    validation or by concurrent edits. The prompt index must stay unique
+    because `read_skill` addresses a skill by name.
     """
-    skills_map: dict[str, list[dict]] = {}
-
-    per_agent_result = await session.execute(
-        select(Skill).where(Skill.scope == "agent", Skill.is_enabled.is_(True))
-    )
-    for skill in per_agent_result.scalars().all():
-        if not skill.agent_slug:
+    kept = {}
+    for priority, skill in entries:
+        name = skill["name"]
+        current = kept.get(name)
+        if current is None:
+            kept[name] = (priority, skill)
             continue
-        skills_map.setdefault(skill.agent_slug, []).append({
-            "name": skill.name,
-            "description": skill.description,
-            "content": skill.content,
-        })
-
-    if draft_slug and draft_skill_ids is not None:
-        draft_uuids = [str(sid) for sid in draft_skill_ids]
-        shared_result = await session.execute(
-            select(Skill).where(
-                Skill.scope == "shared",
-                Skill.is_enabled.is_(True),
-                Skill.id.in_([uuid.UUID(sid) for sid in draft_uuids if sid]),
+        current_priority, current_skill = current
+        candidate = (priority, int(skill.get("revision") or 1), *_skill_identity(skill))
+        existing = (current_priority, int(current_skill.get("revision") or 1), *_skill_identity(current_skill))
+        if candidate > existing:
+            kept[name] = (priority, skill)
+            winner, loser = skill, current_skill
+            winner_priority, loser_priority = priority, current_priority
+        else:
+            winner, loser = current_skill, skill
+            winner_priority, loser_priority = current_priority, priority
+        if candidate == existing:
+            logger.debug("Agent %s has an identical duplicate skill %r; keeping one copy", slug, name)
+        else:
+            logger.warning(
+                "Agent %s has duplicate skill name %r; keeping %s revision %s and ignoring %s revision %s",
+                slug, name,
+                "agent-scoped" if winner_priority > 1 else "shared", winner.get("revision", 1),
+                "agent-scoped" if loser_priority > 1 else "shared", loser.get("revision", 1),
             )
-        )
-        for skill in shared_result.scalars().all():
-            skills_map.setdefault(draft_slug, []).append({
-                "name": skill.name,
-                "description": skill.description,
-                "content": skill.content,
-            })
+    return [skill for _, skill in sorted(kept.values(), key=lambda item: item[1]["name"])]
 
-        non_draft_result = await session.execute(
-            select(AgentSkill, Skill)
-            .join(Skill, AgentSkill.skill_id == Skill.id)
-            .where(Skill.scope == "shared", Skill.is_enabled.is_(True))
-            .where(AgentSkill.agent_slug != draft_slug)
-        )
-        for link, skill in non_draft_result.all():
-            skills_map.setdefault(link.agent_slug, []).append({
-                "name": skill.name,
-                "description": skill.description,
-                "content": skill.content,
-            })
-    else:
-        shared_result = await session.execute(
-            select(AgentSkill, Skill)
-            .join(Skill, AgentSkill.skill_id == Skill.id)
-            .where(Skill.scope == "shared", Skill.is_enabled.is_(True))
-        )
-        for link, skill in shared_result.all():
-            skills_map.setdefault(link.agent_slug, []).append({
-                "name": skill.name,
-                "description": skill.description,
-                "content": skill.content,
-            })
 
-    for agent_slug, agent_skill_list in skills_map.items():
-        logger.info("Skills loaded for agent=%s: %s", agent_slug, [s["name"] for s in agent_skill_list])
-
-    return skills_map
+async def _load_agent_skills(session, draft_slug=None, draft_skill_ids=None, only_slug=None):
+    """Resolve enabled skills and pinned bodies/resources with a small prompt index."""
+    from app.domains.agents.services.skill_bundles import runtime_skill
+    skills_map: dict[str, list[tuple[int, dict]]] = {}
+    query = select(Skill).where(Skill.scope == "agent", Skill.is_enabled.is_(True))
+    if only_slug:
+        query = query.where(Skill.agent_slug == only_slug)
+    for skill in (await session.scalars(query)).all():
+        if skill.agent_slug:
+            skills_map.setdefault(skill.agent_slug, []).append((2, runtime_skill(skill)))
+    query = select(AgentSkill, Skill).join(Skill, AgentSkill.skill_id == Skill.id).where(Skill.scope == "shared", Skill.is_enabled.is_(True))
+    if only_slug:
+        query = query.where(AgentSkill.agent_slug == only_slug)
+    links = (await session.execute(query)).all()
+    for link, skill in links:
+        if draft_slug == link.agent_slug and draft_skill_ids is not None:
+            continue
+        skills_map.setdefault(link.agent_slug, []).append((1, runtime_skill(skill, link.revision)))
+    if draft_slug and draft_skill_ids is not None:
+        agent = await session.scalar(select(AgentSettings).where(AgentSettings.slug == draft_slug))
+        pins = ((agent.draft_config or {}).get("skill_revisions") or {}) if agent else {}
+        for skill in (await session.scalars(select(Skill).where(Skill.scope == "shared", Skill.is_enabled.is_(True),
+                      Skill.id.in_([uuid.UUID(id) for id in draft_skill_ids])))).all():
+            skills_map.setdefault(draft_slug, []).append((1, runtime_skill(skill, pins.get(str(skill.id)))))
+    return {slug: _resolve_skill_names(slug, entries) for slug, entries in skills_map.items()}
 
 
 async def load_graph_config_data(
@@ -416,6 +414,10 @@ async def load_graph_config_data(
         "tool_definitions": tool_definitions,
         "disabled_tool_slugs": [tool.slug for tool in all_tool_definitions if not tool.is_enabled],
     }
+    from app.models import AgentExtension
+    data["extension_catalogue"] = {row.slug + '@' + row.version: {
+        "manifest": row.manifest, "digest": row.digest, "enabled": row.enabled,
+    } for row in (await session.scalars(select(AgentExtension))).all()}
     return json.loads(json.dumps(data, default=str))
 
 
@@ -445,6 +447,11 @@ def compile_graph_config(
         system_prompt = _val("system_prompt", row["system_prompt"])
         model_name = _val("llm_model", row["llm_model"])
         tools = [tool for tool in (_val("tools", row["tools"]) or []) if tool not in data.get("disabled_tool_slugs", [])]
+        extension_policy = {"active": [], "deny_handlers": []}
+        bindings = _val("extensions", row.get("extensions")) or []
+        if bindings:
+            from app.domains.agents.services.extensions import effective_extensions
+            tools, extension_policy = effective_extensions(bindings, data.get("extension_catalogue", {}), tool_definitions, tools)
         is_orchestrator = _val("is_orchestrator", row["is_orchestrator"])
         is_router = _val("is_router", row["is_router"])
         routes_to = _val("routes_to", row["routes_to"])
@@ -484,11 +491,12 @@ def compile_graph_config(
             "connected_sources": sources,
             "connected_connectors": connected_connectors or [],
             "selected_tools": tools or [],
+            "extension_policy": extension_policy,
             "tool_definitions": tool_definitions,
             "agent_type": agent_type,
             "research_config": research_config,
             "legal_config": legal_config,
-            "skills": skills_map.get(row["slug"], []),
+            "skills": [] if 'read_skill' in extension_policy['deny_handlers'] else skills_map.get(row["slug"], []),
             "memory_enabled": bool(memory_enabled),
             "allow_uploads": bool(_val("allow_uploads", row.get("allow_uploads", True))),
             "memory_verification_policy": _val("memory_verification_policy", row.get("memory_verification_policy", "always")) or "always",

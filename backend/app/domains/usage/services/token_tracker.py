@@ -60,6 +60,10 @@ async def record_usage(
     actor_id: str | None = None,
     channel: str | None = None,
     run_id: str | None = None,
+    cache_read_tokens: int | None = None,
+    cache_write_tokens: int | None = None,
+    cache_write_tokens_by_ttl: dict[str, int] | None = None,
+    reasoning_tokens: int | None = None,
 ) -> None:
     """Persist one provider operation with identity and price snapshots."""
     from app.core.config import settings
@@ -103,7 +107,10 @@ async def record_usage(
                 pricing_version=pricing_table_version(),
             )
         else:
-            price = usage_price(model, input_tokens, output_tokens)
+            price = usage_price(
+                model, input_tokens, output_tokens, cache_read_tokens=cache_read_tokens,
+                cache_write_tokens=cache_write_tokens, cache_write_tokens_by_ttl=cache_write_tokens_by_ttl,
+            )
             cost_usd = price.estimated_cost_usd
         resolved_class = billing_class or price.billing_class
         resolved_status = cost_status or price.cost_status
@@ -155,9 +162,14 @@ async def record_usage(
                 model=model,
                 input_tokens=max(input_tokens, 0),
                 output_tokens=max(output_tokens, 0),
+                cache_read_tokens=cache_read_tokens,
+                cache_write_tokens=cache_write_tokens,
+                cache_write_tokens_by_ttl=cache_write_tokens_by_ttl,
+                reasoning_tokens=reasoning_tokens,
                 total_tokens=total_tokens,
                 estimated_cost_usd=cost_usd,
                 pricing_version=price.pricing_version,
+                pricing_snapshot=price.pricing_snapshot,
                 usd_to_eur_rate_snapshot=fx_rate,
                 billing_markup_snapshot=COST_MARKUP,
                 provider_cost_eur=provider_cost_eur,
@@ -173,6 +185,9 @@ async def record_usage(
                 "cost_status": resolved_status,
                 "input_tokens": max(input_tokens, 0),
                 "output_tokens": max(output_tokens, 0),
+                "cache_read_tokens": cache_read_tokens,
+                "cache_write_tokens": cache_write_tokens,
+                "reasoning_tokens": reasoning_tokens,
                 "provider_cost_eur": provider_cost_eur,
                 "billed_cost_eur": billed_cost_eur,
             }

@@ -26,6 +26,22 @@ Admins and AI admins see a fourth tab, **Plan Settings**, to configure:
 
 A paginated table of individual requests: timestamp, user, agent, model, call count, and credits. Filter it by agent, user, or model using the dropdowns above the table, useful for tracing an unexpected spike back to a specific request.
 
+## Prompt cache
+
+When a model provider supports prompt caching, the platform reuses the stable
+part of a request (agent instructions, tool schemas and earlier conversation
+content) and reports the reused input tokens as **cache reads**. The staff
+version of this page shows the period's cache summary: cache reads and writes,
+input cache share, and how many calls reported cache data.
+
+Unknown is not a miss. Older calls and providers that do not report cache
+details are shown as unknown, not as zero reuse. Cache share is a share of
+input tokens, not the percentage saved on the whole bill: output, cache writes,
+uncached input, retries and markup are still billed.
+
+For a coding conversation, open **Session cost and prompt cache** in the
+workspace panel to see that conversation's per-model totals and recent calls.
+
 ## Next step
 
 For per-agent quality metrics rather than cost, see **[Analytics](/docs/admin/analytics)**.

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Sparkles, Plus, Pencil, Trash2, X, Save, Loader2, Eye } from "lucide-react";
 import { api, type Skill, type SkillCreate } from "@/lib/api";
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
+import {SkillBundleImport,SkillRevisionHistory} from './SkillBundles';
 
 export default function AdminSkills() {
   const { t } = useTranslation("admin");
@@ -15,6 +16,7 @@ export default function AdminSkills() {
   const [viewing, setViewing] = useState<Skill | null>(null);
   const [form, setForm] = useState<SkillCreate>({ name: "", description: "", content: "" });
   const [saving, setSaving] = useState(false);
+  const [bundle,setBundle]=useState<{skill?:Skill}|null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -83,6 +85,7 @@ export default function AdminSkills() {
         description={t("skills.description")}
         icon={Sparkles}
       >
+        <button type="button" className="rounded-lg border border-line px-4 py-2 text-sm" onClick={()=>setBundle({})}>{t('skills.bundle.import')}</button>
         <button
           onClick={openCreate}
           className="flex items-center gap-1.5 text-sm bg-gradient-to-br from-action to-violet-600 hover:from-action-hover hover:to-violet-600 text-white px-4 py-2 rounded-lg font-medium transition shadow-lg shadow-brand/15"
@@ -167,6 +170,8 @@ export default function AdminSkills() {
                   </pre>
                 </div>
               )}
+              <SkillRevisionHistory skill={viewing} onSaved={async()=>{setViewing(null);await load();}}/>
+              <button type="button" className="rounded-lg border border-line px-3 py-2 text-sm" onClick={()=>{setBundle({skill:viewing});setViewing(null);}}>{t('skills.bundle.newRevision')}</button>
             </div>
             <div className="flex justify-end gap-2 px-5 py-4 border-t border-line">
               <button
@@ -255,6 +260,7 @@ export default function AdminSkills() {
             </div>
           </Modal>
       )}
+      {bundle&&<SkillBundleImport skill={bundle.skill} onClose={()=>setBundle(null)} onSaved={load}/>}
     </div>
   );
 }

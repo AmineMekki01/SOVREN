@@ -34,6 +34,7 @@ const navItems = [
   { to: "/platform/usage", labelKey: "platformNav.usage", icon: BarChart3, ready: true },
   { to: "/platform/issue-reports", labelKey: "platformNav.issueReports", icon: Flag, ready: true },
   { to: "/platform/llm-settings", labelKey: "platformNav.llmSettings", icon: Cpu, ready: true },
+  { to: "/platform/extensions", labelKey: "platformNav.extensions", icon: Cpu, ready: true },
   { to: "/platform/billing", labelKey: "platformNav.billing", icon: Receipt, ready: false },
 ];
 

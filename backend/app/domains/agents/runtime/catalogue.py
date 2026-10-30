@@ -32,6 +32,10 @@ class ModelEntry:
     supports_tools: bool = True
     supports_images: bool = False
     default_reasoning_effort: str = "none"
+    reasoning_efforts: tuple[str, ...] = ()
+    cost_per_1k_cache_read: float | None = None
+    cost_per_1k_cache_write: float | None = None
+    cache_write_rates: tuple[tuple[str, float], ...] = ()
 
 
 

@@ -23,6 +23,7 @@ const navGroups = [
       { to: "/admin/agents", labelKey: "adminNav.agents", icon: Bot },
       { to: "/admin/agent-templates", labelKey: "adminNav.agentTemplates", icon: Store },
       { to: "/admin/skills", labelKey: "adminNav.skills", icon: Sparkles },
+      { to: "/admin/extensions", labelKey: "adminNav.extensions", icon: Wrench },
       { to: "/admin/tools", labelKey: "adminNav.tools", icon: Wrench },
       { to: "/admin/workflows", labelKey: "adminNav.workflows", icon: GitBranch },
       { to: "/admin/llm-models", labelKey: "adminNav.llmModels", icon: Cpu },

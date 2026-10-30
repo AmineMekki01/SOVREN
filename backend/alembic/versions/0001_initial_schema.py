@@ -182,6 +182,7 @@ def upgrade() -> None:
         sa.Column("connected_sources", sa.JSON(), nullable=True, server_default="[]"),
         sa.Column("connected_connectors", sa.JSON(), nullable=True, server_default="[]"),
         sa.Column("tools", sa.JSON(), nullable=True, server_default="[]"),
+        sa.Column("extensions", sa.JSON(), nullable=False, server_default="[]"),
         sa.Column("suggested_prompts", sa.JSON(), nullable=True, server_default="[]"),
         sa.Column("is_orchestrator", sa.Boolean(), nullable=False, server_default=sa.false()),
         sa.Column("is_router", sa.Boolean(), nullable=False, server_default=sa.false()),
@@ -1026,14 +1027,32 @@ def upgrade() -> None:
         sa.Column("model", sa.String(100), nullable=False),
         sa.Column("input_tokens", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("output_tokens", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("cache_read_tokens", sa.Integer(), nullable=True),
+        sa.Column("cache_write_tokens", sa.Integer(), nullable=True),
+        sa.Column("cache_write_tokens_by_ttl", sa.JSON(), nullable=True),
+        sa.Column("reasoning_tokens", sa.Integer(), nullable=True),
         sa.Column("total_tokens", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("estimated_cost_usd", sa.Float(), nullable=True),
         sa.Column("pricing_version", sa.String(64), nullable=True),
+        sa.Column("pricing_snapshot", sa.JSON(), nullable=True),
         sa.Column("usd_to_eur_rate_snapshot", sa.Float(), nullable=True),
         sa.Column("billing_markup_snapshot", sa.Float(), nullable=True),
         sa.Column("provider_cost_eur", sa.Float(), nullable=True),
         sa.Column("billed_cost_eur", sa.Float(), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False, index=True),
+    )
+
+    op.create_table(
+        "agent_extension_catalogue",
+        sa.Column("slug", sa.String(100), primary_key=True),
+        sa.Column("version", sa.String(50), primary_key=True),
+        sa.Column("name", sa.String(200), nullable=False),
+        sa.Column("description", sa.String(2000), nullable=False),
+        sa.Column("manifest", sa.JSON(), nullable=False),
+        sa.Column("digest", sa.String(64), nullable=False),
+        sa.Column("enabled", sa.Boolean(), nullable=False, server_default="1"),
+        sa.Column("created_by", sa.String(255), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
     )
 
     # skills
@@ -1043,6 +1062,10 @@ def upgrade() -> None:
         sa.Column("name", sa.String(length=100), nullable=False),
         sa.Column("description", sa.Text(), nullable=False),
         sa.Column("content", sa.Text(), nullable=False, server_default=""),
+        sa.Column("revision", sa.Integer(), nullable=False, server_default="1"),
+        sa.Column("resources", sa.JSON(), nullable=False, server_default="{}"),
+        sa.Column("source", sa.Text(), nullable=True),
+        sa.Column("revision_history", sa.JSON(), nullable=False, server_default="[]"),
         sa.Column("scope", sa.String(length=20), nullable=False, server_default="shared"),
         sa.Column(
             "agent_slug",
@@ -1069,6 +1092,7 @@ def upgrade() -> None:
     # agent_skills
     op.create_table(
         "agent_skills",
+        sa.Column("revision", sa.Integer(), nullable=True),
         sa.Column(
             "agent_slug",
             sa.String(length=50),
@@ -1380,11 +1404,16 @@ def upgrade() -> None:
 
     # ===== Row-Level Security =====
     # Persistent coding sessions; execution data stays tenant/owner scoped.
-    from app.models.coding_workspace import CodingWorkspace, CodingOperation, CodingProjectRepository, PersonalCodingRepository
+    from app.models.coding_workspace import (
+        CodingOperation, CodingProjectRepository, CodingRuntimeEvent, CodingRuntimeSession,
+        CodingWorkspace, PersonalCodingRepository,
+    )
     PersonalCodingRepository.__table__.create(bind=op.get_bind(), checkfirst=True)
     CodingWorkspace.__table__.create(bind=op.get_bind(), checkfirst=True)
     CodingOperation.__table__.create(bind=op.get_bind(), checkfirst=True)
     CodingProjectRepository.__table__.create(bind=op.get_bind(), checkfirst=True)
+    CodingRuntimeSession.__table__.create(bind=op.get_bind(), checkfirst=True)
+    CodingRuntimeEvent.__table__.create(bind=op.get_bind(), checkfirst=True)
 
     from app.models.model_catalogue import CatalogueModel, CatalogueSettings
     from app.domains.platform.services.catalogue_bootstrap import seed_catalogue
@@ -1412,6 +1441,8 @@ def downgrade() -> None:
 
     # ===== undo Row-Level Security =====
     remove_rls(op.execute)
+    op.drop_table("coding_runtime_events")
+    op.drop_table("coding_runtime_sessions")
     op.drop_table("coding_project_repositories")
     op.drop_table("coding_operations")
     op.drop_table("coding_workspaces")
@@ -1491,6 +1522,7 @@ def downgrade() -> None:
     op.drop_index("ix_agent_memories_user_agent", table_name="agent_memories")
     op.drop_table("agent_memories")
     op.drop_table("agent_skills")
+    op.drop_table("agent_extension_catalogue")
     op.drop_table("skills")
     op.drop_table("llm_settings")
     op.drop_table("platform_llm_settings")

@@ -43,6 +43,76 @@ docker compose run --rm --no-deps backend uv run python -m scripts.upgrade_model
 docker compose restart backend celery-worker celery-beat
 ```
 
+Cache-aware usage adds nullable counters to existing usage records. For an
+already initialized development database, apply the additive upgrade before
+restarting backend and workers:
+
+```bash
+docker compose exec backend uv run python -m scripts.upgrade_cache_usage
+```
+
+It retains revision `0001` and does not backfill or reprice historical usage.
+In Sovren staff platform, review cached-read and cache-write prices under
+LLM settings, Manage models. Rates use USD per million tokens in the editor
+and must include applicable regional surcharges. Blank means unknown, not free.
+Observed cache usage without its required reviewed price is marked unpriced
+and excluded from credit totals until pricing is configured for future calls.
+Existing rows are never recalculated automatically.
+
+Platform usage shows cached-input share and reporting coverage. Historical
+records with no cache counters are unknown, not cache misses. This share is
+not total-bill savings. Coding requests preserve their initial prompt/history
+prefix and append freshly authorized live context after history. Provider-native
+hints use tenant/conversation-scoped opaque keys where supported; no generated
+answer, terminal command or verification result is served from an application
+response cache. Extended provider cache retention is not enabled.
+
+Coding conversations include an on-demand **Session cost and prompt cache**
+panel, with per-model totals and recent calls. It separates unknown cache data
+and unpriced calls; only platform staff can see provider USD costs. Fixed coding
+guidance stays at the start of the runtime prompt, repository instruction changes
+remain chronological, and older history is bounded while the active turn is
+preserved. Output and command receipts remain retrievable.
+`coding_workspace(operation="read_output")` retrieves bounded saved command
+output without executing or verifying anything again. The local
+`docs/prompt-caching-and-cost-controls.md` guide records the request layout,
+provider behavior, measurement steps and limitations.
+
+Skill bundles and declarative extensions use the existing admin controls:
+
+- **Admin → Skills** imports a root `SKILL.md` or ZIP bundle, previews resources,
+  publishes immutable revisions, and restores earlier content as a new revision.
+  **Agents → Skills** pins an assigned revision; published agents require publishing
+  their assignment draft. Skill bodies/resources load through `read_skill` on demand.
+- **Staff → Extensions** approves exact tool/MCP bundle versions and policy hooks.
+  **Admin → Extensions** binds approved versions to existing tenant tools. No npm
+  package or executable plugin is installed into the backend. Existing connector,
+  secret, source and workspace permissions still apply; revocation stops old runs.
+- Coding workspace controls offer **Continue in a new chat**, retaining files and
+  the original workspace baseline. Pending operations and running jobs block
+  transfer. Project repository cards offer **Create isolated worktree** in an
+  updated desktop: it starts from `HEAD`, retaining uncommitted work in the original
+  folder. Plain folders and unborn repositories are never initialized implicitly.
+
+For an already initialized development database, also run:
+
+```bash
+docker compose exec backend uv run python -m scripts.upgrade_agent_flexibility
+```
+
+This additive upgrade preserves revision `0001`, rows and billing history, and
+pins existing skill assignments to their current revision. Native worktree and
+handoff features require rebuilding/restarting Sovren desktop; older desktops fail
+closed with restart guidance.
+
+`scripts.configure_cache_rates` previews the provider rates reviewed on
+2026-10-30; `--apply` explicitly applies them once for future records. It checks
+provider identities and refuses to overwrite manually entered cache rates. The
+review includes Mistral EU surcharges and an explicit conversion of Scaleway's
+published EUR prices using the configured USD/EUR estimate. Unknown Mistral and
+Scaleway write tariffs remain unknown. Review current provider prices before
+using this dated configuration in another environment.
+
 Fresh databases receive the legacy compatibility seed through the initial
 migration. The seed JSON is migration data, never a runtime fallback. Credentials
 remain in deployment configuration; tenant-owned model endpoints stay separate.

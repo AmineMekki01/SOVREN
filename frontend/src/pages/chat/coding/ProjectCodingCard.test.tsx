@@ -140,6 +140,18 @@ describe("personal project repository connections", () => {
     expect(codingApi.addPersonalRepository).not.toHaveBeenCalled();
   });
 
+  it('requires explicit native worktree support before requesting a parallel checkout',async()=>{
+    const local={...repository,provider:'local',connection_type:'local' as const,git_status:'ready' as const};
+    vi.mocked(codingApi.projectRepositories).mockResolvedValue([local]);
+    const connect=vi.fn();
+    window.electronAPI={isElectron:true,openExternal:vi.fn(),focusMain:vi.fn(),onNavigate:vi.fn(),onScreenshotCaptured:vi.fn(),localCoding:{info:vi.fn().mockResolvedValue({device_id:'device'}),connect,process:vi.fn(),cancel:vi.fn()}};
+    setToken('fixture.'+btoa(JSON.stringify({exp:Math.floor(Date.now()/1000)+3600}))+'.fixture');
+    renderCard();
+    await userEvent.click(await screen.findByRole('button',{name:'coding.ownership.worktree'}));
+    expect(await screen.findByRole('alert')).toHaveTextContent('coding.localRestartRequired');
+    expect(connect).not.toHaveBeenCalled();
+  });
+
   it("does not create a connection when the native picker is cancelled", async () => {
     window.electronAPI = {
       isElectron: true, openExternal: vi.fn(), focusMain: vi.fn(),

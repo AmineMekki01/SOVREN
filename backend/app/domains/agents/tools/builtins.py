@@ -250,6 +250,7 @@ async def web_search(
 @tool
 async def read_skill(
     skill_name: Annotated[str, "The name of the skill to read"],
+    resource_path: Annotated[str, "Optional exact relative resource path listed by this skill. Empty loads its instructions."] = "",
 ) -> str:
     """
     Read a skill's full instructions. Call this when a user's request matches

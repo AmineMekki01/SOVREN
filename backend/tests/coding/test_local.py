@@ -17,8 +17,6 @@ pytestmark = pytest.mark.asyncio
 
 @pytest.mark.parametrize('git_status,branch', [('none', ''), ('unborn', 'main')])
 async def test_plain_or_unborn_folder_connects_and_initializes_without_a_fabricated_commit(client, auth_headers, other_headers, coding_env, personal_env, monkeypatch, git_status, branch):
-    from app.core.execution_context import ExecutionContext, reset_execution_context, set_execution_context
-    from app.domains.agents.specialties.coding import coding_context
     user, cid, _, agent, executor = coding_env
     project_id, _ = personal_env
     payload = {'agent_slug': agent.slug, 'name': 'plain-project', 'git_status': git_status, 'branch': branch, 'commit': '',
@@ -36,14 +34,6 @@ async def test_plain_or_unborn_folder_connects_and_initializes_without_a_fabrica
     assert setup.json()['status'] == 'ready' and setup.json()['base_commit'] == ''
     assert setup.json()['git_status'] == git_status
     assert native.call_args.args[-1] == {'operation': 'initialize'}
-    token = set_execution_context(ExecutionContext(user_id=str(user.id), tenant_id=str(user.tenant_id), conversation_id=str(cid), agent_slug=agent.slug))
-    try:
-        context = await coding_context({'user_id': str(user.id), 'conversation_id': str(cid), 'messages': []}, agent.slug)
-        assert f'"git_status": "{git_status}"' in context
-        assert 'Do not initialize Git merely because a folder was connected' in context
-        assert 'No initial commit, Git identity, remote or push is implied' in context
-    finally:
-        reset_execution_context(token)
     executor.assert_not_awaited()
 
 
@@ -222,7 +212,9 @@ async def test_live_relay_delivers_tool_result_without_cloud_executor(client, au
         response = await client.post(f'/api/coding/local/operations/{operation_id}/complete', headers=auth_headers,
                                      json={**proof, 'claim_token': claim['claim_token'], 'result': result})
         assert response.status_code == 200, response.text
-        assert await asyncio.wait_for(task, timeout=3) == result
+        delivered = await asyncio.wait_for(task, timeout=3)
+        assert delivered.pop('operation_record_id') == operation_id
+        assert delivered == result
         executor.assert_not_awaited()
     finally:
         if not task.done():
