@@ -8,6 +8,7 @@ import Modal from '@/components/ui/Modal';
 import Input from '@/components/ui/Input';
 import Textarea from '@/components/ui/Textarea';
 import CodingRuntimePanel from './CodingRuntimePanel';
+import FileChanges from '../evidence/FileChanges';
 import CodingUsagePanel from './CodingUsagePanel';
 import CodingModelPicker from './CodingModelPicker';
 import { desktopErrorMessage } from './desktopBridge';
@@ -178,13 +179,10 @@ export default function CodingWorkspacePanel({ conversationId, agentSlug, projec
         {error && <p role="alert" className="m-0 break-words text-sm text-danger">{error}</p>}
       </div>
     </Modal>
-    <Modal open={open} onClose={() => { setOpen(false); setPublishing(false); setClosing(false); }} title={t('coding.review')} className="max-w-4xl">
+    <Modal open={open} onClose={() => { setOpen(false); setPublishing(false); setClosing(false); }} title={t('coding.review')} size="wide">
       <div className="space-y-4 p-4">
         <p className="break-all text-xs text-secondary">{workspace?.repository} · {gitLabel ?? workspace?.git_branch ?? workspace?.base_branch}{gitCommit ? ` · ${gitCommit.slice(0, 12)}` : ''}</p>
-        <h3 className="font-medium">{t('coding.changes', { count: review?.files.length || 0 })}</h3>
-        <ul className="max-h-32 overflow-y-auto text-sm">{review?.files.map(f => <li key={f.path} className="break-all">{f.status} · {f.path}{f.binary ? ' (binary)' : ''}</li>)}</ul>
-        <pre tabIndex={0} aria-label={t('coding.diff')} className="max-h-80 overflow-auto rounded-lg border border-line bg-canvas p-3 text-xs">{review?.diff || t('coding.noChanges')}</pre>
-        {review?.truncated && <p role="status" className="text-sm text-warning">{t('coding.truncated')}</p>}
+        {review && (review.diff || review.files.length) ? <FileChanges diff={review.diff} files={review.files} truncated={review.truncated} /> : <p className="text-sm text-secondary">{t('coding.noChanges')}</p>}
         <h3 className="font-medium">{t('coding.commands')}</h3>
         <div className="max-h-64 space-y-2 overflow-y-auto">{workspace?.operations.filter(op => op.operation === 'command').map(op => <details key={op.id} className="rounded-lg border border-line p-2 text-xs">
           <summary className="cursor-pointer break-words">{op.detail} · {op.status}{op.result.exit_code !== undefined ? ` · exit ${op.result.exit_code}` : ''}</summary>

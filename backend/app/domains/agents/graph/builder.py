@@ -62,6 +62,7 @@ from app.domains.knowledge.services.rag import MAX_CHUNK_TOKENS
 from app.domains.agents.tools.snowflake import make_snowflake_definition_tools, make_snowflake_tools
 from app.domains.agents.tools.connector import CONNECTOR_TOOL_FACTORIES, build_connector_bound_tools
 from app.domains.agents.tools.analysis import run_execute_code
+from app.domains.agents.services.analysis_activity import analysis_activity
 from app.domains.agents.services.live_access import require_live_access
 from app.domains.agents.services.analysis_results import allowed_results, package_results, read_result, result_manifest
 from app.domains.agents.tools.files import FILE_TOOLS, format_file_result
@@ -1707,7 +1708,7 @@ def make_tools_node(
                             ','.join(item['slug'] + '@' + item['version'] for item in audited))
 
             try:
-                await adispatch_custom_event("tool_call", {"tool": handler_name, "args": args})
+                await adispatch_custom_event("tool_call", {"tool": handler_name, "args": args, "id": f"analysis:{tc['id']}" if handler_name == "execute_code" else tc.get("id")})
             except Exception:
                 logger.debug("Failed to dispatch tool_call step event for %s", handler_name, exc_info=True)
 
@@ -1721,6 +1722,10 @@ def make_tools_node(
             started = time.monotonic()
             try:
                 if handler_name == "execute_code":
+                    try:
+                        await adispatch_custom_event("analysis_activity", analysis_activity(tc["id"], args))
+                    except Exception:
+                        logger.debug("Could not publish analysis start", exc_info=True)
                     await _handle_execute_code(args, outcome, exec_positions.get(tc.get("id")))
                     return outcome
                 if handler_name in {"search_files", "read_file_section"}:
@@ -1802,6 +1807,16 @@ def make_tools_node(
                 logger.exception("Tool call %s (id=%s) failed", name, tc.get("id"))
                 outcome["result"] = f"Error executing tool '{name}': {exc}"
             finally:
+                outcome["duration_ms"] = round((time.monotonic() - started) * 1000)
+                if handler_name == "execute_code":
+                    try:
+                        await adispatch_custom_event("analysis_activity", analysis_activity(
+                            tc["id"], args, result=outcome["result"],
+                            duration_ms=round((time.monotonic() - started) * 1000),
+                            charts=outcome.get("chart_updates"), files=outcome.get("result_files"),
+                        ))
+                    except Exception:
+                        logger.debug("Could not publish analysis activity", exc_info=True)
                 record_tool_call(
                     trace_id, tool=handler_name, status=tool_status,
                     duration_ms=round((time.monotonic() - started) * 1000),
@@ -1828,6 +1843,15 @@ def make_tools_node(
                 outcome["result"] += "\nSaved computation IDs (historical results; check their treatment before reuse):\n" + json.dumps(result_manifest(saved), ensure_ascii=False)
             if notes:
                 outcome["result"] += "\n" + "\n".join(notes)
+            if saved and "result_code" in outcome:
+                try:
+                    await adispatch_custom_event("analysis_activity", analysis_activity(
+                        tc["id"], tc.get("args", {}), result=outcome["result"],
+                        charts=outcome.get("chart_updates"), files=outcome.get("result_files"),
+                        results=result_manifest(saved), duration_ms=outcome.get("duration_ms"),
+                    ))
+                except Exception:
+                    logger.debug("Could not publish saved analysis provenance", exc_info=True)
             tool_messages.append(ToolMessage(
                 content=str(outcome["result"]),
                 tool_call_id=tc["id"],

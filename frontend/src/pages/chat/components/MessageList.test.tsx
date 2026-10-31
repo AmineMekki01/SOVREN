@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
+import { EvidenceProvider } from "../evidence/EvidenceContext";
 import MessageList, { type DisplayMessage } from "./MessageList";
 import type { Agent } from "@/lib/api";
 import { ApiError } from "@/lib/api-client";
@@ -81,6 +82,17 @@ function renderList(props: Partial<React.ComponentProps<typeof MessageList>> = {
 }
 
 describe("MessageList", () => {
+  it("keeps an analysis failure visible after the answer finishes without adding a permission gate", () => {
+    render(<MemoryRouter><EvidenceProvider><MessageList emptyState={null} agents={[makeAgent({agent_type:'data_analysis'})]} messages={[{
+      id:'analysis-failure', role:'assistant', agent_id:'hr', agent_type:'data_analysis', content:'The original input needs correction.',
+      stepsHistory:[{step:'analysis_activity',id:'analysis:failed',detail:'Check record totals',status:'failed',output:'Execution failed: missing column'}],
+    }]} /></EvidenceProvider></MemoryRouter>);
+    expect(screen.getByText('chat.evidence.errors')).toBeInTheDocument();
+    expect(screen.getByText('coding.activityStatus.failed')).toBeVisible();
+    expect(screen.getByRole('button',{name:/Check record totals/})).toBeVisible();
+    expect(screen.queryByText('coding.approvalTitle')).not.toBeInTheDocument();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     mockOpenSourceDocument.mockReset().mockResolvedValue(undefined);

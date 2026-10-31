@@ -522,7 +522,7 @@ describe("ChatPage", () => {
     await user.click(screen.getByRole("button", { name: "chat.composer.stopStreaming" }));
 
     expect(stopTransport).toHaveBeenCalledOnce();
-    expect(await screen.findByText("chat.messages.thoughtFor")).toBeInTheDocument();
+    expect(await screen.findByText("chat.evidence.answerActivity")).toBeInTheDocument();
     expect(screen.getByText("chat.messages.generationStopped")).toBeInTheDocument();
     expect(screen.getByText("Partial answer")).toBeInTheDocument();
     expect(screen.queryByText("chat.messages.thinking")).not.toBeInTheDocument();
@@ -830,6 +830,7 @@ describe("ChatPage", () => {
   });
 
   it("restores saved coding actions when reopening a conversation", async () => {
+    const user = userEvent.setup();
     vi.mocked(api.getConversation).mockResolvedValue({
       ...makeConversation(), messages: [{
         id: "coding-answer", role: "assistant", content: "The focused check failed.", agent_id: "chat", agent_type: "coding", has_trace: false, citations: null, attachments: [], created_at: "2026-01-01",
@@ -843,8 +844,11 @@ describe("ChatPage", () => {
     await screen.findByText("The focused check failed.");
     expect(screen.getByText("pytest tests/messages.py", {selector: "code"})).toBeInTheDocument();
     expect(screen.getByText(/legacy\.py/)).toBeInTheDocument();
-    expect(screen.getByLabelText("coding.activityOutput")).toHaveTextContent("1 failed");
     expect(screen.getByText("coding.activityStatus.failed")).toBeInTheDocument();
+    await user.click(screen.getByText("pytest tests/messages.py", {selector: "code"}));
+    await user.click(screen.getByRole("button", {name: "chat.evidence.output"}));
+    expect(screen.getByLabelText("coding.activityOutput")).toHaveTextContent("1 failed");
+    await user.click(screen.getByRole("button", {name: "chat.evidence.close"}));
     expect(screen.getByText("coding.remoteReadOnly")).toBeInTheDocument();
     expect(screen.queryByPlaceholderText("chat.composer.messagePlaceholder")).not.toBeInTheDocument();
     expect(screen.queryByText("chat.messages.thoughtFor")).not.toBeInTheDocument();

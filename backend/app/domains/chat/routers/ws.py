@@ -495,6 +495,7 @@ async def _handle_message(
 
             report_text = ""
             collected_sources: list[dict] = []
+            progress_history: list[dict] = []
             clarification_needed = False
 
             # Runtime settings reads must not hold a connection during research.
@@ -520,6 +521,7 @@ async def _handle_message(
                         conversation_id=conversation_id,
                         role="assistant",
                         content=question,
+                        tool_calls_log=progress_history or None,
                         agent_id=agent_slug,
                         agent_type="deep_research",
                         trace_url=trace_url,
@@ -536,6 +538,7 @@ async def _handle_message(
                     break
 
                 elif evt_type == "progress":
+                    progress_history.append({"activity": {"step": event.get("step", ""), "detail": event.get("detail", "")}})
                     await websocket.send_text(json.dumps({
                         "type": "step",
                         "step": event.get("step", ""),
@@ -599,6 +602,7 @@ async def _handle_message(
                     agent_type="deep_research",
                     trace_url=trace_url,
                     citations=collected_sources if collected_sources else None,
+                    tool_calls_log=progress_history or None,
                 )
                 db.add(ai_msg)
                 await db.commit()
@@ -768,6 +772,7 @@ async def _handle_clarification_response(
 
             report_text = ""
             collected_sources: list[dict] = []
+            progress_history: list[dict] = []
             project_turn = await build_project_context(db, conv, pending.original_message + "\n" + answer)
             await _bind_research_access(db, user, agent_slug, conv, dr_config, project_turn)
             await db.commit()
@@ -783,6 +788,7 @@ async def _handle_clarification_response(
                 evt_type = event.get("type")
 
                 if evt_type == "progress":
+                    progress_history.append({"activity": {"step": event.get("step", ""), "detail": event.get("detail", "")}})
                     await websocket.send_text(json.dumps({
                         "type": "step",
                         "step": event.get("step", ""),
@@ -837,6 +843,7 @@ async def _handle_clarification_response(
                     agent_type="deep_research",
                     trace_url=trace_url,
                     citations=collected_sources if collected_sources else None,
+                    tool_calls_log=progress_history or None,
                 )
                 db.add(ai_msg)
                 await db.commit()

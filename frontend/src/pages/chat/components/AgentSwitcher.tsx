@@ -1,6 +1,6 @@
 import ViewportPopover from "@/components/ui/ViewportPopover";
 import { useEffect, useId, useRef, useState } from "react";
-import { Bot, Check, ChevronDown } from "lucide-react";
+import { Bot, Check, ChevronDown, Code2, Globe, ChartColumn } from "lucide-react";
 
 import type { Agent } from "@/lib/api";
 
@@ -78,6 +78,7 @@ export default function AgentSwitcher({ agents, selected, onSelect }: AgentSwitc
   }
 
   const current = agents.find((a) => a.slug === selected);
+  const AgentIcon = current?.agent_type === "coding" ? Code2 : current?.agent_type === "deep_research" ? Globe : current?.agent_type === "data_analysis" ? ChartColumn : Bot;
 
   return (
     <div ref={ref} className="relative min-w-0 max-w-full">
@@ -88,9 +89,9 @@ export default function AgentSwitcher({ agents, selected, onSelect }: AgentSwitc
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
-        className="flex min-h-10 max-w-full items-center gap-2 rounded-lg border border-transparent bg-soft px-2 py-1.5 text-[12.5px] font-medium transition hover:border-brand/30 hover:bg-hover"
+        className="flex min-h-10 max-w-full items-center gap-2 rounded-lg border border-line bg-soft px-2 py-1.5 text-[12.5px] font-medium transition hover:border-brand/30 hover:bg-hover"
       >
-        <span className="h-2 w-2 shrink-0 bg-brand" />
+        <AgentIcon aria-hidden="true" className="h-4 w-4 shrink-0 text-brand" />
         <span className="max-w-[96px] truncate sm:max-w-[200px]">{current?.name ?? selected}</span>
         <ChevronDown className={`h-3.5 w-3.5 text-tertiary transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
