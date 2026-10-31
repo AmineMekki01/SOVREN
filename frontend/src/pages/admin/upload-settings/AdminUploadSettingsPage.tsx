@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { HardDrive, Save } from "lucide-react";
 import { api, type Connector, type UploadSettings } from "@/lib/api";
 import AdminPageHeader from "@/pages/admin/shared/AdminPageHeader";
+import Modal from "@/components/ui/Modal";
 
 export default function AdminUploadSettings() {
   const { t } = useTranslation("admin");
@@ -11,6 +12,8 @@ export default function AdminUploadSettings() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [disableConfirmOpen, setDisableConfirmOpen] = useState(false);
+  const [disableConfirmed, setDisableConfirmed] = useState(false);
 
   useEffect(() => {
     Promise.all([
@@ -49,6 +52,7 @@ export default function AdminUploadSettings() {
     try {
       const updated = await api.updateUploadSettings({
         enabled: settings.enabled,
+        confirm_disable: disableConfirmed || undefined,
         s3_connector_id: settings.s3_connector_id,
         s3_bucket: settings.s3_bucket,
         s3_base_prefix: settings.s3_base_prefix,
@@ -87,9 +91,14 @@ export default function AdminUploadSettings() {
             <input
               type="checkbox"
               checked={settings.enabled}
-              onChange={(e) =>
-                setSettings((s) => (s ? { ...s, enabled: e.target.checked } : s))
-              }
+              onChange={(e) => {
+                if (e.target.checked) {
+                  setSettings((s) => (s ? { ...s, enabled: true } : s));
+                  setDisableConfirmed(false);
+                } else if (settings.enabled) {
+                  setDisableConfirmOpen(true);
+                }
+              }}
               className="h-4 w-4 rounded border-line bg-hover text-brand focus:ring-brand"
             />
             <div>
@@ -229,6 +238,19 @@ export default function AdminUploadSettings() {
           </button>
         </div>
       </form>
+      <Modal open={disableConfirmOpen} onClose={() => setDisableConfirmOpen(false)} title={t("uploadSettings.disableTitle")}>
+        <div className="space-y-4 p-4">
+          <p className="m-0 text-sm text-secondary">{t("uploadSettings.disableWarning")}</p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" className="rounded-lg border border-line px-3 py-2 text-sm text-secondary" onClick={() => setDisableConfirmOpen(false)}>{t("uploadSettings.cancel")}</button>
+            <button type="button" className="rounded-lg bg-danger px-3 py-2 text-sm font-medium text-white" onClick={() => {
+              setSettings((s) => (s ? { ...s, enabled: false } : s));
+              setDisableConfirmed(true);
+              setDisableConfirmOpen(false);
+            }}>{t("uploadSettings.disableConfirm")}</button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

@@ -155,7 +155,11 @@
     "maxFileSizeMb": "Taille de fichier max (Mo)",
     "encryption": "Chiffrement",
     "saving": "Enregistrement…",
-    "saveSettings": "Enregistrer les paramètres"
+    "saveSettings": "Enregistrer les paramètres",
+    "disableTitle": "Désactiver les téléversements ?",
+    "disableWarning": "Les nouveaux fichiers de conversation et les captures de code partagées cesseront de fonctionner. Les fichiers déjà présents dans S3 ne sont pas supprimés, et les captures locales restent sur les ordinateurs des utilisateurs.",
+    "disableConfirm": "Désactiver les téléversements",
+    "cancel": "Annuler"
   },
   "skills": {
     "loadFailed": "Échec du chargement des compétences",

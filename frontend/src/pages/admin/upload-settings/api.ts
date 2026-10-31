@@ -13,6 +13,7 @@ export interface UploadSettings {
 
 export interface UploadSettingsUpdate {
   enabled?: boolean;
+  confirm_disable?: boolean;
   s3_connector_id?: string | null;
   s3_bucket?: string;
   s3_base_prefix?: string;

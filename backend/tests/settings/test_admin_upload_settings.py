@@ -44,3 +44,21 @@ async def test_update_partial(client, admin_headers):
     assert res.status_code == 200
     assert res.json()["retention_days"] == 60
     assert res.json()["s3_bucket"] == "first-bucket"
+
+async def test_disabling_uploads_requires_explicit_confirmation(client, admin_headers):
+    enabled = await client.put(
+        "/api/admin/upload-settings", headers=admin_headers,
+        json={"enabled": True, "s3_bucket": "test-bucket"},
+    )
+    assert enabled.status_code == 200
+    rejected = await client.put(
+        "/api/admin/upload-settings", headers=admin_headers,
+        json={"enabled": False},
+    )
+    assert rejected.status_code == 409
+    confirmed = await client.put(
+        "/api/admin/upload-settings", headers=admin_headers,
+        json={"enabled": False, "confirm_disable": True},
+    )
+    assert confirmed.status_code == 200
+    assert confirmed.json()["enabled"] is False

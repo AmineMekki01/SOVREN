@@ -84,13 +84,26 @@ describe("AdminUploadSettingsPage", () => {
 
     await screen.findByDisplayValue("uploads-bucket");
     await user.click(screen.getByText("uploadSettings.enableUploads").closest("label")!.querySelector("input")!);
+    expect(screen.getByText("uploadSettings.disableWarning")).toBeInTheDocument();
+    expect(api.updateUploadSettings).not.toHaveBeenCalled();
+    await user.click(screen.getByText("uploadSettings.disableConfirm"));
     await user.click(screen.getByText("uploadSettings.saveSettings"));
 
     await waitFor(() =>
       expect(api.updateUploadSettings).toHaveBeenCalledWith(
-        expect.objectContaining({ enabled: false, s3_bucket: "uploads-bucket" })
+        expect.objectContaining({ enabled: false, confirm_disable: true, s3_bucket: "uploads-bucket" })
       )
     );
+  });
+
+  it("cancelling disable keeps uploads enabled", async () => {
+    const user = userEvent.setup();
+    render(<AdminUploadSettings />);
+    await screen.findByDisplayValue("uploads-bucket");
+    await user.click(screen.getByText("uploadSettings.enableUploads").closest("label")!.querySelector("input")!);
+    await user.click(screen.getByText("uploadSettings.cancel"));
+    expect(screen.getByText("uploadSettings.enableUploads").closest("label")!.querySelector("input")).toBeChecked();
+    expect(api.updateUploadSettings).not.toHaveBeenCalled();
   });
 
   it("changing the retention-days field updates the value sent on save", async () => {

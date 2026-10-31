@@ -41,6 +41,7 @@ class UploadSettingsUpdate(BaseModel):
     """Upload settings write schema."""
 
     enabled: bool = False
+    confirm_disable: bool = False
     s3_connector_id: UUID | None = None
     s3_bucket: str = Field(default="", max_length=255)
     s3_base_prefix: str = Field(default="uploads/", max_length=500)

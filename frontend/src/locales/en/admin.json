@@ -155,7 +155,11 @@
     "maxFileSizeMb": "Max File Size (MB)",
     "encryption": "Encryption",
     "saving": "Saving…",
-    "saveSettings": "Save Settings"
+    "saveSettings": "Save Settings",
+    "disableTitle": "Disable uploads?",
+    "disableWarning": "New chat uploads and shared coding screenshots will stop working. Existing files in S3 are not deleted, and local screenshots remain on users’ computers.",
+    "disableConfirm": "Disable uploads",
+    "cancel": "Cancel"
   },
   "skills": {
     "loadFailed": "Failed to load skills",
