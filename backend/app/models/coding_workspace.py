@@ -65,6 +65,31 @@ class CodingOperation(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class CodingArtifact(Base):
+    """Shared agent-generated artifact metadata; bytes live in the tenant S3 bucket."""
+    __tablename__ = 'coding_artifacts'
+    __table_args__ = (
+        UniqueConstraint('workspace_id', 'artifact_id', name='uq_coding_artifact_local_id'),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('tenants.id', ondelete='CASCADE'), index=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('users.id', ondelete='CASCADE'), index=True)
+    conversation_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('conversations.id', ondelete='CASCADE'), index=True)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('coding_workspaces.id', ondelete='CASCADE'), index=True)
+    message_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey('messages.id', ondelete='SET NULL'), nullable=True, index=True)
+    artifact_id: Mapped[str] = mapped_column(String(160))
+    kind: Mapped[str] = mapped_column(String(30), default='screenshot')
+    mime_type: Mapped[str] = mapped_column(String(100), default='application/octet-stream')
+    file_size: Mapped[int] = mapped_column(Integer(), default=0)
+    sha256: Mapped[str] = mapped_column(String(64))
+    s3_bucket: Mapped[str] = mapped_column(String(255))
+    s3_key: Mapped[str] = mapped_column(Text)
+    shared: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text('true'))
+    retention_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class CodingProjectRepository(Base):
     __tablename__ = 'coding_project_repositories'
     __table_args__ = (

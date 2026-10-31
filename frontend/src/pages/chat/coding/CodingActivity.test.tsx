@@ -15,6 +15,12 @@ describe('inline coding work', () => {
     expect(screen.getByRole('img',{name:'coding.runtime.screenshotAlt'})).toHaveAttribute('src','data:image/jpeg;base64,/9j/4A==');
     expect(screen.getByText('http://localhost:8081')).toBeInTheDocument();
   });
+  it('renders shared artifacts through their temporary URL without embedding base64', () => {
+    render(<CodingActivity streaming={false} steps={[
+      {step:'coding_activity',id:'shared',operation:'browser_screenshot',status:'completed',artifact_url:'https://bucket.example/artifact.jpg'},
+    ]}/>);
+    expect(screen.getByRole('img',{name:'coding.runtime.screenshotAlt'})).toHaveAttribute('src','https://bucket.example/artifact.jpg');
+  });
   it('hides legacy plan rows, deduplicates actions and repairs truncated successful previews', () => {
     const { container } = render(<CodingActivity streaming={false} steps={[
       { step: 'coding_activity', id: 'plan', operation: 'update_plan', status: 'completed' },

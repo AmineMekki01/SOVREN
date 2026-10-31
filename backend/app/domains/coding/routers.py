@@ -1,9 +1,11 @@
 """User-facing coding setup and review. No endpoint executes a user command."""
+import asyncio
 import uuid
 from datetime import datetime, timezone, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from sqlalchemy import func, select
 import httpx
@@ -14,8 +16,8 @@ from app.domains.agents.runtime.catalogue import models_for_profile
 from app.domains.coding import service
 from app.domains.coding.git_provider import GitProvider
 from app.domains.connectors.services.credentials import encrypt_credentials
-from app.models import AgentSettings, Connector
-from app.models.coding_workspace import CodingOperation, CodingProjectRepository, CodingWorkspace, PersonalCodingRepository
+from app.models import AgentSettings, ChatAttachment, Connector
+from app.models.coding_workspace import CodingArtifact, CodingOperation, CodingProjectRepository, CodingWorkspace, PersonalCodingRepository
 
 router = APIRouter(prefix='/coding', tags=['coding'])
 
@@ -120,6 +122,56 @@ async def usage(conversation_id: uuid.UUID, user: CurrentUser, db: DbSession):
     await service.owned_conversation(db, user, conversation_id)
     from app.domains.usage.services.conversation_usage import conversation_usage
     return await conversation_usage(db, user.tenant_id, conversation_id, staff=bool(user.is_platform_staff))
+
+
+@router.get('/conversations/{conversation_id}/artifacts')
+async def artifacts(conversation_id: uuid.UUID, user: CurrentUser, db: DbSession):
+    await service.owned_conversation(db, user, conversation_id)
+    uploads = list(await db.scalars(select(ChatAttachment).where(
+        ChatAttachment.tenant_id == user.tenant_id,
+        ChatAttachment.conversation_id == conversation_id,
+        ChatAttachment.user_id == user.id,
+    ).order_by(ChatAttachment.created_at.desc()).limit(100)))
+    generated = list(await db.scalars(select(CodingArtifact).where(
+        CodingArtifact.tenant_id == user.tenant_id,
+        CodingArtifact.conversation_id == conversation_id,
+        CodingArtifact.user_id == user.id,
+        CodingArtifact.deleted_at.is_(None),
+    ).order_by(CodingArtifact.created_at.desc()).limit(100)))
+    return {
+        'uploads': [{
+            'id': str(row.id), 'origin': 'user', 'filename': row.filename,
+            'mime_type': row.mime_type, 'file_size': row.file_size,
+            'extraction_status': row.extraction_status, 'created_at': row.created_at,
+        } for row in uploads],
+        'generated': [{
+            'id': str(row.id), 'artifact_id': row.artifact_id, 'origin': 'agent',
+            'kind': row.kind, 'mime_type': row.mime_type, 'file_size': row.file_size,
+            'sha256': row.sha256, 'shared': row.shared, 'created_at': row.created_at,
+            'content_url': f'/api/coding/artifacts/{row.id}/content',
+        } for row in generated],
+    }
+
+
+@router.get('/artifacts/{artifact_id}/content')
+async def artifact_content(artifact_id: uuid.UUID, user: CurrentUser, db: DbSession):
+    row = await db.scalar(select(CodingArtifact).where(
+        CodingArtifact.id == artifact_id,
+        CodingArtifact.tenant_id == user.tenant_id,
+        CodingArtifact.user_id == user.id,
+        CodingArtifact.shared.is_(True),
+        CodingArtifact.deleted_at.is_(None),
+    ))
+    if row is None:
+        raise HTTPException(404, 'Shared artifact not found.')
+    await service.owned_conversation(db, user, row.conversation_id)
+    from app.clients.s3 import presigned_get_url
+    from app.domains.connectors.services.s3_client import build_s3_client
+    client = await build_s3_client(db)
+    if client is None:
+        raise HTTPException(503, 'Artifact storage is not configured.')
+    url = await asyncio.to_thread(presigned_get_url, client, row.s3_bucket, row.s3_key, 300)
+    return RedirectResponse(url, status_code=307)
 
 
 class HandoffWorkspace(BaseModel):

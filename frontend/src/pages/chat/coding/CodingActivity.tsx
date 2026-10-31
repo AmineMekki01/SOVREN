@@ -75,6 +75,7 @@ export default function CodingActivity({ steps, streaming, stopped = false }: {
               {entry.job_id && <p className="m-0 break-all text-xs">{t('coding.runtime.jobId')}: {entry.job_id} · {t(`coding.runtime.jobState.${entry.job_state}`, {defaultValue: entry.job_state})}</p>}
               {entry.url && <p className="m-0 break-all text-xs">{entry.url}</p>}
               {entry.image_data?.startsWith('data:image/jpeg;base64,') && <img src={entry.image_data} alt={t('coding.runtime.screenshotAlt')} className="max-h-80 max-w-full rounded-lg border border-line object-contain" />}
+              {!entry.image_data && entry.artifact_url && <img src={entry.artifact_url} alt={t('coding.runtime.screenshotAlt')} className="max-h-80 max-w-full rounded-lg border border-line object-contain" />}
               {entry.cwd && <p className="m-0 break-all text-xs">{t('coding.approvalDirectory')}: <code>{entry.cwd}</code></p>}
               {entry.approval_source && <p className="m-0 text-xs">{t(`coding.approvalSource.${entry.approval_source}`)}</p>}
               {entry.query && <p className="m-0 break-words">{entry.query}</p>}

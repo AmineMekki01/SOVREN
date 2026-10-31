@@ -388,6 +388,53 @@ async def test_browser_capture_is_kept_out_of_the_model_tool_result(monkeypatch)
     assert result.display["image_data"] == image
 
 
+def test_coding_activity_maps_shared_artifact_references():
+    import json
+    from app.domains.coding.activity import coding_activity
+
+    payload = coding_activity('shot', {'operation': 'browser_screenshot'}, json.dumps({
+        'artifact_url': 'https://bucket.example/artifact.jpg',
+        'artifact_record_id': '00000000-0000-4000-8000-000000000001',
+        'artifact_share_error': '',
+    }))
+    assert payload['artifact_url'] == 'https://bucket.example/artifact.jpg'
+    assert payload['artifact_record_id'] == '00000000-0000-4000-8000-000000000001'
+    assert 'image_data' not in payload
+
+
+@pytest.mark.asyncio
+async def test_shared_artifact_is_stored_under_the_user_workspace_prefix(monkeypatch):
+    import base64
+    import hashlib
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, Mock
+
+    from app.domains.coding import artifacts
+
+    image = b'jpeg-bytes'
+    digest = hashlib.sha256(image).hexdigest()
+    settings = SimpleNamespace(enabled=True, s3_bucket='bucket', s3_base_prefix='uploads/', s3_connector_id=None,
+                               encryption='AES256', retention_days=30)
+    client = SimpleNamespace(put_object=Mock())
+    monkeypatch.setattr(artifacts, '_upload_settings', AsyncMock(return_value=(settings, client, 'uploads/', {})))
+    monkeypatch.setattr(artifacts, 'presigned_get_url', lambda *_args: 'https://signed.example/artifact')
+    db = SimpleNamespace(add=Mock(), flush=AsyncMock())
+    user = SimpleNamespace(id='00000000-0000-4000-8000-000000000001', tenant_id='00000000-0000-4000-8000-000000000002')
+    workspace = SimpleNamespace(id='00000000-0000-4000-8000-000000000003', conversation_id='00000000-0000-4000-8000-000000000004')
+    result = {
+        'artifact_id': '2026-10-31T12-28-53-682Z-a7dad0a6.jpg',
+        'artifact_sha256': digest,
+        'image_data': 'data:image/jpeg;base64,' + base64.b64encode(image).decode(),
+        'artifact_shared': True,
+    }
+    artifact, url = await artifacts.store_shared_artifact(db, user, workspace, result)
+    assert artifact.s3_key == 'uploads/00000000-0000-4000-8000-000000000001/workspaces/00000000-0000-4000-8000-000000000003/2026-10-31T12-28-53-682Z-a7dad0a6.jpg'
+    assert artifact.sha256 == digest and artifact.shared is True
+    assert url == 'https://signed.example/artifact'
+    assert client.put_object.call_args.kwargs['Bucket'] == 'bucket'
+    assert client.put_object.call_args.kwargs['ServerSideEncryption'] == 'AES256'
+
+
 def test_runtime_context_keeps_active_turn_and_bounds_older_history():
     from app.domains.coding.runtime.context import RuntimeContext
     from app.domains.coding.runtime.types import Role

@@ -243,6 +243,23 @@ async def operate(user_id, tenant_id, conversation_id, agent_slug, body):
         if repo.config.get('provider') == 'local':
             from app.domains.coding.local import dispatch
             result = await dispatch(db, workspace, body)
+            if body.get('operation') == 'browser_screenshot' and result.get('image_data'):
+                from app.domains.coding.artifacts import ArtifactStorageUnavailable, store_shared_artifact
+                try:
+                    if not result.get('artifact_shared'):
+                        raise ArtifactStorageUnavailable('Screenshot sharing was not enabled for this capture.')
+                    artifact, url = await store_shared_artifact(db, user, workspace, result)
+                    result = {key: value for key, value in result.items() if key != 'image_data'}
+                    result.update(artifact_record_id=str(artifact.id), artifact_url=url)
+                except (ArtifactStorageUnavailable, ValueError) as exc:
+                    result = {key: value for key, value in result.items() if key != 'image_data'}
+                    result['artifact_share_error'] = str(exc)[:1000]
+                operation_id = result.get('operation_record_id')
+                if operation_id:
+                    operation = await db.get(CodingOperation, uuid.UUID(str(operation_id)))
+                    if operation is not None:
+                        operation.result = {key: value for key, value in result.items() if key != 'image_data'}
+                        await db.commit()
             await db.refresh(user)
             if not user.is_active:
                 raise HTTPException(403, 'Access was revoked during this operation.')

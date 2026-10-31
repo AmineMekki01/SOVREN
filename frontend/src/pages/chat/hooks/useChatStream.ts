@@ -35,6 +35,9 @@ export interface StepPayload {
   files?: { path: string; status: string }[];
   truncated?: boolean;
   image_data?: string;
+  artifact_url?: string;
+  artifact_id?: string;
+  artifact_record_id?: string;
   job_id?: string;
   job_state?: string;
   url?: string;

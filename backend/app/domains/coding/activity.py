@@ -106,13 +106,19 @@ def coding_activity(
     if operation.startswith('browser_'):
         payload['url'] = public_text(data.get('url') or args.get('url'), 2000)
         if not data.get('error'):
-            payload['output'] = public_text(json.dumps({key: data[key] for key in ('title', 'snapshot', 'console', 'network', 'stdout', 'assertion', 'selector', 'expected', 'screenshot_sha256', 'screenshot_local_only', 'image_shared', 'artifact_id', 'artifact_sha256', 'artifact_shared', 'artifact_error') if key in data}, ensure_ascii=False), 18000)
+            payload['output'] = public_text(json.dumps({key: data[key] for key in ('title', 'snapshot', 'console', 'network', 'stdout', 'assertion', 'selector', 'expected', 'screenshot_sha256', 'screenshot_local_only', 'image_shared', 'artifact_id', 'artifact_sha256', 'artifact_shared', 'artifact_error', 'artifact_url', 'artifact_record_id', 'artifact_share_error') if key in data}, ensure_ascii=False), 18000)
         if (
             isinstance(image_data, str)
             and image_data.startswith('data:image/jpeg;base64,')
             and len(image_data) <= 1_500_000
         ):
             payload['image_data'] = image_data
+        if isinstance(data.get('artifact_url'), str):
+            payload['artifact_url'] = public_text(data['artifact_url'], 2000)
+        if isinstance(data.get('artifact_record_id'), str):
+            payload['artifact_record_id'] = public_text(data['artifact_record_id'], 100)
+        if isinstance(data.get('artifact_share_error'), str):
+            payload['artifact_share_error'] = public_text(data['artifact_share_error'], 1000)
     if 'exit_code' in data:
         payload['exit_code'] = data['exit_code']
     if operation == 'review':
