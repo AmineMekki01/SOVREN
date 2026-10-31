@@ -125,6 +125,7 @@ export default function ChatPage() {
   // Deep research runs its own pipeline and has no draft preview; the toggle
   // must read as unavailable there rather than silently ignored.
   const selectedIsDeepResearch = agents.find((a) => a.slug === selectedAgent)?.agent_type === "deep_research";
+  const selectedIsCoding = agents.find((a) => a.slug === selectedAgent)?.agent_type === "coding";
   const selectedCodingModel = agents.find((a) => a.slug === selectedAgent)?.model_id;
   useEffect(() => { setCodingModel(""); setCodingReasoning(""); }, [selectedAgent]);
   useEffect(() => {
@@ -895,8 +896,8 @@ export default function ChatPage() {
                     }
                   }}
                 />
-                <div className="hidden h-4 w-px bg-line lg:block" />
-                <ModeSelector selected={mode} onSelect={setMode} />
+                {!selectedIsCoding && <><div className="hidden h-4 w-px bg-line lg:block" />
+                <ModeSelector selected={mode} onSelect={setMode} /></>}
                 {agents.find((a) => a.slug === selectedAgent)?.memory_enabled && (
                   <button
                     onClick={() => setShowMemoryPanel(true)}

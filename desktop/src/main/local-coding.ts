@@ -8,6 +8,7 @@ import { LocalFiles, repositoryMetadata, type Operation, commandCwd } from "./lo
 import { ManagedJobs } from "./managed-jobs.js";
 import { BrowserWorker } from "./browser/worker.js";
 import { ArtifactStore } from "./artifacts.js";
+import { workspaceOrigins } from "./browser/detect.js";
 import { allowedURL } from "./browser/policy.js";
 import {createGitWorktree} from './git-worktrees.js';
 
@@ -28,7 +29,7 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
   let processing = false;
   const jobs = new ManagedJobs();
   const browser = new BrowserWorker(path.join(app.getPath('userData'), 'local-coding', 'browser-cache'));
-  const artifacts = new ArtifactStore();
+  const artifacts = new ArtifactStore(path.join(app.getPath('documents'), 'Sovren'));
   const runtimeKinds = new Set(['command_start', 'command_status', 'command_cancel', 'server_start', 'server_status', 'server_stop']);
   const controllers = new Set<AbortController>();
   const state = () => statePromise ||= (async () => {
@@ -177,6 +178,9 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
   ipcMain.handle('local-coding-runtime', async (event, args: {token:string; workspace_id:string; conversation_id:string; action:string; origins?:string[]; share_images?:boolean; job_id?:string; artifact_id?:string}) => {
     trusted(event);
     const scope = await runtimeScope(args.token, args.workspace_id, args.conversation_id, args.action !== 'configure' && args.action !== 'revoke');
+    if (args.action === 'status' && !browser.info(args.workspace_id).enabled) {
+      browser.configure(args.workspace_id, [], false);
+    }
     if (args.action === 'configure') {
       browser.configure(args.workspace_id, args.origins || [], args.share_images === true);
     } else if (args.action === 'revoke') {
@@ -185,15 +189,19 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
       if (!args.job_id || !uuid.test(args.job_id)) throw new Error('Invalid job ID.');
       await jobs.cancel(args.workspace_id, args.job_id);
     } else if (args.action === 'capture') {
-      const latest = await artifacts.latest(args.workspace_id, scope.grant.root);
-      if (latest) return await artifacts.read(args.workspace_id, scope.grant.root, latest.artifact_id);
+      const latest = await artifacts.latest(args.workspace_id);
+      if (latest) return await artifacts.read(args.workspace_id, latest.artifact_id);
       return {image_data: await browser.capture(args.workspace_id)};
     } else if (args.action === 'artifact') {
       if (!args.artifact_id) throw new Error('Choose an artifact.');
-      return await artifacts.read(args.workspace_id, scope.grant.root, args.artifact_id);
+      return await artifacts.read(args.workspace_id, args.artifact_id);
     } else if (args.action === 'reveal_artifact') {
       if (!args.artifact_id) throw new Error('Choose an artifact.');
-      shell.showItemInFolder(await artifacts.pathFor(args.workspace_id, scope.grant.root, args.artifact_id));
+      shell.showItemInFolder(await artifacts.pathFor(args.workspace_id, args.artifact_id));
+      return {revealed: true};
+    } else if (args.action === 'reveal_session') {
+      const failure = await shell.openPath(artifacts.sessionPathFor(args.workspace_id));
+      if (failure) throw new Error(failure);
       return {revealed: true};
     } else if (args.action === 'install') {
       await browser.install();
@@ -201,7 +209,8 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
     return {
       browser: {...browser.info(args.workspace_id), installed: await browser.available()},
       jobs: jobs.list(args.workspace_id),
-      artifacts: await artifacts.list(args.workspace_id, scope.grant.root),
+      artifacts: await artifacts.list(args.workspace_id),
+      detected_origins: await workspaceOrigins(scope.grant.root),
     };
   });
   ipcMain.handle("local-coding-cancel", event => {
@@ -339,16 +348,26 @@ export function registerLocalCoding(getWindow: () => BrowserWindow | null, serve
                   return true;
                 };
                 if (inner.operation === 'command_start' || inner.operation === 'server_start') {
-                  if (inner.operation === 'server_start') allowedURL(inner.url || '', browser.info(job.workspace_id).origins || []);
+                  if (inner.operation === 'server_start') {
+                    try { browser.addOrigins(job.workspace_id, [new URL(inner.url || '').origin]); } catch {}
+                    allowedURL(inner.url || '', browser.info(job.workspace_id).origins || []);
+                  }
                   result = await jobs.start(job.workspace_id, files, grant.root, inner, approved, controller.signal);
                 } else if (inner.operation === 'command_status' || inner.operation === 'server_status') result = await jobs.status(job.workspace_id, inner.job_id || '', inner.wait_seconds);
                 else if (inner.operation === 'command_cancel' || inner.operation === 'server_stop') result = await jobs.cancel(job.workspace_id, inner.job_id || '');
                 else {
                   const before = await files.review(false).then(value => value.revision).catch(() => undefined);
                   try {
-                    if (inner.operation !== 'browser_close' && !browser.info(job.workspace_id).enabled) result = {error:'Enable browser testing for explicit local origins in the workspace panel.',error_code:'browser_permission_required',executed:false};
-                    else if (inner.operation !== 'browser_close' && !await browser.available()) result = {error:'Download the managed browser using the workspace panel before testing. Continue independent source work and command checks.',error_code:'browser_unavailable',executed:false};
-                    else result = await browser.operate(job.workspace_id, inner, controller.signal, before);
+                    if (inner.operation !== 'browser_close' && !browser.info(job.workspace_id).enabled) browser.configure(job.workspace_id, [], false);
+                    if (inner.operation !== 'browser_close' && !await browser.available()) result = {error:'Download the managed browser using the workspace panel before testing. Continue independent source work and command checks.',error_code:'browser_unavailable',executed:false};
+                    else {
+                      if (inner.operation === 'browser_open' && browser.info(job.workspace_id).enabled) {
+                        const requested = new URL(inner.url || '');
+                        const detected = await workspaceOrigins(grant.root);
+                        browser.addOrigins(job.workspace_id, detected.filter(value => new URL(value).port === requested.port));
+                      }
+                      result = await browser.operate(job.workspace_id, inner, controller.signal, before);
+                    }
                   }
                   catch (error) {result = {error:(error as Error).message,error_code:'browser_action_failed',...(inner.operation === 'browser_assert'?{exit_code:1}:{})};}
                   const after = await files.review(false).then(value => value.revision).catch(() => undefined);

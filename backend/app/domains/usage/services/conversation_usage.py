@@ -31,7 +31,8 @@ def _summary(row, staff):
     cost = result["billed_cost_eur"]
     result["credits"] = eur_to_credits(cost) if cost is not None else None
     if not staff:
-        result.pop("provider_cost_usd")
+        for key in ("billed_cost_eur", "credits", "provider_cost_usd", "unpriced_calls"):
+            result.pop(key, None)
     return result
 
 
@@ -45,10 +46,13 @@ async def conversation_usage(db, tenant_id, conversation_id, *, staff=False):
                               .order_by(TokenUsage.created_at.desc(), TokenUsage.id.desc()).limit(25))).all()
     calls = []
     for row in recent:
-        detail = {key: getattr(row, key) for key in (
+        fields = [
             "model", "operation", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens",
-            "cache_write_tokens_by_ttl", "reasoning_tokens", "cost_status", "cost_source", "billed_cost_eur",
-        )}
+            "cache_write_tokens_by_ttl", "reasoning_tokens",
+        ]
+        if staff:
+            fields += ["cost_status", "cost_source", "billed_cost_eur"]
+        detail = {key: getattr(row, key) for key in fields}
         detail.update(id=str(row.id), created_at=row.created_at.isoformat())
         if staff:
             detail["provider_cost_usd"] = row.estimated_cost_usd

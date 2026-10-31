@@ -28,35 +28,43 @@ describe('local browser and command-job controls',()=>{
   await user.click(screen.getByRole('button',{name:'coding.runtime.stopJob'}));
   expect(codingApi.cancelJob).toHaveBeenCalledWith('conversation','server-job');
  });
- it('requires explicit enablement and keeps screenshots private by default',async()=>{
+ it('keeps screenshots private by default and applies sharing without a URL',async()=>{
   const runtime=bridge();const user=userEvent.setup();const {container}=render(<CodingRuntimePanel workspace={workspace}/>);
   await waitFor(()=>expect(runtime).toHaveBeenCalledWith(expect.objectContaining({action:'status',token:'fresh-token',workspace_id:'workspace',conversation_id:'conversation'})));
   expect(runtime.mock.calls.every(([args])=>args.action==='status')).toBe(true);
   container.querySelector('details')!.open=true;
   const checkbox=screen.getByRole('checkbox',{name:'coding.runtime.shareImages'});expect(checkbox).not.toBeChecked();
-  await user.click(screen.getByRole('button',{name:'coding.runtime.enable'}));
-  expect(runtime).toHaveBeenCalledWith(expect.objectContaining({action:'configure',origins:['http://127.0.0.1:8081'],share_images:false}));
-  await user.click(checkbox);await user.click(screen.getByRole('button',{name:'coding.runtime.enable'}));
-  expect(runtime).toHaveBeenCalledWith(expect.objectContaining({action:'configure',share_images:true}));
+  await user.click(checkbox);
+  await waitFor(()=>expect(runtime).toHaveBeenCalledWith(expect.objectContaining({action:'configure',origins:[],share_images:true})));
   expect(getFreshToken).toHaveBeenCalledWith(420);
   await expectAccessible(container);
  });
  it('reflects the active grant after reopening the panel',async()=>{
-  bridge({browser:{enabled:true,installed:true,running:true,origins:['http://127.0.0.1:8081','http://localhost:8081'],share_images:true},jobs:[]});
+  bridge({browser:{enabled:true,installed:true,running:true,origins:['http://127.0.0.1:8081','http://localhost:8081'],share_images:true},jobs:[],detected_origins:['http://127.0.0.1:8081','http://localhost:8081']});
   const {container}=render(<CodingRuntimePanel workspace={workspace}/>);
   container.querySelector('details')!.open=true;
   await waitFor(()=>expect(screen.getByRole('checkbox',{name:'coding.runtime.shareImages'})).toBeChecked());
-  expect(screen.getByLabelText('coding.runtime.origins')).toHaveValue('http://127.0.0.1:8081, http://localhost:8081');
+  expect(screen.getAllByText(/localhost:8081/).length).toBeGreaterThan(0);
+ });
+ it('uses detected workspace origins without manual input',async()=>{
+  const runtime=bridge({...initial,detected_origins:['http://127.0.0.1:8081','http://localhost:8081']});
+  const user=userEvent.setup();const {container}=render(<CodingRuntimePanel workspace={workspace}/>);
+  await waitFor(()=>expect(runtime).toHaveBeenCalled());
+  container.querySelector('details')!.open=true;
+  expect(screen.getAllByText(/localhost:8081/).length).toBeGreaterThan(0);
+  expect(screen.queryByLabelText('coding.runtime.origins')).not.toBeInTheDocument();
+  await user.click(screen.getByRole('checkbox',{name:'coding.runtime.shareImages'}));
+  await waitFor(()=>expect(runtime).toHaveBeenCalledWith(expect.objectContaining({action:'configure',origins:['http://127.0.0.1:8081','http://localhost:8081'],share_images:true})));
  });
  it('lists local artifacts and opens the selected capture',async()=>{
-  const artifact={artifact_id:'2026-10-30T23-40-12Z-cb296484.jpg',sha256:'cb29648403326be764b1e7faf7d22f5f2ecc3e2fef33cd0c00952896eff0261e',created_at:'2026-10-30T23:40:12Z',url:'http://127.0.0.1:8081/',title:'Morrow',width:320,height:800,shared:false};
+  const artifact={artifact_id:'2026-10-30T23-40-12Z-cb296484.jpg',kind:'screenshot',mime:'image/jpeg',bytes:6,sha256:'cb29648403326be764b1e7faf7d22f5f2ecc3e2fef33cd0c00952896eff0261e',created_at:'2026-10-30T23:40:12Z',url:'http://127.0.0.1:8081/',title:'Morrow',width:320,height:800,shared:false};
   const runtime=vi.fn().mockImplementation(async args=>args.action==='status'
     ? {browser:{enabled:true,installed:true,running:false,origins:['http://127.0.0.1:8081'],share_images:false},jobs:[],artifacts:[artifact]}
     : {artifact,image_data:'data:image/jpeg;base64,/9j/4AAB'});
   window.electronAPI={localCoding:{runtime}} as unknown as typeof window.electronAPI;
   const user=userEvent.setup();const {container}=render(<CodingRuntimePanel workspace={workspace}/>);
   container.querySelector('details')!.open=true;
-  await screen.findByText('coding.artifacts');
+  await screen.findByText(/coding.artifacts/);
   await user.click(screen.getByRole('button',{name:'coding.viewArtifact'}));
   expect(await screen.findByRole('img',{name:'coding.runtime.screenshotAlt'})).toHaveAttribute('src','data:image/jpeg;base64,/9j/4AAB');
   expect(runtime).toHaveBeenCalledWith(expect.objectContaining({action:'artifact',artifact_id:artifact.artifact_id}));
@@ -68,7 +76,7 @@ describe('local browser and command-job controls',()=>{
   const user=userEvent.setup();const {container}=render(<CodingRuntimePanel workspace={workspace}/>);
   await screen.findByText(/npm run build/);container.querySelectorAll('details').forEach(detail=>detail.open=true);
   expect(screen.getByLabelText('coding.activityOutput')).toHaveTextContent('Compiling UI…');
-  expect(screen.getByRole('button',{name:'coding.runtime.enable'})).toBeEnabled();
+  expect(screen.getByRole('checkbox',{name:'coding.runtime.shareImages'})).toBeInTheDocument();
   await user.click(screen.getByRole('button',{name:'coding.runtime.stopJob'}));
   expect(runtime).toHaveBeenCalledWith(expect.objectContaining({action:'cancel_job',job_id:'owned-job'}));
  });

@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test:local": "tsc src/main/local-files.ts src/main/command-approvals.ts src/main/git-worktrees.ts --outDir .test-build --target ES2022 --module commonjs --moduleResolution node --esModuleInterop --skipLibCheck && node --test tests/local-files.cjs tests/command-approvals.cjs tests/tooling.cjs tests/discovery.cjs tests/plain-folders.cjs tests/git-worktrees.cjs",
     "test:ipc": "electron-vite build --outDir .test-build/runtime && node --test tests/local-ipc.cjs",
-    "test:runtime": "tsc src/main/managed-jobs.ts src/main/browser/worker.ts src/main/artifacts.ts --outDir .test-build --target ES2022 --module commonjs --moduleResolution node --esModuleInterop --skipLibCheck && node --test tests/managed-jobs.cjs tests/browser-worker.cjs tests/artifacts.cjs",
+    "test:runtime": "tsc src/main/managed-jobs.ts src/main/browser/worker.ts src/main/browser/detect.ts src/main/artifacts.ts --outDir .test-build --target ES2022 --module commonjs --moduleResolution node --esModuleInterop --skipLibCheck && node --test tests/managed-jobs.cjs tests/browser-worker.cjs tests/browser-detect.cjs tests/artifacts.cjs",
     "package": "electron-vite build && electron-builder"
   },
   "dependencies": {

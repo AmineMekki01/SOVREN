@@ -58,6 +58,15 @@ test('revoking permission during browser startup cannot leave an authorized sess
  assert.equal(f.launches(),1);await f.worker.revoke(workspace);release();
  await assert.rejects(opening,/permission changed/);assert.equal(f.worker.info(workspace).running,false);
 });
+test('workspace auto-detected origins are merged without allowing unrelated hosts',async t=>{
+ const f=await fixture(t);
+ f.worker.configure(workspace,[],false);
+ const grant=f.worker.addOrigins(workspace,['http://127.0.0.1:8081','http://localhost:8081']);
+ assert.deepEqual(grant.origins,['http://127.0.0.1:8081','http://localhost:8081']);
+ assert.deepEqual(f.worker.info(workspace).origins,['http://127.0.0.1:8081','http://localhost:8081']);
+ assert.throws(()=>f.worker.addOrigins(workspace,['https://example.com:8081']),/localhost/);
+ assert.equal(f.worker.addOrigins('00000000-0000-4000-8000-000000000099',['http://127.0.0.1:8081']),null);
+});
 test('screenshots stay private until image sharing is enabled; source changes invalidate assertions',async t=>{
  const {worker}=await fixture(t);worker.configure(workspace,['http://localhost:8081'],false);
  await worker.operate(workspace,{operation:'browser_open',url:'http://localhost:8081'},undefined,'rev1');

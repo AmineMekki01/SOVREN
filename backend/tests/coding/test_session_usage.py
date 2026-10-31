@@ -24,9 +24,11 @@ async def test_usage_counts_unknown_separately_and_restricts_provider_cost(clien
     data = response.json()
     assert data['summary']['cache_share_pct'] == 90
     assert data['summary']['reported_calls'] == 1 and data['summary']['unreported_calls'] == 1
-    assert data['summary']['unpriced_calls'] == 1 and len(data['recent_calls']) == 2
-    assert 'provider_cost_usd' not in data['summary'] and 'provider_cost_usd' not in data['by_model'][0]
-    assert 'provider_cost_usd' not in data['recent_calls'][0]
+    assert len(data['recent_calls']) == 2
+    for field in ('provider_cost_usd', 'billed_cost_eur', 'credits', 'unpriced_calls'):
+        assert field not in data['summary'] and field not in data['by_model'][0]
+    for field in ('provider_cost_usd', 'billed_cost_eur', 'cost_status', 'cost_source'):
+        assert field not in data['recent_calls'][0]
     async with session_factory() as db:
         actor = await db.get(User, user.id)
         actor.is_platform_staff = True
@@ -39,4 +41,4 @@ async def test_empty_usage_is_unknown_instead_of_zero_hit_rate(client, auth_head
     _, cid, _, _, _ = coding_env
     data = (await client.get(f'/api/coding/conversations/{cid}/usage', headers=auth_headers)).json()
     assert data['summary']['calls'] == 0
-    assert data['summary']['cache_share_pct'] is None and data['summary']['credits'] is None
+    assert data['summary']['cache_share_pct'] is None and 'credits' not in data['summary']

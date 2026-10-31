@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, getFreshToken } from '@/lib/api-client';
 import CodingWorkspacePanel from './CodingWorkspacePanel';
 import { codingApi, type CodingWorkspace } from './api';
-vi.mock('./api', () => ({ codingApi: { repositories: vi.fn(), workspace: vi.fn(), start: vi.fn(), review: vi.fn(), publish: vi.fn(), close: vi.fn(), handoff:vi.fn() } }));
+vi.mock('./api', () => ({ codingApi: { repositories: vi.fn(), workspace: vi.fn(), start: vi.fn(), review: vi.fn(), publish: vi.fn(), close: vi.fn(), handoff:vi.fn(), jobs:vi.fn(), usage:vi.fn(), models:vi.fn().mockResolvedValue([]) } }));
 vi.mock('@/lib/api-client', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/api-client')>(), getFreshToken: vi.fn(),
 }));
@@ -13,6 +13,31 @@ const repository = { id: 'repo', name: 'Portal', repository: 'team/portal', defa
 const workspace: CodingWorkspace = { id: 'ws', conversation_id: 'conversation', repository: 'team/portal', base_branch: 'main', base_commit: 'a'.repeat(40), working_branch: 'sovren/task', agent_slug: 'coder', status: 'ready', operations: [{ id: 'op', operation: 'command', detail: 'pytest -q', status: 'failed', result: {exit_code: 1, stdout: '1 failed'}, created_at: '' }] };
 beforeEach(() => { vi.clearAllMocks(); vi.mocked(codingApi.repositories).mockResolvedValue([repository]); vi.mocked(codingApi.workspace).mockResolvedValue(workspace); vi.mocked(codingApi.review).mockResolvedValue({revision: 'reviewed-revision', files: [{path: 'auth.py', status: 'modified', binary: false}], diff: '-old\n+new', truncated: false}); });
 describe('coding workspace controls', () => {
+  it('shows cache reuse in the bar without exposing provider pricing', async () => {
+    const user=userEvent.setup();
+    vi.mocked(codingApi.usage).mockResolvedValue({summary:{calls:4,input_tokens:1000,output_tokens:200,cache_read_tokens:800,cache_write_tokens:100,reasoning_tokens:0,reported_calls:4,unreported_calls:0,cache_share_pct:80},by_model:[],recent_calls:[]});
+    render(<CodingWorkspacePanel conversationId="conversation" agentSlug="coder" ensureConversation={vi.fn()} busy={false} activityVersion={0}/>);
+    await waitFor(()=>expect(codingApi.usage).toHaveBeenCalled());
+    const chip=await screen.findByRole('button',{name:'coding.cachePercent'});
+    await user.click(chip);
+    expect(screen.getByRole('tab',{name:'coding.settingsTab.usage'})).toHaveAttribute('aria-selected','true');
+    expect(screen.queryByText(/provider cost|credits|unpriced/i)).not.toBeInTheDocument();
+  });
+  it('keeps environment controls and local artifacts inside workspace settings', async () => {
+    const user=userEvent.setup();
+    vi.mocked(codingApi.workspace).mockResolvedValue({...workspace, execution_kind:'local'});
+    const runtime=vi.fn().mockResolvedValue({browser:{enabled:true,installed:true,running:false,origins:['http://127.0.0.1:8081'],share_images:false},jobs:[],artifacts:[]});
+    window.electronAPI={localCoding:{runtime}} as unknown as typeof window.electronAPI;
+    vi.mocked(getFreshToken).mockResolvedValue('fresh-session-token');
+    vi.mocked(codingApi.usage).mockResolvedValue({summary:{calls:0,input_tokens:0,output_tokens:0,cache_read_tokens:null,cache_write_tokens:null,reasoning_tokens:null,reported_calls:0,unreported_calls:0,cache_share_pct:null,unpriced_calls:0,billed_cost_eur:null,credits:null},by_model:[],recent_calls:[]});
+    render(<CodingWorkspacePanel conversationId="conversation" agentSlug="coder" ensureConversation={vi.fn()} busy={false} activityVersion={0} onModelChange={vi.fn()} model="model" reasoningLevel="" agentModel="model"/>);
+    await user.click(await screen.findByRole('button',{name:'coding.workspaceSettings'}));
+    expect(await screen.findByRole('dialog',{name:'coding.workspaceSettings'})).toBeInTheDocument();
+    expect(screen.getByText(/coding.runtime.detected/)).toBeInTheDocument();
+    await user.click(screen.getByRole('tab',{name:'coding.settingsTab.approvals'}));
+    expect(screen.getByText('coding.commandApprovals')).toBeInTheDocument();
+  });
+
   it('hands off only after explicit confirmation and opens the returned conversation',async()=>{
     const user=userEvent.setup(),onOpen=vi.fn();
     vi.mocked(codingApi.handoff).mockResolvedValue({conversation_id:'continued',workspace_id:workspace.id,ownership_generation:2});

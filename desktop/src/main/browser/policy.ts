@@ -12,7 +12,7 @@ export function localURL(value: string): URL {
  return url;
 }
 export function origins(values: string[]) {
- if (!Array.isArray(values) || !values.length || values.length > 6) throw new Error('Choose 1–6 local app origins.');
+ if (!Array.isArray(values) || values.length > 6) throw new Error('Choose 0–6 local app origins.');
  return [...new Set(values.map(value => localURL(value).origin))];
 }
 export function allowedURL(value: string, allowed: string[]) {

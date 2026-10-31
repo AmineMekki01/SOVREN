@@ -12,7 +12,9 @@ it('loads session diagnostics on demand and surfaces incomplete pricing',async()
  expect(codingApi.usage).not.toHaveBeenCalled();
  await userEvent.click(screen.getByText('coding.usage.title'));
  expect(await screen.findByText('configured-model')).toBeInTheDocument();
- expect(screen.getByText('coding.usage.unpriced')).toBeInTheDocument();
+ expect(screen.getByText('90%')).toBeInTheDocument();
+ expect(screen.getByText('coding.usage.cacheReuse')).toBeInTheDocument();
+ expect(screen.queryByText(/unpriced|credits|provider cost/i)).not.toBeInTheDocument();
  expect(codingApi.usage).toHaveBeenCalledWith('session');
 });
 it('does not show a previous conversation response after navigating to another session',async()=>{

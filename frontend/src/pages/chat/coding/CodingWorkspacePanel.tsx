@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Code2, GitBranch, RefreshCw } from 'lucide-react';
+import { Code2, GitBranch, RefreshCw, Settings2 } from 'lucide-react';
 import { getFreshToken, getToken } from "@/lib/api-client";
 import { ApiError } from '@/lib/api-client';
 import Button from '@/components/ui/Button';
@@ -27,6 +27,9 @@ export default function CodingWorkspacePanel({ conversationId, agentSlug, projec
   const [error, setError] = useState('');
   const [working, setWorking] = useState(false);
   const [open, setOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<'environment' | 'usage' | 'approvals'>('environment');
+  const [cachePct, setCachePct] = useState<number | null | undefined>(undefined);
   const [publishing, setPublishing] = useState(false);
   const [closing, setClosing] = useState(false);
   const [handoff,setHandoff]=useState(false),[continued,setContinued]=useState('');
@@ -57,6 +60,20 @@ export default function CodingWorkspacePanel({ conversationId, agentSlug, projec
   }, [agentSlug, preferredRepository]);
   useEffect(() => { setReview(null); setWorkspace(null); setError(''); void load(); return () => { loadVersion.current++; }; }, [load]);
   useEffect(() => { if (!busy) void load(); }, [busy, activityVersion, load]);
+  useEffect(() => {
+    let active = true;
+    if (!conversationId || workspace?.status !== 'ready') { setCachePct(undefined); return; }
+    void (async () => {
+      try {
+        const value = await codingApi.usage(conversationId);
+        if (active) setCachePct(value?.summary?.cache_share_pct ?? null);
+      } catch {
+        if (active) setCachePct(null);
+      }
+    })();
+    return () => { active = false; };
+  }, [conversationId, activityVersion, workspace?.status]);
+
   useEffect(() => {
     if (workspace?.status !== 'provisioning' || working) return;
     const timer = window.setInterval(() => { void load(); }, 2000);
@@ -91,8 +108,8 @@ export default function CodingWorkspacePanel({ conversationId, agentSlug, projec
           await codingApi.start(conversationId!, agentSlug, repositoryId, workspace.execution_kind === 'local' ? 'local' : workspace.personal_repository_id ? 'personal' : 'organization');
           await load();
         })}>{working ? t('coding.preparing') : t('coding.retrySetup')}</Button>}
-        <Button size="sm" variant="secondary" disabled={working || busy || workspace.status !== 'ready'} onClick={() => act(async () => { const result = await codingApi.review(conversationId!); if (result.error) throw new Error(result.error); setReview(result); setOpen(true); await load(); })}>{t('coding.review')}</Button>
-        <Button size="sm" variant="ghost" disabled={working||busy||workspace.status!=='ready'} onClick={()=>setHandoff(true)}>{t('coding.ownership.continue')}</Button>
+        <Button size="sm" variant="secondary" aria-label={t('coding.review')} disabled={working || busy || workspace.status !== 'ready'} onClick={() => act(async () => { const result = await codingApi.review(conversationId!); if (result.error) throw new Error(result.error); setReview(result); setOpen(true); await load(); })}>{t('coding.reviewShort')}</Button>
+        <Button size="sm" variant="ghost" disabled={working||busy||workspace.status!=='ready'} aria-label={t('coding.ownership.continue')} onClick={()=>setHandoff(true)}>{t('coding.ownership.continueShort')}</Button>
       </> : <>
         <label className="sr-only" htmlFor="coding-repository">{t('coding.repository')}</label>
         <select id="coding-repository" className="min-w-0 max-w-full flex-1 rounded-lg border border-line bg-canvas p-2 text-primary" value={connector} onChange={e => setConnector(e.target.value)}>
@@ -123,7 +140,11 @@ export default function CodingWorkspacePanel({ conversationId, agentSlug, projec
         })}>{working ? t('coding.preparing') : t('coding.start')}</Button>
       </>}
     </div>
-    {onModelChange && <div className="mt-2 border-t border-line pt-2"><CodingModelPicker agentModel={agentModel} model={model || ''} reasoningLevel={reasoningLevel || ''} onChange={onModelChange} /></div>}
+    <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-2">
+      {onModelChange && <CodingModelPicker agentModel={agentModel} model={model || ''} reasoningLevel={reasoningLevel || ''} onChange={onModelChange} />}
+      {cachePct !== undefined && workspace?.status === 'ready' && <button type="button" onClick={() => {setSettingsTab('usage');setSettingsOpen(true);}} className="rounded-full border border-line px-2.5 py-1 text-xs text-secondary hover:bg-hover">{cachePct == null ? t('coding.cacheUnknown') : t('coding.cachePercent',{percent:Math.round(cachePct)})}</button>}
+      {workspace?.status === 'ready' && <Button size="sm" variant="secondary" aria-label={t('coding.workspaceSettings')} title={t('coding.workspaceSettings')} disabled={working || busy} onClick={() => {setSettingsTab('environment');setSettingsOpen(true);}}><Settings2 aria-hidden="true" className="h-4 w-4" /></Button>}
+    </div>
     {continued&&<a className="mt-2 block text-sm text-brand underline" href={`/${continued}`}>{t('coding.ownership.openContinued')}</a>}
     {handoff&&workspace&&<div role="group" aria-label={t('coding.ownership.continue')} className="mt-2 space-y-2 rounded border border-line p-3 text-sm">
      <p>{t('coding.ownership.hint')}</p>
@@ -134,15 +155,29 @@ export default function CodingWorkspacePanel({ conversationId, agentSlug, projec
      })}>{t('coding.ownership.confirm')}</Button>
      <Button variant="ghost" size="sm" disabled={working} onClick={()=>setHandoff(false)}>{t('coding.cancel')}</Button>
     </div>}
-    <p className="mt-1 text-xs text-secondary">{workspace ? t(workspace.execution_kind === 'local' ? 'coding.localEnvironment' : 'coding.environment') : t(repositories.find(r => r.id === connector)?.connection_type === 'local' ? 'coding.localSetupHint' : 'coding.setupHint')}</p>
+    {!workspace && <p className="mt-1 text-xs text-secondary">{t(repositories.find(r => r.id === connector)?.connection_type === 'local' ? 'coding.localSetupHint' : 'coding.setupHint')}</p>}
     {workspace?.execution_kind === 'local' && workspace.git_status === 'none' && <p className="mt-1 text-xs text-secondary">{t('coding.gitOptionalHint')}</p>}
     {workspace?.execution_kind === 'local' && workspace.git_status === 'unknown' && <p role="status" className="mt-1 text-xs text-secondary">{t('coding.gitStatusUnknownHint')}</p>}
-    {workspace?.execution_kind === 'local' && <button type="button" disabled={working || busy} className="mt-1 text-xs text-secondary underline disabled:opacity-50" onClick={() => act(async () => { const bridge = window.electronAPI?.localCoding; const token = getToken(); if (!bridge?.clearCommandRules || !token) throw new Error(t('coding.localRestartRequired')); await bridge.clearCommandRules({token, workspace_id: workspace.id}); })}>{t('coding.resetCommandRules')}</button>}
     {workspace?.status === 'provisioning' && <p role="status" aria-live="polite" className="mt-1 text-xs text-secondary">{t('coding.preparing')}</p>}
     {workspace?.status === 'failed' && !error && <p role="alert" className="mt-1 text-sm text-danger">{workspace.operations.find(op => op.operation === 'initialize' && op.result.error)?.result.error || t('coding.workspaceFailed')}</p>}
     {error && <p role="alert" className="mt-2 break-words text-sm text-danger">{error}</p>}
-    {workspace?.execution_kind && workspace.status === 'ready' && <CodingRuntimePanel key={workspace.id} workspace={workspace} />}
-    {conversationId && workspace && <CodingUsagePanel conversationId={conversationId} version={activityVersion} />}
+    <Modal open={settingsOpen} onClose={() => setSettingsOpen(false)} title={t('coding.workspaceSettings')} className="max-w-3xl">
+      <div className="space-y-4 p-4">
+        <div role="tablist" aria-label={t('coding.workspaceSettings')} className="flex flex-wrap gap-1 border-b border-line pb-2">
+          {(['environment','usage','approvals'] as const).map(tab => <button key={tab} role="tab" aria-selected={settingsTab===tab} onClick={()=>setSettingsTab(tab)} className={`rounded px-3 py-1.5 text-xs ${settingsTab===tab ? 'bg-soft font-medium text-primary' : 'text-secondary hover:bg-hover'}`}>{t(`coding.settingsTab.${tab}`)}</button>)}
+        </div>
+        {settingsTab === 'environment' && <>
+          {workspace?.execution_kind && workspace.status === 'ready' && <CodingRuntimePanel key={workspace.id} workspace={workspace} embedded />}
+        </>}
+        {settingsTab === 'usage' && conversationId && workspace && <CodingUsagePanel conversationId={conversationId} version={activityVersion} embedded />}
+        {settingsTab === 'approvals' && workspace?.execution_kind === 'local' && <section className="space-y-2 rounded-lg border border-line p-3">
+          <h3 className="m-0 text-sm font-medium">{t('coding.commandApprovals')}</h3>
+          <p className="m-0 text-xs text-secondary">{t('coding.commandApprovalsHint')}</p>
+          <Button size="sm" variant="secondary" disabled={working || busy} onClick={() => void act(async () => { const bridge = window.electronAPI?.localCoding; const token = getToken(); if (!bridge?.clearCommandRules || !token) throw new Error(t('coding.localRestartRequired')); await bridge.clearCommandRules({token, workspace_id: workspace.id}); })}>{t('coding.resetCommandRules')}</Button>
+        </section>}
+        {error && <p role="alert" className="m-0 break-words text-sm text-danger">{error}</p>}
+      </div>
+    </Modal>
     <Modal open={open} onClose={() => { setOpen(false); setPublishing(false); setClosing(false); }} title={t('coding.review')} className="max-w-4xl">
       <div className="space-y-4 p-4">
         <p className="break-all text-xs text-secondary">{workspace?.repository} · {gitLabel ?? workspace?.git_branch ?? workspace?.base_branch}{gitCommit ? ` · ${gitCommit.slice(0, 12)}` : ''}</p>

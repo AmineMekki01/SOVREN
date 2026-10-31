@@ -27,6 +27,15 @@ export class BrowserWorker {
   const grant = {origins: origins(values), share_images: shareImages === true};
   this.grants.set(workspace, grant);void this.close(workspace);return grant;
  }
+ addOrigins(workspace: string, values: string[]) {
+  this.workspace(workspace);
+  const grant = this.grants.get(workspace);
+  if (!grant) return null;
+  const next = origins([...grant.origins, ...values]);
+  if (next.length === grant.origins.length) return grant;
+  const updated = {...grant, origins: next};
+  this.grants.set(workspace, updated);void this.close(workspace);return updated;
+ }
  info(workspace: string) {return {enabled: this.grants.has(workspace), ...this.grants.get(workspace), running: this.sessions.has(workspace), installing: this.installing};}
  async available() {
   // executablePath is metadata only: this never launches a browser.
