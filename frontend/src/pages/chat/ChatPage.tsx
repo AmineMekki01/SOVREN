@@ -90,6 +90,7 @@ export default function ChatPage() {
   const [projectEditor, setProjectEditor] = useState<{ project?: Project; folder?: ConversationFolder } | null>(null);
   const [conversationProjectId, setConversationProjectId] = useState<string | null>(null);
   const [conversationMemoryEnabled, setConversationMemoryEnabled] = useState(true);
+  const [readOnlyCoding, setReadOnlyCoding] = useState(false);
   const [projectError, setProjectError] = useState("");
   const queryFolderId = new URLSearchParams(location.search).get("folder");
   const queryProjectId = new URLSearchParams(location.search).get("project");
@@ -274,11 +275,19 @@ export default function ChatPage() {
             })),
           }))
         );
+        const hasCodingMessages = detail.messages.some((m) => m.agent_type === "coding");
+        const codingEntry = agents.find((a) => a.slug === detail.entry_agent)?.agent_type === "coding";
+        setReadOnlyCoding(!desktopCoding && (hasCodingMessages || codingEntry));
         const lastAgentMsg = [...detail.messages]
           .reverse()
           .find((m) => m.role === "assistant" && m.agent_id);
+        const lastCodingMsg = [...detail.messages]
+          .reverse()
+          .find((m) => m.agent_type === "coding" && m.agent_id);
         const available = desktopCoding ? agents : agents.filter((a) => a.agent_type !== "coding");
-        if (detail.entry_agent && available.some((a) => a.slug === detail.entry_agent)) {
+        if (desktopCoding && lastCodingMsg?.agent_id && available.some((a) => a.slug === lastCodingMsg.agent_id)) {
+          setSelectedAgent(lastCodingMsg.agent_id);
+        } else if (detail.entry_agent && available.some((a) => a.slug === detail.entry_agent)) {
           setSelectedAgent(detail.entry_agent);
         } else if (lastAgentMsg?.agent_id && available.some((a) => a.slug === lastAgentMsg.agent_id)) {
           setSelectedAgent(lastAgentMsg.agent_id);
@@ -347,6 +356,7 @@ export default function ChatPage() {
     setActiveId(null);
     setComposerEpoch((e) => e + 1);
     setMessages([]);
+    setReadOnlyCoding(false);
     setFocusKey((k) => k + 1);
     setSharedByMe(false);
     setSharedByName(null);
@@ -885,7 +895,7 @@ export default function ChatPage() {
               {/* Left: Agent + Mode */}
               <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 lg:flex-none">
                 <NavigationTrigger id="chat-navigation" open={navigation.open} onClick={() => navigation.setOpen(true)} />
-                <AgentSwitcher
+                {readOnlyCoding ? <span className="rounded-lg border border-line bg-soft px-2.5 py-1.5 text-xs font-medium text-secondary">{t("coding.remoteAgent")}</span> : <AgentSwitcher
                   agents={selectableAgents}
                   selected={selectedAgent}
                   onSelect={(slug) => {
@@ -895,8 +905,8 @@ export default function ChatPage() {
                       newChat(activeProject?.id, queryFolderId ?? conversations.find(conversation => conversation.id === activeId)?.folder_id ?? undefined);
                     }
                   }}
-                />
-                {!selectedIsCoding && <><div className="hidden h-4 w-px bg-line lg:block" />
+                />}
+                {!selectedIsCoding && !readOnlyCoding && <><div className="hidden h-4 w-px bg-line lg:block" />
                 <ModeSelector selected={mode} onSelect={setMode} /></>}
                 {agents.find((a) => a.slug === selectedAgent)?.memory_enabled && (
                   <button
@@ -999,6 +1009,7 @@ export default function ChatPage() {
             ) : (
               <>
             {desktopCoding && agents.find(a => a.slug === selectedAgent)?.agent_type === "coding" && <CodingWorkspacePanel key={selectedAgent} conversationId={activeId} agentSlug={selectedAgent} projectId={projectId} ensureConversation={ensureConversation} busy={isBusy} activityVersion={messages.length} preferredRepository={new URLSearchParams(location.search).get("repository")} onOpenConversation={id=>navigate(`/${id}`)} model={codingModel} reasoningLevel={codingReasoning} agentModel={selectedCodingModel || undefined} onModelChange={(nextModel, nextReasoning)=>{setCodingModel(nextModel);setCodingReasoning(nextReasoning);}} />}
+            {readOnlyCoding && <div role="status" className="shrink-0 border-b border-line bg-soft px-4 py-2 text-xs text-secondary">{t("coding.remoteReadOnly")}</div>}
             <MessageList
               messages={messages}
               pendingActionKey={localCoding.approvals.filter(request => request.conversation_id === activeId).map(request => request.id).join(',')}
@@ -1099,7 +1110,9 @@ export default function ChatPage() {
               })()}
             />
 
-            <Composer
+            {readOnlyCoding ? <div className="shrink-0 border-t border-line bg-card px-4 py-3 text-center text-sm text-secondary">
+              <a className="text-brand underline" href={`sovren://conversation/${activeId}`}>{t("coding.openInDesktop")}</a>
+            </div> : <Composer
               dropTargetRef={chatDropTargetRef}
               agents={selectableAgents}
               selectedAgent={selectedAgent}
@@ -1116,7 +1129,7 @@ export default function ChatPage() {
               awaitingClarification={!!dr.clarification}
               onClarificationResponse={handleClarificationResponse}
               awaitingPendingQuestion={messages.some((m) => m.pending_question && m.pending_question.answer === null)}
-            />
+            />}
               </>
             )}
           </>

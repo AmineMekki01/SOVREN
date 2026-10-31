@@ -845,6 +845,8 @@ describe("ChatPage", () => {
     expect(screen.getByText(/legacy\.py/)).toBeInTheDocument();
     expect(screen.getByLabelText("coding.activityOutput")).toHaveTextContent("1 failed");
     expect(screen.getByText("coding.activityStatus.failed")).toBeInTheDocument();
+    expect(screen.getByText("coding.remoteReadOnly")).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("chat.composer.messagePlaceholder")).not.toBeInTheDocument();
     expect(screen.queryByText("chat.messages.thoughtFor")).not.toBeInTheDocument();
   });
 

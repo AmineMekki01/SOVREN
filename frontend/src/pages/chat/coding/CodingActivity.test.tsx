@@ -15,6 +15,12 @@ describe('inline coding work', () => {
     expect(screen.getByRole('img',{name:'coding.runtime.screenshotAlt'})).toHaveAttribute('src','data:image/jpeg;base64,/9j/4A==');
     expect(screen.getByText('http://localhost:8081')).toBeInTheDocument();
   });
+  it('does not dump truncated browser JSON into the transcript', () => {
+    render(<CodingActivity streaming={false} steps={[
+      {step:'coding_activity',id:'snap',operation:'browser_snapshot',status:'completed',output:'{"title":"Morrow","snapshot":"' + 'x'.repeat(9000)},
+    ]}/>);
+    expect(screen.queryByLabelText('coding.activityOutput')).not.toBeInTheDocument();
+  });
   it('renders shared artifacts through their temporary URL without embedding base64', () => {
     render(<CodingActivity streaming={false} steps={[
       {step:'coding_activity',id:'shared',operation:'browser_screenshot',status:'completed',artifact_url:'https://bucket.example/artifact.jpg'},

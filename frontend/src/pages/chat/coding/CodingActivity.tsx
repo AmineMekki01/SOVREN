@@ -19,6 +19,20 @@ function restoreActivity(entry: StepPayload): StepPayload {
   return { ...entry, status: 'completed', truncated: true };
 }
 
+function browserResult(entry: StepPayload): Record<string, unknown> | null {
+  if (!entry.operation?.startsWith('browser_') || !entry.output) return null;
+  try {
+    const value = JSON.parse(entry.output);
+    return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+  } catch {
+    return null;
+  }
+}
+
+function browserText(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
 function visibleActivities(steps: StepPayload[]): StepPayload[] {
   const byId = new Map<string, StepPayload>();
   let anonymous = 0;
@@ -49,6 +63,10 @@ export default function CodingActivity({ steps, streaming, stopped = false }: {
     </div>
     <ol className="list-none space-y-3 p-0">
       {actions.map((entry, index) => {
+        const isBrowser = Boolean(entry.operation?.startsWith('browser_'));
+        const browser = browserResult(entry);
+        const browserConsole = Array.isArray(browser?.console) ? browser.console : [];
+        const browserNetwork = Array.isArray(browser?.network) ? browser.network : [];
         const status = ['running','queued'].includes(entry.job_state || '') ? 'started' : entry.status === 'running' && !streaming ? 'interrupted' : entry.status || 'running';
         const emptyOutput = status === 'running' ? 'coding.activityWaiting' : status === 'interrupted' ? 'coding.activityInterrupted'
           : status === 'completed' && entry.operation === 'list' ? 'coding.activityEmptyList'
@@ -74,8 +92,16 @@ export default function CodingActivity({ steps, streaming, stopped = false }: {
               {entry.executed === false && <p className="m-0 text-xs font-medium">{t('coding.activityNotExecuted')}</p>}
               {entry.job_id && <p className="m-0 break-all text-xs">{t('coding.runtime.jobId')}: {entry.job_id} · {t(`coding.runtime.jobState.${entry.job_state}`, {defaultValue: entry.job_state})}</p>}
               {entry.url && <p className="m-0 break-all text-xs">{entry.url}</p>}
-              {entry.image_data?.startsWith('data:image/jpeg;base64,') && <img src={entry.image_data} alt={t('coding.runtime.screenshotAlt')} className="max-h-80 max-w-full rounded-lg border border-line object-contain" />}
-              {!entry.image_data && entry.artifact_url && <img src={entry.artifact_url} alt={t('coding.runtime.screenshotAlt')} className="max-h-80 max-w-full rounded-lg border border-line object-contain" />}
+              {entry.image_data?.startsWith('data:image/jpeg;base64,') && <img src={entry.image_data} alt={t('coding.runtime.screenshotAlt')} className="max-h-60 max-w-full rounded-lg border border-line object-contain" />}
+              {!entry.image_data && entry.artifact_url && <img src={entry.artifact_url} alt={t('coding.runtime.screenshotAlt')} className="max-h-60 max-w-full rounded-lg border border-line object-contain" />}
+              {browser && browserText(browser.title) && <p className="m-0 text-xs text-secondary">{t('coding.activityPage')}: {browserText(browser.title)}</p>}
+              {browser && browserText(browser.assertion) && <p className="m-0 text-xs">{browserText(browser.assertion)} · {browserText(browser.selector)}</p>}
+              {browser && browserText(browser.snapshot) && <details>
+                <summary className="cursor-pointer text-xs">{t('coding.activityPageText')}</summary>
+                <pre tabIndex={0} aria-label={t('coding.activityPageText')} className="m-0 mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md bg-canvas p-2 font-mono text-xs text-primary">{browserText(browser.snapshot)}</pre>
+              </details>}
+              {browserConsole.length > 0 && <details><summary className="cursor-pointer text-xs">{t('coding.activityConsole')}</summary><pre className="m-0 mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-words rounded-md bg-canvas p-2 font-mono text-xs">{browserConsole.join('\n')}</pre></details>}
+              {browserNetwork.length > 0 && <details><summary className="cursor-pointer text-xs">{t('coding.activityNetwork')}</summary><pre className="m-0 mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-words rounded-md bg-canvas p-2 font-mono text-xs">{browserNetwork.join('\n')}</pre></details>}
               {entry.cwd && <p className="m-0 break-all text-xs">{t('coding.approvalDirectory')}: <code>{entry.cwd}</code></p>}
               {entry.approval_source && <p className="m-0 text-xs">{t(`coding.approvalSource.${entry.approval_source}`)}</p>}
               {entry.query && <p className="m-0 break-words">{entry.query}</p>}
@@ -87,7 +113,7 @@ export default function CodingActivity({ steps, streaming, stopped = false }: {
               {entry.instructions_complete === false && <p className="m-0 text-xs text-danger">{t('coding.activityInstructionsIncomplete')}</p>}
               {entry.total_lines !== undefined && <p className="m-0">{t('coding.activityLines', { count: entry.total_lines })}</p>}
               {!!entry.files?.length && <ul className="list-none space-y-1 p-0">{entry.files.map(file => <li key={file.path} className="break-all font-mono text-xs">{file.status} · {file.path}</li>)}</ul>}
-              {entry.output ? <pre tabIndex={0} aria-label={t('coding.activityOutput')} className="m-0 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md bg-canvas p-2 font-mono text-xs text-primary">{entry.output}</pre> : <p className="m-0 text-xs">{t(emptyOutput)}</p>}
+              {!isBrowser && entry.output ? <pre tabIndex={0} aria-label={t('coding.activityOutput')} className="m-0 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md bg-canvas p-2 font-mono text-xs text-primary">{entry.output}</pre> : !browser && <p className="m-0 text-xs">{t(emptyOutput)}</p>}
               {entry.truncated && <p className="m-0 text-xs">{t('coding.truncated')}</p>}
             </div>
           </details>

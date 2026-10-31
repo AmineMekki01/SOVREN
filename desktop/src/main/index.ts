@@ -14,6 +14,32 @@ const isDev = !app.isPackaged;
 
 let mainWindow: BrowserWindow | null = null;
 let overlay: OverlayManager | null = null;
+let pendingDeepLink: string | null = null;
+const deepLinkConversation = /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i;
+
+function conversationPath(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "sovren:" || parsed.hostname !== "conversation") return null;
+    const id = parsed.pathname.split("/").filter(Boolean)[0];
+    return id && deepLinkConversation.test(id) ? `/${id}` : null;
+  } catch { return null; }
+}
+
+function openDeepLink(url: string) {
+  const path = conversationPath(url);
+  if (!path) return;
+  if (mainWindow && !mainWindow.webContents.isLoading()) {
+    mainWindow.show();
+    mainWindow.focus();
+    mainWindow.webContents.send("navigate", path);
+  } else {
+    pendingDeepLink = path;
+  }
+}
+
+app.setAsDefaultProtocolClient?.("sovren");
+app.on("open-url", (event, url) => { event.preventDefault(); openDeepLink(url); });
 
 function createMainWindow(): BrowserWindow {
   const win = new BrowserWindow({
@@ -67,6 +93,12 @@ function createMainWindow(): BrowserWindow {
   win.webContents.on("render-process-gone", (_e, details) =>
     console.error("[main] renderer gone:", details),
   );
+  win.webContents.on("did-finish-load", () => {
+    if (pendingDeepLink) {
+      win.webContents.send("navigate", pendingDeepLink);
+      pendingDeepLink = null;
+    }
+  });
 
   return win;
 }
