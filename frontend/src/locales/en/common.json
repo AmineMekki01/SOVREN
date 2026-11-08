@@ -517,7 +517,10 @@
       "workspaceUnavailable": "Current workspace changes could not be loaded.",
       "agentReviewLabel": "Agent inspected workspace diff",
       "workspaceTitle": "Review workspace changes",
-      "recordedLineCounts": "Added and removed lines in the recorded patch"
+      "recordedLineCounts": "Added and removed lines in the recorded patch",
+      "reviewDesktopUnavailable": "Sovren Desktop did not pick up the review request. Keep it open on the computer where you connected this folder, finish any active local operation, then retry.",
+      "reviewExecutorUnavailable": "The coding workspace service is unavailable. Your existing changes are retained. Retry when the service is available.",
+      "reviewTimedOut": "Sovren Desktop did not return the diff in time. Check that it is open and connected on the computer where you connected this folder, then retry."
     }
   },
   "a11y": {

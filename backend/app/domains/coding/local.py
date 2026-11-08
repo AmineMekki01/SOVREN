@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy import select, update
 
 from app.api.deps import CurrentUser, DbSession
+from app.core.errors import CodedHTTPException, ErrorCode
 from app.domains.coding import service
 from app.domains.coding.paths import execution_request
 from app.models.coding_workspace import CodingOperation, CodingWorkspace, PersonalCodingRepository
@@ -43,9 +44,9 @@ async def dispatch(db, workspace, body):
             if operation.status != 'pending' and operation.status != 'running':
                 raise HTTPException(409, 'Local operation was interrupted. Inspect local files before retrying.')
             if operation.status == 'pending' and time.monotonic() - began > 10:
-                raise HTTPException(503, 'The desktop is busy, offline or disconnected. Finish the current local operation and keep Sovren desktop open on the computer where you selected the folder.')
+                raise CodedHTTPException(ErrorCode.CODING_DESKTOP_UNAVAILABLE, 'The desktop is busy, offline or disconnected. Finish the current local operation and keep Sovren desktop open on the computer where you selected the folder.')
             await asyncio.sleep(0.5)
-        raise HTTPException(504, 'The desktop did not report a result before the relay deadline; the execution outcome is unknown. This is not a command runtime timeout. Check desktop approvals and inspect local files before retrying; the operation will not be replayed automatically.')
+        raise CodedHTTPException(ErrorCode.CODING_DESKTOP_TIMED_OUT, 'The desktop did not report a result before the relay deadline; the execution outcome is unknown. This is not a command runtime timeout. Check desktop approvals and inspect local files before retrying; the operation will not be replayed automatically.')
     except BaseException as exc:
         # A stopped chat or crashed desktop must not replay an edit/command.
         # Serialize with claims before declaring that no execution started.

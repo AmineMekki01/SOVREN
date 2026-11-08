@@ -17,6 +17,9 @@ class ErrorCode(StrEnum):
     KNOWLEDGE_NO_MATCH = "knowledge_no_match"
     KNOWLEDGE_UNAVAILABLE = "knowledge_unavailable"
     PROVIDER_UNAVAILABLE = "provider_unavailable"
+    CODING_DESKTOP_UNAVAILABLE = "coding_desktop_unavailable"
+    CODING_EXECUTOR_UNAVAILABLE = "coding_executor_unavailable"
+    CODING_DESKTOP_TIMED_OUT = "coding_desktop_timed_out"
     CREDIT_EXHAUSTED = "credit_exhausted"
     RUN_CANCELLED = "run_cancelled"
     RUN_TIMED_OUT = "run_timed_out"
@@ -57,6 +60,18 @@ ERROR_DEFINITIONS: dict[ErrorCode, ErrorDefinition] = {
         "The AI service is temporarily unavailable. Please try again.",
         status.HTTP_503_SERVICE_UNAVAILABLE,
         True,
+    ),
+    ErrorCode.CODING_DESKTOP_UNAVAILABLE: ErrorDefinition(
+        "Sovren Desktop did not pick up the request. Keep it open on the computer where this folder was connected, finish any active local operation, then retry.",
+        status.HTTP_503_SERVICE_UNAVAILABLE, True,
+    ),
+    ErrorCode.CODING_EXECUTOR_UNAVAILABLE: ErrorDefinition(
+        "The coding workspace service is unavailable. Existing workspace changes are retained; retry when the service is available.",
+        status.HTTP_503_SERVICE_UNAVAILABLE, True,
+    ),
+    ErrorCode.CODING_DESKTOP_TIMED_OUT: ErrorDefinition(
+        "Sovren Desktop did not report a result in time, so the outcome is unknown. Check desktop approvals and inspect local files before retrying.",
+        status.HTTP_504_GATEWAY_TIMEOUT, True,
     ),
     ErrorCode.CREDIT_EXHAUSTED: ErrorDefinition(
         "Your organization has no remaining credits.", status.HTTP_402_PAYMENT_REQUIRED
@@ -127,6 +142,20 @@ class AppError(Exception):
         super().__init__(self.public.detail)
 
 
+class CodedHTTPException(HTTPException):
+    """An HTTPException whose HTTP response uses an authored error code.
+
+    ``detail`` stays available to in-process callers (agent tools read it);
+    the client response only ever carries ``public_detail`` or the code's
+    authored message, never upstream text.
+    """
+
+    def __init__(self, code: ErrorCode, detail: str, *, public_detail: str | None = None,
+                 retryable: bool | None = None) -> None:
+        super().__init__(ERROR_DEFINITIONS[code].status_code, detail)
+        self.public = public_error(code, detail=public_detail, retryable=retryable)
+
+
 def public_error(
     code: ErrorCode,
     *,
@@ -145,7 +174,7 @@ def public_error(
 
 def classify_exception(exc: BaseException) -> PublicError:
     """Classify an exception without ever exposing its text to the client."""
-    if isinstance(exc, AppError):
+    if isinstance(exc, (AppError, CodedHTTPException)):
         return exc.public
     if isinstance(exc, asyncio.CancelledError):
         return public_error(ErrorCode.RUN_CANCELLED)

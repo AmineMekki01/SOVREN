@@ -517,7 +517,10 @@
       "workspaceUnavailable": "Impossible de charger les modifications actuelles.",
       "agentReviewLabel": "Diff examiné par l’agent",
       "workspaceTitle": "Examiner les modifications de l’espace de travail",
-      "recordedLineCounts": "Lignes ajoutées et supprimées dans le patch enregistré"
+      "recordedLineCounts": "Lignes ajoutées et supprimées dans le patch enregistré",
+      "reviewDesktopUnavailable": "Sovren Desktop n’a pas récupéré la demande d’examen. Gardez-le ouvert sur l’ordinateur où ce dossier a été connecté, terminez toute opération locale en cours, puis réessayez.",
+      "reviewExecutorUnavailable": "Le service de l’espace de travail de code est indisponible. Vos modifications sont conservées. Réessayez lorsque le service sera disponible.",
+      "reviewTimedOut": "Sovren Desktop n’a pas renvoyé le diff à temps. Vérifiez qu’il est ouvert et connecté sur l’ordinateur où ce dossier a été connecté, puis réessayez."
     }
   },
   "a11y": {
