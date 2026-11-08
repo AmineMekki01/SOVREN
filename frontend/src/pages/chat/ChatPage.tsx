@@ -1,4 +1,7 @@
 import CommandApprovalCard from "./coding/CommandApprovalCard";
+import { EvidenceProvider, useEvidence } from "./evidence/EvidenceContext";
+import ActivityInspector from "./evidence/ActivityInspector";
+import { restoreActivityHistory } from "./evidence/activityHistory";
 import CodingWorkspacePanel from "./coding/CodingWorkspacePanel";
 import { useLocalCodingBridge } from "./coding/useLocalCodingBridge";
 import { ProjectFolderEditor } from "./projects/ProjectOrganization";
@@ -73,6 +76,11 @@ function placeholderStreamHandlers(
 }
 
 export default function ChatPage() {
+  return <EvidenceProvider><ChatWorkspace /></EvidenceProvider>;
+}
+
+function ChatWorkspace() {
+  const evidence = useEvidence();
   const localCoding = useLocalCodingBridge();
   const { t } = useTranslation();
   const { conversationId: urlConversationId } = useParams();
@@ -113,6 +121,7 @@ export default function ChatPage() {
   const [testDraft, setTestDraft] = useState(false);
   const [feedbackMap, setFeedbackMap] = useState<Record<string, { thumbs_up: boolean }>>({});
   const [showMemoryPanel, setShowMemoryPanel] = useState(false);
+  useEffect(() => { if (evidence?.target) setShowMemoryPanel(false); }, [evidence?.target]);
   const [sharedByMe, setSharedByMe] = useState(false);
   const [sharedByName, setSharedByName] = useState<string | null>(null);
   const [sharedBaseMessageCount, setSharedBaseMessageCount] = useState<number | null>(null);
@@ -259,7 +268,7 @@ export default function ChatPage() {
             content: m.content,
             agent_id: m.agent_id,
             agent_type: m.agent_type,
-            stepsHistory: m.tool_calls_log?.flatMap(row => 'activity' in row && row.activity ? [row.activity] : 'step' in row ? [row] : []),
+            stepsHistory: restoreActivityHistory(m.tool_calls_log),
             has_trace: m.has_trace,
             status: m.status,
             error_category: m.error_category,
@@ -869,7 +878,7 @@ export default function ChatPage() {
       />
 
       </ResponsiveNavigation>
-      <main ref={chatDropTargetRef} className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-app-surface">
+      <main ref={chatDropTargetRef} className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-card">
         {noAgents && <div className="shrink-0 border-b border-line px-2 lg:hidden"><NavigationTrigger id="chat-navigation" open={navigation.open} onClick={() => navigation.setOpen(true)} /></div>}
         {noAgents ? (
           <div className="flex flex-1 items-center justify-center px-4 text-center">
@@ -910,7 +919,7 @@ export default function ChatPage() {
                 <ModeSelector selected={mode} onSelect={setMode} /></>}
                 {agents.find((a) => a.slug === selectedAgent)?.memory_enabled && (
                   <button
-                    onClick={() => setShowMemoryPanel(true)}
+                    onClick={() => { evidence?.close(); setShowMemoryPanel(true); }}
                     title={t("chat.page.memoryTooltip")}
                     aria-label={t("chat.page.memoryTooltip")}
                     className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-secondary transition hover:border-brand/40 hover:bg-hover hover:text-primary shrink-0"
@@ -955,7 +964,8 @@ export default function ChatPage() {
                     </div>
                   </div>
                 )}
-                {streaming && (
+                {testDraft && <span className="rounded-md border border-accent-gold/30 bg-accent-gold-soft px-2 py-1 text-[11px] font-medium text-accent-gold">{t('chat.evidence.draftNext')}</span>}
+                {isBusy && !dr.clarification && (
                   <div className="flex items-center gap-2 border border-brand-border bg-brand-soft px-3 py-1.5 shrink-0">
                     <span className="relative flex h-2 w-2">
                       <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand opacity-75" />
@@ -1136,6 +1146,7 @@ export default function ChatPage() {
         )}
       </main>
 
+      <ActivityInspector messages={messages} agents={agents} conversationId={activeId} />
       {folderEditor && <ProjectFolderEditor folder={folderEditor.folder} onClose={() => setFolderEditor(null)} onSave={async name => {
         const folder = folderEditor.folder ? await api.updateConversationFolder(folderEditor.folder.id, { name }) : await api.createConversationFolder({ name, project_id: folderEditor.projectId });
         setFolders(fs => [...fs.filter(existing => existing.id !== folder.id), folder]);

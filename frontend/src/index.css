@@ -495,3 +495,13 @@ input[type="radio"] {
 @media (pointer: coarse) {
   [data-viewport-popover] :is(button, a) { min-height: 44px; }
 }
+
+/* Agent evidence workspace: neutral reading surface with a persistent desktop inspector. */
+.evidence-label { display: block; margin-bottom: .5rem; color: var(--secondary); font-size: .625rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+.evidence-note { margin: 0; padding: .75rem; border: 1px solid var(--line); border-radius: .375rem; background: var(--soft); color: var(--secondary); font-size: .75rem; line-height: 1.8; overflow-wrap: anywhere; }
+.evidence-icon-button { display: inline-flex; flex-shrink: 0; width: 1.75rem; height: 1.75rem; align-items: center; justify-content: center; border-radius: .25rem; color: var(--secondary); }
+.evidence-icon-button:hover { background: var(--soft); }
+.evidence-small-button { display: inline-flex; align-items: center; gap: .375rem; border: 1px solid var(--line); border-radius: .375rem; background: var(--card); padding: .375rem .625rem; font-size: .6875rem; color: var(--secondary); }
+.evidence-small-button:hover { border-color: var(--brand); color: var(--brand); }
+.evidence-icon-button:focus-visible, .evidence-small-button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+@media (pointer: coarse) { .evidence-icon-button, .evidence-small-button { min-width: 44px; min-height: 44px; } }

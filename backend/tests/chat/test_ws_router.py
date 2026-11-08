@@ -505,6 +505,7 @@ async def test_handle_message_full_report_flow(session_factory, monkeypatch):
             select(Message).where(Message.conversation_id == conv.id, Message.role == "assistant")
         )
         assert report_msg.agent_type == "deep_research"
+        assert report_msg.tool_calls_log == [{"activity": {"step": "planning", "detail": "..."}}]
 
 
 async def test_handle_message_persists_trace_url_when_tracing_enabled(session_factory, monkeypatch):

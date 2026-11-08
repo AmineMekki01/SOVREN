@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy import or_, select
 
 from app.core.config import settings
+from app.core.errors import CodedHTTPException, ErrorCode
 from app.db.session import tenant_scoped_session
 from app.domains.coding.git_provider import GitProvider, binding_hash, normalize_git_config
 from app.domains.connectors.services.credentials import decrypt_credentials, get_connector_credentials
@@ -19,16 +20,20 @@ from app.domains.coding.paths import execution_request
 
 async def executor(method, path, payload=None):
     if not settings.coding_token:
-        raise HTTPException(503, 'Coding workspaces are not configured. Contact your administrator.')
+        message = 'Coding workspaces are not configured. Contact your administrator.'
+        raise CodedHTTPException(ErrorCode.CODING_EXECUTOR_UNAVAILABLE, message, public_detail=message, retryable=False)
     try:
         async with httpx.AsyncClient(timeout=150, trust_env=False) as client:
             response = await client.request(method, settings.coding_runner_url + path, json=payload, headers={'X-Coding-Token': settings.coding_token})
         if not response.is_success:
             detail = response.json().get('detail', 'Coding operation failed.')
+            if response.status_code >= 500:
+                # Runner crash text is private; agent tools still receive it via detail.
+                raise CodedHTTPException(ErrorCode.CODING_EXECUTOR_UNAVAILABLE, str(detail))
             raise HTTPException(response.status_code, detail)
         return response.json()
     except httpx.HTTPError as exc:
-        raise HTTPException(503, 'Coding executor is unavailable. Existing workspace changes are retained; retry when it is available.') from exc
+        raise CodedHTTPException(ErrorCode.CODING_EXECUTOR_UNAVAILABLE, 'Coding executor is unavailable. Existing workspace changes are retained; retry when it is available.') from exc
 
 
 async def agent_access(db, user, slug):

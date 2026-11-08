@@ -466,13 +466,13 @@ export default function Composer({
   }
 
   return (
-    <div ref={composerRef} data-testid="chat-composer" className="chat-composer relative shrink-0 border-t border-line bg-app-surface px-2 py-2 sm:px-8 sm:py-4">
+    <div ref={composerRef} data-testid="chat-composer" className="chat-composer relative shrink-0 bg-card px-2 py-2 sm:px-8 sm:py-4">
       {draggingFiles && createPortal(
         <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center rounded-xl border-2 border-dashed border-brand bg-card/95 p-4 text-center" role="status">
           <div><Paperclip aria-hidden="true" className="mx-auto mb-3 h-8 w-8 text-brand" /><p className="text-base font-medium text-primary">{t(canAttach ? "chat.composer.dropFiles" : "chat.composer.dropUnavailable")}</p></div>
         </div>, dropTargetRef?.current ?? composerRef.current!
       )}
-      <div className="relative mx-auto max-w-[940px]">
+      <div className="relative mx-auto max-w-[860px]">
         {dropError && <p role="alert" className="mb-2 text-sm text-danger">{dropError}</p>}
         <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">{files.map((file) => `${file.file.name}: ${t(`a11y.upload.${file.status}`)}`).join(". ")}</p>
         <p className="sr-only" role="alert" aria-atomic="true">{files.filter((file) => file.status === "failed").map((file) => `${file.file.name}: ${file.error ?? t("a11y.upload.failed")}`).join(". ")}</p>

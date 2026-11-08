@@ -41,6 +41,12 @@ export interface StepPayload {
   job_id?: string;
   job_state?: string;
   url?: string;
+  tool_input?: { code?: string; task?: string; result_ids?: string[] };
+  input_truncated?: boolean;
+  redacted?: boolean;
+  chart_ids?: string[];
+  data_files?: string[];
+  saved_results?: { id: string; label: string; description: string; code_sha256: string; files: { id: string; version: string }[] }[];
 }
 
 export interface StreamCallbacks {

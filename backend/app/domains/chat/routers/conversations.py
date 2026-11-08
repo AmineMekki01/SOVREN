@@ -5,6 +5,7 @@ from sqlalchemy import exists, select
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DbSession
+from app.domains.agents.services.analysis_activity import with_analysis_history
 from app.models import Conversation, Message, User
 from app.domains.chat.schemas import ConversationCreate, ProjectTransferRequest, ProjectMemorySetting, ConversationDetail, ConversationOut, MessageOut, MoveToFolderRequest, RenameConversationRequest
 
@@ -231,6 +232,8 @@ async def get_conversation(
         .options(selectinload(Message.attachments))
     )
     messages = [MessageOut.model_validate(m) for m in result.all()]
+    for message in messages:
+        message.tool_calls_log = with_analysis_history(message.tool_calls_log)
     shared_by_name: str | None = None
     if conversation.shared_by_user_id is not None:
         sharer = await db.get(User, conversation.shared_by_user_id)

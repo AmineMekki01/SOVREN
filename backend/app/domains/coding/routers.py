@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime, timezone, timedelta
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Path, Query
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from sqlalchemy import func, select
@@ -109,6 +109,16 @@ async def workspace(conversation_id: uuid.UUID, user: CurrentUser, db: DbSession
     row, _ = await service.workspace_access(db, user, conversation_id, statuses=('provisioning', 'ready', 'publishing', 'failed', 'closed', 'transferring'))
     operations = list(await db.scalars(select(CodingOperation).where(CodingOperation.workspace_id == row.id, CodingOperation.tenant_id == user.tenant_id).order_by(CodingOperation.created_at.desc()).limit(30)))
     return {**service.describe(row), **await service.local_git_state(db, row), 'operations': [{'id': str(op.id), 'operation': op.operation, 'detail': op.detail, 'status': op.status, 'result': op.result, 'created_at': op.created_at} for op in operations]}
+
+
+@router.get('/conversations/{conversation_id}/messages/{message_id}/actions/{call_id}')
+async def action_evidence(conversation_id: uuid.UUID, message_id: uuid.UUID,
+                          user: CurrentUser, db: DbSession,
+                          call_id: str = Path(min_length=1, max_length=200),
+                          start_char: int = Query(0, ge=0, le=2_000_000),
+                          max_chars: int = Query(24000, ge=1000, le=32000)):
+    from app.domains.coding.evidence import read_action_evidence
+    return await read_action_evidence(db, user, conversation_id, message_id, call_id, start_char, max_chars)
 
 
 @router.get('/conversations/{conversation_id}/review')

@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 
 interface ModalProps {
   open: boolean;
+  size?: "default" | "wide";
   onClose: () => void;
   title?: string;
   ariaLabel?: string;
@@ -53,7 +54,7 @@ function isVisible(node: HTMLElement): boolean {
 }
 
 /** Portalled dialogs share background/scroll locking; only the top dialog handles focus and Escape. */
-export default function Modal({ open, onClose, title, ariaLabel, descriptionId, children, className, overlayClassName, initialFocusRef, fallbackFocusRef }: ModalProps) {
+export default function Modal({ open, size = "default", onClose, title, ariaLabel, descriptionId, children, className, overlayClassName, initialFocusRef, fallbackFocusRef }: ModalProps) {
   const { t } = useTranslation();
   const depth = useContext(ModalDepth);
   const titleId = useId();
@@ -140,7 +141,7 @@ export default function Modal({ open, onClose, title, ariaLabel, descriptionId, 
         style={{ zIndex: 1000 + depth * 10 }}
         onClick={(event) => { if (event.target === event.currentTarget && topLayer() === event.currentTarget) close.current(); }}>
         <div ref={dialog} tabIndex={-1}
-          className={cn("viewport-dialog min-w-0 w-full max-w-lg overflow-y-auto rounded-2xl border border-line bg-card shadow-2xl", className)}
+          className={cn("viewport-dialog min-w-0 w-full overflow-y-auto rounded-2xl border border-line bg-card shadow-2xl", size === "wide" ? "max-w-[1600px]" : "max-w-lg", className)}
           role="dialog" aria-modal="true" aria-labelledby={title ? titleId : undefined}
           aria-describedby={descriptionId}
           aria-label={title ? undefined : ariaLabel ?? t("a11y.dialog")}>

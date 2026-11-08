@@ -1,5 +1,6 @@
 """End-to-end: a data_analysis agent's execute_code call produces a chart,
 which must show up as an SSE 'chart' event and on the persisted Message."""
+import json
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -157,12 +158,25 @@ async def test_data_analysis_agent_streams_and_persists_chart_data(client, auth_
     assert "revenue" in body
     assert '"step": "tool_call"' in body
     assert "Chart total revenue by month" in body
+    updates = [json.loads(line[6:]) for line in body.splitlines() if line.startswith("data: ")]
+    evidence = [item for item in updates if item.get("step") == "analysis_activity"]
+    assert [item["status"] for item in evidence] == ["running", "completed"]
+    assert {item["id"] for item in evidence} == {"analysis:call_1"}
+    assert evidence[-1]["tool_input"]["code"] == "print('chart made')"
+    assert evidence[-1]["output"] == "chart made"
+    assert evidence[-1]["chart_ids"] == ["revenue"]
+    assert "dataframe_refs" not in evidence[-1]["tool_input"]
 
     messages_res = await client.get(f"/api/conversations/{convo['id']}", headers=auth_headers)
     messages = messages_res.json()["messages"]
     assistant_messages = [m for m in messages if m["role"] == "assistant"]
     assert assistant_messages, "expected at least one assistant message"
     assert assistant_messages[-1]["chart_data"] == {"revenue": FAKE_CHART}
+    saved_evidence = [row["activity"] for row in assistant_messages[-1]["tool_calls_log"]
+                      if row.get("activity", {}).get("step") == "analysis_activity"]
+    assert len(saved_evidence) == 1
+    assert saved_evidence[0]["id"] == "analysis:call_1"
+    assert saved_evidence[0]["output"] == "chart made"
 
 
 async def test_followup_turn_still_sees_the_conversations_spreadsheets(

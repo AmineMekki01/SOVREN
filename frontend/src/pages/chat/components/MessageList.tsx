@@ -24,6 +24,8 @@ import AskUserCard from "./AskUserCard";
 import ContractReviewReport from "./ContractReviewReport";
 import FeedbackModal from "./FeedbackModal";
 import CodingActivity from "../coding/CodingActivity";
+import CodingResults from "../evidence/CodingResults";
+import { useEvidence } from "../evidence/EvidenceContext";
 
 export type { SourceInfo };
 
@@ -137,6 +139,7 @@ const NO_DETAIL_NEEDED_KEYS = new Set([
 ]);
 
 function rawStepEntryLabel(s: StepEntry, t: (key: string, opts?: Record<string, unknown>) => string): string {
+  if (s.step === 'analysis_activity') return s.detail || t('chat.evidence.calculation');
   if (s.step === "tool_call" && s.tool) {
     const key = toolStepKey(s.tool);
     if (key && (s.detail || NO_DETAIL_NEEDED_KEYS.has(key))) return t(key, { detail: s.detail ?? "" });
@@ -183,12 +186,17 @@ function ReasoningTrace({
   steps,
   t,
   streaming,
+  onInspect,
+  agentType,
 }: {
+  onInspect?: (entry: StepEntry, index: number) => void;
+  agentType?: string | null;
   steps: StepEntry[];
   t: (key: string, opts?: Record<string, unknown>) => string;
   streaming: boolean;
 }) {
-  const [expanded, setExpanded] = useState(true);
+  const failures = steps.filter(step => step.status === 'failed').length;
+  const [expanded, setExpanded] = useState(!onInspect || streaming || failures > 0);
   const startedAtRef = useRef<number | null>(null);
   const [elapsedMs, setElapsedMs] = useState(0);
 
@@ -204,14 +212,18 @@ function ReasoningTrace({
     return () => window.clearInterval(interval);
   }, [streaming]);
 
+  useEffect(() => {
+    if (onInspect) setExpanded(streaming || failures > 0);
+  }, [streaming, Boolean(onInspect), failures]);
+
   const displayTime = elapsedMs > 0 ? `${(elapsedMs / 1000).toFixed(1)}s` : (streaming ? "0.0s" : "—");
 
   const heading = streaming
     ? t("chat.messages.thinking")
-    : t("chat.messages.thoughtFor", { duration: displayTime });
+    : onInspect ? t(agentType === 'deep_research' ? 'chat.evidence.researchProgress' : agentType === 'data_analysis' ? 'chat.evidence.analysisActivity' : 'chat.evidence.answerActivity') : t("chat.messages.thoughtFor", { duration: displayTime });
 
   return (
-    <section className="mb-4 text-secondary" aria-label={t("chat.messages.reasoningTrace")}>
+    <section className={`mb-5 overflow-hidden rounded-xl border border-line bg-card text-secondary ${onInspect ? "not-prose" : ""}`} aria-label={t("chat.messages.reasoningTrace")}>
       <div className="flex items-center justify-between gap-4 px-5 pt-5 sm:px-8 sm:pt-7">
         <button
           type="button"
@@ -222,6 +234,7 @@ function ReasoningTrace({
           <Sparkles className="h-4 w-4 shrink-0 text-secondary" />
           <span className="text-sm font-medium text-secondary">{heading}</span>
           {streaming && <span className="tabular-nums text-sm text-tertiary">{displayTime}</span>}
+          {failures > 0 && <span className="text-xs text-danger">{t('chat.evidence.errors', {count: failures})}</span>}
           {expanded ? <ChevronDown className="h-3.5 w-3.5 text-tertiary" /> : <ChevronRight className="h-3.5 w-3.5 text-tertiary" />}
         </button>
       </div>
@@ -236,7 +249,7 @@ function ReasoningTrace({
                     <li key={`${step.step}-${i}`} className="relative flex gap-2.5 leading-[1.6] motion-safe:animate-fade-in-up">
                       <span className="shrink-0 font-mono text-sm leading-relaxed tabular-nums text-tertiary">{String(i + 1).padStart(2, "0")}</span>
                       {current && <span className="absolute -left-[1.2rem] top-[0.7rem] h-1.5 w-1.5 rounded-full bg-brand animate-pulse" />}
-                      <span className="max-w-3xl whitespace-normal break-words text-sm leading-relaxed text-primary">{stepEntryLabel(step, t, current)}</span>
+                      {onInspect ? <button type="button" onClick={() => onInspect(step, i)} className="max-w-3xl whitespace-normal break-words rounded px-1 text-left text-sm leading-relaxed text-primary hover:bg-brand-soft">{stepEntryLabel(step, t, current)}{step.status === 'failed' && <span className="ml-2 text-xs text-danger">{t('coding.activityStatus.failed')}</span>}<span className="sr-only"> · {t('chat.evidence.inspect')}</span></button> : <span className="max-w-3xl whitespace-normal break-words text-sm leading-relaxed text-primary">{stepEntryLabel(step, t, current)}</span>}
                     </li>
                   );
                 })}
@@ -277,6 +290,7 @@ function AssistantMessage({
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const evidence = useEvidence();
   const reducedMotion = useReducedMotion();
   const [highlightedRank, setHighlightedRank] = useState<number | null>(null);
   const [showModal, setShowModal] = useState(false);
@@ -341,6 +355,7 @@ function AssistantMessage({
   };
 
   const handleCitationClick = (rank: number) => {
+    if (evidence) { evidence.inspect({ kind: 'sources', messageId: m.id, rank }); return; }
     setHighlightedRank(rank);
     setSourcesExpanded(true);
     requestAnimationFrame(() => {
@@ -392,9 +407,11 @@ function AssistantMessage({
       }
     >
       {(m.agent_type === "coding" || agents.some(agent => agent.slug === m.agent_id && agent.agent_type === "coding") || m.stepsHistory?.some(step => step.step.startsWith("coding_"))) ? (
-        <CodingActivity steps={m.stepsHistory ?? []} streaming={!!m.streaming} stopped={!!m.stopped || m.status === "error"} />
+        <CodingActivity steps={m.stepsHistory ?? []} streaming={!!m.streaming} stopped={!!m.stopped || m.status === "error"} onInspect={evidence ? entry => evidence.inspect({ kind: 'activity', messageId: m.id, stepId: entry.id, index: Math.max(0, m.stepsHistory?.findIndex(step => step.id ? step.id === entry.id : step.operation === entry.operation && step.path === entry.path && step.output === entry.output) ?? 0) }) : undefined} />
       ) : ((m.stepsHistory?.length ?? 0) > 0 || (m.streaming && m.step)) && (
         <ReasoningTrace
+          onInspect={evidence ? (step, index) => evidence.inspect({ kind: 'activity', messageId: m.id, stepId: step.id, index }) : undefined}
+          agentType={messageAgentType}
           steps={m.stepsHistory?.length ? m.stepsHistory : [{ step: m.step!, tool: m.stepTool, detail: m.stepDetail }]}
           t={t}
           streaming={!!m.streaming}
@@ -463,6 +480,7 @@ function AssistantMessage({
                   <div className="border-b border-line px-4 py-3">
                     <p className="eyebrow">Chart</p>
                     <p className="mt-1 text-sm font-semibold text-primary">{title}</p>
+                    {evidence && <button type="button" className="mt-2 evidence-small-button" onClick={() => evidence.inspect({kind:'chart', messageId:m.id, chartId})}>{t('chat.evidence.expandChart')}</button>}
                   </div>
                   <div className="p-2 sm:p-4" role="img" aria-label={title}>
                     <Plot
@@ -501,6 +519,7 @@ function AssistantMessage({
       {dedupedSources.length > 0 && (
         <div className="mt-4 border-t border-line pt-3">
           <div className="flex items-center gap-3">
+            {evidence && <button type="button" onClick={() => evidence.inspect({kind: 'sources', messageId: m.id})} className="evidence-small-button">{t('chat.evidence.inspectSources')}</button>}
             <p className="eyebrow shrink-0">
               {t("chat.messages.showSources", { count: dedupedSources.length })}
             </p>
@@ -609,6 +628,7 @@ function AssistantMessage({
           <ContractReviewReport review={m.contract_review} />
         </div>
       )}
+      <CodingResults message={m} />
       {renderAction && !m.streaming && (
         <div className="mt-3">{renderAction(m)}</div>
       )}
@@ -742,6 +762,7 @@ export default function MessageList({
   sharedBaseMessageCount,
 }: MessageListProps) {
   const { t } = useTranslation();
+  const evidence = useEvidence();
   const bottomRef = useRef<HTMLDivElement>(null);
   const lastMessageRef = useRef<HTMLDivElement>(null);
   const wasStreamingRef = useRef(false);
@@ -771,7 +792,7 @@ export default function MessageList({
   if (messages.length === 0) {
     return (
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-[940px] px-5 py-8 sm:px-8">{emptyState}{pendingAction}</div>
+        <div className="mx-auto max-w-[860px] px-5 py-8 sm:px-8">{emptyState}{pendingAction}</div>
       </div>
     );
   }
@@ -814,7 +835,7 @@ export default function MessageList({
 
   return (
     <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-[940px] space-y-7 px-5 py-8 sm:px-8">
+      <div className="mx-auto max-w-[860px] space-y-7 px-5 py-8 sm:px-8">
         {sharedByMe && (
           <div className="flex items-center gap-2 rounded-xl border border-brand/20 bg-brand-soft px-3 py-2 text-xs text-secondary">
             <Share2 className="h-3.5 w-3.5 shrink-0 text-brand" />
@@ -913,13 +934,13 @@ export default function MessageList({
                       </div>
                     </div>
                   ) : (
-                    <div className="max-w-[80%] rounded-xl bg-ink px-4 py-2.5 text-right text-white shadow-sm">
+                    <div className="max-w-[80%] rounded-xl border border-line bg-soft px-4 py-2.5 text-left text-primary">
                       {m.attachments && m.attachments.length > 0 && (
                         <div className="mb-2 flex flex-wrap justify-end gap-2">
                           {m.attachments.map((att, i) => (
-                            <span
+                            <button type="button" onClick={() => evidence?.inspect({kind:'attachment', messageId:m.id, index:i})}
                               key={i}
-                              className="inline-flex items-center gap-1.5 rounded-md border border-white/20 bg-white/10 px-2 py-1 text-xs text-white/80"
+                              className="inline-flex items-center gap-1.5 rounded-md border border-line bg-card px-2 py-1 text-xs text-secondary"
                             >
                               <Paperclip className="h-3 w-3 text-tertiary" />
                               {att.filename}
@@ -929,11 +950,11 @@ export default function MessageList({
                               {att.extractionStatus === "failed" && (
                                 <span className="text-red-300">(extraction failed)</span>
                               )}
-                            </span>
+                            </button>
                           ))}
                         </div>
                       )}
-                      <p className="whitespace-pre-wrap text-sm leading-relaxed text-white">
+                      <p className="whitespace-pre-wrap text-sm leading-relaxed text-primary">
                         {m.content}
                       </p>
                     </div>

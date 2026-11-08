@@ -1,6 +1,8 @@
-import { Check, CircleAlert, Code2, FileText, Loader2, Terminal } from 'lucide-react';
+import { Check, ChevronDown, CircleAlert, Code2, FileText, Loader2, Search, Terminal } from 'lucide-react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { StepPayload } from '../hooks/useChatStream';
+import { activityImageSource, isLocalScreenshot } from '../evidence/EvidenceImage';
 
 // Older runtime turns persisted the bounded 8,000-character result preview as
 // the activity output. A preview cut inside a successful JSON payload was
@@ -33,7 +35,7 @@ function browserText(value: unknown): string {
   return typeof value === 'string' ? value : '';
 }
 
-function visibleActivities(steps: StepPayload[]): StepPayload[] {
+export function visibleActivities(steps: StepPayload[]): StepPayload[] {
   const byId = new Map<string, StepPayload>();
   let anonymous = 0;
   for (const step of steps) {
@@ -45,8 +47,8 @@ function visibleActivities(steps: StepPayload[]): StepPayload[] {
 }
 
 /** Observable work and public progress notes; intentionally no reasoning trace. */
-export default function CodingActivity({ steps, streaming, stopped = false }: {
-  steps: StepPayload[]; streaming: boolean; stopped?: boolean;
+export default function CodingActivity({ steps, streaming, stopped = false, onInspect }: {
+  steps: StepPayload[]; streaming: boolean; stopped?: boolean; onInspect?: (entry: StepPayload) => void;
 }) {
   const { t } = useTranslation();
   const actions = visibleActivities(steps);
@@ -54,6 +56,7 @@ export default function CodingActivity({ steps, streaming, stopped = false }: {
   const failed = actions.filter(step => step.status === 'failed').length;
   const blocked = actions.filter(step => step.status === 'blocked').length;
   const current = actions.at(-1);
+  if (onInspect) return <CodingTimeline actions={actions} streaming={streaming} onInspect={onInspect} />;
   return <section aria-label={t('coding.activity')} className="not-prose mb-5 space-y-3 text-sm">
     <div role="status" aria-live="polite" aria-atomic="true" className="flex items-center gap-2 text-xs text-secondary">
       {streaming ? <Loader2 aria-hidden="true" className="h-3.5 w-3.5 motion-safe:animate-spin" /> : <Code2 aria-hidden="true" className="h-3.5 w-3.5" />}
@@ -120,5 +123,36 @@ export default function CodingActivity({ steps, streaming, stopped = false }: {
         </li>;
       })}
     </ol>
+  </section>;
+}
+
+function CodingTimeline({ actions, streaming, onInspect }: { actions: StepPayload[]; streaming: boolean; onInspect: (entry: StepPayload) => void }) {
+  const { t } = useTranslation();
+  const [filter, setFilter] = useState('all');
+  const [query, setQuery] = useState('');
+  const needsAttention = actions.some(entry => entry.status === 'failed' || entry.status === 'blocked');
+  const visible = actions.filter(entry => (filter === 'all' || filter === 'commands' && Boolean(entry.command) || filter === 'files' && (Boolean(entry.path) || entry.operation === 'review') || filter === 'attention' && ['failed', 'blocked'].includes(entry.status || '')) && `${entry.command || ''} ${entry.path || ''} ${entry.detail || ''}`.toLowerCase().includes(query.toLowerCase()));
+  return <section aria-label={t('coding.activity')} className="not-prose mb-6 overflow-hidden rounded-xl border border-line bg-card">
+    <div className="flex items-center justify-between gap-3 bg-soft px-4 py-3">
+      <h3 className="m-0 flex items-center gap-2 text-xs font-semibold text-primary"><Code2 className="h-4 w-4 text-brand" />{t('coding.activity')}</h3>
+      <span role="status" className="text-xs text-secondary">{streaming ? t('coding.activityWorking') : t('coding.activitySummary', { count: actions.length, failed: actions.filter(entry => entry.status === 'failed').length })}</span>
+    </div>
+    <details open={streaming || needsAttention || undefined}>
+      <summary className="flex cursor-pointer list-none items-center justify-between border-t border-line px-4 py-3 text-xs text-secondary">{t('chat.evidence.inspectActivity')}<ChevronDown className="h-3.5 w-3.5" /></summary>
+      <div className="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2">
+        <div role="group" aria-label={t('chat.evidence.filter')} className="flex flex-wrap gap-1">{['all', 'files', 'commands', 'attention'].map(value => <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)} className={`rounded px-2 py-1.5 text-xs ${filter === value ? 'bg-soft text-primary' : 'text-secondary'}`}>{t(`chat.evidence.filter${value[0].toUpperCase()}${value.slice(1)}`)}</button>)}</div>
+        <label className="ml-auto flex min-w-0 items-center gap-1 text-secondary"><Search className="h-3.5 w-3.5" /><input value={query} onChange={event => setQuery(event.target.value)} aria-label={t('chat.evidence.search')} placeholder={t('chat.evidence.search')} className="w-32 bg-transparent p-1 text-xs text-primary" /></label>
+      </div>
+      <ol className="list-none space-y-1 p-2">{visible.map((entry, index) => {
+        const jobRunning = ['running', 'queued'].includes(entry.job_state || '');
+        const status = jobRunning ? 'started' : entry.status === 'running' && !streaming ? 'interrupted' : entry.status || 'running';
+        return <li key={entry.id ?? index}><button type="button" onClick={() => onInspect(entry)} className="flex w-full items-start gap-3 rounded-lg p-3 text-left hover:bg-brand-soft">
+          {entry.command ? <Terminal className="mt-0.5 h-4 w-4 shrink-0 text-secondary" /> : <FileText className="mt-0.5 h-4 w-4 shrink-0 text-secondary" />}
+          <span className="min-w-0 flex-1"><span className="block text-xs font-medium text-primary">{entry.detail || t(`coding.operation.${entry.operation}`, { defaultValue: entry.operation })}</span>{(entry.command || entry.path) && <code className="mt-1 block whitespace-pre-wrap break-all text-[11px] leading-6 text-secondary">{entry.command || entry.path}</code>}{entry.operation === 'review' && <span className="mt-1 block text-[11px] text-secondary">{t('chat.evidence.agentReviewLabel')}</span>}{isLocalScreenshot(entry.output) && <span className="mt-1 block text-[11px] text-secondary">{t('chat.evidence.localOnly')}</span>}{activityImageSource(entry.image_data, entry.artifact_url) && <img src={activityImageSource(entry.image_data, entry.artifact_url)} alt={t('coding.runtime.screenshotAlt')} referrerPolicy="no-referrer" className="mt-2 max-h-28 max-w-full rounded border border-line object-contain" />}</span>
+          <span className={`shrink-0 text-[10px] ${['failed', 'blocked'].includes(status) ? 'text-danger' : 'text-secondary'}`}>{t(`coding.activityStatus.${status}`)}{entry.exit_code !== undefined && <span className="mt-1 block">{t('coding.activityExit', { code: entry.exit_code })}</span>}</span>
+        </button></li>;
+      })}</ol>
+      {!visible.length && <p className="p-4 text-xs text-secondary">{t('chat.evidence.noMatchingActivity')}</p>}
+    </details>
   </section>;
 }

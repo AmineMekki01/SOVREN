@@ -269,7 +269,7 @@ def _step_payload_for(event: dict, agent_slugs: set[str], draft_registry: dict) 
         return {"step": "thinking", "detail": spec.name if spec else None}
     if kind == "on_custom_event":
         data = event.get("data") or {}
-        if name == "coding_activity":
+        if name in {"coding_activity", "analysis_activity"}:
             return data
         if name == "progress":
             return {"step": data.get("step"), "detail": data.get("detail")}
@@ -279,6 +279,7 @@ def _step_payload_for(event: dict, agent_slugs: set[str], draft_registry: dict) 
                 "step": "tool_call",
                 "tool": tool_name,
                 "detail": _describe_tool_call(tool_name, data.get("args") or {}),
+                **({"id": data["id"]} if data.get("id") else {}),
             }
     return None
 
@@ -672,7 +673,7 @@ def _make_stream_response(
 
             def _step_event(payload: dict) -> dict | None:
                 nonlocal last_step_key
-                key = (payload.get("step"), payload.get("tool"), payload.get("detail"), payload.get("id"), payload.get("status"), json.dumps(payload.get("tasks"), sort_keys=True))
+                key = (payload.get("step"), payload.get("tool"), payload.get("detail"), payload.get("id"), payload.get("status"), payload.get("output"), payload.get("job_state"), json.dumps(payload.get("saved_results"), sort_keys=True), json.dumps(payload.get("tasks"), sort_keys=True))
                 if key == last_step_key:
                     return None
                 last_step_key = key
@@ -686,12 +687,12 @@ def _make_stream_response(
                 if step_payload:
                     step_event = _step_event(step_payload)
                     if step_event:
-                        if step_payload.get("step") == "coding_activity":
-                            previous = next((row for row in tool_calls_log if row.get("activity", {}).get("id") == step_payload.get("id")), None)
-                            if previous is not None:
-                                previous["activity"] = step_payload
-                            else:
-                                tool_calls_log.append({"activity": step_payload})
+                        previous = next((row for row in tool_calls_log
+                                         if step_payload.get("id") and row.get("activity", {}).get("id") == step_payload["id"]), None)
+                        if previous is not None:
+                            previous["activity"] = step_payload
+                        else:
+                            tool_calls_log.append({"activity": step_payload})
                         yield step_event
 
                 if kind == "on_chain_start" and name == "tools":
