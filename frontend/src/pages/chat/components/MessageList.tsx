@@ -23,8 +23,6 @@ import { downloadReportAsDocx, downloadReportAsHtml, openReportForPrint, buildEx
 import AskUserCard from "./AskUserCard";
 import ContractReviewReport from "./ContractReviewReport";
 import FeedbackModal from "./FeedbackModal";
-import CodingActivity from "../coding/CodingActivity";
-import CodingResults from "../evidence/CodingResults";
 import { useEvidence } from "../evidence/EvidenceContext";
 
 export type { SourceInfo };
@@ -249,7 +247,7 @@ function ReasoningTrace({
                     <li key={`${step.step}-${i}`} className="relative flex gap-2.5 leading-[1.6] motion-safe:animate-fade-in-up">
                       <span className="shrink-0 font-mono text-sm leading-relaxed tabular-nums text-tertiary">{String(i + 1).padStart(2, "0")}</span>
                       {current && <span className="absolute -left-[1.2rem] top-[0.7rem] h-1.5 w-1.5 rounded-full bg-brand animate-pulse" />}
-                      {onInspect ? <button type="button" onClick={() => onInspect(step, i)} className="max-w-3xl whitespace-normal break-words rounded px-1 text-left text-sm leading-relaxed text-primary hover:bg-brand-soft">{stepEntryLabel(step, t, current)}{step.status === 'failed' && <span className="ml-2 text-xs text-danger">{t('coding.activityStatus.failed')}</span>}<span className="sr-only"> · {t('chat.evidence.inspect')}</span></button> : <span className="max-w-3xl whitespace-normal break-words text-sm leading-relaxed text-primary">{stepEntryLabel(step, t, current)}</span>}
+                      {onInspect ? <button type="button" onClick={() => onInspect(step, i)} className="max-w-3xl whitespace-normal break-words rounded px-1 text-left text-sm leading-relaxed text-primary hover:bg-brand-soft">{stepEntryLabel(step, t, current)}{step.status === 'failed' && <span className="ml-2 text-xs text-danger">{t('chat.evidence.activityStatus.failed')}</span>}<span className="sr-only"> · {t('chat.evidence.inspect')}</span></button> : <span className="max-w-3xl whitespace-normal break-words text-sm leading-relaxed text-primary">{stepEntryLabel(step, t, current)}</span>}
                     </li>
                   );
                 })}
@@ -406,9 +404,7 @@ function AssistantMessage({
           : "prose-chat text-sm leading-relaxed text-primary"
       }
     >
-      {(m.agent_type === "coding" || agents.some(agent => agent.slug === m.agent_id && agent.agent_type === "coding") || m.stepsHistory?.some(step => step.step.startsWith("coding_"))) ? (
-        <CodingActivity steps={m.stepsHistory ?? []} streaming={!!m.streaming} stopped={!!m.stopped || m.status === "error"} onInspect={evidence ? entry => evidence.inspect({ kind: 'activity', messageId: m.id, stepId: entry.id, index: Math.max(0, m.stepsHistory?.findIndex(step => step.id ? step.id === entry.id : step.operation === entry.operation && step.path === entry.path && step.output === entry.output) ?? 0) }) : undefined} />
-      ) : ((m.stepsHistory?.length ?? 0) > 0 || (m.streaming && m.step)) && (
+      {((m.stepsHistory?.length ?? 0) > 0 || (m.streaming && m.step)) && (
         <ReasoningTrace
           onInspect={evidence ? (step, index) => evidence.inspect({ kind: 'activity', messageId: m.id, stepId: step.id, index }) : undefined}
           agentType={messageAgentType}
@@ -628,7 +624,6 @@ function AssistantMessage({
           <ContractReviewReport review={m.contract_review} />
         </div>
       )}
-      <CodingResults message={m} />
       {renderAction && !m.streaming && (
         <div className="mt-3">{renderAction(m)}</div>
       )}

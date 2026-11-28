@@ -4,8 +4,6 @@ import userEvent from '@testing-library/user-event';
 import { EvidenceProvider, useEvidence } from './EvidenceContext';
 import ActivityInspector from './ActivityInspector';
 import type { DisplayMessage } from '../components/MessageList';
-import { activityImageSource } from './EvidenceImage';
-import { codingApi } from '../coding/api';
 import { expectAccessible } from '@/test/axe';
 
 vi.mock('react-plotly.js', () => ({ default: () => <div data-testid="evidence-plot" /> }));
@@ -48,17 +46,6 @@ describe('live activity inspector', () => {
     await user.click(screen.getByRole('button', { name: 'chat.evidence.progressEvent' }));
     expect(screen.getByLabelText('chat.evidence.progressEvent')).toHaveTextContent('searching');
     expect(screen.queryByText('must not render')).not.toBeInTheDocument();
-  });
-
-  it('keeps denied commands not executed and background jobs distinct from completed checks', async () => {
-    const user = userEvent.setup();
-    const { rerender } = render(page([message({ stepsHistory: [{ step: 'coding_activity', id: 'command', operation: 'command', status: 'blocked', executed: false, command: 'npm test', output: 'Denied' }] })]));
-    await user.click(screen.getByRole('button', { name: 'Inspect first' }));
-    expect(screen.getByText('coding.activityNotExecuted')).toBeInTheDocument();
-    expect(screen.queryByText('chat.evidence.exitCode')).not.toBeInTheDocument();
-    rerender(page([message({ stepsHistory: [{ step: 'coding_activity', id: 'command', operation: 'command_start', status: 'completed', command: 'npm test', job_id: 'job', job_state: 'running' }] })]));
-    expect(screen.getByText('coding.activityStatus.started')).toBeInTheDocument();
-    expect(screen.queryByText('coding.activityStatus.completed')).not.toBeInTheDocument();
   });
 
   it('makes source availability explicit and rejects unsafe source destinations', async () => {
@@ -111,43 +98,7 @@ describe('live activity inspector', () => {
     expect(screen.getByText('chat.evidence.inputTruncated')).toBeInTheDocument();
     expect(screen.getByText('chat.evidence.redacted')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'chat.evidence.result' }));
-    expect(screen.getByText('coding.truncated')).toBeInTheDocument();
+    expect(screen.getByText('chat.evidence.truncated')).toBeInTheDocument();
   });
 
-  it('inspects the finished transition in a restored start/finish pair and labels local-only screenshots', async () => {
-    const user = userEvent.setup();
-    render(page([message({ stepsHistory: [
-      {step:'coding_activity',id:'image',operation:'browser_screenshot',status:'running'},
-      {step:'coding_activity',id:'image',operation:'browser_screenshot',status:'completed',output:'{"screenshot_local_only":true,"artifact_shared":false}'},
-    ] })]));
-    await user.click(screen.getByRole('button',{name:'Inspect first'}));
-    expect(screen.getByText('coding.activityStatus.completed')).toBeInTheDocument();
-    expect(screen.queryByText('coding.activityStatus.interrupted')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button',{name:'chat.evidence.image'}));
-    expect(screen.getByText('chat.evidence.localImage')).toBeInTheDocument();
-    expect(screen.queryByRole('img')).not.toBeInTheDocument();
-  });
-
-  it('loads recorded viewport arguments and paged output without rerunning the action', async () => {
-    const user = userEvent.setup();
-    const value = {call_id:'viewport',operation:'browser_viewport',input:{width:320,height:740},input_truncated:false,output:'first recorded page',total_chars:40,next_offset:19,output_limited:false,redacted:false,edit_diff:null};
-    const read = vi.spyOn(codingApi,'actionEvidence').mockResolvedValueOnce(value).mockResolvedValueOnce({...value,output:' second recorded page',next_offset:null});
-    render(page([message({id:'ac042868-603e-4622-a7f1-1f4ed072467b',stepsHistory:[{step:'coding_activity',id:'viewport',operation:'browser_viewport',status:'completed'}]})]));
-    await user.click(screen.getByRole('button',{name:'Inspect first'}));
-    await user.click(screen.getByRole('button',{name:'chat.evidence.input'}));
-    expect(await screen.findByLabelText('chat.evidence.input')).toHaveTextContent('320');
-    expect(screen.getByLabelText('chat.evidence.input')).toHaveTextContent('740');
-    await user.click(screen.getByRole('button',{name:'chat.evidence.output'}));
-    await user.click(screen.getByRole('button',{name:'chat.evidence.loadMore'}));
-    expect(await screen.findByLabelText('coding.activityOutput')).toHaveTextContent('first recorded page second recorded page');
-    expect(read).toHaveBeenCalledTimes(2);
-    expect(read.mock.calls[1][3]).toBe(19);
-  });
-
-  it('accepts consented runtime images but rejects executable or credential-bearing URLs', () => {
-    expect(activityImageSource(undefined, 'javascript:alert(1)')).toBeUndefined();
-    expect(activityImageSource(undefined, 'https://user:password@example.com/a.jpg')).toBeUndefined();
-    expect(activityImageSource('data:image/svg+xml,<svg/>')).toBeUndefined();
-    expect(activityImageSource('data:image/jpeg;base64,abc')).toBe('data:image/jpeg;base64,abc');
-  });
 });

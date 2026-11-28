@@ -1,6 +1,6 @@
 import ViewportPopover from "@/components/ui/ViewportPopover";
 import { useEffect, useId, useRef, useState } from "react";
-import { Bot, Check, ChevronDown, Code2, Globe, ChartColumn } from "lucide-react";
+import { Bot, Check, ChevronDown, Globe, ChartColumn } from "lucide-react";
 
 import type { Agent } from "@/lib/api";
 
@@ -78,7 +78,7 @@ export default function AgentSwitcher({ agents, selected, onSelect }: AgentSwitc
   }
 
   const current = agents.find((a) => a.slug === selected);
-  const AgentIcon = current?.agent_type === "coding" ? Code2 : current?.agent_type === "deep_research" ? Globe : current?.agent_type === "data_analysis" ? ChartColumn : Bot;
+  const AgentIcon = current?.agent_type === "deep_research" ? Globe : current?.agent_type === "data_analysis" ? ChartColumn : Bot;
 
   return (
     <div ref={ref} className="relative min-w-0 max-w-full">

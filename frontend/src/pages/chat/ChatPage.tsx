@@ -1,9 +1,6 @@
-import CommandApprovalCard from "./coding/CommandApprovalCard";
 import { EvidenceProvider, useEvidence } from "./evidence/EvidenceContext";
 import ActivityInspector from "./evidence/ActivityInspector";
 import { restoreActivityHistory } from "./evidence/activityHistory";
-import CodingWorkspacePanel from "./coding/CodingWorkspacePanel";
-import { useLocalCodingBridge } from "./coding/useLocalCodingBridge";
 import { ProjectFolderEditor } from "./projects/ProjectOrganization";
 import ProjectEditor from "./projects/ProjectEditor";
 import ProjectWorkspace from "./projects/ProjectWorkspace";
@@ -81,7 +78,6 @@ export default function ChatPage() {
 
 function ChatWorkspace() {
   const evidence = useEvidence();
-  const localCoding = useLocalCodingBridge();
   const { t } = useTranslation();
   const { conversationId: urlConversationId } = useParams();
   const navigate = useNavigate();
@@ -98,7 +94,6 @@ function ChatWorkspace() {
   const [projectEditor, setProjectEditor] = useState<{ project?: Project; folder?: ConversationFolder } | null>(null);
   const [conversationProjectId, setConversationProjectId] = useState<string | null>(null);
   const [conversationMemoryEnabled, setConversationMemoryEnabled] = useState(true);
-  const [readOnlyCoding, setReadOnlyCoding] = useState(false);
   const [projectError, setProjectError] = useState("");
   const queryFolderId = new URLSearchParams(location.search).get("folder");
   const queryProjectId = new URLSearchParams(location.search).get("project");
@@ -107,14 +102,10 @@ function ChatWorkspace() {
   const projectOverview = !urlConversationId && !!queryProjectId && !new URLSearchParams(location.search).has("chat");
   const [folders, setFolders] = useState<ConversationFolder[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
-  const desktopCoding = typeof window !== "undefined" && Boolean(window.electronAPI?.localCoding);
-  const selectableAgents = desktopCoding ? agents : agents.filter((agent) => agent.agent_type !== "coding");
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<DisplayMessage[]>([]);
   const [selectedAgent, setSelectedAgent] = useState("");
   const [mode, setMode] = useState<Mode>("auto");
-  const [codingModel, setCodingModel] = useState("");
-  const [codingReasoning, setCodingReasoning] = useState("");
   const [focusKey, setFocusKey] = useState(0);
   const chatDropTargetRef = useRef<HTMLElement>(null);
   const [hasLoaded, setHasLoaded] = useState(false);
@@ -135,9 +126,6 @@ function ChatWorkspace() {
   // Deep research runs its own pipeline and has no draft preview; the toggle
   // must read as unavailable there rather than silently ignored.
   const selectedIsDeepResearch = agents.find((a) => a.slug === selectedAgent)?.agent_type === "deep_research";
-  const selectedIsCoding = agents.find((a) => a.slug === selectedAgent)?.agent_type === "coding";
-  const selectedCodingModel = agents.find((a) => a.slug === selectedAgent)?.model_id;
-  useEffect(() => { setCodingModel(""); setCodingReasoning(""); }, [selectedAgent]);
   useEffect(() => {
     if (selectedIsDeepResearch && testDraft) setTestDraft(false);
   }, [selectedIsDeepResearch, testDraft]);
@@ -208,13 +196,12 @@ function ChatWorkspace() {
     api.listAgents()
       .then((loaded) => {
         setAgents(loaded);
-        const available = desktopCoding ? loaded : loaded.filter((agent) => agent.agent_type !== "coding");
+        const available = loaded;
         if (available.length && !didInitAgentRef.current) {
           didInitAgentRef.current = true;
           const preset = presetRef.current;
           presetRef.current = null;
-          const codingSlug = new URLSearchParams(location.search).get("coding");
-          const presetAgent = codingSlug ? available.find(a => a.slug === codingSlug && a.agent_type === "coding") : preset?.presetAgentSlug
+          const presetAgent = preset?.presetAgentSlug
             ? available.find((a) => a.slug === preset.presetAgentSlug)
             : undefined;
           if (presetAgent) {
@@ -230,13 +217,7 @@ function ChatWorkspace() {
       })
       .catch(() => {})
       .finally(() => setHasLoaded(true));
-  }, [loadConversations, loadFolders, desktopCoding]);
-
-  useEffect(() => {
-    if (!desktopCoding) return;
-    const slug = new URLSearchParams(location.search).get("coding");
-    if (slug && agents.some(a => a.slug === slug && a.agent_type === "coding")) setSelectedAgent(slug);
-  }, [location.search, agents, desktopCoding]);
+  }, [loadConversations, loadFolders]);
 
   // Electron desktop shell: listen for navigation requests from the tray
   // menu and overlay wheel (e.g. "New Chat" clears to "/").
@@ -284,19 +265,11 @@ function ChatWorkspace() {
             })),
           }))
         );
-        const hasCodingMessages = detail.messages.some((m) => m.agent_type === "coding");
-        const codingEntry = agents.find((a) => a.slug === detail.entry_agent)?.agent_type === "coding";
-        setReadOnlyCoding(!desktopCoding && (hasCodingMessages || codingEntry));
         const lastAgentMsg = [...detail.messages]
           .reverse()
           .find((m) => m.role === "assistant" && m.agent_id);
-        const lastCodingMsg = [...detail.messages]
-          .reverse()
-          .find((m) => m.agent_type === "coding" && m.agent_id);
-        const available = desktopCoding ? agents : agents.filter((a) => a.agent_type !== "coding");
-        if (desktopCoding && lastCodingMsg?.agent_id && available.some((a) => a.slug === lastCodingMsg.agent_id)) {
-          setSelectedAgent(lastCodingMsg.agent_id);
-        } else if (detail.entry_agent && available.some((a) => a.slug === detail.entry_agent)) {
+        const available = agents;
+        if (detail.entry_agent && available.some((a) => a.slug === detail.entry_agent)) {
           setSelectedAgent(detail.entry_agent);
         } else if (lastAgentMsg?.agent_id && available.some((a) => a.slug === lastAgentMsg.agent_id)) {
           setSelectedAgent(lastAgentMsg.agent_id);
@@ -307,7 +280,7 @@ function ChatWorkspace() {
       }
       return current;
     });
-  }, [agents, desktopCoding]);
+  }, [agents]);
 
   // The URL is the source of truth for which conversation is open: a param
   // change loads that conversation straight from the API, so deep links and
@@ -365,7 +338,6 @@ function ChatWorkspace() {
     setActiveId(null);
     setComposerEpoch((e) => e + 1);
     setMessages([]);
-    setReadOnlyCoding(false);
     setFocusKey((k) => k + 1);
     setSharedByMe(false);
     setSharedByName(null);
@@ -605,7 +577,7 @@ function ChatWorkspace() {
             c.id === conversationId ? { ...c, title } : c
           )
         ),
-    }, attachmentIds, testDraft, codingModel || undefined, codingReasoning || undefined);
+    }, attachmentIds, testDraft);
   }
 
   async function handleRegenerate() {
@@ -838,7 +810,7 @@ function ChatWorkspace() {
     );
   }
 
-  const noAgents = selectableAgents.length === 0;
+  const noAgents = agents.length === 0;
 
   return (
     <div ref={viewportRef} className="workspace-viewport flex overflow-hidden">
@@ -904,8 +876,8 @@ function ChatWorkspace() {
               {/* Left: Agent + Mode */}
               <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 lg:flex-none">
                 <NavigationTrigger id="chat-navigation" open={navigation.open} onClick={() => navigation.setOpen(true)} />
-                {readOnlyCoding ? <span className="rounded-lg border border-line bg-soft px-2.5 py-1.5 text-xs font-medium text-secondary">{t("coding.remoteAgent")}</span> : <AgentSwitcher
-                  agents={selectableAgents}
+                <AgentSwitcher
+                  agents={agents}
                   selected={selectedAgent}
                   onSelect={(slug) => {
                     if (slug !== selectedAgent) {
@@ -914,9 +886,9 @@ function ChatWorkspace() {
                       newChat(activeProject?.id, queryFolderId ?? conversations.find(conversation => conversation.id === activeId)?.folder_id ?? undefined);
                     }
                   }}
-                />}
-                {!selectedIsCoding && !readOnlyCoding && <><div className="hidden h-4 w-px bg-line lg:block" />
-                <ModeSelector selected={mode} onSelect={setMode} /></>}
+                />
+                <div className="hidden h-4 w-px bg-line lg:block" />
+                <ModeSelector selected={mode} onSelect={setMode} />
                 {agents.find((a) => a.slug === selectedAgent)?.memory_enabled && (
                   <button
                     onClick={() => { evidence?.close(); setShowMemoryPanel(true); }}
@@ -978,8 +950,6 @@ function ChatWorkspace() {
             </header>}
 
             {projectError && <p role="alert" className="px-4 py-2 text-sm text-danger">{projectError}</p>}
-            {localCoding.approvals.some(request => request.conversation_id !== activeId) && <div role="status" className="border-b border-line bg-card px-4 py-2 text-sm">{t("coding.approvalOtherChat")} <button className="text-brand underline" onClick={() => navigate(`/${localCoding.approvals.find(request => request.conversation_id !== activeId)!.conversation_id}`)}>{t("coding.openApprovalChat")}</button></div>}
-            {localCoding.error && <p role="alert" className="px-4 py-2 text-sm text-danger">{t("coding.localBridgeError")} {localCoding.error}</p>}
             {activeProject && !projectOverview && <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2 text-xs text-secondary">
               <button className="min-w-0 break-words text-brand underline" onClick={() => { newChat(); navigate(`/?project=${activeProject.id}`); }}>{activeProject.name}</button>
               {activeId && <label className="flex items-center gap-2"><input type="checkbox" checked={conversationMemoryEnabled} disabled={isBusy} onChange={async e => {
@@ -1018,12 +988,8 @@ function ChatWorkspace() {
               </div>
             ) : (
               <>
-            {desktopCoding && agents.find(a => a.slug === selectedAgent)?.agent_type === "coding" && <CodingWorkspacePanel key={selectedAgent} conversationId={activeId} agentSlug={selectedAgent} projectId={projectId} ensureConversation={ensureConversation} busy={isBusy} activityVersion={messages.length} preferredRepository={new URLSearchParams(location.search).get("repository")} onOpenConversation={id=>navigate(`/${id}`)} model={codingModel} reasoningLevel={codingReasoning} agentModel={selectedCodingModel || undefined} onModelChange={(nextModel, nextReasoning)=>{setCodingModel(nextModel);setCodingReasoning(nextReasoning);}} />}
-            {readOnlyCoding && <div role="status" className="shrink-0 border-b border-line bg-soft px-4 py-2 text-xs text-secondary">{t("coding.remoteReadOnly")}</div>}
             <MessageList
               messages={messages}
-              pendingActionKey={localCoding.approvals.filter(request => request.conversation_id === activeId).map(request => request.id).join(',')}
-              pendingAction={localCoding.approvals.filter(request => request.conversation_id === activeId).map(request => <CommandApprovalCard key={request.id} request={request} deciding={localCoding.deciding === request.id} onDecision={(row, decision) => { void localCoding.decide(row, decision); }} />)}
               agents={agents}
               conversationId={activeId ?? undefined}
               feedbackMap={feedbackMap}
@@ -1120,11 +1086,9 @@ function ChatWorkspace() {
               })()}
             />
 
-            {readOnlyCoding ? <div className="shrink-0 border-t border-line bg-card px-4 py-3 text-center text-sm text-secondary">
-              <a className="text-brand underline" href={`sovren://conversation/${activeId}`}>{t("coding.openInDesktop")}</a>
-            </div> : <Composer
+            <Composer
               dropTargetRef={chatDropTargetRef}
-              agents={selectableAgents}
+              agents={agents}
               selectedAgent={selectedAgent}
               disabled={isBusy && !dr.clarification}
               streaming={isBusy}
@@ -1139,7 +1103,7 @@ function ChatWorkspace() {
               awaitingClarification={!!dr.clarification}
               onClarificationResponse={handleClarificationResponse}
               awaitingPendingQuestion={messages.some((m) => m.pending_question && m.pending_question.answer === null)}
-            />}
+            />
               </>
             )}
           </>

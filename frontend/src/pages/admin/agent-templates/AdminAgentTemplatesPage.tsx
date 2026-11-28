@@ -14,7 +14,6 @@ const TAG_COLORS: Record<string, string> = {
   it: "bg-orange-500/10 text-orange-800 dark:text-orange-300 border-orange-500/20",
   hr: "bg-pink-500/10 text-pink-800 dark:text-pink-300 border-pink-500/20",
   finance: "bg-teal-500/10 text-teal-800 dark:text-teal-300 border-teal-500/20",
-  coding: "bg-violet-500/10 text-violet-800 dark:text-violet-300 border-violet-500/20",
   sales: "bg-cyan-500/10 text-cyan-800 dark:text-cyan-300 border-cyan-500/20",
 };
 

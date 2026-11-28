@@ -1,4 +1,4 @@
-from pydantic import Field, field_validator
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -6,13 +6,6 @@ MIN_JWT_SECRET_LENGTH = 32
 
 
 class Settings(BaseSettings):
-    coding_runner_url: str = "http://coding-runner:8200"
-    coding_token: str = ""
-    coding_max_operations: int = Field(default=240, ge=1, le=2000)
-    # Keep a coding prompt small enough for predictable time-to-first-token and
-    # cost even when the model advertises a 1M-token window. Oversized history
-    # is compacted into a checkpoint instead of sent on every tool turn.
-    coding_history_max_tokens: int = Field(default=120_000, ge=8_000, le=1_000_000)
 
     """
     Application configuration loaded from environment variables.

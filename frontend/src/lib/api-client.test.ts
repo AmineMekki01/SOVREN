@@ -44,16 +44,6 @@ describe("request", () => {
     expect((options?.headers as Record<string, string>).Authorization).toBeUndefined();
   });
 
-  it("marks requests from the desktop coding client", async () => {
-    window.electronAPI = { localCoding: {} } as unknown as typeof window.electronAPI;
-    vi.mocked(fetch).mockResolvedValue(mockResponse({ jsonBody: { ok: true } }));
-
-    await request("/ping");
-
-    const [, options] = vi.mocked(fetch).mock.calls[0];
-    expect((options?.headers as Record<string, string>)["X-Sovren-Client"]).toBe("desktop");
-  });
-
   it("sets Content-Type: application/json for a plain body, and omits it for FormData", async () => {
     vi.mocked(fetch).mockResolvedValue(mockResponse({ jsonBody: {} }));
 

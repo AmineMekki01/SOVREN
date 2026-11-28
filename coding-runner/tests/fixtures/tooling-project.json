@@ -1,9 +1,0 @@
-{
-  "package.json": "{\"name\":\"root\",\"packageManager\":\"pnpm@9.15.0\",\"workspaces\":[\"packages/*\"]}",
-  "pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
-  "frontend/package.json": "{\"name\":\"app\",\"engines\":{\"node\":\">=20\"},\"scripts\":{\"test\":\"vitest run\",\"postinstall\":\"touch should-not-exist\"},\"devDependencies\":{\"vite\":\"^5.0.0\",\"vitest\":\"^1.6.0\"}}",
-  "frontend/package-lock.json": "{\"lockfileVersion\":3}",
-  "frontend/.nvmrc": "20\n",
-  "pyproject.toml": "[project]\nrequires-python = \">=3.12\"\n[dependency-groups]\ndev = [\"pytest>=8\"]\n",
-  "uv.lock": "version = 1\n"
-}

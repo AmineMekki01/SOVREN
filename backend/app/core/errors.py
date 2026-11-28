@@ -17,9 +17,6 @@ class ErrorCode(StrEnum):
     KNOWLEDGE_NO_MATCH = "knowledge_no_match"
     KNOWLEDGE_UNAVAILABLE = "knowledge_unavailable"
     PROVIDER_UNAVAILABLE = "provider_unavailable"
-    CODING_DESKTOP_UNAVAILABLE = "coding_desktop_unavailable"
-    CODING_EXECUTOR_UNAVAILABLE = "coding_executor_unavailable"
-    CODING_DESKTOP_TIMED_OUT = "coding_desktop_timed_out"
     CREDIT_EXHAUSTED = "credit_exhausted"
     RUN_CANCELLED = "run_cancelled"
     RUN_TIMED_OUT = "run_timed_out"
@@ -60,18 +57,6 @@ ERROR_DEFINITIONS: dict[ErrorCode, ErrorDefinition] = {
         "The AI service is temporarily unavailable. Please try again.",
         status.HTTP_503_SERVICE_UNAVAILABLE,
         True,
-    ),
-    ErrorCode.CODING_DESKTOP_UNAVAILABLE: ErrorDefinition(
-        "Sovren Desktop did not pick up the request. Keep it open on the computer where this folder was connected, finish any active local operation, then retry.",
-        status.HTTP_503_SERVICE_UNAVAILABLE, True,
-    ),
-    ErrorCode.CODING_EXECUTOR_UNAVAILABLE: ErrorDefinition(
-        "The coding workspace service is unavailable. Existing workspace changes are retained; retry when the service is available.",
-        status.HTTP_503_SERVICE_UNAVAILABLE, True,
-    ),
-    ErrorCode.CODING_DESKTOP_TIMED_OUT: ErrorDefinition(
-        "Sovren Desktop did not report a result in time, so the outcome is unknown. Check desktop approvals and inspect local files before retrying.",
-        status.HTTP_504_GATEWAY_TIMEOUT, True,
     ),
     ErrorCode.CREDIT_EXHAUSTED: ErrorDefinition(
         "Your organization has no remaining credits.", status.HTTP_402_PAYMENT_REQUIRED

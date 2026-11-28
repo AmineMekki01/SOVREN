@@ -32,8 +32,6 @@ Lorsqu'un fournisseur de modèle prend en charge le cache de prompt, la platefor
 
 Inconnu ne signifie pas zéro. Les anciens appels et les fournisseurs qui ne signalent pas les détails du cache apparaissent comme inconnus, et non comme une absence de réutilisation. La part de cache concerne les tokens d'entrée, pas le pourcentage économisé sur la facture totale : la sortie, les écritures du cache, l'entrée non mise en cache, les nouvelles tentatives et la marge restent facturés.
 
-Pour une conversation de codage, ouvrez **Coût de la session et cache de prompt** dans le panneau de l'espace de travail pour voir les totaux par modèle et les appels récents.
-
 ## Étape suivante
 
 Pour des métriques de qualité par agent plutôt que le coût, voir **[Analytique](/docs/admin/analytics)**.

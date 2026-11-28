@@ -1403,18 +1403,6 @@ def upgrade() -> None:
     op.create_index("ix_project_memories_tenant_id", "project_memories", ["tenant_id"])
 
     # ===== Row-Level Security =====
-    # Persistent coding sessions; execution data stays tenant/owner scoped.
-    from app.models.coding_workspace import (
-        CodingOperation, CodingProjectRepository, CodingRuntimeEvent, CodingRuntimeSession,
-        CodingWorkspace, PersonalCodingRepository,
-    )
-    PersonalCodingRepository.__table__.create(bind=op.get_bind(), checkfirst=True)
-    CodingWorkspace.__table__.create(bind=op.get_bind(), checkfirst=True)
-    CodingOperation.__table__.create(bind=op.get_bind(), checkfirst=True)
-    CodingProjectRepository.__table__.create(bind=op.get_bind(), checkfirst=True)
-    CodingRuntimeSession.__table__.create(bind=op.get_bind(), checkfirst=True)
-    CodingRuntimeEvent.__table__.create(bind=op.get_bind(), checkfirst=True)
-
     from app.models.model_catalogue import CatalogueModel, CatalogueSettings
     from app.domains.platform.services.catalogue_bootstrap import seed_catalogue
     CatalogueModel.__table__.create(bind=op.get_bind(), checkfirst=True)
@@ -1441,12 +1429,6 @@ def downgrade() -> None:
 
     # ===== undo Row-Level Security =====
     remove_rls(op.execute)
-    op.drop_table("coding_runtime_events")
-    op.drop_table("coding_runtime_sessions")
-    op.drop_table("coding_project_repositories")
-    op.drop_table("coding_operations")
-    op.drop_table("coding_workspaces")
-    op.drop_table("personal_coding_repositories")
 
     op.drop_table("project_memories")
     op.drop_constraint("ck_attachment_single_scope", "chat_attachments", type_="check")

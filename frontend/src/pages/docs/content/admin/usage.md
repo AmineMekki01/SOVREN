@@ -39,9 +39,6 @@ details are shown as unknown, not as zero reuse. Cache share is a share of
 input tokens, not the percentage saved on the whole bill: output, cache writes,
 uncached input, retries and markup are still billed.
 
-For a coding conversation, open **Session cost and prompt cache** in the
-workspace panel to see that conversation's per-model totals and recent calls.
-
 ## Next step
 
 For per-agent quality metrics rather than cost, see **[Analytics](/docs/admin/analytics)**.

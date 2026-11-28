@@ -473,9 +473,7 @@ describe("ChatPage", () => {
         "auto",
         expect.any(Object),
         [],
-        false,
-        undefined,
-        undefined
+        false
       )
     );
     expect(screen.getByText("Hello there")).toBeInTheDocument();
@@ -827,50 +825,6 @@ describe("ChatPage", () => {
     await screen.findByText("Done answer");
 
     expect(screen.queryByTitle("chat.messages.regenerateResponse")).not.toBeInTheDocument();
-  });
-
-  it("restores saved coding actions when reopening a conversation", async () => {
-    const user = userEvent.setup();
-    vi.mocked(api.getConversation).mockResolvedValue({
-      ...makeConversation(), messages: [{
-        id: "coding-answer", role: "assistant", content: "The focused check failed.", agent_id: "chat", agent_type: "coding", has_trace: false, citations: null, attachments: [], created_at: "2026-01-01",
-        tool_calls_log: [
-          {activity: {step: "coding_activity", id: "check", operation: "command", command: "pytest tests/messages.py", status: "failed", exit_code: 1, output: "1 failed"}},
-          {step: "coding_activity", id: "legacy", operation: "read", path: "legacy.py", status: "completed"},
-        ],
-      }],
-    } as ConversationDetail);
-    renderAt("/conv-1");
-    await screen.findByText("The focused check failed.");
-    expect(screen.getByText("pytest tests/messages.py", {selector: "code"})).toBeInTheDocument();
-    expect(screen.getByText(/legacy\.py/)).toBeInTheDocument();
-    expect(screen.getByText("coding.activityStatus.failed")).toBeInTheDocument();
-    await user.click(screen.getByText("pytest tests/messages.py", {selector: "code"}));
-    await user.click(screen.getByRole("button", {name: "chat.evidence.output"}));
-    expect(screen.getByLabelText("coding.activityOutput")).toHaveTextContent("1 failed");
-    await user.click(screen.getByRole("button", {name: "chat.evidence.close"}));
-    expect(screen.getByText("coding.remoteReadOnly")).toBeInTheDocument();
-    expect(screen.queryByPlaceholderText("chat.composer.messagePlaceholder")).not.toBeInTheDocument();
-    expect(screen.queryByText("chat.messages.thoughtFor")).not.toBeInTheDocument();
-  });
-
-  it("updates an action in place when its live result arrives", async () => {
-    const user = userEvent.setup();
-    const send = vi.fn().mockImplementation(async (_id, _content, _agent, _forced, _mode, callbacks: StreamCallbacks) => {
-      callbacks.onStep?.({step: "coding_activity", id: "same-action", operation: "command", command: "pytest -q", status: "running"});
-      callbacks.onStep?.({step: "coding_activity", id: "same-action", operation: "command", command: "pytest -q", status: "completed", exit_code: 0, output: "3 passed"});
-      callbacks.onToken("Verified the change.");
-      callbacks.onDone?.({message_id: "saved", title: "Test"});
-    });
-    vi.mocked(useChatStream).mockReturnValue({send, stop: vi.fn(), streaming: false, regenerate: vi.fn(), editMessage: vi.fn(), answerPendingQuestion: vi.fn()});
-    vi.mocked(api.createConversation).mockResolvedValue(makeConversation());
-    const { container } = renderAt("/");
-    await user.type(await screen.findByPlaceholderText("chat.composer.messagePlaceholder"), "Fix the message UI");
-    await user.click(screen.getByRole("button", {name: "chat.composer.sendMessage"}));
-    await screen.findByText("Verified the change.");
-    expect(container.querySelectorAll("summary")).toHaveLength(1);
-    expect(screen.getByText("coding.activityStatus.completed")).toBeInTheDocument();
-    expect(screen.queryByText("coding.activityStatus.running")).not.toBeInTheDocument();
   });
 
   it("only shows the test-draft toggle for admins", async () => {
