@@ -50,8 +50,6 @@ from app.domains.integrations.routers.slack import router as slack_integration_r
 from app.domains.gateway.routers.gateway import router as gateway_router
 from app.domains.gateway.routers.mcp import router as gateway_mcp_router
 from app.domains.gateway.routers.admin import router as gateway_admin_router
-from app.domains.coding.routers import router as coding_router
-from app.domains.coding.local import router as local_coding_router
 from app.domains.agents.routers.extensions import router as extensions_router
 
 api_router = APIRouter()
@@ -74,7 +72,5 @@ for _r in (
 ):
     api_router.include_router(_r)
 
-api_router.include_router(coding_router)
 api_router.include_router(model_catalogue_router)
-api_router.include_router(local_coding_router)
 api_router.include_router(extensions_router)

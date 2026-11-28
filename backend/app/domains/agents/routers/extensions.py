@@ -67,7 +67,7 @@ async def install_extension(agent_slug: str, body: ExtensionInstall, user: AIAdm
     extension = await db.get(AgentExtension, (body.slug, body.version))
     if row is None or extension is None:
         raise HTTPException(404, 'Agent or extension not found')
-    if row.agent_type not in {'standard', 'coding', 'data_analysis'}:
+    if row.agent_type not in {'standard', 'data_analysis'}:
         raise HTTPException(422, 'This dedicated agent pipeline does not support declarative tool extensions.')
     if not extension.enabled or extension.digest != body.digest:
         raise HTTPException(409, 'The approved extension changed or was revoked. Reload the catalogue.')

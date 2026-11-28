@@ -1,6 +1,18 @@
 """Bounded user-facing analysis evidence, separate from research phase updates."""
 from app.core.log_safety import scrub_log_text
-from app.domains.coding.activity import public_text
+import re
+
+_SECRET = re.compile(
+    r"(?i)(\b(?:authorization|password|passwd|token|api[_-]?key|secret)\b[\s\"']*[:=]\s*[\"']?)(?:Bearer\s+)?([^\s\"']+)"
+    r"|(\bBearer\s+)[\w.\-/+=]+"
+    r"|https?://[^\s/@]+:[^\s/@]+@"
+    r"|\b(?:sk-[\w-]{16,}|gh[pousr]_[\w]+|glpat-[\w-]+)"
+)
+
+
+def public_text(value: object, limit: int = 8000) -> str:
+    text = _SECRET.sub(lambda m: (m.group(1) or m.group(3) or '') + '[redacted]', str(value or ''))
+    return text if len(text) <= limit else text[:limit] + '\n… [truncated]'
 
 
 def analysis_activity(call_id: str, args: dict, *, result: str | None = None,

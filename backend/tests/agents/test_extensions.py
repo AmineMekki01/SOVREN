@@ -14,7 +14,7 @@ from app.models import AgentSettings, User, UserRole
 
 pytestmark = pytest.mark.asyncio
 MANIFEST = {'slug': 'workspace-checks', 'version': '1.0.0', 'name': 'Workspace checks', 'description': 'Repository tools with audited activity.',
-            'handlers': ['coding_workspace'], 'deny_handlers': ['send_email'], 'audit_tools': True}
+            'handlers': ['create_jira_ticket'], 'deny_handlers': ['send_email'], 'audit_tools': True}
 
 
 @pytest.fixture
@@ -39,7 +39,7 @@ async def test_staff_only_immutable_versions_and_tenant_binding(client, admin_he
     async with session_factory() as db:
         db.add(AgentSettings(slug='extension-agent', name='Extensions', tools=['send_email'], is_published=True))
         await db.commit()
-    install = {'slug': row['slug'], 'version': row['version'], 'digest': row['digest'], 'tool_slugs': ['coding_workspace']}
+    install = {'slug': row['slug'], 'version': row['version'], 'digest': row['digest'], 'tool_slugs': ['create_jira_ticket']}
     endpoint = '/api/admin/agents/extension-agent/extensions'
     assert (await client.put(endpoint, headers=auth_headers, json=install)).status_code == 403
     assert (await client.put(endpoint, headers=admin_headers, json={**install, 'tool_slugs': ['send_email']})).status_code == 422
@@ -49,10 +49,10 @@ async def test_staff_only_immutable_versions_and_tenant_binding(client, admin_he
         agent = await db.scalar(select(AgentSettings).where(AgentSettings.slug == 'extension-agent'))
         assert agent.extensions == [] and agent.draft_config['extensions'][0]['version'] == '1.0.0'
         live = await load_graph_config_data(db)
-        assert 'coding_workspace' not in compile_graph_config(live)[1]['extension-agent']['selected_tools']
+        assert 'create_jira_ticket' not in compile_graph_config(live)[1]['extension-agent']['selected_tools']
         draft = await load_graph_config_data(db, 'extension-agent')
         cfg = compile_graph_config(draft)[1]['extension-agent']
-        assert 'coding_workspace' in cfg['selected_tools'] and 'send_email' not in cfg['selected_tools']
+        assert 'create_jira_ticket' in cfg['selected_tools'] and 'send_email' not in cfg['selected_tools']
     assert (await client.put('/api/platform/extensions/workspace-checks/1.0.0', headers=extension_staff, json={'enabled': False})).status_code == 200
     async with session_factory() as db:
         draft = await load_graph_config_data(db, 'extension-agent')

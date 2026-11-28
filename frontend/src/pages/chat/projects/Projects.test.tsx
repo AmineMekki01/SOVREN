@@ -7,7 +7,6 @@ import { api } from "@/lib/api";
 import { ProjectFolderEditor } from "./ProjectOrganization";
 import ProjectEditor from "./ProjectEditor";
 import ProjectWorkspace from "./ProjectWorkspace";
-vi.mock("../coding/api", () => ({ codingApi: { repositories: vi.fn().mockResolvedValue([]), projectRepositories: vi.fn().mockResolvedValue([]), agents: vi.fn().mockResolvedValue([]) } }));
 
 vi.mock("@/lib/api", () => ({
   api: {

@@ -1,4 +1,3 @@
-import asyncio
 import json
 import logging
 import re
@@ -18,11 +17,7 @@ from app.domains.chat.services.projects import build_project_context, ProjectTur
 from app.domains.chat.services.file_context import active_files, conversation_files, file_manifest
 from app.domains.agents.citations import unmatched_citation_ranks
 from app.domains.agents.graph.content import as_text
-from app.domains.agents.runtime.catalogue import DEFAULT_MODEL, get_entry, is_model_allowed
-from app.domains.platform.services.catalogue_store import assert_model_runnable
-from app.domains.agents.runtime.llm import resolve_agent_model
-from app.domains.coding.runtime.adapters.sse import to_sse
-from app.domains.coding.runtime.runner import run_coding_turn
+from app.domains.agents.runtime.catalogue import DEFAULT_MODEL, get_entry
 from app.domains.agents.graph.context import resolve_effective_mode
 from app.domains.agents.graph.budgets import graph_recursion_limit
 from app.domains.agents.graph.builder import build_graph, clean_citations
@@ -40,7 +35,7 @@ from app.domains.chat.services.markdown_to_docx import markdown_to_docx
 from app.api.deps import CurrentUser, DbSession
 from app.db.session import tenant_scoped_session
 from app.models import (
-    AgentSettings, ChatAttachment, CodingWorkspace, Conversation, LLMConnectionModel, Message,
+    AgentSettings, ChatAttachment, Conversation, LLMConnectionModel, Message,
     TokenUsage, UserRole,
 )
 from app.domains.chat.schemas import (
@@ -58,7 +53,7 @@ from app.domains.chat.schemas import (
 )
 from app.clients.jira import get_first_jira_connector, get_jira_service_from_connector
 from app.core.config import settings as app_settings
-from app.core.errors import ErrorCode, classify_exception, public_error
+from app.core.errors import ErrorCode, classify_exception
 from app.core.execution_context import (
     flush_usage,
     new_turn_context,
@@ -229,8 +224,6 @@ def _describe_tool_call(tool_name: str, args: dict) -> str | None:
     """
     if not isinstance(args, dict):
         return None
-    if tool_name == "coding_workspace":
-        return ("Workspace: " + str(args.get("operation", "operation")) + (" · " + str(args["path"]) if args.get("path") else ""))[:_MAX_STEP_DETAIL_LEN]
     if tool_name.endswith("_describe_table"):
         schema, table = args.get("schema_name"), args.get("table")
         if not isinstance(schema, str) or not isinstance(table, str) or not schema.strip() or not table.strip():
@@ -269,7 +262,7 @@ def _step_payload_for(event: dict, agent_slugs: set[str], draft_registry: dict) 
         return {"step": "thinking", "detail": spec.name if spec else None}
     if kind == "on_custom_event":
         data = event.get("data") or {}
-        if name in {"coding_activity", "analysis_activity"}:
+        if name == "analysis_activity":
             return data
         if name == "progress":
             return {"step": data.get("step"), "detail": data.get("detail")}
@@ -282,200 +275,6 @@ def _step_payload_for(event: dict, agent_slugs: set[str], draft_registry: dict) 
                 **({"id": data["id"]} if data.get("id") else {}),
             }
     return None
-
-
-def _coding_runtime_setup_response(detail: str) -> EventSourceResponse:
-    """A coding turn cannot start without a ready workspace; never fall back to graph."""
-    async def event_generator():
-        error = public_error(ErrorCode.INVALID_REQUEST, detail=detail, retryable=False)
-        yield {"event": "error", "data": json.dumps(error.payload())}
-    return EventSourceResponse(event_generator())
-
-
-def _coding_runtime_response(
-    *,
-    conversation_id: uuid.UUID,
-    agent: str,
-    llm_content: str,
-    mode: str,
-    user,
-    agent_row: AgentSettings,
-    workspace: CodingWorkspace,
-    needs_title: bool,
-    title_content: str,
-    user_message_id: str | None = None,
-    model_override: str | None = None,
-    reasoning_level: str | None = None,
-) -> EventSourceResponse:
-    """SSE adapter for the standalone coding runtime.
-
-    Kept separate from the graph generator until the runtime proves parity. The
-    flag is off by default; enabling it never falls back silently mid-stream.
-    """
-    async def event_generator():
-        collected: list[str] = []
-        activities: list[dict] = []
-        reserved_credit_eur: float | None = None
-        ctx_token = None
-        turn_ctx = None
-        cancelled = asyncio.Event()
-        task: asyncio.Task | None = None
-        message_id = str(uuid.uuid4())
-        trace_id = message_id.replace("-", "")
-        langfuse_handler = new_langfuse_handler(trace_id=trace_id)
-        turn_result = None
-        failure: BaseException | None = None
-
-        try:
-            async with tenant_scoped_session() as runtime_db:
-                turn_ctx = await new_turn_context(
-                    db=runtime_db, tenant_id=get_current_tenant(), channel="chat",
-                    actor_id=user.id, user_id=user.id, conversation_id=conversation_id,
-                    message_id=message_id, agent_slug=agent, trace_id=trace_id,
-                )
-            ctx_token = set_execution_context(turn_ctx)
-            turn_ctx.budget.limits.setdefault("coding_operations", app_settings.coding_max_operations)
-            if model_override:
-                from app.core.tenant_settings_cache import get_tenant_runtime
-                async with tenant_scoped_session() as selection_db:
-                    tenant_runtime = await get_tenant_runtime(selection_db, user.tenant_id)
-                if not is_model_allowed(
-                    model_override, tenant_runtime.sovereignty_profile,
-                    tenant_runtime.include_sovereign_models,
-                ):
-                    raise HTTPException(422, "The selected model is not permitted by the tenant profile.")
-                await assert_model_runnable(model_override)
-                model = model_override
-            else:
-                model = await resolve_agent_model(agent_row.llm_model or DEFAULT_MODEL)
-            entry = get_entry(model)
-            if reasoning_level and (entry is None or reasoning_level not in entry.reasoning_efforts):
-                raise HTTPException(422, "The selected reasoning level is not supported by this model.")
-            reasoning = reasoning_level
-            if reasoning is None and entry is not None and entry.supports_reasoning_effort:
-                reasoning = entry.default_reasoning_effort
-                if reasoning in {"omit", "none", ""}:
-                    reasoning = None
-            logger.warning(
-                "Coding runtime start conv=%s agent=%s model=%s reasoning=%s",
-                conversation_id, agent, model, reasoning,
-            )
-            estimate_mode = resolve_effective_mode(mode, llm_content)
-            estimate_eur = estimate_reservation_eur(model, mode=estimate_mode, web_search_calls=0)
-            credit_check = await check_and_reserve_credit(get_current_tenant(), estimate_eur)
-            reserved_credit_eur = credit_check.reserved_eur
-            if credit_check.hard_blocked:
-                yield {"event": "token", "data": json.dumps({"delta": CREDIT_BLOCKED_MESSAGE})}
-                async with tenant_scoped_session() as session:
-                    session.add(Message(
-                        id=uuid.UUID(message_id), conversation_id=conversation_id,
-                        role="assistant", content=CREDIT_BLOCKED_MESSAGE, agent_id=agent,
-                        status="blocked", error_category=ErrorCode.CREDIT_EXHAUSTED.value,
-                    ))
-                    await session.commit()
-                yield {"event": "done", "data": json.dumps({"message_id": message_id, "title": None})}
-                return
-
-            if needs_title:
-                start_title_generation(conversation_id, title_content)
-            queue: asyncio.Queue = asyncio.Queue()
-
-            async def emit(event) -> None:
-                payload = to_sse(event)
-                if payload:
-                    await queue.put(payload)
-
-            async def worker() -> None:
-                nonlocal turn_result, failure
-                try:
-                    turn_result = await run_coding_turn(
-                        tenant_id=user.tenant_id, user_id=user.id,
-                        conversation_id=conversation_id, workspace_id=workspace.id,
-                        agent_slug=agent, repository=workspace.repository,
-                        model=model, reasoning_level=reasoning, user_message=llm_content,
-                        emit=emit, cancelled=cancelled,
-                    )
-                except BaseException as exc:
-                    failure = exc
-                finally:
-                    await queue.put(None)
-
-            task = asyncio.create_task(worker())
-            yield {"event": "agent", "data": json.dumps({"agent": agent})}
-            while True:
-                item = await queue.get()
-                if item is None:
-                    break
-                if item.get("event") == "step":
-                    activities.append({"activity": json.loads(item["data"])})
-                elif item.get("event") == "token":
-                    collected.append(json.loads(item["data"]).get("delta", ""))
-                yield item
-            if failure is not None:
-                raise failure
-            if turn_result is not None:
-                logger.warning(
-                    "Coding runtime finished conv=%s status=%s steps=%s",
-                    conversation_id, turn_result.status, turn_result.steps,
-                )
-            final_text = "".join(collected).strip()
-            if turn_result is not None and turn_result.text and turn_result.text not in collected:
-                final_text = turn_result.text
-                yield {"event": "token", "data": json.dumps({"delta": final_text})}
-            if not final_text and turn_result is not None and turn_result.error:
-                final_text = turn_result.error
-            trace_url = trace_url_from_id(trace_id) if langfuse_handler is not None else None
-            title = None
-            async with tenant_scoped_session() as session:
-                session.add(Message(
-                    id=uuid.UUID(message_id), conversation_id=conversation_id,
-                    role="assistant", content=final_text, agent_id=agent, agent_type="coding",
-                    tool_calls_log=activities or None, trace_url=trace_url,
-                ))
-                if needs_title:
-                    title = await ensure_conversation_title(session, conversation_id, title_content)
-                await session.execute(update(Conversation).where(Conversation.id == conversation_id).values(updated_at=func.now()))
-                await session.commit()
-            done = {"message_id": message_id, "title": title, "has_trace": trace_url is not None}
-            if user_message_id:
-                done["user_message_id"] = user_message_id
-            yield {"event": "done", "data": json.dumps(done)}
-            if title:
-                yield {"event": "title", "data": json.dumps({"title": title})}
-        except Exception as exc:
-            logger.exception("Coding runtime stream failed for conversation %s", conversation_id)
-            error = classify_exception(exc)
-            try:
-                async with tenant_scoped_session() as session:
-                    session.add(Message(
-                        id=uuid.UUID(message_id), conversation_id=conversation_id,
-                        role="assistant", content=error.detail, agent_id=agent,
-                        status="error", error_category=error.code.value,
-                        tool_calls_log=activities or None,
-                    ))
-                    await session.commit()
-            except Exception:
-                logger.exception("Failed to persist coding runtime error for conv=%s", conversation_id)
-            yield {"event": "error", "data": json.dumps(error.payload())}
-        finally:
-            cancelled.set()
-            if task is not None and not task.done():
-                task.cancel()
-                try:
-                    await task
-                except BaseException:
-                    pass
-            if turn_ctx is not None:
-                turn_ctx.cancel.cancel()
-            await flush_usage()
-            if ctx_token is not None:
-                reset_execution_context(ctx_token)
-            if reserved_credit_eur is not None:
-                release_tenant_id = get_current_tenant()
-                if release_tenant_id:
-                    await release_tenant_credit_reservation(release_tenant_id, reserved_credit_eur)
-
-    return EventSourceResponse(event_generator())
 
 
 def _make_stream_response(
@@ -1126,28 +925,6 @@ async def chat_stream(
     # Release the request's read transaction before the long-lived SSE stream.
     project_turn = await build_project_context(db, conversation, body.content)
     await db.commit()
-
-    if agent_row is not None and agent_row.agent_type == "coding":
-        if request.headers.get("x-sovren-client") != "desktop":
-            return _coding_runtime_setup_response(
-                "Coding Agent is available only in Sovren Desktop. Open this conversation there to continue coding.")
-        async with tenant_scoped_session() as runtime_db:
-            workspace = await runtime_db.scalar(
-                select(CodingWorkspace).where(CodingWorkspace.conversation_id == conversation_id)
-            )
-        if workspace is not None and workspace.status == "ready":
-            return _coding_runtime_response(
-                conversation_id=conversation_id, agent=agent,
-                llm_content=llm_content, mode=body.mode, user=user, agent_row=agent_row,
-                workspace=workspace, needs_title=needs_title, title_content=body.content,
-                user_message_id=str(msg.id), model_override=body.model,
-                reasoning_level=body.reasoning_level,
-            )
-        if workspace is None:
-            return _coding_runtime_setup_response(
-                "Start a coding workspace from the workspace panel before sending a coding request.")
-        return _coding_runtime_setup_response(
-            f"The coding workspace is {workspace.status}. Wait for it to become ready or retry setup.")
 
     return _make_stream_response(
         conversation_id=conversation_id,

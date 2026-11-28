@@ -37,7 +37,7 @@ async def update_upload_settings(
     if row.enabled and 'enabled' in body.model_fields_set and body.enabled is False and not body.confirm_disable:
         raise HTTPException(
             409,
-            'Disabling uploads also disables shared coding artifacts and new file uploads. '
+            'Disabling uploads also disables new file uploads. '
             'Existing S3 objects are not deleted. Send confirm_disable=true after confirming the impact.',
         )
     data = body.model_dump(exclude_unset=True)

@@ -4,7 +4,6 @@ import { createTray } from "./tray.js";
 import { OverlayManager } from "./overlay.js";
 import { captureScreen } from "./capture.js";
 import { registerShortcuts, unregisterShortcuts } from "./shortcuts.js";
-import { registerLocalCoding } from "./local-coding.js";
 
 // The frontend dev server URL. In dev, the Electron app loads the frontend
 // from the Vite dev server (running in Docker, mapped to localhost:5173).
@@ -104,7 +103,6 @@ function createMainWindow(): BrowserWindow {
 }
 
 app.whenReady().then(() => {
-  registerLocalCoding(() => mainWindow, FRONTEND_DEV_URL);
   mainWindow = createMainWindow();
   overlay = new OverlayManager();
 

@@ -157,7 +157,7 @@
     "saving": "Saving…",
     "saveSettings": "Save Settings",
     "disableTitle": "Disable uploads?",
-    "disableWarning": "New chat uploads and shared coding screenshots will stop working. Existing files in S3 are not deleted, and local screenshots remain on users’ computers.",
+    "disableWarning": "New chat uploads will stop working. Existing files in S3 are not deleted.",
     "disableConfirm": "Disable uploads",
     "cancel": "Cancel"
   },
@@ -760,13 +760,6 @@
     "announceSuccess": "Sent to {{count}} user",
     "announceSuccess_other": "Sent to {{count}} users",
     "announceFailed": "Failed to send announcement"
-  },
-  "coding": {
-    "provider": "Git provider",
-    "base_url": "Git host URL",
-    "repository": "Repository namespace/name",
-    "default_branch": "Starting branch",
-    "enabled": "Connection enabled"
   },
   "extensions": {
     "title": "Agent extensions",

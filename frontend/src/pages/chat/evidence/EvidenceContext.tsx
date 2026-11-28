@@ -1,8 +1,7 @@
 import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
 
 export type EvidenceTarget = { messageId: string } & (
-  | { kind: 'activity'; index: number; stepId?: string; section?: 'changes' | 'media' | 'output'; expanded?: boolean }
-  | { kind: 'workspace' }
+  | { kind: 'activity'; index: number; stepId?: string; section?: 'output'; expanded?: boolean }
   | { kind: 'sources'; rank?: number }
   | { kind: 'chart'; chartId: string }
   | { kind: 'attachment'; index: number }

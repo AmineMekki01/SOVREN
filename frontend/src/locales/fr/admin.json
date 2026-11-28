@@ -157,7 +157,7 @@
     "saving": "Enregistrement…",
     "saveSettings": "Enregistrer les paramètres",
     "disableTitle": "Désactiver les téléversements ?",
-    "disableWarning": "Les nouveaux fichiers de conversation et les captures de code partagées cesseront de fonctionner. Les fichiers déjà présents dans S3 ne sont pas supprimés, et les captures locales restent sur les ordinateurs des utilisateurs.",
+    "disableWarning": "Les nouveaux fichiers de conversation cesseront de fonctionner. Les fichiers déjà présents dans S3 ne sont pas supprimés.",
     "disableConfirm": "Désactiver les téléversements",
     "cancel": "Annuler"
   },
@@ -760,13 +760,6 @@
     "announceSuccess": "Envoyé à {{count}} utilisateur",
     "announceSuccess_other": "Envoyé à {{count}} utilisateurs",
     "announceFailed": "Échec de l'envoi de l'annonce"
-  },
-  "coding": {
-    "provider": "Fournisseur Git",
-    "base_url": "URL de l’hôte Git",
-    "repository": "Dépôt espace/nom",
-    "default_branch": "Branche de départ",
-    "enabled": "Connexion activée"
   },
   "extensions": {
     "title": "Extensions des agents",

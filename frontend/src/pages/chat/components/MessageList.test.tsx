@@ -88,9 +88,8 @@ describe("MessageList", () => {
       stepsHistory:[{step:'analysis_activity',id:'analysis:failed',detail:'Check record totals',status:'failed',output:'Execution failed: missing column'}],
     }]} /></EvidenceProvider></MemoryRouter>);
     expect(screen.getByText('chat.evidence.errors')).toBeInTheDocument();
-    expect(screen.getByText('coding.activityStatus.failed')).toBeVisible();
+    expect(screen.getByText('chat.evidence.activityStatus.failed')).toBeVisible();
     expect(screen.getByRole('button',{name:/Check record totals/})).toBeVisible();
-    expect(screen.queryByText('coding.approvalTitle')).not.toBeInTheDocument();
   });
 
   beforeEach(() => {

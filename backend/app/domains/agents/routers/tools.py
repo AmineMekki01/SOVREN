@@ -10,7 +10,6 @@ from app.models import Connector, ToolDefinition
 router = APIRouter(tags=["admin"])
 
 REGISTERED_HANDLERS = {
-    "coding_workspace": ("Coding workspace", "Read, edit and test the repository attached to the current private coding session.", "Coding", False),
     "read_analysis_result": ("Read saved computation", "Read a bounded computation result from the current owned conversation.", "Analysis", True),
     "search_files": ("Search uploaded files", "Search files authorized by the current chat/project turn manifest.", "Files", True),
     "read_file_section": ("Read uploaded file section", "Read a bounded section from the current chat/project turn manifest.", "Files", True),

@@ -190,16 +190,12 @@ export function useChatStream() {
       mode: string,
       callbacks: StreamCallbacks,
       attachmentIds: string[] = [],
-      draft: boolean = false,
-      model?: string,
-      reasoningLevel?: string
+      draft: boolean = false
     ) =>
       runStream(
         `/chat/${conversationId}/stream`,
         {
           content, agent, force_agent: forceAgent, mode, attachment_ids: attachmentIds, draft,
-          ...(model ? {model} : {}),
-          ...(reasoningLevel ? {reasoning_level: reasoningLevel} : {}),
         },
         callbacks,
       ),

@@ -1,4 +1,3 @@
-import CodingRepositories from "./CodingRepositories";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FileText, Scale, Workflow } from "lucide-react";
@@ -96,8 +95,6 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
               ? t("overviewTab.deepResearchAgent")
               : selected.agent_type === "data_analysis"
               ? t("overviewTab.dataAnalysisAgent")
-              : selected.agent_type === "coding"
-              ? "Coding Agent"
               : selected.agent_type === "legal"
               ? t("overviewTab.legalAgent")
               : t("overviewTab.standardAgent")}
@@ -106,7 +103,6 @@ export default function OverviewTab({ selected, setSelected, users, models }: Pr
         </div>
       </div>
 
-      {selected.agent_type === "coding" && <CodingRepositories selected={selected} setSelected={setSelected} />}
       <label className="flex cursor-pointer items-start gap-3 rounded-[14px] border border-line bg-card px-4 py-3.5">
         <input
           type="checkbox"

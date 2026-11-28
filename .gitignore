@@ -5,7 +5,6 @@ __pycache__/
 /docs/*
 /desktop/.dev-out/
 /desktop/**/.test-build/
-/coding-runner/.workspaces/
 
 sandbox-runner/.workdirs/
 /ollama-bridge/

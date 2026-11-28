@@ -13,7 +13,7 @@ export default function ExtensionsPage({staff=false}:{staff?:boolean}){
  const [rows,setRows]=useState<Extension[]>([]),[agents,setAgents]=useState<Agent[]>([]),[tools,setTools]=useState<Tool[]>([]);
  const [agent,setAgent]=useState(''),[choice,setChoice]=useState(''),[selected,setSelected]=useState<string[]>([]),[review,setReview]=useState(false);
  const [error,setError]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true);
- const [manifest,setManifest]=useState(JSON.stringify({slug:'repository-tools',version:'1.0.0',name:'Repository tools',description:'Read, edit and verify an assigned repository.',handlers:['coding_workspace'],deny_handlers:[],audit_tools:true},null,2));
+ const [manifest,setManifest]=useState(JSON.stringify({slug:'jira-tools',version:'1.0.0',name:'Jira tools',description:'Create Jira tickets with audited activity.',handlers:['create_jira_ticket'],deny_handlers:[],audit_tools:true},null,2));
  const load=useCallback(async()=>{
   setLoading(true);
   try{

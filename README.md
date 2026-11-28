@@ -61,20 +61,9 @@ Existing rows are never recalculated automatically.
 
 Platform usage shows cached-input share and reporting coverage. Historical
 records with no cache counters are unknown, not cache misses. This share is
-not total-bill savings. Coding requests preserve their initial prompt/history
-prefix and append freshly authorized live context after history. Provider-native
-hints use tenant/conversation-scoped opaque keys where supported; no generated
-answer, terminal command or verification result is served from an application
-response cache. Extended provider cache retention is not enabled.
-
-Coding conversations include an on-demand **Session cost and prompt cache**
-panel, with per-model totals and recent calls. It separates unknown cache data
-and unpriced calls; only platform staff can see provider USD costs. Fixed coding
-guidance stays at the start of the runtime prompt, repository instruction changes
-remain chronological, and older history is bounded while the active turn is
-preserved. Output and command receipts remain retrievable.
-`coding_workspace(operation="read_output")` retrieves bounded saved command
-output without executing or verifying anything again. The local
+not total-bill savings. Provider-native hints use tenant/conversation-scoped
+opaque keys where supported; no generated answer is served from an application
+response cache. Extended provider cache retention is not enabled. The local
 `docs/prompt-caching-and-cost-controls.md` guide records the request layout,
 provider behavior, measurement steps and limitations.
 
@@ -88,11 +77,6 @@ Skill bundles and declarative extensions use the existing admin controls:
   **Admin → Extensions** binds approved versions to existing tenant tools. No npm
   package or executable plugin is installed into the backend. Existing connector,
   secret, source and workspace permissions still apply; revocation stops old runs.
-- Coding workspace controls offer **Continue in a new chat**, retaining files and
-  the original workspace baseline. Pending operations and running jobs block
-  transfer. Project repository cards offer **Create isolated worktree** in an
-  updated desktop: it starts from `HEAD`, retaining uncommitted work in the original
-  folder. Plain folders and unborn repositories are never initialized implicitly.
 
 For an already initialized development database, also run:
 
@@ -101,9 +85,15 @@ docker compose exec backend uv run python -m scripts.upgrade_agent_flexibility
 ```
 
 This additive upgrade preserves revision `0001`, rows and billing history, and
-pins existing skill assignments to their current revision. Native worktree and
-handoff features require rebuilding/restarting Sovren desktop; older desktops fail
-closed with restart guidance.
+pins existing skill assignments to their current revision.
+
+The coding agent has been removed. A database created before that still holds
+its tables; preview them, then drop them explicitly (chat history is kept):
+
+```bash
+docker compose exec backend uv run python -m scripts.drop_coding_tables          # preview
+docker compose exec backend uv run python -m scripts.drop_coding_tables --apply  # drop
+```
 
 `scripts.configure_cache_rates` previews the provider rates reviewed on
 2026-10-30; `--apply` explicitly applies them once for future records. It checks
