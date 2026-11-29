@@ -63,7 +63,7 @@ describe('live activity inspector', () => {
     await user.click(screen.getByRole('button', { name: 'File' }));
     expect(screen.getByLabelText('chat.evidence.extractedContent')).toHaveTextContent('Uploaded source text');
     await user.click(screen.getByRole('button', { name: 'Chart' }));
-    expect(screen.getByTestId('evidence-plot')).toBeInTheDocument();
+    expect(await screen.findByTestId('evidence-plot')).toBeInTheDocument();
     await user.click(screen.getByText('a11y.viewChartData'));
     expect(await screen.findByRole('table')).toHaveTextContent('4');
   });

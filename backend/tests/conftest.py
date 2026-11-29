@@ -21,6 +21,11 @@ from app.main import app as fastapi_app
 import app.models  # noqa: F401  # register every model on Base.metadata
 from app.models.user import User, UserRole
 from app.clients import email as _email_module
+from app.celery_app import celery_app as _celery_app
+
+# Tasks enqueued by tests must never reach a real broker, where a running
+# development worker would pick them up and fail on fixture IDs.
+_celery_app.conf.update(broker_url="memory://", result_backend="cache+memory://")
 
 DEFAULT_TEST_TENANT = __import__("uuid").UUID("00000000-0000-0000-0000-000000000001")
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { FileText, Globe, Info, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import Plot from 'react-plotly.js';
+import Plot from '@/components/ui/LazyPlot';
 import Modal from '@/components/ui/Modal';
 import ChartDataTable, { plotlyTableRows } from '@/components/ui/ChartDataTable';
 import type { Agent } from '@/lib/api';

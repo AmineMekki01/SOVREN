@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import ResponsiveNavigation, { NavigationTrigger, useNavigationDrawer } from "@/components/ui/ResponsiveNavigation";
 import { useWorkspaceViewport } from "@/hooks/useWorkspaceViewport";
 import { Link, Navigate, Outlet, useLocation } from "react-router-dom";
@@ -125,7 +126,7 @@ export default function PlatformLayout() {
       <main className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto bg-canvas p-2 sm:p-4">
         <div className="min-h-full min-w-0 w-full bg-app-surface p-3 sm:p-7">
           <ErrorBoundary resetKey={location.pathname}>
-            <Outlet />
+            <Suspense fallback={null}><Outlet /></Suspense>
           </ErrorBoundary>
         </div>
       </main>
