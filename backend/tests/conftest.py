@@ -11,8 +11,8 @@ from collections.abc import AsyncGenerator
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-from sqlalchemy.pool import StaticPool
 
 from app.core.security import hash_password
 from app.db.base import Base
@@ -200,12 +200,22 @@ def _titles_never_call_a_model(monkeypatch):
 
 
 @pytest.fixture
-async def db_engine():
+async def db_engine(tmp_path):
+    # One file per test with a real pool: every session gets its own
+    # connection, as in production. A single shared in-memory connection let
+    # one session's rollback discard another session's uncommitted writes.
     engine = create_async_engine(
-        "sqlite+aiosqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
+        f"sqlite+aiosqlite:///{tmp_path / 'test.db'}",
+        connect_args={"check_same_thread": False, "timeout": 10},
     )
+
+    @event.listens_for(engine.sync_engine, "connect")
+    def _fast_concurrent_sqlite(dbapi_connection, _record):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA journal_mode=WAL")
+        cursor.execute("PRAGMA synchronous=OFF")
+        cursor.close()
+
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     yield engine
