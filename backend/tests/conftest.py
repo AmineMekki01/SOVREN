@@ -185,6 +185,20 @@ def _agent_model_resolution_uses_test_db(monkeypatch, session_factory):
     monkeypatch.setattr(db_session_module, "async_session_factory", session_factory)
 
 
+@pytest.fixture(autouse=True)
+def _titles_never_call_a_model(monkeypatch):
+    """Background title generation otherwise attempts a real provider call and
+    a catalogue read on the shared SQLite connection while the stream is still
+    persisting its answer; that race intermittently lost the assistant message.
+    Tests that exercise titles patch generate_title themselves."""
+    from app.domains.chat.services import titles
+
+    async def fallback_title(first_message: str) -> str:
+        return titles._truncate(first_message)
+
+    monkeypatch.setattr(titles, "generate_title", fallback_title)
+
+
 @pytest.fixture
 async def db_engine():
     engine = create_async_engine(
@@ -195,6 +209,12 @@ async def db_engine():
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     yield engine
+    # Detached work (titles, usage, memory) must not outlive the database it
+    # writes to, or it fails the next test's setup or this teardown.
+    from app.domains.agents.background import _BACKGROUND_TASKS, drain_background
+    if await drain_background(timeout=5):
+        for task in list(_BACKGROUND_TASKS):
+            task.cancel()
     await engine.dispose()
 
 
