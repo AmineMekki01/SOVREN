@@ -186,9 +186,9 @@ describe("App", () => {
     ["/about", "STUB:AboutPage"],
     ["/request-access", "STUB:RequestAccessPage"],
     ["/sso-callback", "STUB:SSOCallbackPage"],
-  ])("shows the right page at the public path %s", (path, expected) => {
+  ])("shows the right page at the public path %s", async (path, expected) => {
     renderAt(path);
-    expect(screen.getByText(expected)).toBeInTheDocument();
+    expect(await screen.findByText(expected)).toBeInTheDocument();
   });
 
   it.each([
@@ -197,16 +197,16 @@ describe("App", () => {
     ["/platform/usage", "STUB:PlatformUsage"],
     ["/platform/health", "STUB:PlatformHealth"],
     ["/platform/issue-reports", "STUB:PlatformIssueReports"],
-  ])("renders the platform layout with the right page at %s", (path, expected) => {
+  ])("renders the platform layout with the right page at %s", async (path, expected) => {
     renderAt(path);
+    expect(await screen.findByText(expected)).toBeInTheDocument();
     expect(screen.getByText("STUB:PlatformLayout")).toBeInTheDocument();
-    expect(screen.getByText(expected)).toBeInTheDocument();
   });
 
-  it("redirects the platform index route to /platform/access-requests", () => {
+  it("redirects the platform index route to /platform/access-requests", async () => {
     renderAt("/platform");
 
-    expect(screen.getByText("STUB:PlatformAccessRequests")).toBeInTheDocument();
+    expect(await screen.findByText("STUB:PlatformAccessRequests")).toBeInTheDocument();
   });
 
   it.each([
@@ -228,22 +228,22 @@ describe("App", () => {
     ["/admin/usage", "STUB:AdminUsage"],
     ["/admin/traces/msg-1", "STUB:AdminTraceView"],
     ["/admin/traces/eval/hr/run-1/result-1", "STUB:AdminTraceView"],
-  ])("renders the admin layout with the right page at %s", (path, expected) => {
+  ])("renders the admin layout with the right page at %s", async (path, expected) => {
     renderAt(path);
+    expect(await screen.findByText(expected)).toBeInTheDocument();
     expect(screen.getByText("STUB:AdminLayout")).toBeInTheDocument();
-    expect(screen.getByText(expected)).toBeInTheDocument();
   });
 
-  it("redirects the admin index route to /admin/agents", () => {
+  it("redirects the admin index route to /admin/agents", async () => {
     renderAt("/admin");
 
-    expect(screen.getByText("STUB:AdminAgents")).toBeInTheDocument();
+    expect(await screen.findByText("STUB:AdminAgents")).toBeInTheDocument();
   });
 
-  it("redirects the admin index route to /admin/usage for an analyst, who can't see /admin/agents", () => {
+  it("redirects the admin index route to /admin/usage for an analyst, who can't see /admin/agents", async () => {
     useAuth.setState({ user: makeUser({ role: "analyst" }) });
     renderAt("/admin");
 
-    expect(screen.getByText("STUB:AdminUsage")).toBeInTheDocument();
+    expect(await screen.findByText("STUB:AdminUsage")).toBeInTheDocument();
   });
 });

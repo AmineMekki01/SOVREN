@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import ReactMarkdown from "react-markdown";
-import Plot from "react-plotly.js";
+import Plot from "@/components/ui/LazyPlot";
 import ChartDataTable, { plotlyTableRows } from "@/components/ui/ChartDataTable";
 import remarkGfm from "remark-gfm";
 import { Check, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Paperclip, Pencil, RotateCcw, ThumbsUp, ThumbsDown, ArrowRight, Share2, Workflow, X, SendHorizonal, Sparkles, Square } from "lucide-react";

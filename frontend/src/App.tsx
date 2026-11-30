@@ -1,47 +1,15 @@
-import { useEffect } from "react";
+import { Suspense, lazy, useEffect } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 
 
 import AdminLayout from "@/pages/admin/layout";
 import SovrenMark from "@/components/SovrenMark";
-import AdminAgentTemplates from "@/pages/admin/agent-templates/AdminAgentTemplatesPage";
 import PlatformLayout from "@/pages/platform/layout";
-import PlatformTenants from "@/pages/platform/tenants/PlatformTenantsPage";
-import PlatformTenantWorkspace from "@/pages/platform/tenants/PlatformTenantWorkspacePage";
-import PlatformAccessRequests from "@/pages/platform/access-requests/PlatformAccessRequestsPage";
-import PlatformHealth from "@/pages/platform/health/PlatformHealthPage";
-import PlatformIssueReports from "@/pages/platform/issue-reports/PlatformIssueReportsPage";
-import PlatformUsage from "@/pages/platform/usage/PlatformUsagePage";
-import PlatformLlmSettings from "@/pages/platform/llm-settings/PlatformLlmSettingsPage";
-import PlatformAttachmentRetention from "@/pages/platform/attachment-retention/PlatformAttachmentRetentionPage";
-import PlatformNotificationsPage from "@/pages/platform/PlatformNotificationsPage";
-import AdminAgents from "@/pages/admin/agents/AdminAgentsPage";
-import AdminSkills from "@/pages/admin/skills/AdminSkillsPage";
-import ExtensionsPage from '@/pages/admin/skills/ExtensionsPage';
-import AdminConnectors from "@/pages/admin/connectors/AdminConnectorsPage";
-import AdminHealth from "@/pages/admin/health/AdminHealthPage";
-import AdminSupport from "@/pages/admin/support/AdminSupportPage";
-import AdminAuditLog from "@/pages/admin/audit-log/AdminAuditLogPage";
-import AdminUsers from "@/pages/admin/users/AdminUsersPage";
-import AdminSso from "@/pages/admin/sso/AdminSsoPage";
-import AdminKnowledgeSources from "@/pages/admin/knowledge-sources/AdminKnowledgeSourcesPage";
-import AdminLLMModels from "@/pages/admin/llm-models/AdminLLMModelsPage";
-import AdminSecrets from "@/pages/admin/secrets/AdminSecretsPage";
-import AdminApiKeys from "@/pages/admin/api-keys/AdminApiKeysPage";
-import AdminTools from "@/pages/admin/tools/AdminToolsPage";
-import AdminWorkflows from "@/pages/admin/workflows/AdminWorkflowsPage";
-import AdminWorkflowEditor from "@/pages/admin/workflows/AdminWorkflowEditorPage"
-import AdminUploadSettings from "@/pages/admin/upload-settings/AdminUploadSettingsPage";
-import AdminUsage from "@/pages/admin/usage/AdminUsagePage";
-import AdminAnalytics from "@/pages/admin/analytics/AdminAnalyticsPage";
-import NotificationsPage from "@/pages/admin/notifications/NotificationsPage";
-import AdminTraceView from "@/pages/admin/traces/AdminTraceViewPage";
 import AboutPage from "@/pages/public/AboutPage";
 import PricingPage from "@/pages/public/PricingPage";
 import ChatPage from "@/pages/chat/ChatPage";
 import UserNotificationsPage from "@/pages/chat/notifications/UserNotificationsPage";
-import DocsPage from "@/pages/docs/DocsPage";
 import HomePage from "@/pages/public/HomePage";
 import LoginPage from "@/pages/public/LoginPage";
 import AcceptInvitePage from "@/pages/public/AcceptInvitePage";
@@ -49,6 +17,40 @@ import SSOCallbackPage from "@/pages/public/SSOCallbackPage";
 import RequestAccessPage from "@/pages/public/RequestAccessPage";
 import { useAuth } from "@/stores/auth";
 import ErrorBoundary from "@/components/ErrorBoundary";
+
+// Admin, platform and docs pages load on demand so chat users do not download them.
+const AdminAgentTemplates = lazy(() => import("@/pages/admin/agent-templates/AdminAgentTemplatesPage"));
+const PlatformTenants = lazy(() => import("@/pages/platform/tenants/PlatformTenantsPage"));
+const PlatformTenantWorkspace = lazy(() => import("@/pages/platform/tenants/PlatformTenantWorkspacePage"));
+const PlatformAccessRequests = lazy(() => import("@/pages/platform/access-requests/PlatformAccessRequestsPage"));
+const PlatformHealth = lazy(() => import("@/pages/platform/health/PlatformHealthPage"));
+const PlatformIssueReports = lazy(() => import("@/pages/platform/issue-reports/PlatformIssueReportsPage"));
+const PlatformUsage = lazy(() => import("@/pages/platform/usage/PlatformUsagePage"));
+const PlatformLlmSettings = lazy(() => import("@/pages/platform/llm-settings/PlatformLlmSettingsPage"));
+const PlatformAttachmentRetention = lazy(() => import("@/pages/platform/attachment-retention/PlatformAttachmentRetentionPage"));
+const PlatformNotificationsPage = lazy(() => import("@/pages/platform/PlatformNotificationsPage"));
+const AdminAgents = lazy(() => import("@/pages/admin/agents/AdminAgentsPage"));
+const AdminSkills = lazy(() => import("@/pages/admin/skills/AdminSkillsPage"));
+const ExtensionsPage = lazy(() => import('@/pages/admin/skills/ExtensionsPage'));
+const AdminConnectors = lazy(() => import("@/pages/admin/connectors/AdminConnectorsPage"));
+const AdminHealth = lazy(() => import("@/pages/admin/health/AdminHealthPage"));
+const AdminSupport = lazy(() => import("@/pages/admin/support/AdminSupportPage"));
+const AdminAuditLog = lazy(() => import("@/pages/admin/audit-log/AdminAuditLogPage"));
+const AdminUsers = lazy(() => import("@/pages/admin/users/AdminUsersPage"));
+const AdminSso = lazy(() => import("@/pages/admin/sso/AdminSsoPage"));
+const AdminKnowledgeSources = lazy(() => import("@/pages/admin/knowledge-sources/AdminKnowledgeSourcesPage"));
+const AdminLLMModels = lazy(() => import("@/pages/admin/llm-models/AdminLLMModelsPage"));
+const AdminSecrets = lazy(() => import("@/pages/admin/secrets/AdminSecretsPage"));
+const AdminApiKeys = lazy(() => import("@/pages/admin/api-keys/AdminApiKeysPage"));
+const AdminTools = lazy(() => import("@/pages/admin/tools/AdminToolsPage"));
+const AdminWorkflows = lazy(() => import("@/pages/admin/workflows/AdminWorkflowsPage"));
+const AdminWorkflowEditor = lazy(() => import("@/pages/admin/workflows/AdminWorkflowEditorPage"));
+const AdminUploadSettings = lazy(() => import("@/pages/admin/upload-settings/AdminUploadSettingsPage"));
+const AdminUsage = lazy(() => import("@/pages/admin/usage/AdminUsagePage"));
+const AdminAnalytics = lazy(() => import("@/pages/admin/analytics/AdminAnalyticsPage"));
+const NotificationsPage = lazy(() => import("@/pages/admin/notifications/NotificationsPage"));
+const AdminTraceView = lazy(() => import("@/pages/admin/traces/AdminTraceViewPage"));
+const DocsPage = lazy(() => import("@/pages/docs/DocsPage"));
 
 function AdminIndexRedirect() {
   // Analysts can't see /admin/agents (403) -- send them to the one section
@@ -91,6 +93,7 @@ export default function App() {
 
   return (
     <ErrorBoundary resetKey={location.pathname}>
+    <Suspense fallback={null}>
     <Routes>
       <Route
         path="/login"
@@ -120,7 +123,7 @@ export default function App() {
       />
       <Route
         path="/docs/:section/:slug"
-        element={user ? <ErrorBoundary resetKey={location.pathname}><DocsPage /></ErrorBoundary> : <Navigate to="/login" state={{ from: location }} replace />}
+        element={user ? <ErrorBoundary resetKey={location.pathname}><Suspense fallback={null}><DocsPage /></Suspense></ErrorBoundary> : <Navigate to="/login" state={{ from: location }} replace />}
       />
       {/* Platform plane — Sovren staff only. */}
       <Route path="/platform" element={<PlatformLayout />}>
@@ -166,6 +169,7 @@ export default function App() {
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </Suspense>
     </ErrorBoundary>
   );
 }

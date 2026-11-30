@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import ResponsiveNavigation, { NavigationTrigger, useNavigationDrawer } from "@/components/ui/ResponsiveNavigation";
 import { useWorkspaceViewport } from "@/hooks/useWorkspaceViewport";
 import { Link, Navigate, Outlet, useLocation } from "react-router-dom";
@@ -200,7 +201,7 @@ export default function AdminLayout() {
           <div className="min-w-0 p-3 sm:p-7">
             <Breadcrumbs />
             <ErrorBoundary resetKey={location.pathname}>
-              <Outlet />
+              <Suspense fallback={null}><Outlet /></Suspense>
             </ErrorBoundary>
           </div>
         </div>
