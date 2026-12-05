@@ -239,3 +239,6 @@ possible_features.md
 # Env
 .env.local
 .env.*.local
+
+# Local tool state
+.superpowers/
