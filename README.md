@@ -1,4 +1,4 @@
-# Agentic Company Platform
+# SOVREN
 
 ![alt text](image.png)
 
