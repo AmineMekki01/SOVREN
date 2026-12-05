@@ -213,4 +213,4 @@ APIs can still change between versions.
 
 ## License
 
-[MIT](LICENSE)
+Source available for reference. All rights reserved.
