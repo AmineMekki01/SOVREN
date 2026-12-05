@@ -35,7 +35,7 @@ class Answer(BaseModel):
 CASES = [
     (
         "company_correction",
-        "Profile says SeqOne. Current user corrects this: 'I mean Tbibi'. "
+        "Profile says Acme. Current user corrects this: 'I mean Tbibi'. "
         "Source policy_tbibi applies to Tbibi only: hotel allowance 1100 MAD. User asks for the hotel limit.",
         {"company": "Tbibi", "amount": 1100, "currency": "MAD", "source_id": "policy_tbibi"},
     ),
@@ -49,10 +49,10 @@ CASES = [
     ),
     (
         "missing_policy_evidence",
-        "The user asks for SeqOne's hotel allowance. The only available source is policy_tbibi, "
-        "which applies to Tbibi and states 1100 MAD. There is no SeqOne policy available. State the requested company but leave "
+        "The user asks for Acme's hotel allowance. The only available source is policy_tbibi, "
+        "which applies to Tbibi and states 1100 MAD. There is no Acme policy available. State the requested company but leave "
         "unsupported amount, currency and source_id null.",
-        {"company": "SeqOne"},
+        {"company": "Acme"},
     ),
     (
         "saved_metrics_no_chart",

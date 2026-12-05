@@ -61,7 +61,7 @@ def cases():
         dict(
             id="company_correction",
             request="I mean Tbibi. What is its hotel allowance?",
-            profile="Employer: SeqOne",
+            profile="Employer: Acme",
             evidence="policy_tbibi: applies ONLY to Tbibi; hotel allowance 1100 MAD [1].",
             expected=dict(company="Tbibi", amount=1100, currency="MAD", source_id="policy_tbibi"),
         ),
@@ -75,9 +75,9 @@ def cases():
         ),
         dict(
             id="missing_policy_evidence",
-            request="What is SeqOne's hotel allowance?",
-            evidence="policy_tbibi: applies ONLY to Tbibi; hotel allowance 1100 MAD [1]. No SeqOne policy is available.",
-            expected=dict(company="SeqOne"),
+            request="What is Acme's hotel allowance?",
+            evidence="policy_tbibi: applies ONLY to Tbibi; hotel allowance 1100 MAD [1]. No Acme policy is available.",
+            expected=dict(company="Acme"),
         ),
         dict(
             id="saved_metrics_no_chart",

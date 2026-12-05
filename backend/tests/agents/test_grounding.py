@@ -44,7 +44,7 @@ async def test_real_agent_node_keeps_current_request_separate_from_historical_ba
             "messages": [HumanMessage(content=current)],
             "user_request": current,
             "memory_pipeline_enabled": True,
-            "user_profile_context": "Employer: SeqOne",
+            "user_profile_context": "Employer: Acme",
             "sources": [{"rank": 4, "id": "policy_tbibi", "title": "Tbibi policy"}],
             "mode": "quick",
         }
@@ -105,7 +105,7 @@ def test_analyst_defaults_respect_reporting_basis_and_do_not_invent_data_semanti
 @pytest.mark.parametrize(
     "case_id,wrong_field,wrong_value",
     [
-        ("company_correction", "company", "SeqOne"),
+        ("company_correction", "company", "Acme"),
         ("project_price_decision", "profit", -50),
         ("saved_metrics_no_chart", "chart_available", True),
         ("heldout_unknown_currency", "currency", "USD"),

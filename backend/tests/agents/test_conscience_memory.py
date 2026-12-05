@@ -480,7 +480,7 @@ async def test_extract_memories_handles_markdown_fenced_response():
     INFO level). Verified live against the real model before this fix."""
     mock_response = MagicMock()
     mock_response.content = (
-        '```json\n{"memories": [{"category": "fact", "content": "Works at SeqOne", '
+        '```json\n{"memories": [{"category": "fact", "content": "Works at Acme", '
         '"importance": 0.9, "tags": ["employment"]}], "resolved_commitment_ids": []}\n```'
     )
 
@@ -489,10 +489,10 @@ async def test_extract_memories_handles_markdown_fenced_response():
 
     with patch("app.domains.agents.services.memory.get_chat_model", return_value=mock_llm):
         from app.domains.agents.services.memory import extract_memories
-        result = await extract_memories("I work at SeqOne", "Nice!", [])
+        result = await extract_memories("I work at Acme", "Nice!", [])
 
     assert len(result["memories"]) == 1
-    assert result["memories"][0]["content"] == "Works at SeqOne"
+    assert result["memories"][0]["content"] == "Works at Acme"
 
 
 @pytest.mark.asyncio
