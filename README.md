@@ -1,223 +1,216 @@
-# SOVREN
+<div align="center">
 
-![alt text](image.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="frontend/public/Sovren_lockup_dark.svg">
+  <img alt="Sovren" src="frontend/public/Sovren_lockup_light.svg" width="260">
+</picture>
 
-Internal AI platform for company use. A chat interface backed by LangGraph agents, a RAG pipeline over documents pulled from Notion, Google Drive and S3, a Jira integration for filing tickets from a conversation, and tools for admins to build, test and monitor agents.
+### AI agents for your company, on infrastructure you control.
 
-## Stack
+Build agents that know your documents and can act in your tools, decide which
+jurisdiction your prompts are processed in, and see exactly what every answer cost.
 
-- **Backend:** FastAPI (Python 3.12), SQLAlchemy async ORM, Alembic migrations
-- **Frontend:** React 19, Vite, TailwindCSS, Zustand
-- **Agent engine:** LangGraph with PostgreSQL checkpointing
-- **Vector store:** Qdrant (dense + sparse hybrid search, native RRF fusion)
-- **Task queue:** Celery with Redis
-- **LLMs:** Staff-managed OpenAI, Anthropic, Mistral and Scaleway models, plus tenant-owned OpenAI-compatible endpoints
-- **Infra:** Docker Compose
+[What it does](#what-it-does) · [Sovereignty](#sovereignty) · [How it's built](#how-its-built) · [Run it](#run-it-locally) · [API](#call-an-agent-from-your-own-code)
 
-## Staff Model Catalogue
+</div>
 
-Manage shared models in **Sovren staff platform > LLM settings > Manage models**.
-Definitions, capabilities, base token rates and lifecycle states are stored in
-PostgreSQL, not a runtime Python list. Existing agent selections are preserved.
+<br>
 
-- Discover models from configured OpenAI, Anthropic, Mistral and Scaleway accounts, or add an exact API ID manually.
-- Review limits, capabilities, prices and the OpenAI Responses option before activation. Discovery creates pending records only.
-- Deprecated models remain usable by existing bindings but cannot be newly selected. Retired models block new invocations, including previously constructed model instances.
-- Opt-in daily discovery requires the Celery worker and Beat scheduler. It never changes reviewed prices, activates models or retires IDs missing from a response.
-- Prices are versioned base-rate estimates. Historical usage keeps its recorded cost; cached-token, long-context and regional billing adjustments are not automatically inferred.
+![A Finance Assistant answer with numbered citations and the list of source documents](frontend/public/docs-images/user/getting-started/03-citations.jpg)
 
-Mistral discovery and inference use `https://api.eu.mistral.ai/v1` to match the
-EU-sovereign provider policy. The global endpoint does not guarantee inference
-location. Mistral documents EU/EFTA-region processing, not France-only hosting
-or regional storage for all control-plane data. Reviewed prices must include its
-10% regional surcharge. Third-party weights hosted by Mistral use provider
-`mistral` and `MISTRAL_API_KEY`, not the original model developer's API.
+## Why I built this
 
-For an existing development database, keep Postgres running and apply the
-repeatable, non-destructive upgrade with a one-off container. It also works when
-the backend cannot start before the upgrade. Restart services when jobs are idle.
-This retains revision `0001` and does not delete application data:
+Most companies want the same thing from AI: an assistant that has read the internal
+documents, can look things up in the systems people already use, and doesn't send the
+whole lot to a provider nobody chose. Getting there usually means stitching together a
+chat UI, a vector database, a handful of connectors and a pile of scripts, then finding
+out nobody can say what it costs or why an agent answered the way it did.
 
-```bash
-docker compose run --rm --no-deps backend uv run python -m scripts.upgrade_model_catalogue
-docker compose restart backend celery-worker celery-beat
-```
+Sovren is that stack as one product. An admin sets up an agent in a few minutes, the
+team chats with it, and everything in between (retrieval, tools, permissions, cost,
+quality) is visible and configurable. It is multi-tenant, runs with Docker Compose, and
+the interface is in English and French.
 
-Cache-aware usage adds nullable counters to existing usage records. For an
-already initialized development database, apply the additive upgrade before
-restarting backend and workers:
+## What it does
 
-```bash
-docker compose exec backend uv run python -m scripts.upgrade_cache_usage
-```
+### Chat that shows its sources
 
-It retains revision `0001` and does not backfill or reprice historical usage.
-In Sovren staff platform, review cached-read and cache-write prices under
-LLM settings, Manage models. Rates use USD per million tokens in the editor
-and must include applicable regional surcharges. Blank means unknown, not free.
-Observed cache usage without its required reviewed price is marked unpriced
-and excluded from credit totals until pricing is configured for future calls.
-Existing rows are never recalculated automatically.
+People pick an agent, or `@mention` one mid-conversation, and choose how hard it should
+think: **Auto, Quick, Mid or Deep**. Answers carry numbered citations that link back to
+the exact document. Conversations can be searched and organised in folders, files can be
+attached to a question, and an agent with memory enabled remembers what you told it,
+with a panel where you can see and delete what it knows about you.
 
-Platform usage shows cached-input share and reporting coverage. Historical
-records with no cache counters are unknown, not cache misses. This share is
-not total-bill savings. Provider-native hints use tenant/conversation-scoped
-opaque keys where supported; no generated answer is served from an application
-response cache. Extended provider cache retention is not enabled. The local
-`docs/prompt-caching-and-cost-controls.md` guide records the request layout,
-provider behavior, measurement steps and limitations.
+### Agents you configure, not code
 
-Skill bundles and declarative extensions use the existing admin controls:
+An agent is a model, a prompt, a set of knowledge sources and a set of tools. Admins
+edit a draft, test it, and publish. Every published version is kept and can be restored.
 
-- **Admin → Skills** imports a root `SKILL.md` or ZIP bundle, previews resources,
-  publishes immutable revisions, and restores earlier content as a new revision.
-  **Agents → Skills** pins an assigned revision; published agents require publishing
-  their assignment draft. Skill bodies/resources load through `read_skill` on demand.
-- **Staff → Extensions** approves exact tool/MCP bundle versions and policy hooks.
-  **Admin → Extensions** binds approved versions to existing tenant tools. No npm
-  package or executable plugin is installed into the backend. Existing connector,
-  secret, source and workspace permissions still apply; revocation stops old runs.
+- **Templates** for common roles: general assistant, HR, IT support, finance, legal,
+  data analyst and deep research.
+- **Routing**: an agent can hand a question to a more specialised one.
+- **Skills**: written procedures an agent loads only when it needs them, so prompts stay
+  short.
+- **Deployment**: publish to everyone or to specific users.
 
-For an already initialized development database, also run:
+### Knowledge from where it already lives
 
-```bash
-docker compose exec backend uv run python -m scripts.upgrade_agent_flexibility
-```
+Connect **Notion, Google Drive or S3**, point at a folder, database or bucket, and sync.
+Syncing is incremental: only new and changed files are processed, and files deleted at
+the source disappear from the index. PDF, Word, Markdown, text, CSV and Excel are
+supported. Search combines dense and sparse vectors in Qdrant, so both meaning and exact
+terms match.
 
-This additive upgrade preserves revision `0001`, rows and billing history, and
-pins existing skill assignments to their current revision.
+### Tools that act
 
-The coding agent has been removed. A database created before that still holds
-its tables; preview them, then drop them explicitly (chat history is kept):
+| Tool | What the agent can do |
+|---|---|
+| Web search | Look up current public information |
+| Code execution | Analyse data and draw charts in an isolated sandbox |
+| Snowflake | Run read-only queries, limited to the schemas and tables you allow |
+| Jira | Create a ticket, list and look up the user's tickets |
+| Email | Send a message through your SMTP account |
+| S3 | List, read and write objects in a bucket |
+| MCP | Use any tool exposed by an MCP server you connect |
 
-```bash
-docker compose exec backend uv run python -m scripts.drop_coding_tables          # preview
-docker compose exec backend uv run python -m scripts.drop_coding_tables --apply  # drop
-```
+Credentials are stored once as encrypted secrets and reused by name. Each tool is marked
+read-only or writing, so an admin can see at a glance what an agent is able to change.
 
-`scripts.configure_cache_rates` previews the provider rates reviewed on
-2026-10-30; `--apply` explicitly applies them once for future records. It checks
-provider identities and refuses to overwrite manually entered cache rates. The
-review includes Mistral EU surcharges and an explicit conversion of Scaleway's
-published EUR prices using the configured USD/EUR estimate. Unknown Mistral and
-Scaleway write tariffs remain unknown. Review current provider prices before
-using this dated configuration in another environment.
+### Workflows for the things that must happen in order
 
-Fresh databases receive the legacy compatibility seed through the initial
-migration. The seed JSON is migration data, never a runtime fallback. Credentials
-remain in deployment configuration; tenant-owned model endpoints stay separate.
+When a task shouldn't be left to free-form reasoning, build it as a diagram. Steps can
+call an agent, a tool or an external API, reshape data, summarise, branch on a
+condition, or pause to ask the user a question and resume with the answer.
 
-## Architecture
+![The workflow editor showing an employee offboarding flow with agent, HTTP, question and transform steps](frontend/public/docs-images/admin/workflows/03-editor-canvas.jpg)
 
-### Backend (`backend/`)
+### Knowing whether an agent is any good
 
-**Agent runtime** (`app/agents/`): a compiled LangGraph that routes each message to an agent node. Agents are rows in the `agent_settings` table (slug, system prompt, model, tools, knowledge sources) and can be edited as a draft, then published. Every published version is kept, so an agent can be rolled back.
+- **Evaluation**: write questions with expected answers, replay them through the real
+  agent, and score correctness, relevance and faithfulness to the sources. Run a test
+  set before publishing, or on a schedule.
+- **Feedback**: thumbs up or down on any reply, with a comment and a snapshot of the
+  conversation.
+- **Analytics**: per-agent adoption, retention, error rate and satisfaction.
+- **Usage**: every model call is recorded with tokens and cost, with monthly budgets per
+  user or per agent.
 
-**Agent memory** (`app/services/memory.py`): optional, one switch per agent. The agent remembers facts, preferences and commitments about each user, merges duplicates, and updates a fact instead of contradicting itself when something changes (e.g. a job change keeps the old fact as history and marks it no longer current). Each memory keeps a link back to the exact message it came from, so the agent can quote the original conversation when asked to recall something specific. Old, unused memories fade over time through a weekly cleanup task. In the shared agent graph, the separate pre-send memory review has three per-agent policies: `always` (default), `skip_quick` (mid and deep only), and `deep_only`. Auto follows the effective response mode. Skipping review avoids a model call and possible revision while retaining memory recall and background storage. Configure it under an agent's Overview tab, save the draft, and publish. Deep reflection still runs in deep mode; a successful reflection continues to the selected memory policy. Dedicated deep-research WebSocket runs use their own pipeline.
+![The evaluation runs tab of an agent in the admin console](frontend/public/docs-images/admin/agents/13-evaluation-runs-tab.jpg)
 
-Memory also guides work before the answer: authenticated account name/occupation are available to memory-enabled routing; the selected agent retrieves only its own memories for that user before planning/tool calls. Semantic memory search uses a 0.35 similarity floor, and the bounded SQL fallback requires topic overlap (or a response-style preference) instead of filling the prompt with unrelated important facts. Superseded entries appear only for possible look-back requests; memory dates remain visible, and current instructions override stored preferences. Search rewriting in mid/deep modes uses a bounded memory context; quick mode still skips rewriting and uses memory in its existing tool-planning call. Shared-graph deep-research agents receive that context for clarification and research planning. No new database or model call is added for the account profile.
+### Built for a company, not a demo
 
-Recall detection uses inexpensive English/French patterns first. Quick mode never calls a recall-classification model; mid/deep may classify ambiguous look-back phrasing only when a relevant memory has a source exchange to hydrate. Unrecognized quick-mode recall phrasing may receive the stored summary rather than an exact quote. The SQL fallback is lexical, so paraphrases depend on semantic retrieval; the similarity floor should be tuned with retrieval evaluations. Final verification remains separately configurable as described above. Memory contexts are cleared on each chat turn and when memory is unavailable; source and agent permissions are still enforced by the server.
+Users are invited with a role (user, admin, AI admin or analyst) or sign in through your
+identity provider with OIDC. Tenants are isolated in PostgreSQL with row-level security.
+An audit log records who changed what, and a status page shows the health of the
+database, the vector store, the queue and every knowledge source.
 
-**RAG pipeline** (`app/services/rag.py`): documents are split into chunks, embedded, and stored in Qdrant. A search combines a semantic (embedding) search and a keyword search, then reranks the combined results before handing them to the agent. Answers link back to the original document.
+## Sovereignty
 
-**Knowledge sources and connectors** (`app/services/gdrive.py`, `notion.py`, `s3.py`): a knowledge source is a named, syncable set of documents (a Drive folder, a Notion database or page tree, an S3 bucket/prefix) tied to one saved, encrypted connector credential. Syncing is incremental by default: only new or changed files are re-processed, and files removed from the source are removed from the index too. PDF, Word, text, Markdown, CSV and Excel files are supported; CSV/Excel rows are converted to plain text tables rather than dumped as raw data.
+Each tenant chooses the jurisdiction its prompts are processed under, and that choice
+fences which models its agents are allowed to use.
 
-**Jira** (`app/services/jira.py`): not part of the RAG index. From a chat conversation, an admin can ask the agent to draft a ticket summary and description, review it, and create the real Jira issue through the Jira REST API.
+![The LLM Models settings page with the two sovereignty profiles](frontend/public/docs-images/admin/llm-models/01-settings-tab.jpg)
 
-**Agent workflows** (`app/api/agent_workflows.py`): an optional fixed pipeline for one agent, defined as a set of steps with explicit inputs and outputs (a step can reference the original message or the output of an earlier step). When enabled, the agent runs this pipeline instead of its normal free form reasoning.
-
-**Skills** (`app/api/admin_skills.py`): reusable written instructions an agent can pull in on demand, shared across agents or private to one. The agent only sees a skill's name and short description in its prompt, and fetches the full instructions only when it decides they're relevant, keeping the prompt short.
-
-**Agent evaluation** (`app/api/agent_eval.py`): question and expected answer pairs grouped into test sets per agent. Running a test set replays each question through the real agent and scores the answer for correctness, relevance and faithfulness to the retrieved sources. Runs can be triggered manually or on a schedule.
-
-**Agent templates** (`app/data/agent_templates/`): ready made starting configurations (chat assistant, general router, finance, HR, IT support, deep research) an admin can deploy in one step to get a new, unpublished agent to review and adjust.
-
-**Usage and budgets** (`app/services/token_tracker.py`): every LLM call is logged with token counts and estimated cost. Admins can set a monthly budget per user or per agent; going over it shows a warning in the chat but does not block the request.
-
-**Feedback** (`app/api/feedback.py`): thumbs up or down on any assistant reply, with an optional comment and screenshot, snapshotting the conversation at the time.
-
-**Health** (`app/api/health.py`, `admin_status.py`): checks that the database, Qdrant and Redis are reachable, and gives admins a combined view of that plus every knowledge source's sync status.
-
-### Frontend (`frontend/`)
-
-- **Pages:** chat, and admin screens for agents, agent templates, skills, connectors, knowledge sources, users, LLM models, usage and health.
-- **Chat components:** agent switcher, composer, message list, and a memory panel where a user can see, search and delete what an agent remembers about them (only shown for agents with memory turned on).
-- **State:** Zustand for auth and global state.
-- **API client:** `src/lib/api.ts` handles REST calls and reads the SSE chat stream.
-
-## Services (Docker Compose)
-
-| Service | Role | Port |
+| Profile | Models | What it means |
 |---|---|---|
-| `postgres` | Primary database | 5433 |
-| `qdrant` | Vector database | 6333 |
-| `redis` | Celery broker/cache | 6379 |
-| `backend` | FastAPI app | 8000 |
-| `frontend` | Vite dev server | 5173 |
-| `celery-worker` | Background task worker | - |
-| `celery-beat` | Periodic task scheduler | - |
+| **EU Sovereign** | Models served by European providers (Scaleway in France, Mistral's EU endpoint) | EU jurisdiction, outside the reach of the US CLOUD Act |
+| **Frontier (EU-resident)** | OpenAI and Anthropic models | Data stays in the EU and is not trained on, but the provider is a US company |
 
-## Setup
+Documents are always embedded and indexed in France, whichever profile is selected. A
+company that runs its own models can connect any OpenAI-compatible endpoint and use it
+like a built-in model.
 
-1. **Copy environment variables:**
-   ```bash
-   cp .env.example .env
-   # edit .env and fill in API keys (OpenAI and others)
-   ```
+The same care applies to what the platform keeps about conversations. Tracing is set per
+tenant to full, masked or off. Application logs carry identifiers, counts and durations,
+never prompts, answers or document content.
 
-2. **Run everything:**
-   ```bash
-   docker compose up --build
-   ```
-   In the local compose stack, backend Python changes reload automatically and
-   frontend changes update through Vite hot-module reload.  A rebuild is only
-   needed after changing an image dependency or Dockerfile.  Changes to Celery
-   tasks or Beat scheduling require a worker restart instead:
-   ```bash
-   docker compose restart celery-worker celery-beat
-   ```
+## How it's built
 
-3. **Run migrations (first time, or after pulling schema changes):**
-   ```bash
-   docker compose exec backend uv run alembic upgrade head
-   ```
-   This pre-launch development repo intentionally keeps one baseline migration, `backend/alembic/versions/0001_initial_schema.py`, and edits it in place. If your local database already applied the baseline before a schema change, `upgrade head` does not re-run it. For the memory verification policy column, update an existing database without resetting its data:
-   ```bash
-   docker compose exec backend uv run python -m scripts.upgrade_memory_verification_policy
-   ```
-   To rebuild a disposable dev database for other schema changes, reset it with:
-   ```bash
-   docker compose exec backend uv run alembic downgrade base
-   docker compose exec backend uv run alembic upgrade head
-   docker compose restart backend
-   ```
-   **Downgrading drops the application tables and their data.** If your dev database already has the customer-model tables from the short-lived `0002` migration and only its Alembic revision marker is stale, do not downgrade: after confirming those tables exist, run `docker compose exec backend uv run alembic stamp --purge 0001` to update the marker without changing the schema or data.
+```mermaid
+flowchart LR
+    U[Web app<br>React] --> API
+    D[Desktop app<br>Electron] --> API
+    X[Your systems<br>REST · MCP] --> API
 
-4. **Seed demo data (optional, first time only):**
-   ```bash
-   docker compose exec backend uv run python scripts/seed_users.py
-   ```
-   Creates the admin user from `ADMIN_EMAIL`/`ADMIN_PASSWORD` plus any demo accounts in `backend/scripts/demo_users.json` or the `DEMO_USERS` env var.
+    subgraph API[FastAPI]
+        G[Agent runtime<br>LangGraph]
+        R[Retrieval]
+        T[Tools + workflows]
+    end
 
-5. **Access the app:**
-   - Frontend: http://localhost:5173
-   - API docs: http://localhost:8000/api/docs
+    G --> LLM[Model providers<br>Scaleway · Mistral · OpenAI · Anthropic · your own]
+    R --> Q[(Qdrant)]
+    T --> SB[Sandbox runner]
+    T --> EXT[Snowflake · Jira · S3 · SMTP · MCP]
+    API --> PG[(PostgreSQL<br>row-level security)]
+    API --> RD[(Redis)] --> W[Celery workers<br>sync · evals · cleanup]
+    W --> SRC[Notion · Drive · S3]
+    API -.-> OBS[Langfuse · Prometheus · Loki · Grafana]
+```
 
-## Key Concepts
+| Layer | Stack |
+|---|---|
+| **Backend** | Python 3.12, FastAPI, SQLAlchemy (async), Alembic, Celery |
+| **Agents** | LangGraph with PostgreSQL checkpointing, streamed to the browser over SSE |
+| **Retrieval** | Qdrant hybrid search (dense + sparse, RRF fusion), scoped per tenant |
+| **Frontend** | React 19, TypeScript, Vite, Tailwind CSS, Zustand |
+| **Desktop** | Electron client with a global hotkey, floating overlay and screen capture |
+| **Sandbox** | A separate service that runs analysis code in short-lived, resource-limited containers |
+| **Observability** | Langfuse for traces, Prometheus and Grafana for metrics, Loki for logs |
+| **Quality** | 180+ backend and 130+ frontend test files, run on every push with GitHub Actions |
 
-- **Agents:** rows in `agent_settings`. Each has a slug, system prompt, model, tools, and optional knowledge sources, and can act as a router or orchestrator that hands off to other agents.
-- **Memory:** a single switch per agent (see Architecture above).
-- **Knowledge sources:** synced document sets stored in Qdrant, scoped to specific agents.
-- **Connectors:** saved, encrypted credentials for Notion, Google Drive, S3 and Jira.
-- **Customer model endpoints:** tenant admins can connect a customer-operated OpenAI-compatible endpoint over public HTTPS with an API key, test it, and add its models to agent settings. Calls are restricted to HTTPS port 443. Before each outbound request, the backend resolves the configured hostname, rejects any private, loopback, link-local, or otherwise non-public answer, and pins the socket to the validated IP while preserving TLS hostname verification. Production networking should also deny outbound access to private and cloud-metadata address ranges as defense in depth. See the [LLM Models admin guide](/docs/admin/llm-models).
-- **Context modes:** chat supports `quick`, `mid`, and `deep` modes, adjusting how much is retrieved and how large the token budget is.
-- **Agent versioning:** agents are edited as a draft and published; every published version is kept and can be restored.
+```
+backend/          FastAPI app, organised by domain: agents, chat, knowledge, connectors,
+                  evals, gateway, identity, usage, platform
+frontend/         React app: chat, admin console, staff console, built-in documentation
+desktop/          Electron client
+sandbox-runner/   Isolated code execution service
+infra/            Prometheus, Loki, Promtail, Grafana and Postgres configuration
+```
 
-## Logs, traces, and audit (privacy policy & retention)
+For more depth, see [ARCHITECTURE.md](ARCHITECTURE.md). The admin and user guides are
+built into the app under `/docs`.
 
-Three separate stores with three separate retention policies:
+## Run it locally
 
-- **Application logs → Loki, 7 days** (`infra/loki/loki-config.yml`, `retention_period: 168h`). Logs carry identifiers, counts, durations, model IDs, and error categories only — never prompts, completions, retrieved document/memory content, tool output, SQL text, credentials, or signed URLs. Every emitted line passes through `scrub_log_text` (`app/core/log_safety.py`), which strips URL query strings and credential values even from rendered exception tracebacks. This holds for every tenant regardless of tracing mode — `masked`/`off` protects Langfuse, not just Loki.
-- **Langfuse traces → `langfuse_trace_retention_days`, default 30 days** (`app/core/config.py`), purged daily by the `purge-old-traces` Celery task (`app/domains/usage/tasks.py`) and wiped on tenant deletion. Trace *content* is gated per tenant by `tracing_mode`: `full` records everything, `masked` keeps structure (latency, tokens, tool names) with content replaced by a placeholder, `off` writes nothing. If a Celery task can't load the tenant's runtime settings it fails closed to `masked`, never to `full`.
-- **Audit log → Postgres `audit_log` table** (admin-visible, RLS-scoped). Records actor/action/resource metadata only; sensitive values like Snowflake SQL are stored as a SHA-256 fingerprint + length, not text.
+You need Docker and an API key for at least one model provider.
+
+```bash
+cp .env.example .env          # add your provider keys, JWT_SECRET and FERNET_KEY
+docker compose up --build
+docker compose exec backend uv run alembic upgrade head
+docker compose exec backend uv run python scripts/seed_users.py   # optional demo accounts
+```
+
+| | |
+|---|---|
+| App | http://localhost:5173 |
+| API reference | http://localhost:8000/api/docs |
+| Traces (Langfuse) | http://localhost:3000 |
+| Dashboards (Grafana) | http://localhost:3001 |
+
+Backend and frontend reload on change. If you already have a database from an earlier
+version, read [UPGRADING.md](UPGRADING.md) first.
+
+## Call an agent from your own code
+
+Any published agent can be exposed with an API key scoped to that one agent.
+
+```bash
+curl -X POST https://your-platform.example.com/api/gateway/agents/hr_specialist-1/invoke \
+  -H "Authorization: Bearer sovren_sk_..." \
+  -H "Content-Type: application/json" \
+  -d '{"message":"What is the remote work policy?"}'
+```
+
+There is a streaming endpoint as well, and the same key exposes the agent as an MCP
+tool, so it can be called from any MCP client.
+
+## Status
+
+Sovren is in active development and has not had an external security audit. Schema and
+APIs can still change between versions.
+
+## License
+
+[MIT](LICENSE)
